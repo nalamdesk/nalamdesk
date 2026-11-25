@@ -14,6 +14,7 @@ const ROUTES: { hash: string; shell: string; body?: string }[] = [
     { hash: '#/profile', shell: 'app-main-layout', body: 'app-profile' },
     { hash: '#/settings', shell: 'app-main-layout', body: 'app-settings' },
     { hash: '#/reports', shell: 'app-main-layout', body: 'app-reports' },
+    { hash: '#/pharmacy', shell: 'app-main-layout', body: 'app-pharmacy' },
 ];
 
 test.describe.serial('UI navigation — all modules', () => {

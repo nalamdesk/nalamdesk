@@ -27,6 +27,7 @@ export const routes: Routes = [
             { path: 'profile', loadComponent: () => import('./profile/profile.component').then(m => m.ProfileComponent) },
             { path: 'queue', loadComponent: () => import('./queue/queue.component').then(m => m.QueueComponent) },
             { path: 'queue-history', loadComponent: () => import('./queue-history/queue-history.component').then(m => m.QueueHistoryComponent) },
+            { path: 'pharmacy', loadComponent: () => import('./pharmacy/pharmacy.component').then(m => m.PharmacyComponent) },
             { path: 'follow-ups', loadComponent: () => import('./follow-ups/follow-ups.component').then(m => m.FollowUpsComponent) },
             { path: 'appointments', loadComponent: () => import('./appointments/appointments.component').then(m => m.AppointmentsComponent) }
         ]

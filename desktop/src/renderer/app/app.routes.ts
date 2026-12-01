@@ -25,6 +25,7 @@ export const routes: Routes = [
             { path: 'settings', loadComponent: () => import('./settings/settings.component').then(m => m.SettingsComponent), canActivate: [adminGuard] },
             { path: 'profile', loadComponent: () => import('./profile/profile.component').then(m => m.ProfileComponent) },
             { path: 'queue', loadComponent: () => import('./queue/queue.component').then(m => m.QueueComponent) },
+            { path: 'queue-history', loadComponent: () => import('./queue-history/queue-history.component').then(m => m.QueueHistoryComponent) },
             { path: 'appointments', loadComponent: () => import('./appointments/appointments.component').then(m => m.AppointmentsComponent) }
         ]
     }

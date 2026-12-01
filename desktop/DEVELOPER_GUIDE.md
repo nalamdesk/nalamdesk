@@ -255,3 +255,11 @@ sudo apt install ./nalamdesk-desktop_*_amd64.deb
 ```
 
 The AppImage requires FUSE 2 (`libfuse.so.2`). If FUSE is missing, use `run-nalamdesk-appimage.sh` (written to `release/` by `scripts/after-all-artifact-build.js` with `LINUX-INSTALL.txt` and `APPIMAGE-FUSE.txt`, and not uploaded to the GitHub Release; fails with an actionable `.deb` message) or install the `.deb`. Do not document or use squashfs extract / `--appimage-extract` as an install path.
+
+## Daily queue tokens
+
+Migration v57 adds `patient_queue.token_no` and `token_date`. `addToQueue` gives every queue entry the next number for its facility and the clinic computer's local date, so numbering starts at 1 each day and a removed entry's number is never reused (a unique index on `facility_id, token_date, token_no` backs this). A confirmed appointment gets its token when it is checked in; `checkInAppointment` returns `tokenNo`, and `getAppointments` carries `token_no`.
+
+- `getQueueBoard` feeds the home page: who is in consultation, who is waiting (queue order), and today's completed tokens.
+- `getQueueHistory(date)` lists one day's completed consultations by token for the Queue history page.
+- Live refresh: every successful `db:*` call on the clinic computer is published to the API server's `EventHub`, and `EventHub.onPublish` forwards every event to the desktop window (`events:server`, exposed as `window.electron.events.onEvent`). `LiveEventsService` gives pages one subscription that works on the clinic computer, joined computers and browsers.

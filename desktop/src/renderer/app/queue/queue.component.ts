@@ -81,7 +81,7 @@ import { DoctorPickService, SOLE_PRACTITIONER_REASON } from '../shared/services/
               <span class="badge badge-sm font-bold uppercase tracking-wider {{ urgencyBadgeClass(getItemUrgency(item)) }}">{{ getItemUrgency(item) }}</span>
               <span class="font-mono text-xs text-gray-500">{{ item.check_in_time ? (item.check_in_time | date:'shortTime') : '' }} · {{ getWaitTime(item.check_in_time) }} wait</span>
             </div>
-            <div class="mt-1.5 font-bold text-gray-800">{{ item.patient_name }}</div>
+            <div class="mt-1.5 font-bold text-gray-800"><span *ngIf="item.token_no != null" class="font-display text-blue-700 mr-1.5">#{{ item.token_no }}</span>{{ item.patient_name }}</div>
             <div class="text-xs text-gray-500">{{ item.age }} years • {{ item.gender }}</div>
             <div *ngIf="item.has_abnormal_vitals" class="badge badge-error badge-outline gap-1 text-xs mt-1 font-semibold">Abnormal Vitals</div>
             <div *ngIf="item.triage_notes" class="text-xs text-gray-500 italic mt-1">{{ item.triage_notes }}</div>
@@ -238,6 +238,14 @@ export class QueueComponent implements OnInit, OnDestroy {
   // Secondary actions live in the fixed row menu so rows stay scannable and
   // narrow viewports get the card layout instead of grid scroll.
   queueColumnDefs: ColDef[] = [
+    {
+      headerName: 'Token', width: 96, minWidth: 84, maxWidth: 110,
+      valueGetter: (params: any) => params.data?.token_no ?? null,
+      comparator: (a: any, b: any) => (a ?? Number.MAX_SAFE_INTEGER) - (b ?? Number.MAX_SAFE_INTEGER),
+      cellRenderer: (params: any) => params.value == null
+        ? '<span class="text-gray-400">-</span>'
+        : `<span class="font-display font-bold text-lg text-blue-700" data-testid="queue-token">#${this.escHtml(params.value)}</span>`
+    },
     {
       headerName: 'Urgency / Triage', flex: 1.2, minWidth: 150,
       valueGetter: (params: any) => this.getItemUrgency(params.data),

@@ -111,6 +111,8 @@ declare global {
                 setOrgAdmin: (input: { userId: number; orgAdmin: boolean }) => Promise<any>;
                 // Queue
                 getQueue: () => Promise<any[]>;
+                getQueueBoard: () => Promise<any>;
+                getQueueHistory: (date: string) => Promise<any>;
                 addToQueue: (data: { patientId: number, priority?: number, urgency?: string, triage_notes?: string }) => Promise<any>;
                 reassessQueueTriage: (data: { queueId: number; urgency: string; reason: string }) => Promise<any>;
                 getQueueTriageHistory: (queueId: number) => Promise<any[]>;

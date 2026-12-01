@@ -208,6 +208,10 @@ const apiServer = new ApiServer(
     // LAN browsers share the desktop's relay connection and HIU identity.
     { relay: abdmRelayService, abha: abdmAbhaService, hiu: hiuService, hip: hipService }
 );
+// The clinic computer's own window follows the same live events as joined computers.
+apiServer.events.onPublish((event) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('events:server', event);
+});
 const sessionService = new SessionService();
 // Desktop IPC calls run in the signed-in session's facility (#195).
 setFallbackFacility(() => sessionService.getUser()?.facilityId);
@@ -703,7 +707,11 @@ function handleGuardedDb(channel: string, handler: (...args: any[]) => any) {
             }
             // Awaited: async handlers reject inside this try, so their
             // Forbidden/Unauthorized denials are audited, not just sync ones.
-            return await handler(...args);
+            const result = await handler(...args);
+            // Changes made on this computer reach its own open pages and
+            // joined computers the same way a joined computer's changes do.
+            try { apiServer.events.publishForMethod(method); } catch { /* server not up yet */ }
+            return result;
         } catch (e: any) {
             // Authorization denials are security events: actor, role, method.
             // Never the payload (it may carry PII or secrets).
@@ -1549,6 +1557,16 @@ handleGuardedDb('db:getQueue', () => {
     const user = sessionService.getUser();
     if (!user) throw new Error('Unauthorized');
     return databaseService.getQueue();
+});
+handleGuardedDb('db:getQueueBoard', () => {
+    const user = sessionService.getUser();
+    if (!user) throw new Error('Unauthorized');
+    return databaseService.getQueueBoard();
+});
+handleGuardedDb('db:getQueueHistory', (_, date) => {
+    const user = sessionService.getUser();
+    if (!user) throw new Error('Unauthorized');
+    return databaseService.getQueueHistory(String(date ?? ''));
 });
 handleGuardedDb('db:addToQueue', (_, data) => {
     const user = sessionService.getUser();

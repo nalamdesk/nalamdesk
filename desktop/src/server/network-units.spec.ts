@@ -177,4 +177,17 @@ describe('events', () => {
         hub.publish('patients');
         expect(hub.publish('billing').id).toBe(3);
     });
+
+    it('tells in-process listeners about every event until they stop listening', () => {
+        const hub = new EventHub({ now: () => 7 });
+        const heard: string[] = [];
+        const stop = hub.onPublish((event) => heard.push(`${event.topic}:${event.method ?? ''}`));
+        hub.onPublish(() => { throw new Error('a broken listener'); });
+        hub.publishForMethod('completeConsultation');
+        hub.publishForMethod('getQueueBoard');
+        stop();
+        hub.publish('queue');
+        expect(heard).toEqual(['queue:completeConsultation']);
+        expect(topicsForMethod('getQueueHistory')).toEqual([]);
+    });
 });

@@ -11,6 +11,7 @@ import { ToastService } from '../shared/services/toast.service';
 import { QueueCountService } from '../shared/services/queue-count.service';
 import { TourService } from '../shared/services/tour.service';
 import { localDateISO } from '../../../shared/local-date';
+import { QueueBoardComponent } from './queue-board.component';
 
 /** Local wall-clock greeting. Morning < 12, afternoon < 17, else evening. */
 export function greetingForLocalHour(hour: number): string {
@@ -23,7 +24,7 @@ export function greetingForLocalHour(hour: number): string {
   // ... (template omitted, same as before) 
   selector: 'app-dashboard',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, QueueBoardComponent],
   template: `
     <div class="h-full w-full overflow-y-auto p-4 md:p-8">
     <div class="w-full max-w-[1600px] mx-auto">
@@ -66,6 +67,9 @@ export function greetingForLocalHour(hour: number): string {
             </button>
           </div>
         </div>
+
+        <!-- Live queue: today's token with the doctor, who is next, every token issued -->
+        <app-queue-board></app-queue-board>
 
         <!-- Stats Grid -->
         <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
@@ -576,9 +580,10 @@ export class DashboardComponent implements OnInit, OnDestroy {
     try {
       // Single atomic call: arrived plus exactly one queue entry, with
       // repair when a previous attempt stranded the booking.
-      await this.dataService.invoke('checkInAppointment', appt.id);
+      const checkedIn = await this.dataService.invoke<any>('checkInAppointment', appt.id);
+      const token = checkedIn?.tokenNo != null ? ` as token #${checkedIn.tokenNo}` : '';
 
-      this.toastService?.success(`${appt.patient_name} is now in the live queue.`, 'Checked in');
+      this.toastService?.success(`${appt.patient_name} is now in the live queue${token}.`, 'Checked in');
       void this.queueCountService?.refresh();
       void this.loadData(); // Refresh list
     } catch (e: any) {

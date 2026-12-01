@@ -20,6 +20,7 @@ interface DayRow {
     original_time?: string;
     queue_entry_id?: number;
     visit_id?: number;
+    token_no?: number | null;
 }
 
 @Component({
@@ -47,6 +48,7 @@ interface DayRow {
         <div *ngFor="let r of rows" class="bg-white rounded-lg border border-gray-200 p-3 shadow-sm">
           <div class="flex items-center gap-3">
             <div class="text-sm font-mono font-bold text-gray-700 w-12 shrink-0">{{ r.time || '--:--' }}</div>
+            <span *ngIf="r.token_no != null" class="font-display font-bold text-blue-700 shrink-0" title="Today's token number">#{{ r.token_no }}</span>
             <div class="min-w-0 flex-1">
               <div class="font-bold text-gray-800 truncate">{{ r.patient_name || 'Unknown patient' }}</div>
               <div class="text-xs text-gray-500 truncate">{{ r.reason || 'No reason recorded' }}</div>

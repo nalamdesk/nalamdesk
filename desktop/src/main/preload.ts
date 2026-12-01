@@ -72,6 +72,8 @@ contextBridge.exposeInMainWorld('electron', {
         deleteUser: (id: number) => ipcRenderer.invoke('db:deleteUser', id),
         // Queue
         getQueue: () => ipcRenderer.invoke('db:getQueue'),
+        getQueueBoard: () => ipcRenderer.invoke('db:getQueueBoard'),
+        getQueueHistory: (date: string) => ipcRenderer.invoke('db:getQueueHistory', date),
         addToQueue: (data: { patientId: number, priority?: number, urgency?: string, triage_notes?: string }) => ipcRenderer.invoke('db:addToQueue', data),
         reassessQueueTriage: (data: { queueId: number; urgency: string; reason: string }) => ipcRenderer.invoke('db:reassessQueueTriage', data),
         getQueueTriageHistory: (queueId: number) => ipcRenderer.invoke('db:getQueueTriageHistory', queueId),
@@ -208,6 +210,15 @@ contextBridge.exposeInMainWorld('electron', {
             const listener = () => callback();
             ipcRenderer.on('abdm:shareReceived', listener);
             return () => ipcRenderer.removeListener('abdm:shareReceived', listener);
+        }
+    },
+    events: {
+        // Live changes (#193 topics) from this computer and from joined
+        // computers, so open pages refresh without polling. Topics only.
+        onEvent: (callback: (event: { id: number; topic: string; at: number; method?: string }) => void) => {
+            const listener = (_event: unknown, payload: any) => callback(payload);
+            ipcRenderer.on('events:server', listener);
+            return () => ipcRenderer.removeListener('events:server', listener);
         }
     },
     clipboard: {

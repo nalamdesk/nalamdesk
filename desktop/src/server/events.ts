@@ -54,6 +54,7 @@ export function topicsForMethod(method: string): EventTopic[] {
 
 export class EventHub {
     private readonly subscribers = new Set<Subscriber>();
+    private readonly listeners = new Set<(event: ServerEvent) => void>();
     private readonly replay: ServerEvent[] = [];
     private nextId = 1;
     private heartbeat: ReturnType<typeof setInterval> | null = null;
@@ -84,7 +85,16 @@ export class EventHub {
         for (const sub of [...this.subscribers]) {
             try { sub.write(frame); } catch { this.drop(sub); }
         }
+        for (const listener of [...this.listeners]) {
+            try { listener(event); } catch { /* a listener never stops the stream */ }
+        }
         return event;
+    }
+
+    /** In-process listener for every published event, such as the desktop window. */
+    onPublish(listener: (event: ServerEvent) => void): () => void {
+        this.listeners.add(listener);
+        return () => { this.listeners.delete(listener); };
     }
 
     /** Publishes every topic a successful API call changed. */

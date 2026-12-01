@@ -468,11 +468,18 @@ describe('QueueComponent', () => {
 
     it('defines the standard grid columns', () => {
         const headers = component.queueColumnDefs.map((c: any) => c.headerName);
-        expect(headers).toEqual(['Urgency / Triage', 'Patient Details', 'Check-in Time', 'Status', 'Actions']);
+        expect(headers).toEqual(['Token', 'Urgency / Triage', 'Patient Details', 'Check-in Time', 'Status', 'Actions']);
+    });
+
+    it('shows each entry\'s daily token number first', () => {
+        const tokenCol: any = component.queueColumnDefs[0];
+        expect(tokenCol.valueGetter({ data: { token_no: 7 } })).toBe(7);
+        expect(tokenCol.cellRenderer({ value: 7 })).toContain('#7');
+        expect(tokenCol.cellRenderer({ value: null })).not.toContain('#');
     });
 
     it('renders urgency badges from the same triage levels', () => {
-        const urgencyCol: any = component.queueColumnDefs[0];
+        const urgencyCol: any = component.queueColumnDefs[1];
         const immediate = urgencyCol.cellRenderer({ data: { urgency: 'immediate' }, value: 'immediate' });
         expect(immediate).toContain('badge-error');
         const routine = urgencyCol.cellRenderer({ data: { urgency: 'routine' }, value: 'routine' });
@@ -480,7 +487,7 @@ describe('QueueComponent', () => {
     });
 
     it('dispatches the primary consult action and opens the overflow menu', async () => {
-        const actionsCol: any = component.queueColumnDefs[4];
+        const actionsCol: any = component.queueColumnDefs[5];
         const item = { id: 1, patient_id: 11, status: 'waiting' };
         const consultSpy = vi.spyOn(component, 'startConsult').mockResolvedValue(undefined);
         const menuSpy = vi.spyOn(component, 'openRowMenu').mockImplementation(() => undefined);
@@ -566,7 +573,7 @@ describe('QueueComponent', () => {
     });
 
     it('shows resume wording plus overflow for live consultations in the actions cell', () => {
-        const actionsCol: any = component.queueColumnDefs[4];
+        const actionsCol: any = component.queueColumnDefs[5];
         const html = actionsCol.cellRenderer({ data: { id: 2, status: 'in-consult', active_encounter_id: 9 } });
         expect(html).toContain('Resume Consult');
         expect(html).toContain('data-action="menu"');
@@ -576,14 +583,14 @@ describe('QueueComponent', () => {
     });
 
     it('ranks urgency clinically rather than lexically', () => {
-        const urgencyCol: any = component.queueColumnDefs[0];
+        const urgencyCol: any = component.queueColumnDefs[1];
         const levels = ['routine', 'urgent', 'immediate', 'priority'];
         expect([...levels].sort((a, b) => urgencyCol.comparator(a, b)))
             .toEqual(['routine', 'priority', 'urgent', 'immediate']);
     });
 
     it('exposes patient names for grid sort and filter', () => {
-        const patientCol: any = component.queueColumnDefs[1];
+        const patientCol: any = component.queueColumnDefs[2];
         expect(patientCol.field).toBe('patient_name');
     });
 });

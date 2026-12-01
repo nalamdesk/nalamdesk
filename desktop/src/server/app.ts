@@ -52,7 +52,7 @@ const ABDM_SERVICE_METHODS = new Set([
 
 /** Allowlisted LAN methods; the conformance spec pins allow/deny per role. */
 export const ALLOWED_IPC_METHODS = [
-    'getQueue', 'addToQueue', 'reassessQueueTriage', 'getQueueTriageHistory', 'updateQueueStatus', 'updateQueueStatusByPatientId', 'removeFromQueue',
+    'getQueue', 'getQueueBoard', 'getQueueHistory', 'addToQueue', 'reassessQueueTriage', 'getQueueTriageHistory', 'updateQueueStatus', 'updateQueueStatusByPatientId', 'removeFromQueue',
     'getAuditLogs',
     'getAppointmentRequests', 'updateAppointmentRequestStatus',
     'getAppointments', 'getAppointmentsByPatient', 'saveAppointment', 'transitionAppointment', 'getAppointmentHistory', 'getAppointmentByVisit', 'detectConflicts', 'checkInAppointment', 'fulfillAppointment',

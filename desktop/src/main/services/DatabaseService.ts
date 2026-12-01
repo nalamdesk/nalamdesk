@@ -32,6 +32,7 @@ import { createHash } from 'node:crypto';
 import { assertValidVitals, DEFAULT_VITAL_UNITS, evaluateVitalsAbnormalities } from '../../shared/vitals-validator';
 import { validateAbhaNumber, validateIdentifier } from '../../shared/patient-identifiers';
 import { durationEndDate } from '../../shared/clinical-timing';
+import { localDateISO } from '../../shared/local-date';
 import { currentAuditDeviceId } from './AuditContext';
 import { FacilityAdmin, assertAdminDemotionAllowed, grantNewUserRole } from './FacilityAdmin';
 import { finalizeRxLines, formatRxIssues, rxLinesKey, sameRxOrder, type FinalRxLine } from '../../shared/prescription-order';
@@ -3713,7 +3714,7 @@ export class DatabaseService {
     getQueue() {
         const rows = this.db.prepare(`
             SELECT q.id, q.patient_id, q.status, q.priority, q.urgency, q.triage_notes,
-                   q.triage_assessor_id, q.triaged_at, q.check_in_time,
+                   q.triage_assessor_id, q.triaged_at, q.check_in_time, q.token_no, q.token_date,
                    p.name as patient_name, p.gender, p.age, p.mobile,
                    u.name as triage_assessor_name,
                    active.id as active_encounter_id
@@ -3753,6 +3754,98 @@ export class DatabaseService {
                 vitals_alerts: evaluated.alerts
             };
         });
+    }
+
+    /**
+     * Home-page queue board for the clinic-local day: who is with the doctor
+     * now, who is next, and which token numbers are done. Live entries left
+     * over from an earlier day stay on the board until they are seen.
+     * Carries names and token numbers only, never clinical data.
+     */
+    getQueueBoard() {
+        const date = localDateISO();
+        const rows = this.db.prepare(`
+            SELECT q.id, q.token_no, q.token_date, q.status, q.priority, q.urgency, q.check_in_time,
+                   p.name AS patient_name,
+                   a.id AS appointment_id, a.time AS appointment_time,
+                   v.completed_at, v.started_at, d.name AS doctor_name
+            FROM patient_queue q
+            JOIN patients p ON p.id = q.patient_id
+            LEFT JOIN appointments a ON a.queue_entry_id = q.id
+            LEFT JOIN visits v ON v.id = (
+                SELECT v2.id FROM visits v2 WHERE v2.queue_entry_id = q.id ORDER BY v2.id DESC LIMIT 1)
+            LEFT JOIN users d ON d.id = v.doctor_id
+            WHERE q.facility_id = ?
+              AND (q.status IN ('waiting', 'in-consult')
+                   OR (q.status = 'completed' AND q.token_date = ?))
+            ORDER BY q.priority DESC, q.check_in_time ASC, q.id ASC
+        `).all(this.facilityId(), date) as any[];
+        const entry = (r: any) => ({
+            id: r.id,
+            tokenNo: r.token_no ?? null,
+            tokenDate: r.token_date ?? null,
+            status: r.status,
+            urgency: r.urgency || this.priorityToUrgency(r.priority),
+            patientName: r.patient_name,
+            appointmentId: r.appointment_id ?? null,
+            appointmentTime: r.appointment_time ?? null,
+            checkInTime: r.check_in_time,
+            startedAt: r.started_at ?? null,
+            completedAt: r.completed_at ?? null,
+            doctorName: r.doctor_name ?? null
+        });
+        const byToken = (x: any, y: any) => (x.tokenNo ?? 0) - (y.tokenNo ?? 0);
+        const current = rows.filter((r) => r.status === 'in-consult').map(entry);
+        const waiting = rows.filter((r) => r.status === 'waiting').map(entry);
+        const completed = rows.filter((r) => r.status === 'completed').map(entry).sort(byToken);
+        const issued = this.db.prepare(
+            'SELECT COUNT(*) AS n FROM patient_queue WHERE facility_id = ? AND token_date = ?'
+        ).get(this.facilityId(), date) as any;
+        return { date, current, waiting, completed, issued: Number(issued?.n || 0) };
+    }
+
+    /**
+     * Consultations completed for one clinic-local day, by token number:
+     * the queue entries issued that day whose consultation finished.
+     */
+    getQueueHistory(date?: string) {
+        const day = String(date || '').slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error('Pick a date to see its history.');
+        const rows = this.db.prepare(`
+            SELECT q.id, q.token_no, q.check_in_time, q.urgency, q.priority,
+                   p.id AS patient_id, p.name AS patient_name,
+                   a.id AS appointment_id, a.time AS appointment_time,
+                   v.id AS visit_id, v.started_at, v.completed_at, d.name AS doctor_name
+            FROM patient_queue q
+            JOIN patients p ON p.id = q.patient_id
+            LEFT JOIN appointments a ON a.queue_entry_id = q.id
+            LEFT JOIN visits v ON v.id = (
+                SELECT v2.id FROM visits v2 WHERE v2.queue_entry_id = q.id ORDER BY v2.id DESC LIMIT 1)
+            LEFT JOIN users d ON d.id = v.doctor_id
+            WHERE q.facility_id = ? AND q.token_date = ? AND q.status = 'completed'
+            ORDER BY q.token_no ASC, q.id ASC
+        `).all(this.facilityId(), day) as any[];
+        const issued = this.db.prepare(
+            'SELECT COUNT(*) AS n FROM patient_queue WHERE facility_id = ? AND token_date = ?'
+        ).get(this.facilityId(), day) as any;
+        return {
+            date: day,
+            issued: Number(issued?.n || 0),
+            completed: rows.map((r) => ({
+                id: r.id,
+                tokenNo: r.token_no ?? null,
+                patientId: r.patient_id,
+                patientName: r.patient_name,
+                urgency: r.urgency || this.priorityToUrgency(r.priority),
+                appointmentId: r.appointment_id ?? null,
+                appointmentTime: r.appointment_time ?? null,
+                visitId: r.visit_id ?? null,
+                checkInTime: r.check_in_time,
+                startedAt: r.started_at ?? null,
+                completedAt: r.completed_at ?? null,
+                doctorName: r.doctor_name ?? null
+            }))
+        };
     }
 
     /** A department of the current facility, or null for its General OPD. */
@@ -3820,8 +3913,15 @@ export class DatabaseService {
         urgency = this.normalizeUrgency(urgency);
 
         const assessorId = actingUserId ? Number(actingUserId) : null;
-        const result = this.db.prepare('INSERT INTO patient_queue (patient_id, priority, facility_id, department_id) VALUES (?, ?, ?, ?)')
-            .run(patientId, priority, facilityId, departmentId);
+        // Daily token: numbering starts at 1 each clinic-local day in each
+        // facility. better-sqlite3 is synchronous, so read-then-insert cannot
+        // interleave; the unique index backs that up.
+        const tokenDate = localDateISO();
+        const tokenNo = Number((this.db.prepare(
+            'SELECT COALESCE(MAX(token_no), 0) AS n FROM patient_queue WHERE facility_id = ? AND token_date = ?'
+        ).get(facilityId, tokenDate) as any)?.n || 0) + 1;
+        const result = this.db.prepare('INSERT INTO patient_queue (patient_id, priority, facility_id, department_id, token_no, token_date) VALUES (?, ?, ?, ?, ?, ?)')
+            .run(patientId, priority, facilityId, departmentId, tokenNo, tokenDate);
         const queueId = Number(result.lastInsertRowid);
 
         try {
@@ -3840,8 +3940,8 @@ export class DatabaseService {
             // Silently ignore if running with partial mocks or pre-v11 tables
         }
 
-        this.logAudit('INSERT', 'patient_queue', queueId, actingUserId, `Added patient ${patientId} to queue with urgency ${urgency}`);
-        return result;
+        this.logAudit('INSERT', 'patient_queue', queueId, actingUserId, `Added patient ${patientId} to queue as token #${tokenNo} with urgency ${urgency}`);
+        return Object.assign(result, { tokenNo, tokenDate });
     }
 
     reassessQueueTriage(queueId: number, newUrgency: string, reason: string, actingUserId?: number) {
@@ -4301,9 +4401,11 @@ export class DatabaseService {
         if (!this.db) throw new Error('DB not initialized');
         // Join with patients to get name
         return this.db.prepare(`
-            SELECT a.*, p.name as patient_name, p.mobile as patient_mobile, p.age as patient_age, p.gender as patient_gender, p.address
+            SELECT a.*, p.name as patient_name, p.mobile as patient_mobile, p.age as patient_age, p.gender as patient_gender, p.address,
+                   q.token_no as token_no
             FROM appointments a
             LEFT JOIN patients p ON a.patient_id = p.id
+            LEFT JOIN patient_queue q ON q.id = a.queue_entry_id
             WHERE a.date = ? AND a.facility_id = ?
             ORDER BY a.time ASC
         `).all(date, this.facilityId());
@@ -4654,7 +4756,10 @@ export class DatabaseService {
             const live = this.db.prepare(
                 `SELECT id FROM patient_queue WHERE id = ? AND status NOT IN ('completed','removed')`)
                 .get(Number(row.queue_entry_id)) as any;
-            if (live) return { appointmentId: Number(id), queueEntryId: Number(row.queue_entry_id), reused: true };
+            if (live) {
+                const token = this.db.prepare('SELECT token_no FROM patient_queue WHERE id = ?').get(Number(row.queue_entry_id)) as any;
+                return { appointmentId: Number(id), queueEntryId: Number(row.queue_entry_id), tokenNo: token?.token_no ?? null, reused: true };
+            }
         }
         if (state !== 'arrived') {
             this._transitionAppointment(Number(id), 'arrived', undefined, actingUserId ?? undefined, { allowArrive: true });
@@ -4662,7 +4767,7 @@ export class DatabaseService {
         const queued: any = this.addToQueue(row.patient_id, { priority: 2, department_id: row.department_id ?? null }, actingUserId);
         const queueEntryId = Number(queued.lastInsertRowid ?? queued.id);
         this.db.prepare('UPDATE appointments SET queue_entry_id = ? WHERE id = ?').run(queueEntryId, Number(id));
-        return { appointmentId: Number(id), queueEntryId, reused: false };
+        return { appointmentId: Number(id), queueEntryId, tokenNo: queued.tokenNo ?? null, reused: false };
     }
 
     /**

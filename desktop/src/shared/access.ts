@@ -25,7 +25,8 @@ export const METHOD_CATALOG: CatalogGroup[] = [
         label: 'Queue & triage',
         methods: [
             'getQueue', 'addToQueue', 'removeFromQueue', 'updateQueueStatus',
-            'updateQueueStatusByPatientId', 'reassessQueueTriage', 'getQueueTriageHistory'
+            'updateQueueStatusByPatientId', 'reassessQueueTriage', 'getQueueTriageHistory',
+            'getQueueBoard', 'getQueueHistory'
         ]
     },
     {
@@ -155,7 +156,7 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
         // doctor/receptionist/admin role strings, so a custom role grant
         // would pass Cedar yet still be rejected (see HANDLER_GATED_ACTIONS).
         permissions: [
-            'getPatients', 'findDuplicateCandidates', 'getQueue', 'addToQueue', 'removeFromQueue',
+            'getPatients', 'findDuplicateCandidates', 'getQueue', 'getQueueBoard', 'getQueueHistory', 'addToQueue', 'removeFromQueue',
             'updateQueueStatus', 'updateQueueStatusByPatientId', 'getPublicSettings',
             'getDashboardStats', 'getAppointments', 'saveAppointment', 'getVisits',
             'getVitals', 'getVitalsHistory', 'getEncounterVitals',
@@ -168,7 +169,7 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
         description: 'Read-only clinical access for auditors and trainees. No mutations.',
         permissions: [
             'getPatients', 'getPatientById', 'getVisits', 'getAllVisits',
-            'getQueue', 'getVitals', 'getVitalsHistory', 'getEncounterVitals',
+            'getQueue', 'getQueueBoard', 'getQueueHistory', 'getVitals', 'getVitalsHistory', 'getEncounterVitals',
             'getAllergies', 'getConditions', 'getMedications', 'getPatientSafetyContext',
             'getDashboardStats', 'getDoctors', 'getPublicSettings',
             'searchConditions', 'searchMedicines', 'listConditions', 'listMedicines',
@@ -179,7 +180,7 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
         name: 'Triage Nurse',
         description: 'Nurse desk: vitals, triage, queue monitoring with reassessment.',
         permissions: [
-            'getPatients', 'getQueue', 'updateQueueStatus', 'reassessQueueTriage',
+            'getPatients', 'getQueue', 'getQueueBoard', 'updateQueueStatus', 'reassessQueueTriage',
             'getQueueTriageHistory', 'getVitals', 'saveVitals', 'getVitalsHistory',
             'getEncounterVitals', 'getAllergies', 'getConditions', 'getMedications',
             'getPatientSafetyContext', 'getDashboardStats', 'getVisits', 'getPublicSettings',

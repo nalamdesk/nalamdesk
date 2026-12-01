@@ -52,6 +52,21 @@ describe('preload bridge surface', () => {
         expect(electron.invoke).toHaveBeenCalledWith('db:removeFromQueue', 9);
     });
 
+    it('exposes the queue board, queue history and live events', async () => {
+        await api.db.getQueueBoard();
+        await api.db.getQueueHistory('2026-12-01');
+        expect(electron.invoke).toHaveBeenCalledWith('db:getQueueBoard');
+        expect(electron.invoke).toHaveBeenCalledWith('db:getQueueHistory', '2026-12-01');
+
+        const heard: any[] = [];
+        const stop = api.events.onEvent((event: any) => heard.push(event));
+        const [channel, listener] = electron.on.mock.calls.find((c: any[]) => c[0] === 'events:server');
+        listener({}, { id: 1, topic: 'queue', at: 1 });
+        expect(heard).toEqual([{ id: 1, topic: 'queue', at: 1 }]);
+        stop();
+        expect(electron.removeListener).toHaveBeenCalledWith(channel, listener);
+    });
+
     it('exposes catalog search/create and updates IPC', async () => {
         await api.db.searchConditions('flu');
         await api.db.searchMedicines('para');

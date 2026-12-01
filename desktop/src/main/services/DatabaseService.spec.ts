@@ -535,7 +535,8 @@ describe('DatabaseService', () => {
             service.addToQueue(1, 2, 999); // Patient 1, Priority 2, User 999
 
             expect(mockDb.prepare).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO patient_queue'));
-            expect(mockStatement.run).toHaveBeenCalledWith(1, 2, 1, null);
+            // Facility 1, General OPD, and today's first token.
+            expect(mockStatement.run).toHaveBeenCalledWith(1, 2, 1, null, 1, expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/));
         });
 
         it('should throw if patient already in queue', () => {

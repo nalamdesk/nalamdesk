@@ -2002,8 +2002,51 @@ export const MIGRATIONS = [
                 db.exec(`CREATE INDEX IF NOT EXISTS idx_${table}_facility ON ${table}(facility_id)`);
             }
         }
+    },
+    {
+        version: 57,
+        up: (db: any) => migrateDailyQueueTokens(db)
     }
 ];
+
+/** Read methods for the home-page queue board and the completed-per-day history. */
+export const QUEUE_TOKEN_READ_METHODS = ['getQueueBoard', 'getQueueHistory'];
+
+/**
+ * Migration v57: daily queue token numbers. Each queue entry gets a number
+ * that starts at 1 every day (the clinic computer's local date) in each
+ * facility. Existing entries are numbered in arrival order so today's board
+ * and the history pages read the same as new ones.
+ */
+function migrateDailyQueueTokens(db: any) {
+    if (!tableExists(db, 'patient_queue')) return;
+    addColumn(db, 'patient_queue', 'token_no INTEGER');
+    addColumn(db, 'patient_queue', 'token_date TEXT');
+    const columns = (db.prepare('PRAGMA table_info(patient_queue)').all() as Array<{ name: string }>).map((c) => c.name);
+    const rows = !columns.includes('check_in_time') ? [] : db.prepare(`SELECT id, COALESCE(facility_id, 1) AS facility_id,
+            date(check_in_time, 'localtime') AS day
+        FROM patient_queue WHERE token_no IS NULL
+        ORDER BY check_in_time ASC, id ASC`).all() as Array<{ id: number; facility_id: number; day: string | null }>;
+    const highest = db.prepare(`SELECT COALESCE(MAX(token_no), 0) AS n FROM patient_queue
+        WHERE COALESCE(facility_id, 1) = ? AND token_date = ?`);
+    const stamp = db.prepare('UPDATE patient_queue SET token_no = ?, token_date = ? WHERE id = ?');
+    const next = new Map<string, number>();
+    for (const row of rows) {
+        if (!row.day) continue;
+        const key = `${row.facility_id}|${row.day}`;
+        const n = (next.get(key) ?? Number(highest.get(row.facility_id, row.day).n)) + 1;
+        next.set(key, n);
+        stamp.run(n, row.day, row.id);
+    }
+    db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_patient_queue_daily_token
+        ON patient_queue(facility_id, token_date, token_no) WHERE token_no IS NOT NULL`);
+    grantRoleMethods(db, {
+        doctor: QUEUE_TOKEN_READ_METHODS,
+        receptionist: QUEUE_TOKEN_READ_METHODS,
+        nurse: QUEUE_TOKEN_READ_METHODS,
+        admin: QUEUE_TOKEN_READ_METHODS
+    });
+}
 
 /** HIU tables scoped to the requesting facility by migration v56. */
 export const HIU_FACILITY_TABLES = ['abdm_consents', 'abdm_hiu_artefacts', 'abdm_fetched_records'];

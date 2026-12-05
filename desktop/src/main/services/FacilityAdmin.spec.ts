@@ -3,6 +3,7 @@ import { DatabaseService } from './DatabaseService';
 import { TestDatabase } from '../testing/TestDatabase';
 import { invokeDbMethod } from '../../shared/ipc-db-args';
 import { runWithContext } from '../../shared/request-context';
+import { removeFacilityOnlyAdminGrants } from '../schema/migrations';
 
 const BOSS = 30;
 const ASHA = 10;
@@ -40,7 +41,8 @@ describe('organisation admin (#214)', () => {
         const view = call('getFacilityAdmin', null);
         expect(view.facilities.find((f: any) => f.id === id)).toMatchObject({ code: 'ANN', name: 'Anna Nagar', kind: 'hospital', active: 1, abdm_hfr_id: 'IN33' });
         expect(view.departments.filter((d: any) => d.facility_id === id)).toMatchObject([{ code: 'OPD', name: 'General OPD', kind: 'opd' }]);
-        expect(view.roles).toEqual(expect.arrayContaining(['admin', 'doctor']));
+        expect(view.roles).toEqual(expect.arrayContaining(['doctor']));
+        expect(view.roles).not.toContain('admin');
 
         call('saveFacility', { id, code: 'ANN', name: 'Anna Nagar Hospital', kind: 'hospital', address: '2nd Ave' });
         expect(db.prepare('SELECT name, address, abdm_hfr_id FROM facilities WHERE id = ?').get(id))
@@ -135,5 +137,41 @@ describe('organisation admin (#214)', () => {
             service.saveUser({ id: userId, username: 'meena', role: 'receptionist', name: 'Meena', active: 1 }, BOSS));
         expect(service.getFacilityRole(userId, id)).toBe('receptionist');
         expect(service.getFacilityRole(userId, 1)).toBeNull();
+    });
+
+    it('keeps admin organisation-wide: no facility-only admin grants', async () => {
+        const { id } = call('saveFacility', { code: 'ANN', name: 'Anna Nagar' });
+        expect(() => call('grantFacilityRole', { userId: RAVI, facilityId: id, role: 'admin' })).toThrow('Organisation admin');
+
+        // Making someone admin in Users, with several facilities, makes them an organisation admin.
+        await runWithContext({ userId: BOSS, facilityId: id }, () =>
+            service.saveUser({ id: RAVI, username: 'ravi', role: 'admin', name: 'Ravi', active: 1 }, BOSS));
+        expect(service.isOrgAdmin(RAVI)).toBe(true);
+        expect(service.getUserFacilities(RAVI).map(f => [f.id, f.role])).toEqual([[1, 'admin'], [id, 'admin']]);
+        expect(db.prepare("SELECT COUNT(*) AS n FROM user_facility_roles WHERE user_id = ? AND facility_id = ? AND role = 'admin'").get(RAVI, id))
+            .toEqual({ n: 0 });
+        const created = await runWithContext({ userId: BOSS, facilityId: id }, () =>
+            service.saveUser({ username: 'kavi', password: 'Temp-pass-123', role: 'admin', name: 'Kavi' }, BOSS));
+        expect(service.isOrgAdmin(Number(created.lastInsertRowid))).toBe(true);
+
+        // A legacy admin grant without organisation admin gives no access, and migration v58 removes it.
+        db.prepare("INSERT INTO user_facility_roles (user_id, facility_id, role) VALUES (?, ?, 'admin')").run(ASHA, id);
+        expect(service.getFacilityRole(ASHA, id)).toBeNull();
+        expect(service.getUserFacilities(ASHA).map(f => f.id)).toEqual([1]);
+        removeFacilityOnlyAdminGrants(db);
+        expect(db.prepare('SELECT role FROM user_facility_roles WHERE user_id = ? AND facility_id = ?').get(ASHA, id)).toBeUndefined();
+        expect((db.prepare("SELECT details FROM audit_logs WHERE action = 'FACILITY_ROLE_REVOKE' ORDER BY id DESC LIMIT 1").get() as any).details)
+            .toContain("Removed asha's admin role at ANN");
+        // Organisation admins keep theirs.
+        expect(service.getFacilityRole(BOSS, id)).toBe('admin');
+    });
+
+    it('names the facility of each visit in a patient history', () => {
+        const { id } = call('saveFacility', { code: 'ANN', name: 'Anna Nagar' });
+        db.prepare("INSERT INTO patients (id, uuid, name) VALUES (1, 'p-1', 'Meena')").run();
+        db.prepare(`INSERT INTO visits (patient_id, doctor_id, author_id, status, facility_id, date)
+            VALUES (1, 10, 10, 'finished', 1, '2026-01-01'), (1, 10, 10, 'finished', ?, '2026-02-01')`).run(id);
+        expect((service.getVisits(1) as any[]).map(v => v.facility_code)).toEqual(['ANN', 'MAIN']);
+        expect((service.getVisits(1) as any[])[0].facility_name).toBe('Anna Nagar');
     });
 });

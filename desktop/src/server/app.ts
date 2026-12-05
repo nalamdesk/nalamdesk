@@ -11,7 +11,7 @@ import { invokeDbMethod } from '../shared/ipc-db-args';
 import { DEFAULT_FACILITY_ID, runWithContext } from '../shared/request-context';
 import { chooseFacility } from '../main/services/FacilitySession';
 import { FacilityAdminError } from '../main/services/FacilityAdmin';
-import { FACILITY_ADMIN_METHODS } from '../shared/access';
+import { FACILITY_ADMIN_METHODS, ORG_ADMIN_ONLY_METHODS } from '../shared/access';
 import { hashUrlForPathname } from '../shared/hash-app-path';
 import { AbdmRelayService, abdmConfigView } from '../main/services/AbdmRelayService';
 import { AbdmAbhaService } from '../main/services/AbdmAbhaService';
@@ -1100,8 +1100,11 @@ export class ApiServer {
     }
 
     private checkPermission(role: string, method: string, userId?: number): boolean {
-        // Admin: All access (mirrors the Electron path bypass).
+        // Admin: All access (mirrors the Electron path bypass). Only
+        // organisation admins hold admin at any facility (getFacilityRole).
         if (role === 'admin') return true;
+        // Organisation-wide methods are never granted by a role or override.
+        if (ORG_ADMIN_ONLY_METHODS.has(method)) return false;
 
         // Single engine, same as Electron IPC: roles baseline plus
         // per-user overrides, default deny. Rebuilt on every check so

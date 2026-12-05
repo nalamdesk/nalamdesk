@@ -78,6 +78,8 @@ export class DatabaseService {
             WHERE u.id = ?`).get(Number(facilityId), Number(userId)) as any;
         if (!row || row.active === 0) return null;
         if (Number(row.org_admin) === 1) return 'admin';
+        // Admin is organisation-wide: a facility grant never makes someone admin.
+        if (row.role === 'admin') return null;
         return row.role || null;
     }
 
@@ -97,7 +99,7 @@ export class DatabaseService {
         }
         return this.db.prepare(`SELECT f.id, f.code, f.name, f.kind, r.role FROM user_facility_roles r
             JOIN facilities f ON f.id = r.facility_id AND f.active = 1
-            WHERE r.user_id = ? ORDER BY f.id`).all(Number(userId));
+            WHERE r.user_id = ? AND r.role <> 'admin' ORDER BY f.id`).all(Number(userId));
     }
 
     /** Refuses a write to a row another facility owns, even for a valid id. */
@@ -390,10 +392,16 @@ export class DatabaseService {
         const demoted = assertAdminDemotionAllowed(this.db, existing, safeUser.role, actingUserId);
         const result = this.db.prepare(query).run(params);
         if (demoted) this.db.prepare('UPDATE users SET org_admin = 0 WHERE id = ?').run(Number(user.id));
-        // With several facilities, the edited role is the one held at this facility.
-        if (safeUser.role) {
-            this.db.prepare('UPDATE user_facility_roles SET role = ? WHERE user_id = ? AND facility_id = ?')
-                .run(String(safeUser.role).toLowerCase(), Number(user.id), this.facilityId());
+        const role = String(safeUser.role ?? '').trim().toLowerCase();
+        if (role === 'admin') {
+            // Admin is organisation-wide: making someone admin makes them an
+            // organisation admin, at every facility.
+            this.db.prepare('UPDATE users SET org_admin = 1 WHERE id = ?').run(Number(user.id));
+        } else if (role) {
+            // With several facilities, the edited role is the one held at this facility.
+            this.db.prepare(`INSERT INTO user_facility_roles (user_id, facility_id, role, granted_by) VALUES (?, ?, ?, ?)
+                ON CONFLICT(user_id, facility_id) DO UPDATE SET role = excluded.role`)
+                .run(Number(user.id), this.facilityId(), role, actingUserId ?? null);
         }
 
         if (actingUserId) {
@@ -436,7 +444,12 @@ export class DatabaseService {
                 @password_reset_required
             )
         `).run(safeUser);
-        grantNewUserRole(this.db, Number(result.lastInsertRowid), safeUser.role, this.facilityId(), actingUserId);
+        if (safeUser.role === 'admin') {
+            // Admin is organisation-wide (see updateExistingUser).
+            this.db.prepare('UPDATE users SET org_admin = 1 WHERE id = ?').run(Number(result.lastInsertRowid));
+        } else {
+            grantNewUserRole(this.db, Number(result.lastInsertRowid), safeUser.role, this.facilityId(), actingUserId);
+        }
 
         if (actingUserId) {
             this.logAudit('USER_CREATE', 'users', result.lastInsertRowid, actingUserId, `Created user ${safeUser.username}`);
@@ -2601,9 +2614,12 @@ export class DatabaseService {
                 vit.performer_id as vital_performer_id,
                 vit.replaces_id as vital_replaces_id,
                 vit.amendment_reason as vital_amendment_reason,
-                perf.name as vital_performer_name
+                perf.name as vital_performer_name,
+                fac.name as facility_name,
+                fac.code as facility_code
             FROM visits v 
             LEFT JOIN users d ON v.doctor_id = d.id 
+            LEFT JOIN facilities fac ON fac.id = v.facility_id
             LEFT JOIN vitals vit ON vit.id = (
                 SELECT v2.id FROM vitals v2 
                 WHERE (v2.visit_id = v.id OR (v.queue_entry_id IS NOT NULL AND v2.queue_entry_id = v.queue_entry_id))

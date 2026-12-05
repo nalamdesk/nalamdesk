@@ -738,7 +738,7 @@ import { localDateISO } from '../../../../shared/local-date';
             <div class="bg-gray-50 border-b px-6 py-4 flex justify-between items-center">
                 <div>
                     <h2 class="text-xl font-bold text-gray-800">Medical Record</h2>
-                    <p class="text-sm text-gray-500">{{ selectedVisit?.date | date:'mediumDate' }} • {{ selectedVisit?.doctor_name || 'Dr. ' + (currentUser?.name || '') }}</p>
+                    <p class="text-sm text-gray-500">{{ selectedVisit?.date | date:'mediumDate' }} • {{ selectedVisit?.doctor_name || 'Dr. ' + (currentUser?.name || '') }}<ng-container *ngIf="selectedVisit?.facility_name"> • {{ selectedVisit?.facility_name }}</ng-container></p>
                 </div>
                 <button (click)="closeModal()" class="text-gray-500 hover:text-gray-600 rounded-full hover:bg-gray-200 w-8 h-8 flex items-center justify-center" aria-label="Close"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg></button>
             </div>
@@ -1292,6 +1292,11 @@ export class PatientDetailsComponent implements OnInit {
             }
         },
         {
+            // Visits from several facilities: say where each happened (shown only then).
+            colId: 'facility', headerName: 'Facility', field: 'facility_name', flex: 1, minWidth: 130, hide: true,
+            valueGetter: (params: any) => params.data?.facility_name || params.data?.facility_code || ''
+        },
+        {
             headerName: 'Rx Items', flex: 1, minWidth: 100,
             valueGetter: (params: any) => params.data?.prescription?.length || 0,
             cellRenderer: (params: any) => `<span class="text-gray-600">${params.value} items</span>`
@@ -1308,6 +1313,12 @@ export class PatientDetailsComponent implements OnInit {
         }
     ];
 
+
+    /** Shows the Facility column only when the history spans more than one facility. */
+    private showVisitFacility(visits: any[]): void {
+        const multi = new Set(visits.map(v => v?.facility_id).filter(id => id != null)).size > 1;
+        this.visitColumnDefs = this.visitColumnDefs.map(c => c.colId === 'facility' ? { ...c, hide: !multi } : c);
+    }
 
     allergyColumnDefs: ColDef[] = [
         {
@@ -1558,6 +1569,7 @@ export class PatientDetailsComponent implements OnInit {
             this.ngZone.run(() => {
                 this.patient = patient;
                 this.visits = visits || [];
+                this.showVisitFacility(this.visits);
                 this.vitals = vitals;
                 this.safetyContext = safetyContext;
                 this.allergies = safetyContext?.allergies || [];

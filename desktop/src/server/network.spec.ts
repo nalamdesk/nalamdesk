@@ -268,9 +268,11 @@ describe('NalamDesk Server network and auth', () => {
     it('refuses admin routes once organisation admin is removed, whatever the token role says', async () => {
         const device = await joinComputer();
         await db.service.saveUser({ username: 'exadmin', password: PASSWORD, role: 'admin', name: 'Ex Admin' } as any, 1);
-        db.raw.prepare(`UPDATE users SET org_admin = 0 WHERE username = 'exadmin'`).run();
         const login = await post('/api/auth/login', { username: 'exadmin', password: PASSWORD }, { [DEVICE_HEADER]: device.deviceToken });
         expect(login.statusCode).toBe(200);
+        db.raw.prepare(`UPDATE users SET org_admin = 0 WHERE username = 'exadmin'`).run();
+        // Admin is organisation-wide: without organisation admin they can no longer sign in at all.
+        expect((await post('/api/auth/login', { username: 'exadmin', password: PASSWORD }, { [DEVICE_HEADER]: device.deviceToken })).statusCode).toBe(403);
         const headers = { authorization: `Bearer ${login.json().token}`, [DEVICE_HEADER]: device.deviceToken };
         expect((await server.inject({ method: 'GET', url: '/api/admin/devices', headers })).statusCode).toBe(403);
         expect((await post('/api/admin/join-codes', { deviceName: 'Rogue' }, headers)).statusCode).toBe(403);

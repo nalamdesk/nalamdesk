@@ -30,7 +30,7 @@ import { verifyPersistedActiveAdmin } from './services/AdminCredentialVerifier';
 import { acknowledgeRecoveryCodeForActiveAdmin } from './services/RecoveryCodeAcknowledgement';
 import { ApiServer } from '../server/app';
 import { invokeDbMethod } from '../shared/ipc-db-args';
-import { FACILITY_ADMIN_METHODS } from '../shared/access';
+import { FACILITY_ADMIN_METHODS, ORG_ADMIN_ONLY_METHODS } from '../shared/access';
 import { registerJoinIpc } from './client/join-ipc';
 import { safeStorageCipher } from './client/electron-env';
 import { DEFAULT_FACILITY_ID, setFallbackFacility } from '../shared/request-context';
@@ -686,6 +686,8 @@ function requirePermission(user: any, method: string, context?: Record<string, u
     // Preserved admin bypass (matches the server path): admins hold every
     // method by role, and per-user forbids are desk-role tooling.
     if (user.role === 'admin') return user;
+    // Organisation-wide methods are never granted by a role or override.
+    if (ORG_ADMIN_ONLY_METHODS.has(method)) throw new Error('Forbidden');
     const decision = getAccessPolicy().isAuthorized({
         user: { id: user.id, role: user.role },
         action: method,

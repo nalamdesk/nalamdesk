@@ -119,10 +119,14 @@ export class FacilityAdmin {
         return id;
     }
 
-    /** Roles a facility grant can hold: admin (built in) and every role in the roles table. */
+    /**
+     * Roles a facility grant can hold: every role in the roles table except
+     * admin. Admin is organisation-wide only (organisation admin), so no one
+     * administers one facility with powers that reach the others.
+     */
     private roleNames(): string[] {
         const stored = (this.db().prepare('SELECT name FROM roles ORDER BY name').all() as Array<{ name: string }>).map(r => r.name);
-        return ['admin', ...stored.filter(name => name !== 'admin')];
+        return stored.filter(name => name !== 'admin');
     }
 
     /** Everything the admin screens show, in one read. */
@@ -255,6 +259,7 @@ export class FacilityAdmin {
         const facilityId = positiveId(data['facilityId'], 'Facility');
         const role = String(data['role'] ?? '').trim().toLowerCase();
         const db = this.db();
+        if (role === 'admin') fail('Admin covers every facility. Turn on Organisation admin instead.');
         if (!this.roleNames().includes(role)) fail('Unknown role.');
         const user = db.prepare('SELECT username FROM users WHERE id = ?').get(userId) as any;
         if (!user) fail('Unknown staff member.');

@@ -2006,8 +2006,40 @@ export const MIGRATIONS = [
     {
         version: 57,
         up: (db: any) => migrateDailyQueueTokens(db)
+    },
+    {
+        version: 58,
+        up: (db: any) => removeFacilityOnlyAdminGrants(db)
     }
 ];
+
+/**
+ * Migration v58: admin is organisation-wide. An `admin` grant at one
+ * facility held by someone who is not an organisation admin gave them
+ * admin powers that reached every facility (staff, roles, settings). Those
+ * grants are removed and each removal is audited, so an organisation admin
+ * can make the person an organisation admin or give them another role.
+ */
+export function removeFacilityOnlyAdminGrants(db: any) {
+    if (!tableExists(db, 'user_facility_roles') || !tableExists(db, 'users')) return;
+    const userColumns = new Set((db.prepare('PRAGMA table_info(users)').all() as any[]).map(c => c.name));
+    if (!userColumns.has('org_admin')) return;
+    const hasUsername = userColumns.has('username');
+    const rows = db.prepare(`SELECT r.user_id, r.facility_id, ${hasUsername ? 'u.username' : 'u.id'} AS username, f.code FROM user_facility_roles r
+        JOIN users u ON u.id = r.user_id
+        LEFT JOIN facilities f ON f.id = r.facility_id
+        WHERE r.role = 'admin' AND COALESCE(u.org_admin, 0) <> 1`).all() as Array<{ user_id: number; facility_id: number; username: string; code: string | null }>;
+    const audit = tableExists(db, 'audit_logs')
+        ? db.prepare(`INSERT INTO audit_logs (action, table_name, record_id, user_id, details, facility_id)
+            VALUES ('FACILITY_ROLE_REVOKE', 'user_facility_roles', ?, NULL, ?, ?)`)
+        : null;
+    for (const row of rows) {
+        db.prepare(`DELETE FROM user_facility_roles WHERE user_id = ? AND facility_id = ? AND role = 'admin'`)
+            .run(row.user_id, row.facility_id);
+        audit?.run(row.user_id, `Removed ${row.username}'s admin role at ${row.code ?? row.facility_id}: admin is organisation-wide now. `
+            + 'Make them an organisation admin or give them another role.', row.facility_id);
+    }
+}
 
 /** Read methods for the home-page queue board and the completed-per-day history. */
 export const QUEUE_TOKEN_READ_METHODS = ['getQueueBoard', 'getQueueHistory'];

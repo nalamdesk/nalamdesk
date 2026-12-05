@@ -20,6 +20,18 @@ export const FACILITY_ADMIN_METHODS = [
     'grantFacilityRole', 'revokeFacilityRole', 'setOrgAdmin'
 ] as const;
 
+/**
+ * Methods whose effect reaches every facility: staff accounts, role
+ * definitions, per-user overrides and the organisation's audit trail. Only
+ * admins (always organisation admins) may call them; a custom role or a
+ * per-user override can never grant them.
+ */
+export const ORG_ADMIN_ONLY_METHODS: ReadonlySet<string> = new Set([
+    'getUsers', 'saveUser', 'deleteUser', 'purgeUser',
+    'saveRole', 'deleteRole', 'saveUserOverride', 'deleteUserOverride',
+    'getAuditLogs'
+]);
+
 export const METHOD_CATALOG: CatalogGroup[] = [
     {
         label: 'Queue & triage',

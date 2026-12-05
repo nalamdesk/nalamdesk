@@ -46,7 +46,7 @@ describe('sign-in per facility (#195)', () => {
         raw.prepare("INSERT INTO users (id, username, password, role, name, active) VALUES (50, 'asha', ?, 'doctor', 'Dr. Asha', 1)").run(hash);
         raw.prepare("INSERT INTO users (id, username, password, role, name, active) VALUES (51, 'ravi', ?, 'receptionist', 'Ravi', 1)").run(hash);
         raw.prepare(`INSERT INTO user_facility_roles (user_id, facility_id, role) VALUES
-            (50, 1, 'doctor'), (50, 2, 'admin'), (51, 2, 'receptionist')`).run();
+            (50, 1, 'doctor'), (50, 2, 'nurse'), (51, 2, 'receptionist')`).run();
         server = new ApiServer(service, os.tmpdir(), undefined, undefined, { requireDevice: true });
         const { code } = server.issueJoinCode({ createdBy: null });
         const joined = await post('/api/devices/join', { code, name: 'Front desk' });
@@ -76,13 +76,13 @@ describe('sign-in per facility (#195)', () => {
         const body = res.json();
         expect(body.facilityId).toBe(1);
         expect(body.user.role).toBe('doctor');
-        expect(body.facilities.map((f: any) => [f.id, f.role])).toEqual([[1, 'doctor'], [2, 'admin']]);
+        expect(body.facilities.map((f: any) => [f.id, f.role])).toEqual([[1, 'doctor'], [2, 'nurse']]);
         expect(claims(body.token).facility_id).toBe(1);
     });
 
     it('signs in to a requested facility with the role held there', async () => {
         const res = await post('/api/auth/login', { username: 'asha', password: PASSWORD, facilityId: 2 });
-        expect(res.json()).toMatchObject({ facilityId: 2, user: { role: 'admin' } });
+        expect(res.json()).toMatchObject({ facilityId: 2, user: { role: 'nurse' } });
         // Ravi only works at the branch, so that is where he lands.
         const ravi = await post('/api/auth/login', { username: 'ravi', password: PASSWORD });
         expect(ravi.json()).toMatchObject({ facilityId: 2, user: { role: 'receptionist' } });
@@ -98,13 +98,13 @@ describe('sign-in per facility (#195)', () => {
 
         const switched = await post('/api/auth/facility', { facilityId: 2 }, login.token);
         expect(switched.statusCode).toBe(200);
-        expect(switched.json()).toMatchObject({ facilityId: 2, role: 'admin' });
+        expect(switched.json()).toMatchObject({ facilityId: 2, role: 'nurse' });
         expect(claims(switched.json().token).facility_id).toBe(2);
         const queue = await post('/api/ipc/getQueue', [], switched.json().token);
         expect(queue.json().map((q: any) => q.patient_id)).toEqual([1]);
 
         const refreshed = (await post('/api/auth/refresh', { refreshToken: login.refreshToken })).json();
-        expect(refreshed).toMatchObject({ facilityId: 2, user: { role: 'admin' } });
+        expect(refreshed).toMatchObject({ facilityId: 2, user: { role: 'nurse' } });
         expect(claims(refreshed.token).facility_id).toBe(2);
 
         const bad = await post('/api/auth/facility', { facilityId: 9 }, switched.json().token);
@@ -114,7 +114,7 @@ describe('sign-in per facility (#195)', () => {
     });
 
     it('serves organisation admin to organisation admins only, with readable refusals (#214)', async () => {
-        // Asha is admin at the branch but not an organisation admin.
+        // Asha works at the branch but is not an organisation admin.
         const asha = (await post('/api/auth/login', { username: 'asha', password: PASSWORD, facilityId: 2 })).json();
         const refused = await post('/api/ipc/getFacilityAdmin', [], asha.token);
         expect(refused.statusCode).toBe(403);
@@ -131,6 +131,25 @@ describe('sign-in per facility (#195)', () => {
         const clash = await post('/api/ipc/saveFacility', [{ code: 'ann', name: 'Duplicate' }], admin.token);
         expect(clash.statusCode).toBe(400);
         expect(clash.json()).toEqual({ error: 'That code is already in use.' });
+    });
+
+    it('never makes anyone admin at one facility only: admin is organisation-wide', async () => {
+        // A legacy admin grant at the branch, held by someone who is not an organisation admin.
+        raw.prepare("UPDATE user_facility_roles SET role = 'admin' WHERE user_id = 50 AND facility_id = 2").run();
+        const branch = await post('/api/auth/login', { username: 'asha', password: PASSWORD, facilityId: 2 });
+        expect(branch.statusCode).toBe(403);
+        expect(branch.json()).toEqual({ error: 'NO_FACILITY_ACCESS' });
+        const main = (await post('/api/auth/login', { username: 'asha', password: PASSWORD })).json();
+        expect(main.facilities.map((f: any) => f.id)).toEqual([1]);
+
+        // A custom role can never reach organisation-wide methods.
+        raw.prepare(`UPDATE roles SET permissions = '["getUsers","saveRole","getAuditLogs","getQueue"]' WHERE name = 'doctor'`).run();
+        for (const method of ['getUsers', 'saveRole', 'getAuditLogs']) {
+            expect((await post(`/api/ipc/${method}`, [], main.token)).statusCode).toBe(403);
+        }
+        expect((await post('/api/ipc/getQueue', [], main.token)).statusCode).toBe(200);
+        const admin = (await post('/api/auth/login', { username: 'admin', password: PASSWORD })).json();
+        expect((await post('/api/ipc/getUsers', [], admin.token)).statusCode).toBe(200);
     });
 
     it('ends the session at refresh once access to its facility is removed', async () => {

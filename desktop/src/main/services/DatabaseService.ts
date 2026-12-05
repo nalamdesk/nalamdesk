@@ -1444,13 +1444,13 @@ export class DatabaseService {
         const record = this.db.transaction(() => {
             const today = (this.db.prepare(`SELECT date('now', 'localtime') AS today`).get() as any).today;
             const maxNo = (this.db.prepare(
-                'SELECT COALESCE(MAX(token_no), 0) AS maxNo FROM abdm_share_tokens WHERE token_date = ?'
-            ).get(today) as any).maxNo;
+                'SELECT COALESCE(MAX(token_no), 0) AS maxNo FROM abdm_share_tokens WHERE token_date = ? AND facility_id = ?'
+            ).get(today, this.facilityId()) as any).maxNo;
             const result = this.db.prepare(`
                 INSERT INTO abdm_share_tokens (
                     token_no, token_date, patient_name, age, gender, mobile,
-                    abha_address, abha_name, raw_payload, status, expires_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', datetime('now', '+15 minutes'))
+                    abha_address, abha_name, raw_payload, status, expires_at, facility_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', datetime('now', '+15 minutes'), ?)
             `).run(
                 Number(maxNo) + 1,
                 today,
@@ -1460,7 +1460,8 @@ export class DatabaseService {
                 payload?.mobile ? String(payload.mobile) : null,
                 payload?.abhaAddress ? String(payload.abhaAddress) : null,
                 payload?.abhaName ? String(payload.abhaName) : null,
-                JSON.stringify(payload || {})
+                JSON.stringify(payload || {}),
+                this.facilityId()
             );
             const row = this.db.prepare('SELECT * FROM abdm_share_tokens WHERE id = ?')
                 .get(Number(result.lastInsertRowid));
@@ -1475,12 +1476,13 @@ export class DatabaseService {
         this.db.prepare(`UPDATE abdm_share_tokens SET status = 'expired'
             WHERE status = 'pending' AND expires_at <= CURRENT_TIMESTAMP`).run();
         return this.db.prepare(`SELECT * FROM abdm_share_tokens
-            WHERE status = 'pending' ORDER BY id ASC`).all();
+            WHERE status = 'pending' AND facility_id = ? ORDER BY id ASC`).all(this.facilityId());
     }
 
     acceptShareToken(id: number, actingUserId?: number) {
         const accept = this.db.transaction(() => {
             const token = this.db.prepare('SELECT * FROM abdm_share_tokens WHERE id = ?').get(Number(id)) as any;
+            this.assertSameFacility(token, 'Scan & Share token');
             if (!token || token.status !== 'pending') {
                 throw new Error('Token was already handled or has expired.');
             }
@@ -1518,8 +1520,8 @@ export class DatabaseService {
         let rowId: number;
         try {
             const result = this.db.prepare(
-                `INSERT INTO abdm_inbox (kind, payload, request_id) VALUES (?, ?, ?)`
-            ).run(cleanKind, body, cleanRequestId);
+                `INSERT INTO abdm_inbox (kind, payload, request_id, facility_id) VALUES (?, ?, ?, ?)`
+            ).run(cleanKind, body, cleanRequestId, this.facilityId());
             rowId = Number(result.lastInsertRowid);
         } catch (e) {
             // Lost race with a duplicate delivery: return the winner.
@@ -1538,12 +1540,13 @@ export class DatabaseService {
 
     getPendingInbox() {
         return this.db.prepare(`SELECT * FROM abdm_inbox
-            WHERE status = 'pending' ORDER BY id ASC`).all();
+            WHERE status = 'pending' AND facility_id = ? ORDER BY id ASC`).all(this.facilityId());
     }
 
     ackInbox(id: number, actingUserId?: number) {
         const ack = this.db.transaction(() => {
             const row = this.db.prepare('SELECT * FROM abdm_inbox WHERE id = ?').get(Number(id)) as any;
+            this.assertSameFacility(row, 'Callback');
             if (!row || row.status !== 'pending') {
                 throw new Error('Callback was already handled.');
             }
@@ -1802,21 +1805,21 @@ export class DatabaseService {
     /** Finished visits with a care context reference, newest first. */
     getHipCareContexts(patientId: number) {
         return this.db.prepare(`SELECT id, care_context_ref, date, diagnosis FROM visits
-            WHERE patient_id = ? AND status = 'finished' AND care_context_ref IS NOT NULL
-            ORDER BY date DESC, id DESC`).all(Number(patientId)) as any[];
+            WHERE patient_id = ? AND status = 'finished' AND care_context_ref IS NOT NULL AND facility_id = ?
+            ORDER BY date DESC, id DESC`).all(Number(patientId), this.facilityId()) as any[];
     }
 
     getHipLinkedRefs(abhaAddress: string): string[] {
-        return (this.db.prepare(`SELECT care_context_ref FROM abdm_hip_links WHERE LOWER(abha_address) = LOWER(?)`)
-            .all(String(abhaAddress || '').trim()) as any[]).map((row) => row.care_context_ref);
+        return (this.db.prepare(`SELECT care_context_ref FROM abdm_hip_links WHERE LOWER(abha_address) = LOWER(?) AND facility_id = ?`)
+            .all(String(abhaAddress || '').trim(), this.facilityId()) as any[]).map((row) => row.care_context_ref);
     }
 
     /** The health ID each of these care contexts is linked to, if any. */
     getHipLinkAddresses(refs: string[]): Record<string, string> {
         const out: Record<string, string> = {};
-        const read = this.db.prepare('SELECT abha_address FROM abdm_hip_links WHERE care_context_ref = ?');
+        const read = this.db.prepare('SELECT abha_address FROM abdm_hip_links WHERE care_context_ref = ? AND facility_id = ?');
         for (const ref of refs) {
-            const row = read.get(String(ref)) as any;
+            const row = read.get(String(ref), this.facilityId()) as any;
             if (row) out[String(ref)] = String(row.abha_address);
         }
         return out;
@@ -1828,8 +1831,8 @@ export class DatabaseService {
             for (const ref of refs) {
                 const existing = this.db.prepare('SELECT abha_address FROM abdm_hip_links WHERE care_context_ref = ?').get(String(ref)) as any;
                 if (existing && existing.abha_address !== address) throw new Error(`Care context ${ref} is already linked to another health ID.`);
-                this.db.prepare(`INSERT OR IGNORE INTO abdm_hip_links (care_context_ref, abha_address, patient_id, via)
-                    VALUES (?, ?, ?, ?)`).run(String(ref), address, patientId, via);
+                this.db.prepare(`INSERT OR IGNORE INTO abdm_hip_links (care_context_ref, abha_address, patient_id, via, facility_id)
+                    VALUES (?, ?, ?, ?, ?)`).run(String(ref), address, patientId, via, this.facilityId());
             }
         });
         (save as any).immediate ? (save as any).immediate() : (save as any)();
@@ -1839,41 +1842,43 @@ export class DatabaseService {
 
     saveHipLinkRequest(row: { linkRef: string; transactionId: string | null; abhaAddress: string; patientId: number; refs: string[]; otpHash: string; expiresAt: number }) {
         this.db.prepare(`INSERT INTO abdm_hip_link_requests
-            (link_ref, transaction_id, abha_address, patient_id, care_context_refs, otp_hash, expires_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)`).run(row.linkRef, row.transactionId, row.abhaAddress, row.patientId,
-            JSON.stringify(row.refs), row.otpHash, row.expiresAt);
+            (link_ref, transaction_id, abha_address, patient_id, care_context_refs, otp_hash, expires_at, facility_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(row.linkRef, row.transactionId, row.abhaAddress, row.patientId,
+            JSON.stringify(row.refs), row.otpHash, row.expiresAt, this.facilityId());
     }
 
     saveHipDiscovery(row: { transactionId: string; abhaAddress: string; patientId: number; discoveredAt: number }) {
-        this.db.prepare(`INSERT OR REPLACE INTO abdm_hip_discoveries (transaction_id, abha_address, patient_id, discovered_at)
-            VALUES (?, ?, ?, ?)`).run(String(row.transactionId), String(row.abhaAddress).toLowerCase(), Number(row.patientId), Number(row.discoveredAt));
+        this.db.prepare(`INSERT OR REPLACE INTO abdm_hip_discoveries (transaction_id, abha_address, patient_id, discovered_at, facility_id)
+            VALUES (?, ?, ?, ?, ?)`).run(String(row.transactionId), String(row.abhaAddress).toLowerCase(), Number(row.patientId), Number(row.discoveredAt), this.facilityId());
     }
 
     getHipDiscovery(transactionId: string) {
-        return (this.db.prepare('SELECT * FROM abdm_hip_discoveries WHERE transaction_id = ?').get(String(transactionId || '')) ?? null) as any;
+        return (this.db.prepare('SELECT * FROM abdm_hip_discoveries WHERE transaction_id = ? AND facility_id = ?')
+            .get(String(transactionId || ''), this.facilityId()) ?? null) as any;
     }
 
     /** Once a link attempt ends, its entry leaves the desk inbox. */
     closeHipLinkOtp(linkRef: string) {
         this.db.prepare(`UPDATE abdm_inbox SET status = 'handled'
-            WHERE kind = 'hip-link-otp' AND request_id = ?`).run(String(linkRef || ''));
+            WHERE kind = 'hip-link-otp' AND request_id = ? AND facility_id = ?`).run(String(linkRef || ''), this.facilityId());
     }
 
     getHipLinkRequest(linkRef: string) {
-        return (this.db.prepare('SELECT * FROM abdm_hip_link_requests WHERE link_ref = ?').get(String(linkRef || '')) ?? null) as any;
+        return (this.db.prepare('SELECT * FROM abdm_hip_link_requests WHERE link_ref = ? AND facility_id = ?')
+            .get(String(linkRef || ''), this.facilityId()) ?? null) as any;
     }
 
     updateHipLinkRequest(linkRef: string, patch: { attempts?: number; status?: string }) {
         this.db.prepare(`UPDATE abdm_hip_link_requests SET attempts = COALESCE(?, attempts), status = COALESCE(?, status)
-            WHERE link_ref = ?`).run(patch.attempts ?? null, patch.status ?? null, String(linkRef));
+            WHERE link_ref = ? AND facility_id = ?`).run(patch.attempts ?? null, patch.status ?? null, String(linkRef), this.facilityId());
     }
 
     /** Saves (or updates the status of) a consent artefact granted to another facility. */
     saveHipConsent(row: { consentId: string; status: string; abhaAddress: string | null; hiTypes: string[]; refs: string[];
         dateFrom: string | null; dateTo: string | null; dataEraseAt: string | null }) {
         this.db.prepare(`INSERT INTO abdm_hip_consents
-            (consent_id, status, abha_address, hi_types, care_context_refs, date_from, date_to, data_erase_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            (consent_id, status, abha_address, hi_types, care_context_refs, date_from, date_to, data_erase_at, facility_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(consent_id) DO UPDATE SET status = excluded.status,
                 abha_address = COALESCE(excluded.abha_address, abha_address),
                 hi_types = CASE WHEN excluded.status = 'GRANTED' THEN excluded.hi_types ELSE hi_types END,
@@ -1884,28 +1889,31 @@ export class DatabaseService {
                 updated_at = CURRENT_TIMESTAMP
             -- A revoked, expired or denied consent never comes back, even if
             -- an older GRANTED notification arrives late.
-            WHERE abdm_hip_consents.status NOT IN ('REVOKED', 'EXPIRED', 'DENIED')`)
+            WHERE abdm_hip_consents.status NOT IN ('REVOKED', 'EXPIRED', 'DENIED')
+                AND abdm_hip_consents.facility_id = excluded.facility_id`)
             .run(row.consentId, row.status, row.abhaAddress, JSON.stringify(row.hiTypes), JSON.stringify(row.refs),
-                row.dateFrom, row.dateTo, row.dataEraseAt);
+                row.dateFrom, row.dateTo, row.dataEraseAt, this.facilityId());
         this.logAudit('UPDATE', 'abdm_hip_consents', 0, undefined, `HIP consent ${row.consentId} ${row.status}`);
     }
 
     getHipConsent(consentId: string) {
-        return (this.db.prepare('SELECT * FROM abdm_hip_consents WHERE consent_id = ?').get(String(consentId || '')) ?? null) as any;
+        return (this.db.prepare('SELECT * FROM abdm_hip_consents WHERE consent_id = ? AND facility_id = ?')
+            .get(String(consentId || ''), this.facilityId()) ?? null) as any;
     }
 
     saveHipRequest(row: { requestId: string; kind: 'token' | 'link'; abhaAddress: string; patientId: number | null; refs: string[] }) {
-        this.db.prepare(`INSERT INTO abdm_hip_requests (request_id, kind, abha_address, patient_id, care_context_refs)
-            VALUES (?, ?, ?, ?, ?)`).run(row.requestId, row.kind, row.abhaAddress, row.patientId, JSON.stringify(row.refs));
+        this.db.prepare(`INSERT INTO abdm_hip_requests (request_id, kind, abha_address, patient_id, care_context_refs, facility_id)
+            VALUES (?, ?, ?, ?, ?, ?)`).run(row.requestId, row.kind, row.abhaAddress, row.patientId, JSON.stringify(row.refs), this.facilityId());
     }
 
     getHipRequest(requestId: string) {
-        return (this.db.prepare('SELECT * FROM abdm_hip_requests WHERE request_id = ?').get(String(requestId || '')) ?? null) as any;
+        return (this.db.prepare('SELECT * FROM abdm_hip_requests WHERE request_id = ? AND facility_id = ?')
+            .get(String(requestId || ''), this.facilityId()) ?? null) as any;
     }
 
     updateHipRequest(requestId: string, status: string, error: string | null = null) {
         this.db.prepare(`UPDATE abdm_hip_requests SET status = ?, error = ?, updated_at = CURRENT_TIMESTAMP
-            WHERE request_id = ?`).run(status, error ? String(error).slice(0, 500) : null, String(requestId));
+            WHERE request_id = ? AND facility_id = ?`).run(status, error ? String(error).slice(0, 500) : null, String(requestId), this.facilityId());
     }
 
     /**
@@ -1914,7 +1922,7 @@ export class DatabaseService {
      */
     getHipEncounterExport(careContextRef: string) {
         const visit = this.db.prepare(`SELECT id, patient_id FROM visits
-            WHERE care_context_ref = ? AND status = 'finished'`).get(String(careContextRef || '')) as any;
+            WHERE care_context_ref = ? AND status = 'finished' AND facility_id = ?`).get(String(careContextRef || ''), this.facilityId()) as any;
         if (!visit) return null;
         const full = (this.getVisits(Number(visit.patient_id)) as any[]).find((v) => Number(v.id) === Number(visit.id));
         const patient = this.getPatientById(Number(visit.patient_id)) as any;
@@ -1937,7 +1945,7 @@ export class DatabaseService {
     getHipVisit(visitId: number) {
         return (this.db.prepare(`SELECT v.id, v.care_context_ref, v.date, v.status, p.id AS patient_id, p.name, p.gender,
             p.dob, p.age, p.abha_address, p.abha_number FROM visits v JOIN patients p ON p.id = v.patient_id
-            WHERE v.id = ?`).get(Number(visitId)) ?? null) as any;
+            WHERE v.id = ? AND v.facility_id = ?`).get(Number(visitId), this.facilityId()) ?? null) as any;
     }
 
     /** Stores a decrypted inbound bundle against a consent (retention set by caller). */
@@ -2041,6 +2049,7 @@ export class DatabaseService {
     acceptShareTokenAndCheckIn(tokenId: number, actingUserId?: number) {
         const accept = this.db.transaction(() => {
             const token = this.db.prepare('SELECT * FROM abdm_share_tokens WHERE id = ?').get(Number(tokenId)) as any;
+            this.assertSameFacility(token, 'Scan & Share token');
             if (!token || token.status !== 'pending') {
                 throw new Error('Token was already handled or has expired.');
             }
@@ -2074,8 +2083,8 @@ export class DatabaseService {
                 return { outcome: 'incomplete', patientId: patient.id, tokenId: token.id };
             }
             const alreadyQueued = this.db.prepare(
-                `SELECT id FROM patient_queue WHERE patient_id = ? AND status NOT IN ('completed', 'removed')`
-            ).get(patient.id) as any;
+                `SELECT id FROM patient_queue WHERE patient_id = ? AND facility_id = ? AND status NOT IN ('completed', 'removed')`
+            ).get(patient.id, this.facilityId()) as any;
             if (!alreadyQueued) {
                 this.addToQueue(patient.id, 1, actingUserId);
             }
@@ -2083,8 +2092,8 @@ export class DatabaseService {
             this.logAudit('UPDATE', 'abdm_share_tokens', token.id, actingUserId,
                 `Accepted Scan & Share token #${token.token_no} for ${token.patient_name}`);
             const entry = this.db.prepare(
-                `SELECT id FROM patient_queue WHERE patient_id = ? AND status NOT IN ('completed', 'removed') ORDER BY id DESC LIMIT 1`
-            ).get(patient.id) as any;
+                `SELECT id FROM patient_queue WHERE patient_id = ? AND facility_id = ? AND status NOT IN ('completed', 'removed') ORDER BY id DESC LIMIT 1`
+            ).get(patient.id, this.facilityId()) as any;
             return { outcome: 'checked-in', patientId: patient.id, queueEntryId: entry?.id ?? null, tokenId: token.id };
         });
         return accept.immediate();
@@ -3357,6 +3366,7 @@ export class DatabaseService {
         const reason = String(input?.reason || '').trim();
         if (!Number.isInteger(visitId) || visitId <= 0) throw new Error('Valid visit id is required.');
         if (!reason) throw new Error('A reason is required to cancel a prescription.');
+        this.assertSameFacility(this.db.prepare('SELECT facility_id FROM visits WHERE id = ?').get(visitId), 'Visit');
         const cancel = this.db.transaction(() => {
             const ended = this.endActivePrescription(visitId, 'cancelled', reason, actingUserId);
             if (!ended) throw new Error('This visit has no active prescription.');

@@ -147,6 +147,46 @@ describe('facility scoping (#195)', () => {
         expect(at(MAIN, () => service.getFetchedRecords(1))).toHaveLength(1);
     });
 
+    it('keeps Scan & Share tokens and the ABDM inbox at the facility they arrived at', () => {
+        const share = { name: 'Meena', mobile: '9999999999', gender: 'F', age: 40, abhaAddress: 'meena@sbx' };
+        const mainToken = at(MAIN, () => service.receiveAbhaShare(share)) as any;
+        const branchToken = at(BRANCH, () => service.receiveAbhaShare({ ...share, name: 'Kumar', abhaAddress: 'kumar@sbx' })) as any;
+        expect([mainToken.facility_id, branchToken.facility_id]).toEqual([MAIN, BRANCH]);
+        // Each facility numbers its own tokens from 1 each day.
+        expect([mainToken.token_no, branchToken.token_no]).toEqual([1, 1]);
+        expect(at(BRANCH, () => service.getPendingShareTokens()).map((t: any) => t.id)).toEqual([branchToken.id]);
+        expect(() => at(BRANCH, () => service.acceptShareToken(mainToken.id, 20))).toThrow('belongs to another facility');
+        expect(() => at(BRANCH, () => service.acceptShareTokenAndCheckIn(mainToken.id, 20))).toThrow('belongs to another facility');
+
+        const main = at(MAIN, () => service.receiveInboxCallback('consent-requested', { a: 1 }, undefined, 'r-1')) as any;
+        expect(main.facility_id).toBe(MAIN);
+        expect(at(BRANCH, () => service.getPendingInbox())).toEqual([]);
+        expect(() => at(BRANCH, () => service.ackInbox(main.id, 20))).toThrow('belongs to another facility');
+        expect(at(MAIN, () => service.getPendingInbox()).map((r: any) => r.id)).toEqual([main.id]);
+    });
+
+    it('serves each facility as its own HIP: only its own visits and links', () => {
+        const mainVisit = finishedVisit(MAIN);
+        const branchVisit = finishedVisit(BRANCH);
+        db.prepare("UPDATE visits SET care_context_ref = 'CC-' || id WHERE id IN (?, ?)").run(mainVisit, branchVisit);
+        expect(at(BRANCH, () => service.getHipCareContexts(1)).map((v: any) => v.id)).toEqual([branchVisit]);
+        expect(at(BRANCH, () => service.getHipVisit(mainVisit))).toBeNull();
+        expect(at(BRANCH, () => service.getHipEncounterExport(`CC-${mainVisit}`))).toBeNull();
+        expect(at(MAIN, () => service.getHipEncounterExport(`CC-${mainVisit}`))?.visit.id).toBe(mainVisit);
+
+        at(MAIN, () => service.saveHipLinks('meena@sbx', 1, [`CC-${mainVisit}`], 'clinic', 10));
+        expect(at(MAIN, () => service.getHipLinkedRefs('meena@sbx'))).toEqual([`CC-${mainVisit}`]);
+        expect(at(BRANCH, () => service.getHipLinkedRefs('meena@sbx'))).toEqual([]);
+        at(MAIN, () => service.saveHipRequest({ requestId: 'h-1', kind: 'link', abhaAddress: 'meena@sbx', patientId: 1, refs: [] }));
+        expect(at(BRANCH, () => service.getHipRequest('h-1'))).toBeNull();
+        expect(at(MAIN, () => service.getHipRequest('h-1'))?.facility_id).toBe(MAIN);
+    });
+
+    it('refuses to cancel a prescription on another facility\'s visit', () => {
+        const mainVisit = finishedVisit(MAIN);
+        expect(() => at(BRANCH, () => service.cancelPrescription({ visitId: mainVisit, reason: 'x' }, 10))).toThrow('belongs to another facility');
+    });
+
     it('books appointments and booking requests per facility', () => {
         at(MAIN, () => service.saveAppointment({ patient_id: 1, date: '2026-11-02', time: '10:00', reason: '' }));
         const branchAppt = Number(at(BRANCH, () => service.saveAppointment({

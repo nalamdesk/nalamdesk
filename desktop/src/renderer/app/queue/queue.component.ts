@@ -32,6 +32,8 @@ import { DoctorPickService, SOLE_PRACTITIONER_REASON } from '../shared/services/
             <p class="text-sm text-gray-500">{{ waitingCount() }} waiting · {{ inConsultCount() }} in consultation</p>
           </div>
           <div class="flex items-center gap-2 w-full sm:w-auto">
+            <button type="button" (click)="openDisplay()" class="btn btn-sm btn-outline whitespace-nowrap"
+                    title="Show token numbers on a waiting-room screen">Waiting-room display</button>
             <div class="relative flex-1 sm:flex-none">
               <input type="text" [(ngModel)]="searchTerm" placeholder="Search name, mobile, urgency…"
                      aria-label="Search queue"
@@ -357,6 +359,10 @@ export class QueueComponent implements OnInit, OnDestroy {
       if (event.topic === 'queue' || event.topic === 'resync') void this.refreshQueue();
       if (event.topic === 'abdm.inbox' || event.topic === 'resync') void this.refreshShareTokens();
     }) ?? null;
+  }
+
+  openDisplay() {
+    void this.router.navigate(['/display']);
   }
 
   ngOnDestroy() {

@@ -66,6 +66,13 @@ describe('daily queue token numbers', () => {
         expect(queue(3).tokenNo).toBe(3);
     });
 
+    it('lets a patient removed by mistake be queued again, with a new number', () => {
+        const first = queue(1);
+        service.removeFromQueue(Number(first.lastInsertRowid), DESK);
+        expect(queue(1).tokenNo).toBe(2);
+        expect(() => queue(1)).toThrow('Patient already in queue');
+    });
+
     it('keeps a separate series per facility', () => {
         db.prepare("INSERT INTO facilities (id, code, name, kind) VALUES (2, 'ANN', 'Anna Nagar', 'clinic')").run();
         const at = <T>(facilityId: number, fn: () => T) => runWithContext({ userId: DESK, facilityId }, fn);

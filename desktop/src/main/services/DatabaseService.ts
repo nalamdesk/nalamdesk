@@ -3980,8 +3980,11 @@ export class DatabaseService {
     addToQueue(patientId: number, priorityOrOptions: any = 1, actingUserId?: number, urgencyInput?: string, triageNotesInput?: string) {
         // Check if already in queue
         const facilityId = this.facilityId();
-        const existing = this.db.prepare('SELECT id FROM patient_queue WHERE patient_id = ? AND status != ? AND facility_id = ?')
-            .get(patientId, 'completed', facilityId);
+        // Only an open entry blocks a new check-in: completed and removed
+        // (KB-2 terminal) rows are history, so a patient sent away by mistake
+        // can be queued again.
+        const existing = this.db.prepare("SELECT id FROM patient_queue WHERE patient_id = ? AND status NOT IN ('completed', 'removed') AND facility_id = ?")
+            .get(patientId, facilityId);
         if (existing) throw new Error('Patient already in queue');
         const departmentId = this.departmentFor(
             typeof priorityOrOptions === 'object' && priorityOrOptions !== null ? priorityOrOptions.department_id : null);

@@ -97,6 +97,49 @@ describe('Core stacks', () => {
         });
     });
 
+    describe('budget alerts', () => {
+        const budgets = () => Object.values(core.findResources('AWS::Budgets::Budget')) as any[];
+        const byName = (name: string) => budgets().find((b) => b.Properties.Budget.BudgetName === name)!.Properties;
+        const alerts = (props: any) => props.NotificationsWithSubscribers.map((n: any) =>
+            `${n.Notification.NotificationType} > ${n.Notification.Threshold}% -> ${n.Subscribers.map((s: any) => `${s.SubscriptionType}:${s.Address}`).join(',')}`);
+
+        it('has a monthly, a daily and a daily CloudFront budget', () => {
+            expect(budgets().map((b) => b.Properties.Budget.BudgetName).sort()).toEqual([
+                'nalamdesk-sandbox-daily', 'nalamdesk-sandbox-daily-cloudfront', 'nalamdesk-sandbox-monthly'
+            ]);
+        });
+
+        it('counts spend before credits and refunds, so credits cannot hide a flood', () => {
+            for (const b of budgets()) {
+                expect(b.Properties.Budget.CostTypes).toEqual({ IncludeCredit: false, IncludeRefund: false });
+            }
+        });
+
+        it('emails at 50% and 100% of $2 a day', () => {
+            const daily = byName('nalamdesk-sandbox-daily');
+            expect(daily.Budget).toMatchObject({ BudgetType: 'COST', TimeUnit: 'DAILY', BudgetLimit: { Amount: 2, Unit: 'USD' } });
+            expect(alerts(daily)).toEqual(['ACTUAL > 50% -> EMAIL:ops@example.in', 'ACTUAL > 100% -> EMAIL:ops@example.in']);
+        });
+
+        it('emails when CloudFront alone passes $0.50 a day', () => {
+            const cloudFront = byName('nalamdesk-sandbox-daily-cloudfront');
+            expect(cloudFront.Budget).toMatchObject({
+                TimeUnit: 'DAILY', BudgetLimit: { Amount: 0.5, Unit: 'USD' }, CostFilters: { Service: ['Amazon CloudFront'] }
+            });
+            expect(alerts(cloudFront)).toEqual(['ACTUAL > 100% -> EMAIL:ops@example.in']);
+        });
+
+        it('keeps the monthly alerts at 80% actual and 100% forecast', () => {
+            expect(alerts(byName('nalamdesk-sandbox-monthly'))).toEqual([
+                'ACTUAL > 80% -> EMAIL:ops@example.in', 'FORECASTED > 100% -> EMAIL:ops@example.in'
+            ]);
+        });
+
+        it('only alerts: no budget actions, which could stop or lock anything', () => {
+            expect(core.findResources('AWS::Budgets::BudgetsAction')).toEqual({});
+        });
+    });
+
     it('keeps mailbox items for 48 hours at most', () => {
         core.hasResourceProperties('AWS::DynamoDB::GlobalTable', {
             KeySchema: [{ AttributeName: 'clinicId', KeyType: 'HASH' }, { AttributeName: 'itemId', KeyType: 'RANGE' }],

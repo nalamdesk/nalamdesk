@@ -27,6 +27,10 @@ export interface CoreStackProps extends StackProps {
     budgetEmail: string;
     /** Monthly budget in USD; alerts at 80% actual and 100% forecast. */
     budgetUsd?: number;
+    /** Daily budget in USD for the whole account; alerts at 50% and 100% actual. */
+    dailyBudgetUsd?: number;
+    /** Daily CloudFront budget in USD; alerts at 100% actual. */
+    dailyCloudFrontBudgetUsd?: number;
     /** Cognito managed login domain prefix for the ops console; globally unique. */
     opsDomainPrefix?: string;
 }
@@ -151,20 +155,54 @@ export class CoreStack extends Stack {
             conditions: { StringEquals: { 'aws:SourceAccount': this.account } }
         }));
 
+        // Spend is counted before credits and refunds: the account has
+        // credits, and a budget net of them reads $0 while a flood eats them.
+        // Alerts only (email), no budget actions: nothing is stopped
+        // automatically. Budgets without actions cost nothing.
+        const grossCost = { includeCredit: false, includeRefund: false };
+        const emailTo = [{ subscriptionType: 'EMAIL', address: props.budgetEmail }];
+        const alertsAt = (...alerts: { type: 'ACTUAL' | 'FORECASTED'; percent: number }[]) =>
+            alerts.map(({ type, percent }) => ({
+                notification: { notificationType: type, comparisonOperator: 'GREATER_THAN', threshold: percent, thresholdType: 'PERCENTAGE' },
+                subscribers: emailTo
+            }));
+
         new CfnBudget(this, 'MonthlyBudget', {
             budget: {
                 budgetName: `nalamdesk-${stage}-monthly`,
                 budgetType: 'COST',
                 timeUnit: 'MONTHLY',
-                budgetLimit: { amount: props.budgetUsd ?? 10, unit: 'USD' }
+                budgetLimit: { amount: props.budgetUsd ?? 10, unit: 'USD' },
+                costTypes: grossCost
             },
-            notificationsWithSubscribers: [
-                { notification: { notificationType: 'ACTUAL', comparisonOperator: 'GREATER_THAN', threshold: 80 } },
-                { notification: { notificationType: 'FORECASTED', comparisonOperator: 'GREATER_THAN', threshold: 100 } }
-            ].map((entry) => ({
-                ...entry,
-                subscribers: [{ subscriptionType: 'EMAIL', address: props.budgetEmail }]
-            }))
+            notificationsWithSubscribers: alertsAt({ type: 'ACTUAL', percent: 80 }, { type: 'FORECASTED', percent: 100 })
+        });
+
+        // A flood shows up within a day here instead of at month end. Billing
+        // data lags several hours, so this is an early warning, not a cap.
+        new CfnBudget(this, 'DailyBudget', {
+            budget: {
+                budgetName: `nalamdesk-${stage}-daily`,
+                budgetType: 'COST',
+                timeUnit: 'DAILY',
+                budgetLimit: { amount: props.dailyBudgetUsd ?? 2, unit: 'USD' },
+                costTypes: grossCost
+            },
+            notificationsWithSubscribers: alertsAt({ type: 'ACTUAL', percent: 50 }, { type: 'ACTUAL', percent: 100 })
+        });
+
+        // CloudFront bills every request at the edge, even ones the relay
+        // refuses, so it is the cost a request flood would run up first.
+        new CfnBudget(this, 'DailyCloudFrontBudget', {
+            budget: {
+                budgetName: `nalamdesk-${stage}-daily-cloudfront`,
+                budgetType: 'COST',
+                timeUnit: 'DAILY',
+                budgetLimit: { amount: props.dailyCloudFrontBudgetUsd ?? 0.5, unit: 'USD' },
+                costTypes: grossCost,
+                costFilters: { Service: ['Amazon CloudFront'] }
+            },
+            notificationsWithSubscribers: alertsAt({ type: 'ACTUAL', percent: 100 })
         });
 
         // The 48-hour mailbox (#155): sealed items for a clinic, listed and

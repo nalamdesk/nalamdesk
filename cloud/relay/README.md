@@ -25,6 +25,22 @@ Function (Node 24, arm64) and on a local Node server.
 
 Logs hold metadata only (route, path, facility, status, timing); see `src/log.ts`.
 
+### Limits on calls to ABDM
+
+Every ABDM call goes out under NalamDesk's one client ID, so one broken or leaked desktop must not
+get it throttled for every clinic. `src/abdmLimits.ts` (`ABDM_LIMITS`):
+
+| Limit | Value | Refusal |
+| --- | --- | --- |
+| Per device, after the signature check | 2 calls a second, bursts of 10, per environment (in memory) | `429 rate_limited`, `Retry-After: 1` |
+| Per clinic per day (IST) | 2,000 calls, counted in the Core nonces table (`rl#abdm-clinic#...`, TTL two days) | `429 daily_quota_exceeded`, `Retry-After` until IST midnight |
+| Every signed request (`cloud/shared`) | 20 a second, bursts of 60, per device | `429 rate_limited` |
+
+Refused paths and failed device checks spend nothing. If the daily counter cannot be read the call
+goes on and `quota_unavailable` is logged. A CloudWatch alarm (`nalamdesk-<stage>-relay-rate-limited`)
+pages the Core alerts topic at 20 or more 429s in five minutes. Unknown device IDs are cached as
+misses for 30 seconds, apart from known devices, so made-up IDs cannot push real ones out.
+
 ## Pairing
 
 `src/pairing.ts` (#154). Exactly one active desktop per clinic, bound to its HFR ID:

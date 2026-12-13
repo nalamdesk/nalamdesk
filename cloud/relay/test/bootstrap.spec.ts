@@ -47,10 +47,20 @@ describe('bootstrap', () => {
         expect(callback.status).toBe(503);
     });
 
+    it('wires the daily ABDM quota from the nonces table, and holds the relay without it', () => {
+        expect(adaptersFromEnv({ NONCES_TABLE: 'n' }).clinicQuota).toBeDefined();
+        const stub = {} as any;
+        const { missing } = buildServerApp({}, {
+            devices: stub, facilities: stub, mailbox: stub, doorbell: stub, credentials: stub, pairing: pairingFromEnv(PAIRING_ENV), inbox: stub
+        });
+        expect(missing).toEqual([expect.stringMatching(/^daily ABDM quota per clinic \(NONCES_TABLE\)/)]);
+    });
+
     it('builds the real relay once every adapter exists', async () => {
         const stub = {} as any;
         const { app, missing } = buildServerApp({}, {
-            devices: stub, facilities: stub, mailbox: stub, doorbell: stub, credentials: stub, pairing: pairingFromEnv(PAIRING_ENV), inbox: stub
+            devices: stub, facilities: stub, mailbox: stub, doorbell: stub, credentials: stub, pairing: pairingFromEnv(PAIRING_ENV), inbox: stub,
+            clinicQuota: stub
         });
         expect(missing).toEqual([]);
         expect((await app.request('/health')).status).toBe(200);

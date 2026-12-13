@@ -54,7 +54,9 @@ export const VERIFIER_LIMITS = {
     /** Nonces outlive the whole clock window on both sides. */
     nonceTtlMs: 5 * 60_000,
     /** Device rows (including revocations) are cached this long. */
-    deviceCacheMs: 30_000
+    deviceCacheMs: 30_000,
+    /** Cached device rows, and separately cached misses, per environment. */
+    deviceCacheEntries: 5000
 };
 
 const DEVICE_ID = /^[A-Za-z0-9_-]{8,64}$/;

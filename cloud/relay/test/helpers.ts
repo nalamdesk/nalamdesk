@@ -91,6 +91,7 @@ export async function harness(overrides: Partial<RelayDeps> = {}): Promise<Harne
             }
         },
         verifyGatewayJwt: createGatewayJwtVerifier({ certsUrl: 'https://example.invalid/certs', keys }),
+        clinicQuota: { take: async () => true },
         logger: (entry) => logs.push(entry),
         fetchFn: async (url, init) => {
             upstreamCalls.push({ url: String(url), init: init ?? {} });

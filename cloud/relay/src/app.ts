@@ -1,6 +1,8 @@
 import * as crypto from 'node:crypto';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
+import { TokenBucketLimiter, type RateLimiter } from '@nalamdesk/cloud-shared';
+import { ABDM_LIMITS, secondsUntilIstMidnight, type ClinicQuota } from './abdmLimits.js';
 import { resolveRoute } from './allowlist.js';
 import type { AbdmEnvironment } from './environments.js';
 import type { FetchFn, GatewaySession } from './gatewaySession.js';
@@ -19,6 +21,10 @@ export interface RelayDeps {
     mailbox: Mailbox;
     doorbell: Doorbell;
     verifyGatewayJwt: GatewayJwtVerifier;
+    /** Daily ABDM calls per clinic, shared by every environment. */
+    clinicQuota: ClinicQuota;
+    /** ABDM calls per device; defaults to ABDM_LIMITS (2/s, burst 10). */
+    abdmLimiter?: RateLimiter;
     /** Pairing, the ops console and key rotation (#154). */
     pairing?: PairingRouteDeps;
     /** The desktop's mailbox and doorbell certificate endpoints (#155). */
@@ -66,6 +72,7 @@ export function createRelayApp(deps: RelayDeps): Hono {
     const log = deps.logger ?? stdoutLogger;
     const fetchFn = deps.fetchFn ?? fetch;
     const nowMs = deps.nowMs ?? Date.now;
+    const abdmLimiter = deps.abdmLimiter ?? new TokenBucketLimiter(ABDM_LIMITS.perDevicePerSecond, ABDM_LIMITS.perDeviceBurst);
 
     const timed = (entry: Omit<RelayLogEntry, 'ms'>, started: number) => log({ ...entry, ms: nowMs() - started });
 
@@ -94,6 +101,26 @@ export function createRelayApp(deps: RelayDeps): Hono {
         if (!resolved) {
             timed({ route: 'proxy', path: loggedPath, hipId: auth.hipId, status: 403, code: 'path_not_allowed' }, started);
             return refuse(c, 403, 'path_not_allowed');
+        }
+        // Tighter than the shared per-device bucket, which also covers the
+        // inbox: these calls go to ABDM under the one shared client ID.
+        if (!abdmLimiter.allow(auth.deviceId, nowMs())) {
+            timed({ route: 'proxy', path: resolved.upstreamPath, hipId: auth.hipId, status: 429, code: 'rate_limited' }, started);
+            c.header('Retry-After', '1');
+            return refuse(c, 429, 'rate_limited');
+        }
+        let withinQuota = true;
+        try {
+            withinQuota = await deps.clinicQuota.take(auth.clinicId, nowMs());
+        } catch {
+            // The counter is abuse control, not billing: a DynamoDB hiccup
+            // must not stop clinics, so the call goes on and the miss is logged.
+            log({ route: 'proxy', path: resolved.upstreamPath, hipId: auth.hipId, status: 200, code: 'quota_unavailable', ms: 0 });
+        }
+        if (!withinQuota) {
+            timed({ route: 'proxy', path: resolved.upstreamPath, hipId: auth.hipId, status: 429, code: 'daily_quota_exceeded' }, started);
+            c.header('Retry-After', String(secondsUntilIstMidnight(nowMs())));
+            return refuse(c, 429, 'daily_quota_exceeded');
         }
 
         const base = resolved.upstream === 'abha' ? deps.env.abhaBaseUrl : deps.env.gatewayBaseUrl;

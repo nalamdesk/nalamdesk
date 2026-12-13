@@ -71,6 +71,34 @@ describe('Relay stack', () => {
         });
     });
 
+    it('counts refused 429 calls from the request log and pages the Core alerts topic', () => {
+        template.hasResourceProperties('AWS::Logs::MetricFilter', {
+            FilterPattern: '{ $.status = 429 }',
+            MetricTransformations: [{ MetricNamespace: 'NalamDesk/Relay', MetricName: 'RateLimited-sandbox', MetricValue: '1' }]
+        });
+        template.hasResourceProperties('AWS::CloudWatch::Alarm', {
+            AlarmName: 'nalamdesk-sandbox-relay-rate-limited',
+            Namespace: 'NalamDesk/Relay',
+            MetricName: 'RateLimited-sandbox',
+            Statistic: 'Sum',
+            Period: 300,
+            Threshold: 20,
+            EvaluationPeriods: 1,
+            ComparisonOperator: 'GreaterThanOrEqualToThreshold',
+            TreatMissingData: 'notBreaching',
+            AlarmActions: [Match.objectLike({ 'Fn::Join': ['', Match.arrayWith([Match.stringLikeRegexp(':nalamdesk-sandbox-alerts$')])] })]
+        });
+    });
+
+    it('needs no new table permissions for the daily quota: it counts in the nonces table', () => {
+        template.hasResourceProperties('AWS::IAM::Policy', {
+            PolicyDocument: { Statement: Match.arrayWith([Match.objectLike({ Action: ['dynamodb:PutItem', 'dynamodb:UpdateItem'] })]) }
+        });
+        template.hasResourceProperties('AWS::Lambda::WebFunctionRevision', {
+            ServiceConfig: Match.objectLike({ EnvironmentVariables: Match.objectLike({ NONCES_TABLE: Match.anyValue() }) })
+        });
+    });
+
     it('fronts the endpoint with CloudFront on the bridge domain, signing every origin request', () => {
         template.hasResourceProperties('AWS::CloudFront::OriginAccessControl', {
             OriginAccessControlConfig: Match.objectLike({ OriginAccessControlOriginType: 'lambda', SigningBehavior: 'always-amz-auth' })

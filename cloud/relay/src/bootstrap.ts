@@ -1,5 +1,6 @@
 import { createDeviceAuthenticator, DynamoDeviceRegistry, DynamoNonceStore, IotDoorbell } from '@nalamdesk/cloud-shared';
 import { Hono } from 'hono';
+import { DynamoClinicQuota, type ClinicQuota } from './abdmLimits.js';
 import { createRelayApp } from './app.js';
 import { DynamoCertificateLedger } from './certificateLedger.js';
 import { DynamoFacilityDirectory } from './dynamoFacilities.js';
@@ -24,6 +25,7 @@ export interface Adapters {
     credentials?: VendorCredentials;
     pairing?: PairingRouteDeps;
     inbox?: InboxRouteDeps;
+    clinicQuota?: ClinicQuota;
 }
 
 // Which issue supplies each adapter that is not wired from the environment yet.
@@ -34,6 +36,7 @@ const OWNERS: Record<keyof Adapters, string> = {
     doorbell: 'doorbell (IOT_DATA_ENDPOINT, DOORBELL_TOPIC_PREFIX)',
     inbox: 'inbox and IoT certificates (MAILBOX_TABLE, MAILBOX_BUCKET, IOT_DATA_ENDPOINT, DOORBELL_TOPIC_PREFIX, IOT_POLICY_NAME, DEVICES_TABLE)',
     credentials: 'vendor credentials (ABDM_CLIENT_ID_PARAM, ABDM_CLIENT_SECRET_PARAM)',
+    clinicQuota: 'daily ABDM quota per clinic (NONCES_TABLE)',
     pairing: 'pairing (PAIRING_TABLE, CLINIC_IDS_TABLE, PAIRING_PEPPER_PARAM, BRIDGE_URL, OPS_USER_POOL_ID, OPS_CLIENT_ID, OPS_AUTH_DOMAIN)'
 };
 
@@ -99,6 +102,7 @@ export function adaptersFromEnv(env: NodeJS.ProcessEnv): Adapters {
                 nonces: new DynamoNonceStore(env.NONCES_TABLE)
             })
             : undefined,
+        clinicQuota: env.NONCES_TABLE ? new DynamoClinicQuota(env.NONCES_TABLE) : undefined,
         facilities: env.DEVICES_TABLE ? new DynamoFacilityDirectory(env.DEVICES_TABLE) : undefined,
         mailbox,
         doorbell: doorbellReady ? new IotDoorbell(IOT_DATA_ENDPOINT as string, DOORBELL_TOPIC_PREFIX as string) : undefined,
@@ -142,6 +146,7 @@ export function buildServerApp(env: NodeJS.ProcessEnv, adapters: Adapters): { ap
         doorbell: adapters.doorbell!,
         pairing: adapters.pairing,
         inbox: adapters.inbox,
+        clinicQuota: adapters.clinicQuota!,
         verifyGatewayJwt: createGatewayJwtVerifier({
             certsUrl: config.gatewayCertsUrl,
             issuer: env.ABDM_GATEWAY_ISSUER || undefined,

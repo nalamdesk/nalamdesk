@@ -11,6 +11,30 @@ type AbhaStep = 'lookup' | 'enroll' | 'otp' | 'card';
 type OtpMode = 'enroll' | 'login';
 
 /**
+ * What the ABHA dialog says when a step fails. Main's errors arrive as
+ * "Error invoking remote method 'db:x': Error: <message>"; the prefix is
+ * dropped, and ABDM outages are said in words a front desk can act on.
+ */
+export function abhaErrorMessage(e: unknown, fallback: string): string {
+    const raw = e instanceof Error ? e.message : typeof e === 'string' ? e : '';
+    const message = raw.replace(/^Error invoking remote method '[^']*': (\w*Error: )?/, '').trim();
+    if (!message) return fallback;
+    // ABDM-1206: ABDM could not reach UIDAI's Aadhaar service.
+    if (/ABDM-1206|Aadhaar Gateway is unavailable/i.test(message)) {
+        return "Aadhaar's service is not answering at ABDM's end. Wait a few minutes, then send a new code and try again.";
+    }
+    // ABDM-1204: UIDAI did not accept the OTP (mistyped, or not the newest).
+    if (/ABDM-1204|OTP validation failed/i.test(message)) {
+        return "The code didn't match. Check it and try again, or press Send Code for a new one (only the newest code works).";
+    }
+    if (/\(HTTP 5\d\d\)/.test(message)) {
+        const code = message.match(/\[(ABDM-\d+)\]/)?.[1];
+        return `ABDM is not responding right now${code ? ` (${code})` : ''}. Wait a few minutes and try again.`;
+    }
+    return message;
+}
+
+/**
  * Health ID (ABHA) linking modal: verify an existing address, enroll with an
  * OTP code, and show a printable card. Strictly voluntary: the modal only
  * opens from the explicit Link button and every path can be closed untouched.
@@ -225,7 +249,7 @@ export class AbhaModalComponent {
                 this.lookupMiss = true;
             }
         } catch (e) {
-            this.error = e instanceof Error ? e.message : 'Verification failed.';
+            this.error = abhaErrorMessage(e, 'Verification failed.');
         } finally {
             this.busy = false;
         }
@@ -274,7 +298,7 @@ export class AbhaModalComponent {
             this.step = 'otp';
             this.noteMock(result);
         } catch (e) {
-            this.error = e instanceof Error ? e.message : 'Could not send the code.';
+            this.error = abhaErrorMessage(e, 'Could not send the code.');
         } finally {
             this.busy = false;
         }
@@ -295,7 +319,7 @@ export class AbhaModalComponent {
             this.step = 'otp';
             this.noteMock(result);
         } catch (e) {
-            this.error = e instanceof Error ? e.message : 'Could not send the code.';
+            this.error = abhaErrorMessage(e, 'Could not send the code.');
         } finally {
             this.busy = false;
         }
@@ -314,7 +338,7 @@ export class AbhaModalComponent {
             this.noteMock(result);
             await this.showCard(result?.abhaAddress || '', result?.name || '');
         } catch (e) {
-            this.error = e instanceof Error ? e.message : 'Verification failed.';
+            this.error = abhaErrorMessage(e, 'Verification failed.');
         } finally {
             this.busy = false;
         }
@@ -337,7 +361,7 @@ export class AbhaModalComponent {
             this.noteMock(card);
             this.step = 'card';
         } catch (e) {
-            this.error = e instanceof Error ? e.message : 'Could not load the card.';
+            this.error = abhaErrorMessage(e, 'Could not load the card.');
         } finally {
             this.busy = false;
         }
@@ -361,7 +385,7 @@ export class AbhaModalComponent {
             this.linkedDone = true;
             this.close.emit();
         } catch (e) {
-            this.error = e instanceof Error ? e.message : 'Could not link the health ID.';
+            this.error = abhaErrorMessage(e, 'Could not link the health ID.');
         } finally {
             this.busy = false;
         }

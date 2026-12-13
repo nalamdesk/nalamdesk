@@ -218,13 +218,20 @@ Done once per AWS account, from a computer with admin credentials.
    OIDC provider. The outputs are the two role ARNs.
 3. **Create the relay parameters** for each stage (see
    [`cloud/relay/README.md`](../../cloud/relay/README.md#infrastructure-infra)):
-   `abdm-client-id`, `abdm-client-secret`, `pairing-pepper` under
+   `abdm-client-id`, `abdm-client-secret`, `pairing-pepper` and `web-acl-arn` (the
+   CloudFront Free plan's web ACL) under
    `/nalamdesk/<stage>/relay/`. For NalamBook, create its phone-limit key once
    per stage (never overwrite it; that resets every open-request count):
    ```sh
    aws ssm put-parameter --region ap-south-1 --type SecureString \
      --name /nalamdesk/<stage>/booking/phone-pepper --value "$(openssl rand -base64 48)"
    ```
+   Then put the booking distribution on CloudFront's Free flat-rate plan in the
+   console and store the web ACL it creates as
+   `/nalamdesk/<stage>/booking/web-acl-arn` (a String). A distribution not yet
+   on the plan is deployed once with `-c onFlatRatePlan=false` first. The stack sets security
+   headers with a CloudFront Function and uses only managed cache and
+   origin-request policies, since Free and Pro plans refuse custom ones.
 4. **DNS.** If the zone already exists in Route 53, set
    `NALAMDESK_HOSTED_ZONE_ID`. Otherwise the first Core deploy creates it and
    waits on certificate validation until the domain's NS records point at

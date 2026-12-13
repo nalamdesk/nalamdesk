@@ -146,7 +146,7 @@ jobs:
       - name: Check the relay's hand-made parameters
         if: steps.config.outputs.ready == 'true' && env.DEPLOY_RELAY == 'true'
         run: |
-          names=(/nalamdesk/$STAGE/relay/abdm-client-id /nalamdesk/$STAGE/relay/abdm-client-secret /nalamdesk/$STAGE/relay/pairing-pepper)
+          names=(/nalamdesk/$STAGE/relay/abdm-client-id /nalamdesk/$STAGE/relay/abdm-client-secret /nalamdesk/$STAGE/relay/pairing-pepper /nalamdesk/$STAGE/relay/web-acl-arn)
           invalid=$(aws ssm get-parameters --names "${names[@]}" --query 'InvalidParameters' --output text)
           if [ -n "$invalid" ] && [ "$invalid" != "None" ]; then
             echo "::error::Create these Parameter Store values first (docs/architecture/cloud-relay.md): $invalid"
@@ -183,12 +183,12 @@ jobs:
 
       # The phone-limit HMAC key is a SecureString made by hand once per stage;
       # replacing it would reset every open-request count, so CI never writes it.
-      - name: Check NalamBook's hand-made parameter
+      - name: Check NalamBook's hand-made parameters
         if: steps.config.outputs.ready == 'true' && env.DEPLOY_BOOKING == 'true'
         run: |
-          invalid=$(aws ssm get-parameters --names "/nalamdesk/$STAGE/booking/phone-pepper" --query 'InvalidParameters' --output text)
+          invalid=$(aws ssm get-parameters --names "/nalamdesk/$STAGE/booking/phone-pepper" "/nalamdesk/$STAGE/booking/web-acl-arn" --query 'InvalidParameters' --output text)
           if [ -n "$invalid" ] && [ "$invalid" != "None" ]; then
-            echo "::error::Create this Parameter Store value first (docs/architecture/cloud-relay.md, NalamBook): $invalid"
+            echo "::error::Create these Parameter Store values first (docs/architecture/cloud-relay.md, NalamBook): $invalid"
             exit 1
           fi
 

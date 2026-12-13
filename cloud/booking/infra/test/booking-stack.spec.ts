@@ -4,9 +4,9 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { BookingStack, SITE_CSP } from '../lib/booking-stack.js';
+import { BookingStack, SECURITY_HEADERS, SECURITY_HEADERS_FN, SITE_CSP } from '../lib/booking-stack.js';
 
-function synth(stage: 'sandbox' | 'production' = 'sandbox') {
+function synth(stage: 'sandbox' | 'production' = 'sandbox', onFlatRatePlan?: boolean) {
     const codeDir = mkdtempSync(join(tmpdir(), 'booking-code-'));
     writeFileSync(join(codeDir, 'index.js'), '');
     const app = new cdk.App();
@@ -14,7 +14,8 @@ function synth(stage: 'sandbox' | 'production' = 'sandbox') {
         env: { account: '111111111111', region: 'ap-south-1' },
         stage,
         zoneName: 'example.in',
-        codeDir
+        codeDir,
+        onFlatRatePlan
     });
     return Template.fromStack(stack);
 }
@@ -28,6 +29,18 @@ describe('BookingStack', () => {
         expect(policies).toContain('logs:PutLogEvents');
         const groups = Object.entries(t.findResources('AWS::Logs::LogGroup')).map(([id, r]: [string, any]) => [id, r.Properties.LogGroupName]);
         for (const [id] of groups) expect(policies).toContain(id);
+    });
+
+    it('stays on the Free flat-rate plan: plan ACL from Parameter Store, no price class', () => {
+        const dist = Object.values(t.findResources('AWS::CloudFront::Distribution'))[0] as any;
+        const config = dist.Properties.DistributionConfig;
+        expect(t.toJSON().Parameters[config.WebACLId.Ref].Default).toBe('/nalamdesk/sandbox/booking/web-acl-arn');
+        expect(config.PriceClass).toBe('PriceClass_All');
+    });
+
+    it('can leave the ACL out for the one deploy before the plan is chosen', () => {
+        const dist = Object.values(synth('sandbox', false).findResources('AWS::CloudFront::Distribution'))[0] as any;
+        expect(dist.Properties.DistributionConfig.WebACLId).toBeUndefined();
     });
 
     it('keeps the site bucket private behind CloudFront', () => {
@@ -91,21 +104,32 @@ describe('BookingStack', () => {
         const behaviors = dist.Properties.DistributionConfig.CacheBehaviors as any[];
         expect(behaviors.map((b) => b.PathPattern)).toEqual(['/api/clinics', '/api/slots/*', '/api/*']);
         expect(behaviors.every((b) => b.TargetOriginId === 'booking-api')).toBe(true);
-        t.hasResourceProperties('AWS::CloudFront::CachePolicy', {
-            CachePolicyConfig: Match.objectLike({ DefaultTTL: 30, MaxTTL: 30, MinTTL: 0 })
-        });
+        // Only managed cache policies: Free and Pro flat-rate plans refuse custom ones.
+        expect(Object.keys(t.findResources('AWS::CloudFront::CachePolicy'))).toHaveLength(0);
     });
 
-    it('sends a strict CSP and HSTS with every response', () => {
-        t.hasResourceProperties('AWS::CloudFront::ResponseHeadersPolicy', {
-            ResponseHeadersPolicyConfig: Match.objectLike({
-                SecurityHeadersConfig: Match.objectLike({
-                    ContentSecurityPolicy: { ContentSecurityPolicy: SITE_CSP, Override: true },
-                    StrictTransportSecurity: Match.objectLike({ AccessControlMaxAgeSec: 31536000 })
-                })
-            })
-        });
+    it('sends a strict CSP and HSTS with every response, from a function the Free plan allows', () => {
+        // Free and Pro flat-rate plans refuse custom response headers policies.
+        expect(Object.keys(t.findResources('AWS::CloudFront::ResponseHeadersPolicy'))).toHaveLength(0);
+        const dist = Object.values(t.findResources('AWS::CloudFront::Distribution'))[0] as any;
+        const config = dist.Properties.DistributionConfig;
+        for (const b of [config.DefaultCacheBehavior, ...config.CacheBehaviors]) {
+            expect(b.FunctionAssociations.filter((f: any) => f.EventType === 'viewer-response')).toHaveLength(1);
+        }
+        const fn = Object.values(t.findResources('AWS::CloudFront::Function'))
+            .map((r: any) => r.Properties.FunctionCode as string)
+            .find((code) => code.includes('event.response'));
+        expect(fn).toContain(JSON.stringify(SITE_CSP).slice(1, -1));
         expect(SITE_CSP).not.toContain('unsafe');
+    });
+
+    it('header function overrides origin headers with the full set', () => {
+        const handler = new Function(`${SECURITY_HEADERS_FN}; return handler;`)();
+        const out = handler({ response: { headers: { 'x-frame-options': { value: 'SAMEORIGIN' }, etag: { value: 'x' } } } });
+        expect(out.headers['x-frame-options'].value).toBe('DENY');
+        expect(out.headers.etag.value).toBe('x');
+        for (const [name, value] of Object.entries(SECURITY_HEADERS)) expect(out.headers[name].value).toBe(value);
+        expect(SECURITY_HEADERS['strict-transport-security']).toContain('max-age=31536000');
     });
 
     it('expires booking status records with TTL and indexes the phone key', () => {

@@ -46,4 +46,12 @@ describe('public directory and slots', () => {
         await h.clinics.unlist(CLINIC_ID, NOW);
         expect((await h.app.request(`/api/slots/${CLINIC_ID}`)).status).toBe(404);
     });
+
+    it('marks every answer that sets no cache lifetime as no-store, errors included', async () => {
+        const h = await harness();
+        for (const path of ['/api/slots/nope', '/api/nothing-here', '/api/health']) {
+            expect((await h.app.request(path)).headers.get('Cache-Control')).toBe('no-store');
+        }
+        expect((await h.app.request('/api/clinics')).headers.get('Cache-Control')).toBe('public, max-age=30');
+    });
 });

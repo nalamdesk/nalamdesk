@@ -282,9 +282,18 @@ export class RelayStack extends Stack {
             comment: `NalamDesk ABDM bridge (${stage})`,
             domainNames: [bridgeDomain],
             certificate: Certificate.fromCertificateArn(this, 'Certificate', core('bridge-certificate-arn')),
+            // The bridge is on CloudFront's Free flat-rate plan, which needs a
+            // WAF web ACL attached at all times; CloudFront created it when the
+            // plan was chosen in the console. Leaving WebACLId out would make a
+            // deploy try to detach it, which the plan refuses (or knocks the
+            // distribution off the plan). Its ARN is kept by hand in Parameter
+            // Store, and a deploy fails clearly if it is missing.
+            webAclId: StringParameter.valueForStringParameter(this, relayParam(stage, 'web-acl-arn')),
             minimumProtocolVersion: SecurityPolicyProtocol.TLS_V1_2_2021,
             httpVersion: HttpVersion.HTTP2_AND_3,
-            priceClass: PriceClass.PRICE_CLASS_200,
+            // Flat-rate plans serve from every edge and drop any price class;
+            // setting one here would clash with the plan on the next deploy.
+            priceClass: PriceClass.PRICE_CLASS_ALL,
             enableLogging: false,
             defaultBehavior: {
                 origin: new HttpOrigin(endpoint.attrDomainName, {

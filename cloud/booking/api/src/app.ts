@@ -103,6 +103,14 @@ export function createBookingApp(deps: BookingDeps): Hono {
     const phoneKey = (clinicId: string, digest: string) =>
         crypto.createHmac('sha256', deps.phonePepper).update(`${clinicId}|${digest}`).digest('base64url');
 
+    // CloudFront caches the public lists with a managed policy that keeps an
+    // answer with no Cache-Control for a day, so every answer that did not
+    // choose a cache lifetime (errors included) says no-store.
+    app.use('*', async (c, next) => {
+        await next();
+        if (!c.res.headers.has('Cache-Control')) c.res.headers.set('Cache-Control', 'no-store');
+    });
+
     app.get('/api/health', (c) => c.json({ ok: true }));
 
     // ---- Public ----

@@ -105,7 +105,7 @@ describe('Core stacks', () => {
 
         it('has a monthly, a daily and a daily CloudFront budget', () => {
             expect(budgets().map((b) => b.Properties.Budget.BudgetName).sort()).toEqual([
-                'nalamdesk-sandbox-daily', 'nalamdesk-sandbox-daily-cloudfront', 'nalamdesk-sandbox-monthly'
+                'nalamdesk-sandbox-daily', 'nalamdesk-sandbox-daily-cloudfront', 'nalamdesk-sandbox-monthly-gross'
             ]);
         });
 
@@ -130,7 +130,7 @@ describe('Core stacks', () => {
         });
 
         it('keeps the monthly alerts at 80% actual and 100% forecast', () => {
-            expect(alerts(byName('nalamdesk-sandbox-monthly'))).toEqual([
+            expect(alerts(byName('nalamdesk-sandbox-monthly-gross'))).toEqual([
                 'ACTUAL > 80% -> EMAIL:ops@example.in', 'FORECASTED > 100% -> EMAIL:ops@example.in'
             ]);
         });

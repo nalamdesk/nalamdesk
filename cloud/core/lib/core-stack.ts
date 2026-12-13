@@ -169,7 +169,10 @@ export class CoreStack extends Stack {
 
         new CfnBudget(this, 'MonthlyBudget', {
             budget: {
-                budgetName: `nalamdesk-${stage}-monthly`,
+                // Renamed when it started counting before credits: changing
+                // the cost types replaces the budget, and a replacement cannot
+                // reuse the old name while the old budget still exists.
+                budgetName: `nalamdesk-${stage}-monthly-gross`,
                 budgetType: 'COST',
                 timeUnit: 'MONTHLY',
                 budgetLimit: { amount: props.budgetUsd ?? 10, unit: 'USD' },

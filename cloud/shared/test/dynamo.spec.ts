@@ -1,6 +1,6 @@
 import { ConditionalCheckFailedException, GetItemCommand, PutItemCommand } from '@aws-sdk/client-dynamodb';
 import { describe, expect, it } from 'vitest';
-import { DynamoDeviceRegistry, DynamoNonceStore } from '../src/index.js';
+import { DynamoDeviceRegistry, DynamoNonceStore, VERIFIER_LIMITS } from '../src/index.js';
 
 const row = {
     deviceId: { S: 'dev_0123456789' },
@@ -44,6 +44,60 @@ describe('DynamoDeviceRegistry', () => {
         expect(await registry.get('a_device_1')).toMatchObject({ previousSigningPublicKey: 'old', previousKeyValidUntil: 123 });
         expect(await registry.get('a_device_2')).toBeNull();
         expect(await registry.get('a_device_3')).toBeNull();
+    });
+});
+
+describe('DynamoDeviceRegistry unknown devices', () => {
+    const counting = (lookup: (id: string) => unknown) => {
+        const reads: string[] = [];
+        let now = 0;
+        const registry = new DynamoDeviceRegistry('devices', {
+            client: {
+                send: async (command: GetItemCommand) => {
+                    const id = command.input.Key!.deviceId!.S!;
+                    reads.push(id);
+                    return { Item: lookup(id) };
+                }
+            } as never,
+            nowMs: () => now
+        });
+        return { registry, reads, at: (ms: number) => { now = ms; } };
+    };
+
+    it('caches a miss for 30 seconds, so a repeated unknown ID costs one read', async () => {
+        const { registry, reads, at } = counting(() => undefined);
+        for (let i = 0; i < 50; i++) expect(await registry.get('dev_unknown_1')).toBeNull();
+        expect(reads).toHaveLength(1);
+        at(29_999);
+        await registry.get('dev_unknown_1');
+        expect(reads).toHaveLength(1);
+        at(30_000);
+        await registry.get('dev_unknown_1');
+        expect(reads).toHaveLength(2);
+    });
+
+    it('reads again on a fresh lookup, so a device paired a moment ago is found', async () => {
+        let paired = false;
+        const { registry, reads } = counting(() => (paired ? row : undefined));
+        expect(await registry.get('dev_0123456789')).toBeNull();
+        paired = true;
+        expect(await registry.get('dev_0123456789', { fresh: true })).toMatchObject({ status: 'active' });
+        expect(await registry.get('dev_0123456789')).toMatchObject({ status: 'active' });
+        expect(reads).toHaveLength(2);
+    });
+
+    it('does not let a flood of made-up IDs push known devices out of the cache', async () => {
+        const { registry, reads } = counting((id) => (id === 'dev_0123456789' ? row : undefined));
+        await registry.get('dev_0123456789');
+        for (let i = 0; i < VERIFIER_LIMITS.deviceCacheEntries + 100; i++) await registry.get(`dev_random_${i}`);
+        const before = reads.length;
+        expect(await registry.get('dev_0123456789')).toMatchObject({ status: 'active' });
+        expect(reads).toHaveLength(before);
+        // The miss cache stays bounded: the oldest made-up IDs were dropped.
+        await registry.get('dev_random_0');
+        expect(reads).toHaveLength(before + 1);
+        await registry.get(`dev_random_${VERIFIER_LIMITS.deviceCacheEntries + 99}`);
+        expect(reads).toHaveLength(before + 1);
     });
 });
 

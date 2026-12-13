@@ -1,4 +1,4 @@
-import { CfnOutput, Fn, RemovalPolicy, Stack, type StackProps } from 'aws-cdk-lib';
+import { CfnOutput, Duration, Fn, RemovalPolicy, Stack, type StackProps } from 'aws-cdk-lib';
 import { Certificate } from 'aws-cdk-lib/aws-certificatemanager';
 import {
     AllowedMethods, CachePolicy, CfnOriginAccessControl, Distribution, FunctionCode, FunctionEventType, FunctionRuntime, HttpVersion,
@@ -8,11 +8,14 @@ import {
 import { HttpOrigin } from 'aws-cdk-lib/aws-cloudfront-origins';
 import { Effect, PolicyStatement, Role, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
 import { CfnResourcePolicy, CfnWebFunction, CfnWebFunctionEndpoint, CfnWebFunctionRevision } from 'aws-cdk-lib/aws-lambda';
-import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
+import { Alarm, ComparisonOperator, TreatMissingData } from 'aws-cdk-lib/aws-cloudwatch';
+import { SnsAction } from 'aws-cdk-lib/aws-cloudwatch-actions';
+import { FilterPattern, LogGroup, MetricFilter, RetentionDays } from 'aws-cdk-lib/aws-logs';
 import { AaaaRecord, ARecord, HostedZone, RecordTarget } from 'aws-cdk-lib/aws-route53';
 import { CloudFrontTarget } from 'aws-cdk-lib/aws-route53-targets';
 import { Bucket } from 'aws-cdk-lib/aws-s3';
 import { BucketDeployment, Source } from 'aws-cdk-lib/aws-s3-deployment';
+import { Topic } from 'aws-cdk-lib/aws-sns';
 import { StringParameter } from 'aws-cdk-lib/aws-ssm';
 import type { Construct } from 'constructs';
 import { coreParam, relayParam, stageDomain, type Stage } from './contract.js';
@@ -30,9 +33,15 @@ export const RELAY_LIMITS = {
     // ABDM does not resend a dropped callback, so the relay gets two
     // environments where the booking API gets one.
     maxEnvironments: 2,
-    maxConcurrencyPerEnvironment: 64,
+    // Requests each environment serves at once. The sandbox is held to 1,
+    // so at most 2 requests are in flight in all; more wait in Lambda's
+    // queue. This keeps a runaway or abusive caller from running up cost
+    // while only we test against it. Production keeps the default of 64.
+    maxConcurrencyPerEnvironment: { sandbox: 1, production: 64 } satisfies Record<Stage, number>,
     timeoutSeconds: 30,
-    rateLimitPerSecond: 100
+    rateLimitPerSecond: 100,
+    /** 429s in five minutes that page ops (cloud/core's alerts topic). */
+    rateLimitedAlarmPer5Min: 20
 };
 
 /**
@@ -69,11 +78,42 @@ export class RelayStack extends Stack {
             removalPolicy: RemovalPolicy.DESTROY
         });
 
+        // Refused desktop calls (per-device rate or daily clinic quota) are
+        // counted from the request log and page the Core alerts topic, so a
+        // runaway or leaked desktop is seen before ABDM throttles us.
+        const rateLimited = new MetricFilter(this, 'RateLimitedFilter', {
+            logGroup,
+            filterPattern: FilterPattern.numberValue('$.status', '=', 429),
+            metricNamespace: 'NalamDesk/Relay',
+            metricName: `RateLimited-${stage}`,
+            metricValue: '1'
+        });
+        new Alarm(this, 'RateLimitedAlarm', {
+            alarmName: `nalamdesk-${stage}-relay-rate-limited`,
+            alarmDescription: 'Desktop calls refused with 429 (per-device rate or daily clinic ABDM quota): a broken or leaked desktop, or abuse.',
+            metric: rateLimited.metric({ statistic: 'Sum', period: Duration.minutes(5) }),
+            threshold: RELAY_LIMITS.rateLimitedAlarmPer5Min,
+            evaluationPeriods: 1,
+            comparisonOperator: ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+            treatMissingData: TreatMissingData.NOT_BREACHING
+        }).addAlarmAction(new SnsAction(Topic.fromTopicArn(this, 'OpsAlerts',
+            this.formatArn({ service: 'sns', resource: `nalamdesk-${stage}-alerts` }))));
+
         const role = new Role(this, 'ExecutionRole', {
             assumedBy: new ServicePrincipal('lambda.amazonaws.com'),
             description: 'ABDM relay Web Function'
         });
         logGroup.grantWrite(role);
+        // Lambda writes each Region's logs to a ".local" companion first and
+        // only then centralizes them into the group above. Without its own
+        // group and write access, every log line is lost (both groups stayed
+        // empty in the sandbox).
+        const localLogGroup = new LogGroup(this, 'LocalLogs', {
+            logGroupName: `/aws/lambda/web/${functionName}.local`,
+            retention: RetentionDays.ONE_MONTH,
+            removalPolicy: RemovalPolicy.DESTROY
+        });
+        localLogGroup.grantWrite(role);
         role.addToPolicy(new PolicyStatement({
             actions: ['ssm:GetParameters'],
             resources: (['abdm-client-id', 'abdm-client-secret', 'pairing-pepper'] as const).map((name) =>
@@ -172,7 +212,7 @@ export class RelayStack extends Stack {
             serviceConfig: {
                 executionRoleArn: role.roleArn,
                 timeoutSeconds: RELAY_LIMITS.timeoutSeconds,
-                maxConcurrencyPerEnvironment: RELAY_LIMITS.maxConcurrencyPerEnvironment,
+                maxConcurrencyPerEnvironment: RELAY_LIMITS.maxConcurrencyPerEnvironment[stage],
                 environmentVariables: {
                     ABDM_ENV: stage === 'production' ? 'production' : 'sandbox',
                     ABDM_CLIENT_ID_PARAM: relayParam(stage, 'abdm-client-id'),

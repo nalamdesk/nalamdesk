@@ -26,7 +26,9 @@ export function toDeviceRecord(item: Item | undefined): DeviceRecord | null {
  * within that window.
  */
 export class DynamoDeviceRegistry implements DeviceRegistry {
-    private readonly cache = new Map<string, { value: DeviceRecord | null; at: number }>();
+    /** Known rows and misses are kept apart, so a flood of made-up IDs can only push out other misses. */
+    private readonly rows = new Map<string, { value: DeviceRecord; at: number }>();
+    private readonly misses = new Map<string, number>();
     private readonly client: Client;
     private readonly nowMs: () => number;
 
@@ -36,16 +38,37 @@ export class DynamoDeviceRegistry implements DeviceRegistry {
     }
 
     async get(deviceId: string, options: { fresh?: boolean } = {}): Promise<DeviceRecord | null> {
-        const hit = this.cache.get(deviceId);
-        if (!options.fresh && hit && this.nowMs() - hit.at < VERIFIER_LIMITS.deviceCacheMs) return hit.value;
+        const now = this.nowMs();
+        if (!options.fresh) {
+            const hit = this.rows.get(deviceId);
+            if (hit && now - hit.at < VERIFIER_LIMITS.deviceCacheMs) return hit.value;
+            const missAt = this.misses.get(deviceId);
+            if (missAt !== undefined && now - missAt < VERIFIER_LIMITS.deviceCacheMs) return null;
+        }
         const result = await this.client.send(new GetItemCommand({
             TableName: this.tableName, Key: { deviceId: { S: deviceId } }, ...(options.fresh ? { ConsistentRead: true } : {})
         }));
         const value = toDeviceRecord(result.Item);
-        if (this.cache.size > 5000) this.cache.clear();
-        this.cache.set(deviceId, { value, at: this.nowMs() });
+        const at = this.nowMs();
+        if (value) {
+            this.misses.delete(deviceId);
+            remember(this.rows, deviceId, { value, at });
+        } else {
+            this.rows.delete(deviceId);
+            remember(this.misses, deviceId, at);
+        }
         return value;
     }
+}
+
+/** Sets a cache entry, dropping the oldest one when the cache is full. */
+function remember<V>(cache: Map<string, V>, key: string, value: V): void {
+    cache.delete(key);
+    if (cache.size >= VERIFIER_LIMITS.deviceCacheEntries) {
+        const oldest = cache.keys().next();
+        if (!oldest.done) cache.delete(oldest.value);
+    }
+    cache.set(key, value);
 }
 
 /**

@@ -30,6 +30,13 @@ describe('BookingStack', () => {
         for (const [id] of groups) expect(policies).toContain(id);
     });
 
+    it('stays on the Free flat-rate plan: plan ACL from Parameter Store, no price class', () => {
+        const dist = Object.values(t.findResources('AWS::CloudFront::Distribution'))[0] as any;
+        const config = dist.Properties.DistributionConfig;
+        expect(t.toJSON().Parameters[config.WebACLId.Ref].Default).toBe('/nalamdesk/sandbox/booking/web-acl-arn');
+        expect(config.PriceClass).toBe('PriceClass_All');
+    });
+
     it('keeps the site bucket private behind CloudFront', () => {
         t.hasResourceProperties('AWS::S3::Bucket', {
             PublicAccessBlockConfiguration: { BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true }

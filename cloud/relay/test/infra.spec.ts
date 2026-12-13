@@ -28,6 +28,8 @@ describe('Relay stack', () => {
         const dist = Object.values(template.findResources('AWS::CloudFront::Distribution'))[0] as any;
         const ref = dist.Properties.DistributionConfig.WebACLId.Ref;
         expect(template.toJSON().Parameters[ref].Default).toBe('/nalamdesk/sandbox/relay/web-acl-arn');
+        // Flat-rate plans serve from every edge; a price class would clash.
+        expect(dist.Properties.DistributionConfig.PriceClass).toBe('PriceClass_All');
     });
 
     it('keeps the .local companion log group Lambda writes to first, and lets the role write both', () => {

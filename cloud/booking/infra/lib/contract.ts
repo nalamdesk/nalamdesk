@@ -18,6 +18,12 @@ export const coreParam = (stage: Stage, name: CoreParamName) => `/nalamdesk/${st
 /** Phone-limit HMAC key, a SecureString created by scripts/deploy.sh (CloudFormation cannot create one). */
 export const phonePepperParam = (stage: Stage) => `/nalamdesk/${stage}/booking/phone-pepper`;
 
+/**
+ * ARN of the WAF web ACL that CloudFront's flat-rate (Free) plan attached to
+ * the booking distribution, kept by hand since no CloudFormation resource owns it.
+ */
+export const webAclParam = (stage: Stage) => `/nalamdesk/${stage}/booking/web-acl-arn`;
+
 export function parseStage(value: unknown): Stage {
     if (value === undefined || value === 'sandbox') return 'sandbox';
     if (value === 'production') return 'production';

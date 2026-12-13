@@ -291,7 +291,9 @@ export class RelayStack extends Stack {
             webAclId: StringParameter.valueForStringParameter(this, relayParam(stage, 'web-acl-arn')),
             minimumProtocolVersion: SecurityPolicyProtocol.TLS_V1_2_2021,
             httpVersion: HttpVersion.HTTP2_AND_3,
-            priceClass: PriceClass.PRICE_CLASS_200,
+            // Flat-rate plans serve from every edge and drop any price class;
+            // setting one here would clash with the plan on the next deploy.
+            priceClass: PriceClass.PRICE_CLASS_ALL,
             enableLogging: false,
             defaultBehavior: {
                 origin: new HttpOrigin(endpoint.attrDomainName, {

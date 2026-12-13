@@ -12,7 +12,7 @@ import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as s3deploy from 'aws-cdk-lib/aws-s3-deployment';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import type { Construct } from 'constructs';
-import { coreParam, phonePepperParam, stageDomain, type Stage } from './contract.js';
+import { coreParam, phonePepperParam, stageDomain, webAclParam, type Stage } from './contract.js';
 
 export interface BookingStackProps extends cdk.StackProps {
     stage: Stage;
@@ -318,7 +318,12 @@ export class BookingStack extends cdk.Stack {
             certificate: acm.Certificate.fromCertificateArn(this, 'Certificate', core('booking-certificate-arn')),
             defaultRootObject: 'index.html',
             httpVersion: cloudfront.HttpVersion.HTTP2_AND_3,
-            priceClass: cloudfront.PriceClass.PRICE_CLASS_200,
+            // On CloudFront's Free flat-rate plan: the plan needs its WAF web ACL
+            // attached at all times and serves from every edge (no price class),
+            // so a deploy must neither detach the ACL nor set a price class.
+            // The ACL's ARN is kept by hand in Parameter Store.
+            webAclId: ssm.StringParameter.valueForStringParameter(this, webAclParam(stage)),
+            priceClass: cloudfront.PriceClass.PRICE_CLASS_ALL,
             minimumProtocolVersion: cloudfront.SecurityPolicyProtocol.TLS_V1_2_2021,
             defaultBehavior: {
                 origin: origins.S3BucketOrigin.withOriginAccessControl(site),

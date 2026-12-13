@@ -104,6 +104,16 @@ export class RelayStack extends Stack {
             description: 'ABDM relay Web Function'
         });
         logGroup.grantWrite(role);
+        // Lambda writes each Region's logs to a ".local" companion first and
+        // only then centralizes them into the group above. Without its own
+        // group and write access, every log line is lost (both groups stayed
+        // empty in the sandbox).
+        const localLogGroup = new LogGroup(this, 'LocalLogs', {
+            logGroupName: `/aws/lambda/web/${functionName}.local`,
+            retention: RetentionDays.ONE_MONTH,
+            removalPolicy: RemovalPolicy.DESTROY
+        });
+        localLogGroup.grantWrite(role);
         role.addToPolicy(new PolicyStatement({
             actions: ['ssm:GetParameters'],
             resources: (['abdm-client-id', 'abdm-client-secret', 'pairing-pepper'] as const).map((name) =>

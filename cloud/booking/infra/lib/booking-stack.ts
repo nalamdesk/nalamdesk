@@ -173,6 +173,15 @@ export class BookingStack extends cdk.Stack {
             conditions: { StringEquals: { 'kms:ViaService': `ssm.${this.region}.amazonaws.com` } }
         }));
         logGroup.grantWrite(role);
+        // Lambda writes each Region's logs to a ".local" companion first and
+        // only then centralizes them into the group above. Without its own
+        // group and write access, every log line is lost.
+        const localLogGroup = new logs.LogGroup(this, 'ApiLocalLogs', {
+            logGroupName: `/aws/lambda/web/${functionName}.local`,
+            retention: logs.RetentionDays.ONE_MONTH,
+            removalPolicy: cdk.RemovalPolicy.DESTROY
+        });
+        localLogGroup.grantWrite(role);
         // Signed clinic requests (#154): read the device by ID, record each nonce.
         const devicesTable = core('devices-table-name');
         const noncesTable = core('nonces-table-name');

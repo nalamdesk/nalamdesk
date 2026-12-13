@@ -24,6 +24,14 @@ describe('Relay stack', () => {
     const template = synth();
     const text = JSON.stringify(template.toJSON());
 
+    it('keeps the .local companion log group Lambda writes to first, and lets the role write both', () => {
+        template.hasResourceProperties('AWS::Logs::LogGroup', { LogGroupName: '/aws/lambda/web/nalamdesk-abdm-relay-sandbox.local', RetentionInDays: 30 });
+        const policies = JSON.stringify(template.findResources('AWS::IAM::Policy'));
+        expect(policies).toContain('logs:PutLogEvents');
+        const groups = Object.entries(template.findResources('AWS::Logs::LogGroup')).map(([id, r]: [string, any]) => [id, r.Properties.LogGroupName]);
+        for (const [id] of groups) expect(policies).toContain(id);
+    });
+
     it('runs the relay on a Web Function capped at 2 environments behind IAM auth', () => {
         template.hasResourceProperties('AWS::Lambda::WebFunction', { FunctionName: 'nalamdesk-abdm-relay-sandbox' });
         template.hasResourceProperties('AWS::Lambda::WebFunctionEndpoint', {

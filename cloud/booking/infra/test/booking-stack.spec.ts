@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BookingStack, SECURITY_HEADERS, SECURITY_HEADERS_FN, SITE_CSP } from '../lib/booking-stack.js';
 
-function synth(stage: 'sandbox' | 'production' = 'sandbox') {
+function synth(stage: 'sandbox' | 'production' = 'sandbox', onFlatRatePlan?: boolean) {
     const codeDir = mkdtempSync(join(tmpdir(), 'booking-code-'));
     writeFileSync(join(codeDir, 'index.js'), '');
     const app = new cdk.App();
@@ -14,7 +14,8 @@ function synth(stage: 'sandbox' | 'production' = 'sandbox') {
         env: { account: '111111111111', region: 'ap-south-1' },
         stage,
         zoneName: 'example.in',
-        codeDir
+        codeDir,
+        onFlatRatePlan
     });
     return Template.fromStack(stack);
 }
@@ -35,6 +36,11 @@ describe('BookingStack', () => {
         const config = dist.Properties.DistributionConfig;
         expect(t.toJSON().Parameters[config.WebACLId.Ref].Default).toBe('/nalamdesk/sandbox/booking/web-acl-arn');
         expect(config.PriceClass).toBe('PriceClass_All');
+    });
+
+    it('can leave the ACL out for the one deploy before the plan is chosen', () => {
+        const dist = Object.values(synth('sandbox', false).findResources('AWS::CloudFront::Distribution'))[0] as any;
+        expect(dist.Properties.DistributionConfig.WebACLId).toBeUndefined();
     });
 
     it('keeps the site bucket private behind CloudFront', () => {

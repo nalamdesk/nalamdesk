@@ -22,6 +22,13 @@ export interface BookingStackProps extends cdk.StackProps {
     codeDir: string;
     /** Built site (cloud/booking/web/dist). Omit in tests. */
     siteDir?: string;
+    /**
+     * Whether the distribution is on a CloudFront flat-rate plan, so its web
+     * ACL ARN is in Parameter Store and must stay attached. Default true. Pass
+     * false only for the one deploy that makes a new distribution eligible,
+     * before it is subscribed in the console.
+     */
+    onFlatRatePlan?: boolean;
 }
 
 export const BOOKING_LIMITS = {
@@ -333,7 +340,7 @@ export class BookingStack extends cdk.Stack {
             // attached at all times and serves from every edge (no price class),
             // so a deploy must neither detach the ACL nor set a price class.
             // The ACL's ARN is kept by hand in Parameter Store.
-            webAclId: ssm.StringParameter.valueForStringParameter(this, webAclParam(stage)),
+            webAclId: props.onFlatRatePlan === false ? undefined : ssm.StringParameter.valueForStringParameter(this, webAclParam(stage)),
             priceClass: cloudfront.PriceClass.PRICE_CLASS_ALL,
             minimumProtocolVersion: cloudfront.SecurityPolicyProtocol.TLS_V1_2_2021,
             defaultBehavior: {

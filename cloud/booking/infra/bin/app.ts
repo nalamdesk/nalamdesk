@@ -8,6 +8,8 @@ import { parseStage } from '../lib/contract.js';
 // Deploy cloud/core first (it owns the zone, certificate and code bucket).
 // Then, from scripts/deploy.sh or by hand after building the site:
 //   cdk deploy -c zoneName=example.in [-c stage=production] [-c siteDir=../web/dist]
+// Add -c onFlatRatePlan=false only for the first deploy of a distribution not
+// yet on CloudFront's Free plan (no web ACL parameter exists yet).
 const app = new cdk.App();
 const stage = parseStage(app.node.tryGetContext('stage'));
 const zoneName = app.node.tryGetContext('zoneName');
@@ -20,7 +22,8 @@ new BookingStack(app, `NalamdeskBooking-${stage}`, {
     stage,
     zoneName,
     codeDir: bundleApi(),
-    siteDir: app.node.tryGetContext('siteDir') ?? path.resolve(here, '../../web/dist')
+    siteDir: app.node.tryGetContext('siteDir') ?? path.resolve(here, '../../web/dist'),
+    onFlatRatePlan: String(app.node.tryGetContext('onFlatRatePlan') ?? 'true') !== 'false'
 });
 
 cdk.Tags.of(app).add('project', 'nalamdesk');

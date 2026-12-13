@@ -52,6 +52,25 @@ export const SITE_CSP = [
     'upgrade-insecure-requests'
 ].join('; ');
 
+/** Headers sent with every response, site and API alike. */
+export const SECURITY_HEADERS: Record<string, string> = {
+    'content-security-policy': SITE_CSP,
+    'strict-transport-security': 'max-age=31536000; includeSubDomains; preload',
+    'x-content-type-options': 'nosniff',
+    'x-frame-options': 'DENY',
+    'referrer-policy': 'no-referrer',
+    'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=()'
+};
+
+// Viewer-response function that sets SECURITY_HEADERS, overriding any the
+// origin sent (as the earlier response headers policy did with override).
+export const SECURITY_HEADERS_FN = `var HEADERS = ${JSON.stringify(SECURITY_HEADERS)};
+function handler(event) {
+  var headers = event.response.headers;
+  for (var name in HEADERS) headers[name] = { value: HEADERS[name] };
+  return event.response;
+}`;
+
 // Viewer-request rewrite so client routes such as /booking/ABCD load the
 // app. Files (anything with a dot in the last segment) pass through. This
 // keeps 404s from S3 or the API as real 404s, unlike distribution-wide
@@ -131,18 +150,16 @@ export class BookingStack extends cdk.Stack {
             autoDeleteObjects: true
         });
 
-        const securityHeaders = new cloudfront.ResponseHeadersPolicy(this, 'SecurityHeaders', {
-            securityHeadersBehavior: {
-                contentSecurityPolicy: { contentSecurityPolicy: SITE_CSP, override: true },
-                contentTypeOptions: { override: true },
-                frameOptions: { frameOption: cloudfront.HeadersFrameOption.DENY, override: true },
-                referrerPolicy: { referrerPolicy: cloudfront.HeadersReferrerPolicy.NO_REFERRER, override: true },
-                strictTransportSecurity: { accessControlMaxAge: cdk.Duration.days(365), includeSubdomains: true, preload: true, override: true }
-            },
-            customHeadersBehavior: {
-                customHeaders: [{ header: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=()', override: true }]
-            }
+        // Security headers are set by a viewer-response function rather than a
+        // custom response headers policy: CloudFront's Free and Pro flat-rate
+        // plans allow only managed header policies, while functions are included.
+        const securityHeaders = new cloudfront.Function(this, 'SecurityHeaders', {
+            code: cloudfront.FunctionCode.fromInline(SECURITY_HEADERS_FN),
+            runtime: cloudfront.FunctionRuntime.JS_2_0
         });
+        const headerFns: cloudfront.FunctionAssociation[] = [
+            { function: securityHeaders, eventType: cloudfront.FunctionEventType.VIEWER_RESPONSE }
+        ];
 
         const spaRewrite = new cloudfront.Function(this, 'SpaRewrite', {
             code: cloudfront.FunctionCode.fromInline(SPA_REWRITE),
@@ -282,22 +299,16 @@ export class BookingStack extends cdk.Stack {
 
         // The directory and slot lists change rarely; 30 seconds at the edge
         // keeps search traffic off the function. The API sets the same max-age.
-        const publicLists = new cloudfront.CachePolicy(this, 'PublicListCache', {
-            defaultTtl: cdk.Duration.seconds(30),
-            maxTtl: cdk.Duration.seconds(30),
-            minTtl: cdk.Duration.seconds(0),
-            queryStringBehavior: cloudfront.CacheQueryStringBehavior.none(),
-            headerBehavior: cloudfront.CacheHeaderBehavior.none(),
-            cookieBehavior: cloudfront.CacheCookieBehavior.none(),
-            enableAcceptEncodingGzip: true,
-            enableAcceptEncodingBrotli: true
-        });
+        // Managed CachingOptimized honours the API's own `max-age=30` on the
+        // lists; Free and Pro flat-rate plans allow only managed cache policies.
+        // The API marks every other answer no-store, so nothing else is kept.
+        const publicLists = cloudfront.CachePolicy.CACHING_OPTIMIZED;
         const listBehavior: cloudfront.BehaviorOptions = {
             origin: apiOrigin,
             viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
             allowedMethods: cloudfront.AllowedMethods.ALLOW_GET_HEAD,
             cachePolicy: publicLists,
-            responseHeadersPolicy: securityHeaders
+            functionAssociations: headerFns
         };
         additionalBehaviors['/api/clinics'] = listBehavior;
         additionalBehaviors['/api/slots/*'] = listBehavior;
@@ -307,7 +318,7 @@ export class BookingStack extends cdk.Stack {
             allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
             cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
             originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
-            responseHeadersPolicy: securityHeaders
+            functionAssociations: headerFns
         };
 
         new cdk.CfnOutput(this, 'ApiEndpointDomain', { value: endpoint.attrDomainName });
@@ -329,8 +340,10 @@ export class BookingStack extends cdk.Stack {
                 origin: origins.S3BucketOrigin.withOriginAccessControl(site),
                 viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
                 cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
-                responseHeadersPolicy: securityHeaders,
-                functionAssociations: [{ function: spaRewrite, eventType: cloudfront.FunctionEventType.VIEWER_REQUEST }]
+                functionAssociations: [
+                    { function: spaRewrite, eventType: cloudfront.FunctionEventType.VIEWER_REQUEST },
+                    ...headerFns
+                ]
             },
             additionalBehaviors
         });

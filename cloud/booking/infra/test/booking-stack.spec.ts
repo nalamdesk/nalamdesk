@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { BookingStack, SITE_CSP } from '../lib/booking-stack.js';
+import { BookingStack, SECURITY_HEADERS, SECURITY_HEADERS_FN, SITE_CSP } from '../lib/booking-stack.js';
 
 function synth(stage: 'sandbox' | 'production' = 'sandbox') {
     const codeDir = mkdtempSync(join(tmpdir(), 'booking-code-'));
@@ -98,21 +98,32 @@ describe('BookingStack', () => {
         const behaviors = dist.Properties.DistributionConfig.CacheBehaviors as any[];
         expect(behaviors.map((b) => b.PathPattern)).toEqual(['/api/clinics', '/api/slots/*', '/api/*']);
         expect(behaviors.every((b) => b.TargetOriginId === 'booking-api')).toBe(true);
-        t.hasResourceProperties('AWS::CloudFront::CachePolicy', {
-            CachePolicyConfig: Match.objectLike({ DefaultTTL: 30, MaxTTL: 30, MinTTL: 0 })
-        });
+        // Only managed cache policies: Free and Pro flat-rate plans refuse custom ones.
+        expect(Object.keys(t.findResources('AWS::CloudFront::CachePolicy'))).toHaveLength(0);
     });
 
-    it('sends a strict CSP and HSTS with every response', () => {
-        t.hasResourceProperties('AWS::CloudFront::ResponseHeadersPolicy', {
-            ResponseHeadersPolicyConfig: Match.objectLike({
-                SecurityHeadersConfig: Match.objectLike({
-                    ContentSecurityPolicy: { ContentSecurityPolicy: SITE_CSP, Override: true },
-                    StrictTransportSecurity: Match.objectLike({ AccessControlMaxAgeSec: 31536000 })
-                })
-            })
-        });
+    it('sends a strict CSP and HSTS with every response, from a function the Free plan allows', () => {
+        // Free and Pro flat-rate plans refuse custom response headers policies.
+        expect(Object.keys(t.findResources('AWS::CloudFront::ResponseHeadersPolicy'))).toHaveLength(0);
+        const dist = Object.values(t.findResources('AWS::CloudFront::Distribution'))[0] as any;
+        const config = dist.Properties.DistributionConfig;
+        for (const b of [config.DefaultCacheBehavior, ...config.CacheBehaviors]) {
+            expect(b.FunctionAssociations.filter((f: any) => f.EventType === 'viewer-response')).toHaveLength(1);
+        }
+        const fn = Object.values(t.findResources('AWS::CloudFront::Function'))
+            .map((r: any) => r.Properties.FunctionCode as string)
+            .find((code) => code.includes('event.response'));
+        expect(fn).toContain(JSON.stringify(SITE_CSP).slice(1, -1));
         expect(SITE_CSP).not.toContain('unsafe');
+    });
+
+    it('header function overrides origin headers with the full set', () => {
+        const handler = new Function(`${SECURITY_HEADERS_FN}; return handler;`)();
+        const out = handler({ response: { headers: { 'x-frame-options': { value: 'SAMEORIGIN' }, etag: { value: 'x' } } } });
+        expect(out.headers['x-frame-options'].value).toBe('DENY');
+        expect(out.headers.etag.value).toBe('x');
+        for (const [name, value] of Object.entries(SECURITY_HEADERS)) expect(out.headers[name].value).toBe(value);
+        expect(SECURITY_HEADERS['strict-transport-security']).toContain('max-age=31536000');
     });
 
     it('expires booking status records with TTL and indexes the phone key', () => {

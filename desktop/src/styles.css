@@ -13161,6 +13161,10 @@ html:has(.drawer-toggle:checked) {
   max-height: calc(100vh - 280px);
 }
 
+.max-h-full {
+  max-height: 100%;
+}
+
 .min-h-0 {
   min-height: 0px;
 }

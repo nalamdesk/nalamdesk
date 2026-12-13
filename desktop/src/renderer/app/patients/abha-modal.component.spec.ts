@@ -4,7 +4,7 @@
 import '@angular/compiler';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { TestBed } from '@angular/core/testing';
-import { AbhaModalComponent } from './abha-modal.component';
+import { AbhaModalComponent, abhaErrorMessage } from './abha-modal.component';
 import { DataService } from '../services/api.service';
 
 describe('AbhaModalComponent', () => {
@@ -340,3 +340,63 @@ function agreeToConsent(component: AbhaModalComponent): void {
     component.consentWorker = true;
     component.consentBeneficiary = true;
 }
+
+// With the ticks out of the terms box the dialog is taller than a laptop
+// window; it must scroll, or Send Code ends up off-screen and unreachable.
+describe('AbhaModalComponent layout', () => {
+    it('lets the dialog panel scroll inside the window', () => {
+        const { readFileSync } = require('node:fs') as typeof import('node:fs');
+        const { resolve } = require('node:path') as typeof import('node:path');
+        const source = readFileSync(resolve(__dirname, 'abha-modal.component.ts'), 'utf8');
+        const start = source.indexOf('template: `') + 'template: `'.length;
+        const dom = new DOMParser().parseFromString(source.slice(start, source.indexOf('`', start)), 'text/html');
+        const panel = dom.querySelector('[data-testid="abha-panel"]')!;
+        expect(panel.classList).toContain('max-h-full');
+        expect(panel.classList).toContain('overflow-y-auto');
+        expect(panel.classList).not.toContain('overflow-hidden');
+        // Printing the card is not clipped by the scroll box.
+        expect(source).toMatch(/max-height: none !important;\s*overflow: visible !important;/);
+    });
+});
+
+describe('abhaErrorMessage', () => {
+    const ipc = (message: string) => new Error(`Error invoking remote method 'db:abdmAbhaConfirmOtp': Error: ${message}`);
+
+    it('says plainly that the Aadhaar service is down for ABDM-1206', () => {
+        const text = abhaErrorMessage(ipc('ABDM request rejected (HTTP 504). Aadhaar Gateway is unavailable [ABDM-1206]'), 'Verification failed.');
+        expect(text).toBe("Aadhaar's service is not answering at ABDM's end. Wait a few minutes, then send a new code and try again.");
+        expect(text).not.toContain('invoking remote method');
+    });
+
+    it('says the code did not match for ABDM-1204', () => {
+        expect(abhaErrorMessage(ipc('ABDM request rejected (HTTP 422). UIDAI Error code : 400 : OTP validation failed [ABDM-1204]'), 'x'))
+            .toBe("The code didn't match. Check it and try again, or press Send Code for a new one (only the newest code works).");
+    });
+
+    it('names the ABDM code for other upstream 5xx errors', () => {
+        expect(abhaErrorMessage(ipc('ABDM request rejected (HTTP 503). Busy [ABDM-9999]'), 'x'))
+            .toBe('ABDM is not responding right now (ABDM-9999). Wait a few minutes and try again.');
+        expect(abhaErrorMessage(ipc('ABDM request rejected (HTTP 502). Bad gateway'), 'x'))
+            .toBe('ABDM is not responding right now. Wait a few minutes and try again.');
+    });
+
+    it('keeps other messages but drops the IPC prefix', () => {
+        expect(abhaErrorMessage(ipc('Invalid OTP value'), 'x')).toBe('Invalid OTP value');
+        expect(abhaErrorMessage(new Error('Plain message'), 'x')).toBe('Plain message');
+    });
+
+    it('falls back when there is no message', () => {
+        expect(abhaErrorMessage(undefined, 'Verification failed.')).toBe('Verification failed.');
+        expect(abhaErrorMessage(new Error(''), 'Could not send the code.')).toBe('Could not send the code.');
+    });
+
+    it('shows the friendly message in the dialog when verifying fails upstream', async () => {
+        const mockDataService: any = { invoke: vi.fn().mockRejectedValue(ipc('ABDM request rejected (HTTP 504). Aadhaar Gateway is unavailable [ABDM-1206]')) };
+        const component = new AbhaModalComponent(mockDataService);
+        component.patientId = 7;
+        component.txnId = 'txn';
+        component.otp = '123456';
+        await component.confirmOtp();
+        expect(component.error).toContain("Aadhaar's service is not answering");
+    });
+});

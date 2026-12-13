@@ -25,7 +25,7 @@ export const coreParam = (stage: Stage, name: CoreParamName) => `/nalamdesk/${st
  * Vendor credentials and the pairing-code pepper, created out of band
  * (CloudFormation cannot create a SecureString).
  */
-export const relayParam = (stage: Stage, name: 'abdm-client-id' | 'abdm-client-secret' | 'pairing-pepper') => `/nalamdesk/${stage}/relay/${name}`;
+export const relayParam = (stage: Stage, name: 'abdm-client-id' | 'abdm-client-secret' | 'pairing-pepper' | 'web-acl-arn') => `/nalamdesk/${stage}/relay/${name}`;
 
 export function parseStage(value: unknown): Stage {
     if (value === undefined || value === 'sandbox') return 'sandbox';

@@ -24,6 +24,12 @@ describe('Relay stack', () => {
     const template = synth();
     const text = JSON.stringify(template.toJSON());
 
+    it('keeps the Free-plan web ACL attached to the bridge distribution, from Parameter Store', () => {
+        const dist = Object.values(template.findResources('AWS::CloudFront::Distribution'))[0] as any;
+        const ref = dist.Properties.DistributionConfig.WebACLId.Ref;
+        expect(template.toJSON().Parameters[ref].Default).toBe('/nalamdesk/sandbox/relay/web-acl-arn');
+    });
+
     it('runs the relay on a Web Function capped at 2 environments behind IAM auth', () => {
         template.hasResourceProperties('AWS::Lambda::WebFunction', { FunctionName: 'nalamdesk-abdm-relay-sandbox' });
         template.hasResourceProperties('AWS::Lambda::WebFunctionEndpoint', {

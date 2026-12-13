@@ -113,6 +113,16 @@ aws ssm put-parameter --region ap-south-1 --type SecureString --name /nalamdesk/
 aws ssm put-parameter --region ap-south-1 --type SecureString --name /nalamdesk/sandbox/relay/pairing-pepper     --value "$(openssl rand -base64 48)"
 ```
 
+The bridge distribution is on CloudFront's Free flat-rate plan, chosen in the CloudFront console
+(Distribution, then Pricing plan). Choosing it makes CloudFront create a WAF web ACL, and the plan
+needs that ACL attached at all times, so the stack attaches it from Parameter Store. After choosing
+the plan, store that ACL's ARN once (WAF, CloudFront scope, us-east-1). Its managed rule groups
+stay on Count, so ABDM callbacks and large data pushes are never blocked:
+
+```sh
+aws ssm put-parameter --region ap-south-1 --type String --name /nalamdesk/sandbox/relay/web-acl-arn --value <web ACL ARN>
+```
+
 CI deploys both stacks with temporary AWS credentials: see
 [docs/architecture/cloud-relay.md](../../docs/architecture/cloud-relay.md) for the design, the
 diagrams, the `Deploy Cloud` workflow and its one-time setup. To deploy by hand, deploy

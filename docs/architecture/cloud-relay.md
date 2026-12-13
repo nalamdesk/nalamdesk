@@ -218,7 +218,8 @@ Done once per AWS account, from a computer with admin credentials.
    OIDC provider. The outputs are the two role ARNs.
 3. **Create the relay parameters** for each stage (see
    [`cloud/relay/README.md`](../../cloud/relay/README.md#infrastructure-infra)):
-   `abdm-client-id`, `abdm-client-secret`, `pairing-pepper` under
+   `abdm-client-id`, `abdm-client-secret`, `pairing-pepper` and `web-acl-arn` (the
+   CloudFront Free plan's web ACL) under
    `/nalamdesk/<stage>/relay/`. For NalamBook, create its phone-limit key once
    per stage (never overwrite it; that resets every open-request count):
    ```sh

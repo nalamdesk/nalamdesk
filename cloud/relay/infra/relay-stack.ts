@@ -30,7 +30,11 @@ export const RELAY_LIMITS = {
     // ABDM does not resend a dropped callback, so the relay gets two
     // environments where the booking API gets one.
     maxEnvironments: 2,
-    maxConcurrencyPerEnvironment: 64,
+    // Requests each environment serves at once. The sandbox is held to 1,
+    // so at most 2 requests are in flight in all; more wait in Lambda's
+    // queue. This keeps a runaway or abusive caller from running up cost
+    // while only we test against it. Production keeps the default of 64.
+    maxConcurrencyPerEnvironment: { sandbox: 1, production: 64 } satisfies Record<Stage, number>,
     timeoutSeconds: 30,
     rateLimitPerSecond: 100
 };
@@ -172,7 +176,7 @@ export class RelayStack extends Stack {
             serviceConfig: {
                 executionRoleArn: role.roleArn,
                 timeoutSeconds: RELAY_LIMITS.timeoutSeconds,
-                maxConcurrencyPerEnvironment: RELAY_LIMITS.maxConcurrencyPerEnvironment,
+                maxConcurrencyPerEnvironment: RELAY_LIMITS.maxConcurrencyPerEnvironment[stage],
                 environmentVariables: {
                     ABDM_ENV: stage === 'production' ? 'production' : 'sandbox',
                     ABDM_CLIENT_ID_PARAM: relayParam(stage, 'abdm-client-id'),

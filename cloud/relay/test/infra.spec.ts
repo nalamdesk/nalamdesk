@@ -7,13 +7,13 @@ import { describe, expect, it } from 'vitest';
 import { bundleRelay } from '../infra/bundle.js';
 import { RelayStack } from '../infra/relay-stack.js';
 
-function synth() {
+function synth(stage: 'sandbox' | 'production' = 'sandbox') {
     const codeDir = mkdtempSync(join(tmpdir(), 'relay-code-'));
     writeFileSync(join(codeDir, 'index.js'), '// test bundle');
     const app = new App();
     const stack = new RelayStack(app, 'Relay', {
         env: { account: '123456789012', region: 'ap-south-1' },
-        stage: 'sandbox',
+        stage,
         zoneName: 'example.in',
         codeDir
     });
@@ -31,6 +31,19 @@ describe('Relay stack', () => {
             AuthType: 'IamAuth',
             ScalingConfig: { MaxEnvironments: 2 },
             RevisionWeights: [{ RevisionId: { 'Fn::GetAtt': ['Revision', 'RevisionId'] }, Weight: 100 }]
+        });
+    });
+
+    it('holds the sandbox to 2 requests in flight: 2 environments of 1 each', () => {
+        template.hasResourceProperties('AWS::Lambda::WebFunctionRevision', {
+            ServiceConfig: Match.objectLike({ MaxConcurrencyPerEnvironment: 1 })
+        });
+        template.hasResourceProperties('AWS::Lambda::WebFunctionEndpoint', { ScalingConfig: { MaxEnvironments: 2 } });
+    });
+
+    it('keeps the default 64 requests per environment in production', () => {
+        synth('production').hasResourceProperties('AWS::Lambda::WebFunctionRevision', {
+            ServiceConfig: Match.objectLike({ MaxConcurrencyPerEnvironment: 64 })
         });
     });
 

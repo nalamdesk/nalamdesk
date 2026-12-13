@@ -22,6 +22,14 @@ function synth(stage: 'sandbox' | 'production' = 'sandbox') {
 describe('BookingStack', () => {
     const t = synth();
 
+    it('keeps the .local companion log group Lambda writes to first, and lets the role write both', () => {
+        t.hasResourceProperties('AWS::Logs::LogGroup', { LogGroupName: '/aws/lambda/web/nalamdesk-booking-api-sandbox.local', RetentionInDays: 30 });
+        const policies = JSON.stringify(t.findResources('AWS::IAM::Policy'));
+        expect(policies).toContain('logs:PutLogEvents');
+        const groups = Object.entries(t.findResources('AWS::Logs::LogGroup')).map(([id, r]: [string, any]) => [id, r.Properties.LogGroupName]);
+        for (const [id] of groups) expect(policies).toContain(id);
+    });
+
     it('keeps the site bucket private behind CloudFront', () => {
         t.hasResourceProperties('AWS::S3::Bucket', {
             PublicAccessBlockConfiguration: { BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true }

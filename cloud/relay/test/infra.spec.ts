@@ -7,13 +7,13 @@ import { describe, expect, it } from 'vitest';
 import { bundleRelay } from '../infra/bundle.js';
 import { RelayStack } from '../infra/relay-stack.js';
 
-function synth() {
+function synth(stage: 'sandbox' | 'production' = 'sandbox') {
     const codeDir = mkdtempSync(join(tmpdir(), 'relay-code-'));
     writeFileSync(join(codeDir, 'index.js'), '// test bundle');
     const app = new App();
     const stack = new RelayStack(app, 'Relay', {
         env: { account: '123456789012', region: 'ap-south-1' },
-        stage: 'sandbox',
+        stage,
         zoneName: 'example.in',
         codeDir
     });
@@ -30,6 +30,14 @@ describe('Relay stack', () => {
         expect(template.toJSON().Parameters[ref].Default).toBe('/nalamdesk/sandbox/relay/web-acl-arn');
     });
 
+    it('keeps the .local companion log group Lambda writes to first, and lets the role write both', () => {
+        template.hasResourceProperties('AWS::Logs::LogGroup', { LogGroupName: '/aws/lambda/web/nalamdesk-abdm-relay-sandbox.local', RetentionInDays: 30 });
+        const policies = JSON.stringify(template.findResources('AWS::IAM::Policy'));
+        expect(policies).toContain('logs:PutLogEvents');
+        const groups = Object.entries(template.findResources('AWS::Logs::LogGroup')).map(([id, r]: [string, any]) => [id, r.Properties.LogGroupName]);
+        for (const [id] of groups) expect(policies).toContain(id);
+    });
+
     it('runs the relay on a Web Function capped at 2 environments behind IAM auth', () => {
         template.hasResourceProperties('AWS::Lambda::WebFunction', { FunctionName: 'nalamdesk-abdm-relay-sandbox' });
         template.hasResourceProperties('AWS::Lambda::WebFunctionEndpoint', {
@@ -37,6 +45,19 @@ describe('Relay stack', () => {
             AuthType: 'IamAuth',
             ScalingConfig: { MaxEnvironments: 2 },
             RevisionWeights: [{ RevisionId: { 'Fn::GetAtt': ['Revision', 'RevisionId'] }, Weight: 100 }]
+        });
+    });
+
+    it('holds the sandbox to 2 requests in flight: 2 environments of 1 each', () => {
+        template.hasResourceProperties('AWS::Lambda::WebFunctionRevision', {
+            ServiceConfig: Match.objectLike({ MaxConcurrencyPerEnvironment: 1 })
+        });
+        template.hasResourceProperties('AWS::Lambda::WebFunctionEndpoint', { ScalingConfig: { MaxEnvironments: 2 } });
+    });
+
+    it('keeps the default 64 requests per environment in production', () => {
+        synth('production').hasResourceProperties('AWS::Lambda::WebFunctionRevision', {
+            ServiceConfig: Match.objectLike({ MaxConcurrencyPerEnvironment: 64 })
         });
     });
 
@@ -61,6 +82,34 @@ describe('Relay stack', () => {
         template.hasResourceProperties('AWS::Logs::LogGroup', {
             LogGroupName: '/aws/lambda/web/nalamdesk-abdm-relay-sandbox',
             RetentionInDays: 30
+        });
+    });
+
+    it('counts refused 429 calls from the request log and pages the Core alerts topic', () => {
+        template.hasResourceProperties('AWS::Logs::MetricFilter', {
+            FilterPattern: '{ $.status = 429 }',
+            MetricTransformations: [{ MetricNamespace: 'NalamDesk/Relay', MetricName: 'RateLimited-sandbox', MetricValue: '1' }]
+        });
+        template.hasResourceProperties('AWS::CloudWatch::Alarm', {
+            AlarmName: 'nalamdesk-sandbox-relay-rate-limited',
+            Namespace: 'NalamDesk/Relay',
+            MetricName: 'RateLimited-sandbox',
+            Statistic: 'Sum',
+            Period: 300,
+            Threshold: 20,
+            EvaluationPeriods: 1,
+            ComparisonOperator: 'GreaterThanOrEqualToThreshold',
+            TreatMissingData: 'notBreaching',
+            AlarmActions: [Match.objectLike({ 'Fn::Join': ['', Match.arrayWith([Match.stringLikeRegexp(':nalamdesk-sandbox-alerts$')])] })]
+        });
+    });
+
+    it('needs no new table permissions for the daily quota: it counts in the nonces table', () => {
+        template.hasResourceProperties('AWS::IAM::Policy', {
+            PolicyDocument: { Statement: Match.arrayWith([Match.objectLike({ Action: ['dynamodb:PutItem', 'dynamodb:UpdateItem'] })]) }
+        });
+        template.hasResourceProperties('AWS::Lambda::WebFunctionRevision', {
+            ServiceConfig: Match.objectLike({ EnvironmentVariables: Match.objectLike({ NONCES_TABLE: Match.anyValue() }) })
         });
     });
 

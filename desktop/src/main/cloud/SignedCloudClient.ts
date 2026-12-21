@@ -1,4 +1,5 @@
 import type * as crypto from 'node:crypto';
+import { ConcurrencyLimit } from './ConcurrencyLimit';
 import { signedHeaders, type Audience } from './requestSigning';
 
 export type { Audience } from './requestSigning';
@@ -43,6 +44,8 @@ export interface SignedCloudClientDeps {
     fetchFn?: typeof fetch;
     nowMs?: () => number;
     timeoutMs?: number;
+    /** Waits before a 429 retry; tests pass a fake. */
+    sleep?: (ms: number) => Promise<void>;
 }
 
 export class CloudUnavailableError extends Error {
@@ -52,6 +55,17 @@ export class CloudUnavailableError extends Error {
 }
 
 const REQUEST_TIMEOUT_MS = 15_000;
+// The relay runs few Lambda instances (one per sandbox stage), so a burst of
+// calls right after login would be throttled. Two at a time, the rest queue.
+export const RELAY_MAX_IN_FLIGHT = 2;
+// A 429 is retried once, after the cloud's Retry-After, capped so the desk
+// never waits long; a spent daily quota is not retried at all.
+const RETRY_DEFAULT_MS = 1_000;
+const RETRY_MAX_MS = 5_000;
+
+interface SentResponse extends CloudResponse {
+    retryAfterMs?: number;
+}
 
 export interface SignedOptions {
     hipId?: string;
@@ -80,10 +94,13 @@ export class SignedCloudClient {
     private offsetMs = 0;
     private readonly fetchFn: typeof fetch;
     private readonly localNow: () => number;
+    private readonly sleep: (ms: number) => Promise<void>;
+    private readonly limits: Partial<Record<Audience, ConcurrencyLimit>> = { relay: new ConcurrencyLimit(RELAY_MAX_IN_FLIGHT) };
 
     constructor(private readonly deps: SignedCloudClientDeps) {
         this.fetchFn = deps.fetchFn ?? fetch;
         this.localNow = deps.nowMs ?? Date.now;
+        this.sleep = deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     }
 
     /** Cloud time as best known: the local clock plus the last offset the cloud reported. */
@@ -111,7 +128,9 @@ export class SignedCloudClient {
     /** Unsigned JSON call (pairing endpoints, which carry their own signature in the body). */
     async plain(audience: Audience, method: string, path: string, body: unknown): Promise<CloudResponse> {
         const encoded = Buffer.from(JSON.stringify(body), 'utf8');
-        return this.send(audience, method, path, encoded, { 'content-type': 'application/json' });
+        const response = await this.send(audience, method, path, encoded, { 'content-type': 'application/json' });
+        delete response.retryAfterMs;
+        return response;
     }
 
     /** Signed call as the paired device. `path` may carry a query string. */
@@ -141,13 +160,24 @@ export class SignedCloudClient {
         });
         let response = await attempt();
         if (this.adjustClock(response)) response = await attempt();
+        if (isRetryable429(response)) {
+            // Signed afresh: the retry gets its own timestamp and nonce.
+            await this.sleep(Math.min(response.retryAfterMs ?? RETRY_DEFAULT_MS, RETRY_MAX_MS));
+            response = await attempt();
+        }
+        delete response.retryAfterMs;
         if (response.status === 401 && (response.body?.error === 'device_revoked' || response.body?.error === 'device_unknown')) {
             await this.deps.onRevoked?.(response.body.error, identity.deviceId);
         }
         return response;
     }
 
-    private async send(audience: Audience, method: string, path: string, body: Uint8Array, headers: Record<string, string>): Promise<CloudResponse> {
+    private send(audience: Audience, method: string, path: string, body: Uint8Array, headers: Record<string, string>): Promise<SentResponse> {
+        const limit = this.limits[audience];
+        return limit ? limit.run(() => this.sendNow(audience, method, path, body, headers)) : this.sendNow(audience, method, path, body, headers);
+    }
+
+    private async sendNow(audience: Audience, method: string, path: string, body: Uint8Array, headers: Record<string, string>): Promise<SentResponse> {
         const base = this.deps.baseUrl(audience);
         if (!base) throw new CloudUnavailableError('not_configured', 'NalamDesk Cloud is not configured in this build.');
         let res: Response;
@@ -176,6 +206,18 @@ export class SignedCloudClient {
                 parsed = null;
             }
         }
+        if (res.status === 429) return { status: res.status, body: parsed, ...retryAfter(res.headers.get('retry-after')) };
         return { status: res.status, body: parsed };
     }
+}
+
+/** A throttle worth one retry: not a spent daily quota, which lasts until midnight. */
+function isRetryable429(response: SentResponse): boolean {
+    return response.status === 429 && response.body?.error !== 'daily_quota_exceeded';
+}
+
+/** Retry-After in seconds, as milliseconds; nothing when absent or not a number. */
+function retryAfter(header: string | null): { retryAfterMs?: number } {
+    const seconds = Number(header);
+    return header !== null && header.trim() !== '' && Number.isFinite(seconds) && seconds >= 0 ? { retryAfterMs: seconds * 1000 } : {};
 }

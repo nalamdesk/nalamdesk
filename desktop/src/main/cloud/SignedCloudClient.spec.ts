@@ -61,3 +61,136 @@ describe('SignedCloudClient binary answers', () => {
         expect(res).toEqual({ status: 200, body: { contentType: 'image/png', base64: Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString('base64') } });
     });
 });
+
+describe('SignedCloudClient relay throttling', () => {
+    function throttled(responses: Array<() => Response>, audience: 'relay' | 'booking' = 'relay') {
+        const { privateKey } = crypto.generateKeyPairSync('ed25519');
+        let inFlight = 0;
+        let peak = 0;
+        const gates: Array<() => void> = [];
+        const fetchFn = vi.fn(async () => {
+            inFlight++;
+            peak = Math.max(peak, inFlight);
+            await new Promise<void>((resolve) => gates.push(resolve));
+            inFlight--;
+            const next = responses.shift();
+            return next ? next() : new Response(JSON.stringify({ ok: true }), { status: 200 });
+        });
+        const sleep = vi.fn(async (_ms: number) => undefined);
+        const cloud = new SignedCloudClient({
+            baseUrl: () => 'https://relay.test',
+            identity: () => ({ deviceId: 'dev_1', hipId: 'IN3310000001', privateKey }),
+            fetchFn: fetchFn as unknown as typeof fetch,
+            nowMs: () => Date.parse('2026-10-20T10:00:00Z'),
+            sleep
+        });
+        const release = async () => {
+            // Let queued tasks reach fetch, then open every gate seen so far.
+            for (let i = 0; i < 5; i++) await Promise.resolve();
+            gates.splice(0).forEach((open) => open());
+            for (let i = 0; i < 5; i++) await Promise.resolve();
+        };
+        return { cloud, fetchFn, sleep, release, peak: () => peak, audience };
+    }
+
+    async function drain(release: () => Promise<void>, done: Promise<unknown>) {
+        let finished = false;
+        void done.finally(() => { finished = true; });
+        for (let i = 0; i < 50 && !finished; i++) await release();
+        return done;
+    }
+
+    it('sends at most two relay calls at once and queues the rest in order', async () => {
+        const t = throttled([]);
+        const calls = [1, 2, 3, 4, 5].map((n) => t.cloud.signed('relay', 'GET', `/abdm/abha/v3/x${n}`));
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(t.fetchFn).toHaveBeenCalledTimes(2);
+        const results = await drain(t.release, Promise.all(calls));
+        expect(results).toHaveLength(5);
+        expect(t.peak()).toBe(2);
+        const urls = t.fetchFn.mock.calls.map((call: any[]) => String(call[0]));
+        expect(urls).toEqual([1, 2, 3, 4, 5].map((n) => `https://relay.test/abdm/abha/v3/x${n}`));
+    });
+
+    it('does not queue booking calls behind the relay limit', async () => {
+        const t = throttled([]);
+        const calls = [1, 2, 3].map(() => t.cloud.signed('booking', 'GET', '/clinic/requests'));
+        for (let i = 0; i < 5; i++) await Promise.resolve();
+        expect(t.fetchFn).toHaveBeenCalledTimes(3);
+        await drain(t.release, Promise.all(calls));
+    });
+
+    it('frees the slot when a call fails, so later calls still run', async () => {
+        const t = throttled([]);
+        t.fetchFn.mockRejectedValueOnce(new Error('socket hang up'));
+        const failed = t.cloud.signed('relay', 'GET', '/abdm/abha/v3/a');
+        const others = [t.cloud.signed('relay', 'GET', '/abdm/abha/v3/b'), t.cloud.signed('relay', 'GET', '/abdm/abha/v3/c')];
+        await expect(failed).rejects.toThrow('Could not reach NalamDesk Cloud');
+        const results = await drain(t.release, Promise.all(others));
+        expect(results.map((r) => r.status)).toEqual([200, 200]);
+    });
+
+    it('retries a rate-limited call once after Retry-After, signed afresh', async () => {
+        const t = throttled([
+            () => new Response(JSON.stringify({ error: 'rate_limited' }), { status: 429, headers: { 'retry-after': '2' } }),
+            () => new Response(JSON.stringify({ ok: true }), { status: 200 })
+        ]);
+        const res = await drain(t.release, t.cloud.signed('relay', 'POST', '/abdm/abha/v3/enrollment/request/otp', { a: 1 }));
+        expect(res).toEqual({ status: 200, body: { ok: true } });
+        expect(t.sleep).toHaveBeenCalledWith(2000);
+        expect(t.fetchFn).toHaveBeenCalledTimes(2);
+        const nonce = (n: number) => (t.fetchFn.mock.calls[n] as any[])[1].headers;
+        expect(nonce(0)).not.toEqual(nonce(1));
+    });
+
+    it('waits one second when a 429 has no Retry-After, and caps long waits at five', async () => {
+        const t = throttled([
+            () => new Response('', { status: 429 }),
+            () => new Response(JSON.stringify({ ok: true }), { status: 200 }),
+            () => new Response(JSON.stringify({ error: 'rate_limited' }), { status: 429, headers: { 'retry-after': '120' } }),
+            () => new Response(JSON.stringify({ ok: true }), { status: 200 })
+        ]);
+        await drain(t.release, t.cloud.signed('relay', 'GET', '/abdm/abha/v3/a'));
+        await drain(t.release, t.cloud.signed('relay', 'GET', '/abdm/abha/v3/b'));
+        expect(t.sleep.mock.calls.map((c) => c[0])).toEqual([1000, 5000]);
+    });
+
+    it('gives up after one retry and returns the second 429', async () => {
+        const t = throttled([
+            () => new Response(JSON.stringify({ error: 'rate_limited' }), { status: 429, headers: { 'retry-after': '1' } }),
+            () => new Response(JSON.stringify({ error: 'rate_limited' }), { status: 429, headers: { 'retry-after': '1' } })
+        ]);
+        const res = await drain(t.release, t.cloud.signed('relay', 'GET', '/abdm/abha/v3/a'));
+        expect(res).toEqual({ status: 429, body: { error: 'rate_limited' } });
+        expect(t.fetchFn).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not retry a spent daily quota', async () => {
+        const t = throttled([
+            () => new Response(JSON.stringify({ error: 'daily_quota_exceeded' }), { status: 429, headers: { 'retry-after': '3600' } })
+        ]);
+        const res = await drain(t.release, t.cloud.signed('relay', 'GET', '/abdm/abha/v3/a'));
+        expect(res).toEqual({ status: 429, body: { error: 'daily_quota_exceeded' } });
+        expect(t.sleep).not.toHaveBeenCalled();
+        expect(t.fetchFn).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not hold a slot while waiting to retry', async () => {
+        const t = throttled([
+            () => new Response(JSON.stringify({ error: 'rate_limited' }), { status: 429 })
+        ]);
+        let wake: () => void = () => undefined;
+        t.sleep.mockImplementationOnce(() => new Promise<undefined>((resolve) => { wake = () => resolve(undefined); }));
+        const first = t.cloud.signed('relay', 'GET', '/abdm/abha/v3/a');
+        await t.release(); // first call answers 429 and starts waiting
+        const second = t.cloud.signed('relay', 'GET', '/abdm/abha/v3/b');
+        const third = t.cloud.signed('relay', 'GET', '/abdm/abha/v3/c');
+        for (let i = 0; i < 5; i++) await Promise.resolve();
+        expect(t.fetchFn).toHaveBeenCalledTimes(3);
+        await drain(t.release, Promise.all([second, third]));
+        wake();
+        const res = await drain(t.release, first);
+        expect(res.status).toBe(200);
+    });
+});

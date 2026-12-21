@@ -50,6 +50,16 @@ test.describe.serial('M1 ABHA on the ABDM sandbox (manual)', () => {
     let w: any;
     const dialog = () => w.locator('[role="dialog"][aria-label="Link health ID"]');
 
+    /** Opens the test patient from the list, in the Grid view (the list remembers Cards). */
+    async function openPatient() {
+        await w.evaluate(() => { location.hash = '#/patients'; });
+        // A narrow window shows the list as cards; the grid opens a patient.
+        const grid = w.getByRole('group', { name: 'Patients view' }).getByRole('button', { name: 'Grid' });
+        await expect(w.getByRole('heading', { name: 'Patients' })).toBeVisible();
+        if (await grid.isVisible()) await grid.click();
+        await w.locator(`.ag-row:has-text("${PATIENT}")`).first().click();
+    }
+
     test.beforeAll(async () => {
         if (!process.env['NALAMDESK_RELAY_URL']) throw new Error('Set NALAMDESK_RELAY_URL to the sandbox bridge.');
         // Launched like `npm run dev` (scripts/run-electron.js): the same
@@ -155,8 +165,7 @@ test.describe.serial('M1 ABHA on the ABDM sandbox (manual)', () => {
     });
 
     test('A3: ABHA enrolment by Aadhaar OTP', async () => {
-        await w.evaluate(() => { location.hash = '#/patients'; });
-        await w.locator(`.ag-row:has-text("${PATIENT}")`).first().click();
+        await openPatient();
         await w.locator('button:has-text("Link Health ID")').first().click();
         await dialog().locator('button:has-text("New ID instead")').click();
 
@@ -205,8 +214,7 @@ test.describe.serial('M1 ABHA on the ABDM sandbox (manual)', () => {
         say('PASS A3: ABHA created and the card is shown');
     });
     test('A4: link an existing ABHA by address, verified with an ABHA login OTP', async () => {
-        await w.evaluate(() => { location.hash = '#/patients'; });
-        await w.locator(`.ag-row:has-text("${PATIENT}")`).first().click();
+        await openPatient();
         await w.locator('button:has-text("Link Health ID")').first().click();
         const error = dialog().locator('p.bg-red-100');
 

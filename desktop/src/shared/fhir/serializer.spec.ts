@@ -1,8 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import {
-    buildOpConsultRecord, buildIpsDocument,
+    buildOpConsultRecord, buildIpsDocument, buildPrescriptionRecord, stableUuid,
     type EncounterExportInput
 } from './serializer';
+import { FHIR_FIXTURES } from './fixtures';
+
+const byType = (bundle: any, type: string): any[] =>
+    bundle.entry.filter((e: any) => e.resource?.resourceType === type).map((e: any) => e.resource);
 
 function fixture(): EncounterExportInput {
     return {
@@ -43,7 +47,7 @@ describe('buildOpConsultRecord', () => {
         expect(composition.resourceType).toBe('Composition');
         expect(composition.title).toContain('OP Consultation');
         expect(composition.section.map((s: any) => s.title)).toEqual([
-            'Chief Complaints', 'Observations', 'Diagnosis', 'Prescription', 'Advice'
+            'Chief complaints', 'Physical examination', 'Allergies', 'Medical history', 'Medications'
         ]);
         expect(warnings.join(' ')).toContain('SOS');
     });
@@ -62,13 +66,16 @@ describe('buildOpConsultRecord', () => {
             .filter((e) => e.resource?.resourceType === 'Observation')
             .map((e) => e.resource);
         const codes = observations.flatMap((o) => o.code?.coding?.map((c: any) => c.code) || []);
-        expect(codes).toEqual(expect.arrayContaining(['8480-6', '8462-4', '8867-4', '8310-5', '2708-6', '29463-7', '8302-2']));
+        expect(codes).toEqual(['85354-9', '8867-4', '8310-5', '2708-6', '29463-7', '8302-2']);
+        const bp = observations[0];
+        expect(bp.component.map((c: any) => c.code.coding[0].code)).toEqual(['8480-6', '8462-4']);
         const requests: any[] = bundle.entry
             .filter((e) => e.resource?.resourceType === 'MedicationRequest')
             .map((e) => e.resource);
         expect(requests).toHaveLength(2);
         expect(requests[0].dosageInstruction[0].timing.repeat).toMatchObject({ frequency: 2, periodUnit: 'd' });
-        expect(requests[0].requester).toMatchObject({ reference: 'Practitioner/10' });
+        const practitioner = byType(bundle, 'Practitioner')[0];
+        expect(requests[0].requester).toMatchObject({ reference: `urn:uuid:${practitioner.id}` });
     });
 
     it('keeps unmapped frequencies as text with a warning instead of dropping', () => {
@@ -135,11 +142,12 @@ describe('buildOpConsultRecord', () => {
 
     it('keeps every entry paired with its own reference', () => {
         const { bundle } = buildOpConsultRecord(fixture(), '2026-09-20T10:00:00.000Z');
-        const byUrl = new Map(bundle.entry.map((e) => [e.fullUrl, e.resource?.resourceType]));
-        expect(byUrl.get('Composition/record')).toBe('Composition');
-        for (const [url, kind] of byUrl) {
-            if (url === 'Composition/record') continue;
-            expect(url.startsWith(`${kind}/`)).toBe(true);
+        expect(bundle.entry[0].resource?.resourceType).toBe('Composition');
+        const urls = bundle.entry.map((e) => e.fullUrl);
+        expect(new Set(urls).size).toBe(urls.length);
+        for (const entry of bundle.entry) {
+            expect(entry.fullUrl).toBe(`urn:uuid:${entry.resource?.id}`);
+            expect(entry.fullUrl).toMatch(/^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
         }
     });
 
@@ -154,14 +162,18 @@ describe('buildOpConsultRecord', () => {
                 expect(known.has(entry.reference)).toBe(true);
             }
         }
-        const prescription = byTitle.get('Prescription');
-        const rxRefs = prescription.entry.map((e: any) => e.reference);
-        expect(rxRefs.some((r: string) => r.startsWith('MedicationRequest/'))).toBe(true);
-        expect(rxRefs.some((r: string) => r.startsWith('Patient/'))).toBe(true);
-        const diagnosis = byTitle.get('Diagnosis');
-        expect(diagnosis.text.div).toContain('Acute pharyngitis');
-        const complaints = byTitle.get('Chief Complaints');
+        const kindOf = new Map(bundle.entry.map((e) => [e.fullUrl, e.resource?.resourceType]));
+        const kinds = (title: string) => (byTitle.get(title) as any).entry.map((e: any) => kindOf.get(e.reference));
+        // Each NRCeS section slice only admits its own resource types.
+        expect(new Set(kinds('Medications'))).toEqual(new Set(['MedicationRequest']));
+        expect(new Set(kinds('Chief complaints'))).toEqual(new Set(['Condition']));
+        expect(new Set(kinds('Physical examination'))).toEqual(new Set(['Observation']));
+        expect(new Set(kinds('Allergies'))).toEqual(new Set(['AllergyIntolerance']));
+        expect(new Set(kinds('Medical history'))).toEqual(new Set(['Condition']));
+        const complaints: any = byTitle.get('Chief complaints');
         expect(complaints.text.div).toContain('Sore throat');
+        expect(complaints.text.div).toContain('Acute pharyngitis');
+        expect((byTitle.get('Physical examination') as any).text.div).toContain('Throat congested');
     });
 
     it('defaults all timestamps to the encounter date', () => {
@@ -190,7 +202,7 @@ describe('buildOpConsultRecord', () => {
         input.encounter.symptoms = 'nausea & vomiting <severe>';
         const { bundle } = buildOpConsultRecord(input, '2026-09-20T10:00:00.000Z');
         const composition: any = bundle.entry[0].resource;
-        const complaints = composition.section.find((s: any) => s.title === 'Chief Complaints');
+        const complaints = composition.section.find((s: any) => s.title === 'Chief complaints');
         expect(complaints.text.div).toContain('xmlns="http://www.w3.org/1999/xhtml"');
         expect(complaints.text.div).toContain('nausea &amp; vomiting &lt;severe&gt;');
         expect(complaints.text.div).not.toContain('<severe>');
@@ -200,7 +212,7 @@ describe('buildOpConsultRecord', () => {
         const { bundle } = buildOpConsultRecord(fixture(), '2026-09-20T10:00:00.000Z');
         const request: any = bundle.entry
             .find((e) => e.resource?.resourceType === 'MedicationRequest')?.resource;
-        expect(request.dispenseRequest.expectedSupplyDuration).toMatchObject({ value: 3, unit: 'days' });
+        expect(request.dispenseRequest.expectedSupplyDuration).toEqual({ value: 3, unit: 'days', system: 'http://unitsofmeasure.org', code: 'd' });
     });
 
     it('keeps unparseable durations as text instead of losing them', () => {
@@ -211,7 +223,7 @@ describe('buildOpConsultRecord', () => {
         const { bundle, warnings } = buildOpConsultRecord(input, '2026-09-20T10:00:00.000Z');
         const request: any = bundle.entry
             .find((e) => e.resource?.resourceType === 'MedicationRequest')?.resource;
-        expect(request.dispenseRequest).toBeUndefined();
+        expect(request.dispenseRequest?.expectedSupplyDuration).toBeUndefined();
         expect(request.dosageInstruction[0].text).toContain('for until review');
         expect(warnings.join(' ')).toContain('until review');
     });
@@ -228,7 +240,7 @@ describe('buildOpConsultRecord', () => {
         const { bundle } = buildOpConsultRecord(input, today);
         const request: any = bundle.entry
             .find((e) => e.resource?.resourceType === 'MedicationRequest')?.resource;
-        expect(request.validityPeriod).toMatchObject({ start, end: expected.toISOString().slice(0, 10) });
+        expect(request.dispenseRequest.validityPeriod).toMatchObject({ start, end: expected.toISOString().slice(0, 10) });
         expect(request.status).toBe('active');
     });
 
@@ -240,7 +252,7 @@ describe('buildOpConsultRecord', () => {
         const { bundle } = buildOpConsultRecord(input, '2020-01-01T10:00:00.000Z');
         const request: any = bundle.entry
             .find((e) => e.resource?.resourceType === 'MedicationRequest')?.resource;
-        expect(request.validityPeriod).toMatchObject({ start: '2020-01-01', end: '2020-01-04' });
+        expect(request.dispenseRequest.validityPeriod).toMatchObject({ start: '2020-01-01', end: '2020-01-04' });
         expect(request.status).toBe('completed');
     });
 
@@ -252,6 +264,7 @@ describe('buildOpConsultRecord', () => {
         const { bundle } = buildOpConsultRecord(input, '2026-09-20T10:00:00.000Z');
         const request: any = bundle.entry
             .find((e) => e.resource?.resourceType === 'MedicationRequest')?.resource;
+        expect(request.dispenseRequest?.validityPeriod).toBeUndefined();
         expect(request.validityPeriod).toBeUndefined();
         expect(request.status).toBe('active');
     });
@@ -260,8 +273,7 @@ describe('buildOpConsultRecord', () => {
         const input = fixture();
         input.conditions = [{ name: 'Asthma', status: 'remission' }];
         const { bundle } = buildOpConsultRecord(input, '2026-09-20T10:00:00.000Z');
-        const condition: any = bundle.entry
-            .find((e) => e.resource?.resourceType === 'Condition')?.resource;
+        const condition = byType(bundle, 'Condition').find((c) => c.code.text === 'Asthma');
         expect(condition.clinicalStatus.coding[0].code).toBe('remission');
     });
 
@@ -285,7 +297,10 @@ describe('buildOpConsultRecord', () => {
     it('identifies document bundles deterministically', () => {
         const { bundle } = buildOpConsultRecord(fixture(), '2026-09-20T10:00:00.000Z');
         expect(bundle.identifier?.system).toBeTruthy();
-        expect(bundle.identifier?.value).toContain('op-consult-7');
+        const again = buildOpConsultRecord(fixture(), '2026-09-20T10:00:00.000Z').bundle;
+        expect(again).toEqual(bundle);
+        const other = buildOpConsultRecord({ ...fixture(), encounter: { ...fixture().encounter, id: 8 } }, '2026-09-20T10:00:00.000Z').bundle;
+        expect(other.identifier?.value).not.toBe(bundle.identifier?.value);
     });
 
     it('carries registry identifiers when configured', () => {
@@ -303,11 +318,15 @@ describe('buildOpConsultRecord', () => {
             expect.arrayContaining([expect.objectContaining({ value: 'HPR-67890' })]));
     });
 
-    it('omits registry identifiers when unconfigured', () => {
-        const { bundle } = buildOpConsultRecord(fixture(), '2026-09-20T10:00:00.000Z');
-        const organization: any = bundle.entry
-            .find((e) => e.resource?.resourceType === 'Organization')?.resource;
-        expect(organization.identifier).toBeUndefined();
+    it('falls back to local identifiers when no registry IDs are configured', () => {
+        const input = fixture();
+        delete (input.practitioner as any).licenseNumber;
+        const { bundle } = buildOpConsultRecord(input, '2026-09-20T10:00:00.000Z');
+        const [organization] = byType(bundle, 'Organization');
+        expect(organization.identifier).toEqual([expect.objectContaining({ system: 'https://nalamdesk.app/fhir/clinic', value: 'Nalam Clinic' })]);
+        const [practitioner] = byType(bundle, 'Practitioner');
+        expect(practitioner.identifier).toEqual([expect.objectContaining({ system: 'https://nalamdesk.app/fhir/practitioner', value: '10' })]);
+        expect(JSON.stringify(bundle)).not.toContain('facility.ndhm.gov.in');
     });
 
     it('identifies the encounter with its care context reference', () => {
@@ -330,7 +349,9 @@ describe('buildOpConsultRecord', () => {
         expect(byTitle.get('Medication Summary').code.coding[0].code).toBe('10160-0');
         expect(byTitle.get('Allergies and Intolerances').code.coding[0].code).toBe('48765-2');
         const meds = byTitle.get('Medication Summary');
-        expect(meds.entry.every((e: any) => e.reference.startsWith('MedicationRequest/') || e.reference.startsWith('Patient/') || e.reference.startsWith('Practitioner/') || e.reference.startsWith('Encounter/'))).toBe(true);
+        const kindOf = new Map(bundle.entry.map((e) => [e.fullUrl, e.resource?.resourceType]));
+        expect(meds.entry.every((e: any) => kindOf.get(e.reference) === 'MedicationRequest')).toBe(true);
+        expect(JSON.stringify(bundle)).not.toContain('nrces.in/ndhm/fhir/r4/StructureDefinition');
     });
 });
 
@@ -343,5 +364,103 @@ describe('buildIpsDocument', () => {
         const kinds = bundle.entry.map((e) => e.resource?.resourceType);
         expect(kinds).toEqual(expect.arrayContaining(
             ['Composition', 'Patient', 'Practitioner', 'Encounter', 'Condition', 'AllergyIntolerance', 'Observation', 'MedicationRequest']));
+    });
+});
+
+describe('NRCeS conformance (ndhm.in 6.5.0)', () => {
+    const NRCES = 'https://nrces.in/ndhm/fhir/r4/StructureDefinition';
+
+    it('claims the DocumentBundle and OPConsultRecord profiles with the fixed SNOMED codes', () => {
+        const { bundle } = buildOpConsultRecord(FHIR_FIXTURES['full']!);
+        expect(bundle.meta).toMatchObject({ versionId: '1', profile: [`${NRCES}/DocumentBundle`] });
+        const composition: any = bundle.entry[0]!.resource;
+        expect(composition.meta.profile).toEqual([`${NRCES}/OPConsultRecord`]);
+        expect(composition.type.coding).toEqual([{ system: 'http://snomed.info/sct', code: '371530004', display: 'Clinical consultation report' }]);
+        expect(composition.section.map((s: any) => s.code.coding[0].code)).toEqual(['422843007', '425044008', '722446000', '371529009', '721912009']);
+        expect(composition.custodian.reference).toBe(`urn:uuid:${byType(bundle, 'Organization')[0].id}`);
+        for (const entry of bundle.entry.slice(1)) {
+            expect(entry.resource?.meta?.profile?.[0]).toMatch(new RegExp(`^${NRCES}/`));
+        }
+    });
+
+    it('gives Patient, Practitioner and Organization the typed identifiers the profiles require', () => {
+        const { bundle } = buildOpConsultRecord(FHIR_FIXTURES['full']!);
+        const [patient] = byType(bundle, 'Patient');
+        expect(patient.identifier.map((i: any) => i.type.coding[0].code)).toEqual(['MR', 'ABHA']);
+        const [practitioner] = byType(bundle, 'Practitioner');
+        expect(practitioner.identifier.map((i: any) => i.type.coding[0].code)).toEqual(['MD', 'HPIN']);
+        const [organization] = byType(bundle, 'Organization');
+        expect(organization.identifier).toEqual([expect.objectContaining({ system: 'https://facility.ndhm.gov.in', value: 'IN3310000001' })]);
+        expect(organization.identifier[0].type.coding[0].code).toBe('PRN');
+    });
+
+    it('records the diagnosis on the encounter, provisional or final', () => {
+        const full = buildOpConsultRecord(FHIR_FIXTURES['full']!).bundle;
+        const [encounter] = byType(full, 'Encounter');
+        expect(encounter.class.code).toBe('AMB');
+        expect(encounter.diagnosis[0].use.coding[0].code).toBe('148006');
+        const diagnosis = byType(full, 'Condition').find((c) => c.code.text === 'Acute pharyngitis');
+        expect(encounter.diagnosis[0].condition.reference).toBe(`urn:uuid:${diagnosis.id}`);
+        expect(diagnosis.category[0].coding[0].code).toBe('encounter-diagnosis');
+        const final = byType(buildOpConsultRecord(FHIR_FIXTURES['celsius']!).bundle, 'Encounter')[0];
+        expect(final.diagnosis[0].use.coding[0].code).toBe('39154008');
+    });
+
+    it('sends vitals as vital-signs observations with UCUM units', () => {
+        const full = byType(buildOpConsultRecord(FHIR_FIXTURES['full']!).bundle, 'Observation');
+        for (const observation of full) {
+            expect(observation.category[0].coding[0].code).toBe('vital-signs');
+            expect(observation.effectiveDateTime).toBe('2026-09-20T10:00:00.000Z');
+            for (const quantity of [observation.valueQuantity, ...(observation.component || []).map((c: any) => c.valueQuantity)].filter(Boolean)) {
+                expect(quantity.system).toBe('http://unitsofmeasure.org');
+                expect(quantity.code).toBeTruthy();
+            }
+        }
+        expect(full.find((o) => o.code.coding[0].code === '8310-5').valueQuantity.code).toBe('[degF]');
+        const celsius = byType(buildOpConsultRecord(FHIR_FIXTURES['celsius']!).bundle, 'Observation');
+        expect(celsius.find((o) => o.code.coding[0].code === '8310-5').valueQuantity.code).toBe('Cel');
+        expect(celsius.find((o) => o.code.coding[0].code === '29463-7').valueQuantity.code).toBe('[lb_av]');
+    });
+
+    it('leaves out empty sections and still has one for a visit with nothing recorded', () => {
+        const { bundle } = buildOpConsultRecord(FHIR_FIXTURES['minimal']!);
+        const composition: any = bundle.entry[0]!.resource;
+        expect(composition.section).toHaveLength(1);
+        expect(composition.section[0].code.coding[0].code).toBe('422843007');
+        expect(composition.section[0].entry).toBeUndefined();
+        expect(composition.section[0].text.div).toContain('No clinical details');
+        const celsius: any = buildOpConsultRecord(FHIR_FIXTURES['celsius']!).bundle.entry[0]!.resource;
+        expect(celsius.section.map((s: any) => s.title)).toEqual(['Chief complaints', 'Physical examination', 'Medications']);
+        for (const section of celsius.section) expect(section.entry?.length || section.text).toBeTruthy();
+    });
+
+    it('builds a PrescriptionRecord whose one section lists typed MedicationRequest entries', () => {
+        const { bundle, warnings } = buildPrescriptionRecord(FHIR_FIXTURES['full']!);
+        expect(bundle).not.toBeNull();
+        const composition: any = bundle!.entry[0]!.resource;
+        expect(composition.meta.profile).toEqual([`${NRCES}/PrescriptionRecord`]);
+        expect(composition.type.coding[0]).toEqual({ system: 'http://snomed.info/sct', code: '440545006', display: 'Prescription record' });
+        expect(composition.section).toHaveLength(1);
+        expect(composition.section[0].entry).toHaveLength(3);
+        expect(composition.section[0].entry.every((e: any) => e.type === 'MedicationRequest')).toBe(true);
+        expect(byType(bundle, 'Observation')).toHaveLength(0);
+        expect(warnings.join(' ')).toContain('SOS');
+        // Its ids differ from the OP consult's for the same visit.
+        const op = buildOpConsultRecord(FHIR_FIXTURES['full']!).bundle;
+        expect(bundle!.identifier?.value).not.toBe(op.identifier?.value);
+    });
+
+    it('returns no prescription record when no line passes the export gate', () => {
+        const result = buildPrescriptionRecord(FHIR_FIXTURES['minimal']!);
+        expect(result.bundle).toBeNull();
+        expect(result.warnings.join(' ')).toContain('no prescription record');
+    });
+
+    it('derives stable, well-formed UUIDs', () => {
+        expect(stableUuid('a')).toBe(stableUuid('a'));
+        expect(stableUuid('a')).not.toBe(stableUuid('b'));
+        const ids = new Set(Array.from({ length: 2000 }, (_, i) => stableUuid(`seed-${i}`)));
+        expect(ids.size).toBe(2000);
+        for (const id of ids) expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     });
 });

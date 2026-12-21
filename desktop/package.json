@@ -43,7 +43,8 @@
     "build:server": "tsc -p tsconfig.server.json",
     "start:server": "npm run build:server && node dist/server/server/bootstrap.js",
     "build:web": "npm run stamp:build-identity && npm run build:css && ng build --base-href ./",
-    "package:server": "node scripts/package-server.js"
+    "package:server": "node scripts/package-server.js",
+    "fhir:validate": "npx -y tsx@4 scripts/validate-fhir.mts"
   },
   "private": true,
   "build": {

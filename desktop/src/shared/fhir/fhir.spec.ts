@@ -80,8 +80,8 @@ describe('NRCeS prescription profile', () => {
     });
 
     it('orders OPConsultRecord sections deterministically', () => {
-        expect([...OP_CONSULT_SECTIONS]).toEqual([
-            'Chief Complaints', 'Observations', 'Diagnosis', 'Prescription', 'Advice'
+        expect(OP_CONSULT_SECTIONS.map((s) => s.code)).toEqual([
+            '422843007', '425044008', '722446000', '371529009', '721912009'
         ]);
     });
 

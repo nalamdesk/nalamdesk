@@ -63,6 +63,40 @@ jobs:
           CDK_DEFAULT_ACCOUNT: '123456789012'
 
   # Code shared by the relay and booking API (cloud/shared): signed requests.
+  # ABDM health records: the FHIR documents the desktop pushes, checked with
+  # the official HL7 validator against the NRCeS package (ndhm.in) ABDM uses.
+  fhir-check:
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./desktop
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Cache validator and FHIR packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/nalamdesk
+            ~/.fhir/packages
+          key: fhir-validator-${{ hashFiles('desktop/scripts/validate-fhir.mts') }}
+
+      - name: Validate FHIR documents against NRCeS
+        run: npm run fhir:validate
+
   shared-check:
     if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest

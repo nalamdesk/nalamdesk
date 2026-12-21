@@ -96,6 +96,15 @@ describe('AbdmAbhaService (mock gateway)', () => {
         await expect(svc.lookupAddress(' ')).rejects.toThrow('Health ID is required');
     });
 
+    it('does not send an ABHA number to the address search', async () => {
+        const relay = mockRelay();
+        const svc = new AbdmAbhaService({ relay });
+        const before = (relay.send as any).mock?.calls?.length ?? 0;
+        await expect(svc.lookupAddress('91-1234-5678-9012')).rejects.toThrow('login code');
+        await expect(svc.lookupAddress('91123456789012')).rejects.toThrow('login code');
+        expect((relay.send as any).mock?.calls?.length ?? 0).toBe(before);
+    });
+
     it('fetches a printable card payload', async () => {
         const svc = new AbdmAbhaService({ relay: mockRelay() });
         const card = await svc.getCard('demo.patient@sbx');

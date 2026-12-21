@@ -4,7 +4,7 @@
 import '@angular/compiler';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { TestBed } from '@angular/core/testing';
-import { AbhaModalComponent, abhaErrorMessage } from './abha-modal.component';
+import { AbhaModalComponent, abhaErrorMessage, isAbhaNumber } from './abha-modal.component';
 import { DataService } from '../services/api.service';
 
 describe('AbhaModalComponent', () => {
@@ -398,5 +398,40 @@ describe('abhaErrorMessage', () => {
         component.otp = '123456';
         await component.confirmOtp();
         expect(component.error).toContain("Aadhaar's service is not answering");
+    });
+});
+
+describe('ABHA number in the lookup box', () => {
+    it('recognises 14-digit ABHA numbers with or without hyphens', () => {
+        expect(isAbhaNumber('91-1234-5678-9012')).toBe(true);
+        expect(isAbhaNumber('91123456789012')).toBe(true);
+        expect(isAbhaNumber(' 91 1234 5678 9012 ')).toBe(true);
+        expect(isAbhaNumber('name@sbx')).toBe(false);
+        expect(isAbhaNumber('9112345678901')).toBe(false);
+        expect(isAbhaNumber('')).toBe(false);
+    });
+
+    it('sends a login code for an ABHA number instead of searching addresses', async () => {
+        const mockDataService: any = { invoke: vi.fn().mockResolvedValue({ txnId: 'txn-9', mock: false }) };
+        const component = new AbhaModalComponent(mockDataService);
+        component.patientId = 7;
+        component.address = '91-1234-5678-9012';
+        await component.lookup();
+        expect(mockDataService.invoke).toHaveBeenCalledTimes(1);
+        expect(mockDataService.invoke).toHaveBeenCalledWith('abdmAbhaRequestLoginOtp', { abhaAddress: '91-1234-5678-9012' });
+        expect(mockDataService.invoke).not.toHaveBeenCalledWith('abdmAbhaLookup', expect.anything());
+        expect(component.step).toBe('otp');
+        expect(component.otpMode).toBe('login');
+        expect(component.txnId).toBe('txn-9');
+        expect(component.busy).toBe(false);
+    });
+
+    it('still searches when an address is typed', async () => {
+        const mockDataService: any = { invoke: vi.fn().mockResolvedValue({ exists: true, name: 'Asha', mock: false }) };
+        const component = new AbhaModalComponent(mockDataService);
+        component.address = 'asha.worker@sbx';
+        await component.lookup();
+        expect(mockDataService.invoke).toHaveBeenCalledWith('abdmAbhaLookup', { abhaAddress: 'asha.worker@sbx' });
+        expect(component.foundName).toBe('Asha');
     });
 });

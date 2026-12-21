@@ -10,6 +10,11 @@ import {
 type AbhaStep = 'lookup' | 'enroll' | 'otp' | 'card';
 type OtpMode = 'enroll' | 'login';
 
+/** A 14-digit ABHA number, with or without hyphens or spaces. */
+export function isAbhaNumber(value: string): boolean {
+    return /^\d{14}$/.test(String(value || '').replace(/[\s-]/g, ''));
+}
+
 /**
  * What the ABHA dialog says when a step fails. Main's errors arrive as
  * "Error invoking remote method 'db:x': Error: <message>"; the prefix is
@@ -85,8 +90,8 @@ export function abhaErrorMessage(e: unknown, fallback: string): string {
 
           <!-- Step 1: look up an existing address -->
           <div *ngIf="step === 'lookup'">
-            <label class="block text-sm font-medium text-gray-700 mb-1">Health ID address</label>
-            <input [ngModel]="address" (ngModelChange)="onAddressInput($event)" placeholder="name@abdm"
+            <label class="block text-sm font-medium text-gray-700 mb-1">Health ID address or ABHA number</label>
+            <input [ngModel]="address" (ngModelChange)="onAddressInput($event)" placeholder="name@abdm, name@sbx, or 14-digit ABHA number"
                 class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-blue-500 font-mono">
             <div class="mt-3 flex gap-2">
               <button (click)="lookup()" [disabled]="busy || !address.trim()" class="btn btn-primary btn-sm flex-1">
@@ -240,6 +245,14 @@ export class AbhaModalComponent {
         this.foundName = '';
         this.verifiedAddress = '';
         try {
+            // ABDM's address search takes addresses only; an ABHA number is
+            // verified by a login code to the ABHA's mobile instead.
+            if (isAbhaNumber(this.address)) {
+                this.verifiedAddress = this.address.trim();
+                this.busy = false;
+                await this.requestLoginOtp();
+                return;
+            }
             const result = await this.dataService.invoke<any>('abdmAbhaLookup', { abhaAddress: this.address.trim() });
             if (result?.exists) {
                 this.foundName = result.name || '';

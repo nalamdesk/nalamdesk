@@ -1,7 +1,7 @@
 import * as crypto from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { CloudUnavailableError, type AbdmRelaySend } from '../cloud/SignedCloudClient';
-import { AbdmRelayService, abdmConfigView } from './AbdmRelayService';
+import { AbdmRelayService, abdmConfigView, abdmErrorDetail, redactAbdmSnippet } from './AbdmRelayService';
 
 const HFR = 'IN2710000123';
 
@@ -101,5 +101,35 @@ describe('abdmConfigView', () => {
             hip_id: 'H', counter_id: 'C', hfr_id: 'F', hpr_id: 'P', hip_endpoint: 'https://x', has_recipient_key: true
         });
         expect(abdmConfigView(null, relayWith(null))).toMatchObject({ mock: true, paired: false, paired_hfr_id: '', hip_id: '', has_recipient_key: false });
+    });
+});
+
+describe('abdmErrorDetail', () => {
+    it('prefers the message and code ABDM sends', () => {
+        expect(abdmErrorDetail({ error: { code: 'ABDM-1206', message: 'Aadhaar Gateway is unavailable' } }))
+            .toBe('Aadhaar Gateway is unavailable [ABDM-1206]');
+    });
+
+    it('shows a short masked snippet when ABDM sends no message', () => {
+        const detail = abdmErrorDetail({ errors: [{ field: 'abhaAddress', value: '91-1234-5678-9012', hint: 'x.y@abdm' }], status: 400 });
+        expect(detail.startsWith('ABDM said: ')).toBe(true);
+        expect(detail).toContain('abhaAddress');
+        expect(detail).not.toMatch(/1234|5678|9012/);
+        expect(detail).not.toContain('x.y@abdm');
+    });
+
+    it('says nothing for an empty or missing body', () => {
+        expect(abdmErrorDetail({})).toBe('');
+        expect(abdmErrorDetail(null)).toBe('');
+    });
+
+    it('caps and masks snippets', () => {
+        expect(redactAbdmSnippet('{"mobile":"98765 43210","id":"91123456789012"}')).toBe('{"mobile":"<digits>","id":"<digits>"}');
+        expect(redactAbdmSnippet('x'.repeat(500))).toHaveLength(160);
+    });
+
+    it('carries the snippet into the rejection message', async () => {
+        await expect(relayWith(vi.fn(async () => ({ status: 400, body: { errors: [{ field: 'abhaAddress' }] } }))).send('abha', 'POST', '/v3/x', {}))
+            .rejects.toThrow('ABDM request rejected (HTTP 400). ABDM said: {"errors":[{"field":"abhaAddress"}]}');
     });
 });

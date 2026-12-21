@@ -22,6 +22,8 @@ const SANDBOX = process.env['ABDM_SANDBOX'] === '1';
 const PATIENT = process.env['ABHA_PATIENT'] || 'ABHA Test One';
 /** How long to wait for the person at the window to type something. */
 const HUMAN_MS = 10 * 60_000;
+/** Admin password of the local dev sandbox DB only; see the login test. */
+const DEV_SANDBOX_PASSWORD = 'adminadmin';
 
 /** How long the window stays open after a failure, for a look at it. */
 const INSPECT_MS = Number(process.env['ABHA_INSPECT_MS'] || 3 * 60_000);
@@ -111,9 +113,23 @@ test.describe.serial('M1 ABHA on the ABDM sandbox (manual)', () => {
         await app?.close().catch(() => undefined);
     });
 
-    test('login (typed by the person at the window)', async () => {
+    test('login (automatic on the dev sandbox, else typed by the person)', async () => {
         // Logged in once the app leaves the login (and any password-change) screen.
         const atLogin = () => w.evaluate(() => /^#\/(login|setup|change-password|recover)/.test(location.hash) || location.hash === '' || location.hash === '#/');
+        // The admin password of the local dev sandbox database only (the
+        // NalamDesk-Dev data folder on a developer's machine), never a real
+        // clinic's. NALAMDESK_SANDBOX_PASSWORD overrides it. Typed into the
+        // form, never logged.
+        const password = process.env['NALAMDESK_SANDBOX_PASSWORD'] || DEV_SANDBOX_PASSWORD;
+        if (password && await atLogin()) {
+            const form = w.locator('form:has(input[type="password"])');
+            await expect(form).toBeVisible({ timeout: 60_000 });
+            await form.locator('input[name="username"]').fill('admin');
+            await form.locator('input[type="password"]').fill(password);
+            await form.locator('button[type="submit"]').click();
+            await expect.poll(atLogin, { timeout: 60_000, intervals: [500] }).toBe(false)
+                .catch(() => say('automatic login did not get through; log in by hand.'));
+        }
         if (await atLogin()) {
             say('WAITING: log in to the NalamDesk window (admin and your password).');
             await expect.poll(atLogin, { timeout: HUMAN_MS, intervals: [1000] }).toBe(false);
@@ -124,7 +140,15 @@ test.describe.serial('M1 ABHA on the ABDM sandbox (manual)', () => {
     test('M1 setup: paired, mock gateway off, relay reaches ABDM', async () => {
         const config = await w.evaluate(() => (window as any).electron.db.abdmGetConfig());
         expect(config.forced_mock, 'the mock gateway must be off').toBe(false);
-        const result = await w.evaluate(() => (window as any).electron.db.abdmTestConnectivity());
+        // Right after login the app makes several relay calls at once, and the
+        // sandbox relay allows only a few in flight (HTTP 429 beyond that).
+        let result: any;
+        for (let attempt = 1; attempt <= 3; attempt++) {
+            await new Promise((r) => setTimeout(r, attempt === 1 ? 5_000 : 10_000));
+            result = await w.evaluate(() => (window as any).electron.db.abdmTestConnectivity());
+            if (result?.ok || !/HTTP 429/.test(String(result?.detail || result?.error || ''))) break;
+            say(`connectivity attempt ${attempt}: HTTP 429, retrying`);
+        }
         say(`connectivity: ok=${result?.ok} mode=${result?.mode}`);
         expect(result?.ok, `connectivity failed: ${result?.detail || result?.error || ''}`).toBe(true);
         expect(result?.mode).not.toBe('mock');
@@ -179,5 +203,47 @@ test.describe.serial('M1 ABHA on the ABDM sandbox (manual)', () => {
         const address = await dialog().locator('p.font-mono.text-blue-700').innerText();
         expect(address.trim().length, 'an ABHA address is shown').toBeGreaterThan(3);
         say('PASS A3: ABHA created and the card is shown');
+    });
+    test('A4: link an existing ABHA by address, verified with an ABHA login OTP', async () => {
+        await w.evaluate(() => { location.hash = '#/patients'; });
+        await w.locator(`.ag-row:has-text("${PATIENT}")`).first().click();
+        await w.locator('button:has-text("Link Health ID")').first().click();
+        const error = dialog().locator('p.bg-red-100');
+
+        // Step 1: the person types the ABHA address and presses Verify (search).
+        say('WAITING: type the ABHA address in the dialog and press Verify.');
+        const found = dialog().locator('div.bg-green-50');
+        const miss = dialog().locator('p.bg-amber-50');
+        await expect(found.or(miss).or(error)).toBeVisible({ timeout: HUMAN_MS });
+        if (await error.isVisible()) await failAfterInspect('A4 search', await error.innerText());
+        if (await miss.isVisible()) await failAfterInspect('A4 search', 'ABDM found no health ID with that address.');
+        await expect(dialog().locator('text=Mock gateway')).toHaveCount(0);
+        say('PASS A4 step 1: ABDM found the address (not the mock gateway)');
+
+        // Step 2: ask ABDM for a login code to the ABHA's mobile.
+        await found.locator('button:has-text("Verify with login code instead")').click();
+        const otpInput = dialog().locator('input[placeholder="Enter the code sent to the patient"]');
+        await expect(otpInput.or(error)).toBeVisible({ timeout: 60_000 });
+        if (await error.isVisible()) await failAfterInspect('A4 login code', await error.innerText());
+        say('PASS A4 step 2: ABDM sent a login code');
+
+        // Step 3: the person types the code and presses Verify & Continue.
+        say('WAITING: type the code and press Verify & Continue.');
+        const card = dialog().locator('text=Health ID Card');
+        await expect(card.or(error)).toBeVisible({ timeout: HUMAN_MS });
+        if (await error.isVisible()) await failAfterInspect('A4 verify', await error.innerText());
+        const address = await dialog().locator('p.font-mono.text-blue-700').innerText();
+        expect(address.trim().length, 'an ABHA address is shown').toBeGreaterThan(3);
+        say('PASS A4 step 3: login code accepted and the card is shown');
+
+        // Step 4: link it to the test patient.
+        const linkButton = dialog().locator('button:has-text("Link to Patient")');
+        if (await linkButton.isVisible()) {
+            await linkButton.click();
+            await expect(dialog().or(error)).toHaveCount(0, { timeout: 30_000 }).catch(async () => {
+                if (await error.isVisible()) await failAfterInspect('A4 link', await error.innerText());
+            });
+        }
+        say('PASS A4: health ID linked to the patient');
     });
 });

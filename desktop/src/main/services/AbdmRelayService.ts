@@ -10,7 +10,20 @@ export interface AbdmRelayDeps {
     /** The paired HFR ID, shown in Settings; null before pairing. */
     pairedHfrId?: () => string | null;
     nowMs?: () => number;
+    /** Waits between retries; tests pass one that resolves at once. */
+    sleep?: (ms: number) => Promise<void>;
 }
+
+/**
+ * The relay runs at most a couple of requests in flight per clinic and
+ * answers HTTP 429 beyond that (and to bursts over its per-device rate).
+ * Right after login the app makes several ABDM calls at once, so calls are
+ * queued to this many at a time, and a 429 is tried again after a pause: the
+ * relay refuses such a request before it reaches ABDM, so a retry is safe.
+ * A daily quota refusal is not retried: it lasts until midnight.
+ */
+export const RELAY_MAX_IN_FLIGHT = 2;
+export const RELAY_RETRY_DELAYS_MS = [500, 1500];
 
 export interface AbdmConnectionStatus {
     mode: 'mock' | 'relay';
@@ -32,7 +45,30 @@ const PROBE_PATH = '/v3/profile/public/certificate';
  * in-process mock shaped like the sandbox, clearly labeled.
  */
 export class AbdmRelayService {
+    private inFlight = 0;
+    private readonly waiting: Array<() => void> = [];
+
     constructor(private readonly deps: AbdmRelayDeps = {}) { }
+
+    /** Runs work once fewer than RELAY_MAX_IN_FLIGHT relay calls are running, in arrival order. */
+    private async queued<T>(work: () => Promise<T>): Promise<T> {
+        if (this.inFlight >= RELAY_MAX_IN_FLIGHT) {
+            await new Promise<void>((resolve) => this.waiting.push(resolve));
+        } else {
+            this.inFlight++;
+        }
+        try {
+            return await work();
+        } finally {
+            const next = this.waiting.shift();
+            // Hand the slot straight to the next caller; free it only when none waits.
+            if (next) next(); else this.inFlight--;
+        }
+    }
+
+    private sleep(ms: number): Promise<void> {
+        return this.deps.sleep ? this.deps.sleep(ms) : new Promise((resolve) => setTimeout(resolve, ms));
+    }
 
     private get settings(): any {
         try {
@@ -82,13 +118,22 @@ export class AbdmRelayService {
     async send(upstream: AbdmUpstream, method: 'GET' | 'POST', path: string, body?: unknown, headers?: AbdmRequestHeaders): Promise<any> {
         const send = this.sender();
         if (!send) throw new Error('This computer is not paired with NalamDesk Cloud, so ABDM is in mock mode.');
-        let response: Awaited<ReturnType<AbdmRelaySend>>;
-        try {
-            const payload = method === 'GET' ? undefined : body ?? {};
-            response = await (headers ? send(method, `/abdm/${upstream}${path}`, payload, headers) : send(method, `/abdm/${upstream}${path}`, payload));
-        } catch (error) {
-            if (error instanceof CloudUnavailableError) throw new Error(`ABDM relay is unreachable: ${error.message}`);
-            throw error;
+        const payload = method === 'GET' ? undefined : body ?? {};
+        const once = async (): Promise<Awaited<ReturnType<AbdmRelaySend>>> => {
+            try {
+                return await this.queued(() => (headers
+                    ? send(method, `/abdm/${upstream}${path}`, payload, headers)
+                    : send(method, `/abdm/${upstream}${path}`, payload)));
+            } catch (error) {
+                if (error instanceof CloudUnavailableError) throw new Error(`ABDM relay is unreachable: ${error.message}`);
+                throw error;
+            }
+        };
+        let response = await once();
+        for (const delay of RELAY_RETRY_DELAYS_MS) {
+            if (response.status !== 429 || response.body?.error === 'daily_quota_exceeded') break;
+            await this.sleep(delay);
+            response = await once();
         }
         if (response.status < 200 || response.status >= 300) {
             const code = typeof response.body?.error === 'string' ? ` (${response.body.error})` : '';

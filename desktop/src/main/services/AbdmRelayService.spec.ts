@@ -1,7 +1,7 @@
 import * as crypto from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { CloudUnavailableError, type AbdmRelaySend } from '../cloud/SignedCloudClient';
-import { AbdmRelayService, abdmConfigView, abdmErrorDetail, redactAbdmSnippet } from './AbdmRelayService';
+import { AbdmRelayService, RELAY_MAX_IN_FLIGHT, RELAY_RETRY_DELAYS_MS, abdmConfigView, abdmErrorDetail, redactAbdmSnippet } from './AbdmRelayService';
 
 const HFR = 'IN2710000123';
 
@@ -131,5 +131,79 @@ describe('abdmErrorDetail', () => {
     it('carries the snippet into the rejection message', async () => {
         await expect(relayWith(vi.fn(async () => ({ status: 400, body: { errors: [{ field: 'abhaAddress' }] } }))).send('abha', 'POST', '/v3/x', {}))
             .rejects.toThrow('ABDM request rejected (HTTP 400). ABDM said: {"errors":[{"field":"abhaAddress"}]}');
+    });
+});
+
+describe('AbdmRelayService call queue and 429 retry', () => {
+    const ok = { status: 200, body: { ok: true } };
+
+    function relayAt(send: AbdmRelaySend) {
+        const sleeps: number[] = [];
+        const svc = new AbdmRelayService({
+            getSettings: () => ({}), relay: () => send, pairedHfrId: () => HFR,
+            sleep: async (ms) => { sleeps.push(ms); }
+        });
+        return { svc, sleeps };
+    }
+
+    it('keeps at most two relay calls in flight and runs the rest in order', async () => {
+        let running = 0;
+        let peak = 0;
+        const order: string[] = [];
+        const release: Array<() => void> = [];
+        const send = vi.fn((_m: string, path: string) => new Promise<any>((resolve) => {
+            running++;
+            peak = Math.max(peak, running);
+            order.push(path);
+            release.push(() => { running--; resolve(ok); });
+        })) as unknown as AbdmRelaySend;
+        const { svc } = relayAt(send);
+        const calls = ['/a', '/b', '/c', '/d', '/e'].map((p) => svc.send('abha', 'GET', p));
+        for (let i = 0; i < 5; i++) {
+            await vi.waitFor(() => expect(release.length).toBeGreaterThan(i));
+            expect(running).toBeLessThanOrEqual(RELAY_MAX_IN_FLIGHT);
+            release[i]!();
+        }
+        await Promise.all(calls);
+        expect(peak).toBe(RELAY_MAX_IN_FLIGHT);
+        expect(order).toEqual(['/abdm/abha/a', '/abdm/abha/b', '/abdm/abha/c', '/abdm/abha/d', '/abdm/abha/e']);
+    });
+
+    it('frees the slot when a call fails', async () => {
+        const send = vi.fn()
+            .mockRejectedValueOnce(new Error('boom'))
+            .mockRejectedValueOnce(new Error('boom'))
+            .mockResolvedValue(ok) as unknown as AbdmRelaySend;
+        const { svc } = relayAt(send);
+        await expect(svc.send('abha', 'GET', '/x')).rejects.toThrow('boom');
+        await expect(svc.send('abha', 'GET', '/x')).rejects.toThrow('boom');
+        await expect(svc.send('abha', 'GET', '/x')).resolves.toEqual({ ok: true });
+    });
+
+    it('tries a 429 again after a pause and succeeds', async () => {
+        const send = vi.fn()
+            .mockResolvedValueOnce({ status: 429, body: { error: 'rate_limited' } })
+            .mockResolvedValueOnce(ok) as unknown as AbdmRelaySend;
+        const { svc, sleeps } = relayAt(send);
+        await expect(svc.send('abha', 'POST', '/v3/x', { a: 1 })).resolves.toEqual({ ok: true });
+        expect(send).toHaveBeenCalledTimes(2);
+        expect(sleeps).toEqual([RELAY_RETRY_DELAYS_MS[0]]);
+    });
+
+    it('gives up after the last retry with the 429 message', async () => {
+        const send = vi.fn().mockResolvedValue({ status: 429, body: null }) as unknown as AbdmRelaySend;
+        const { svc, sleeps } = relayAt(send);
+        await expect(svc.send('abha', 'GET', '/x')).rejects.toThrow('ABDM request rejected (HTTP 429).');
+        expect(send).toHaveBeenCalledTimes(1 + RELAY_RETRY_DELAYS_MS.length);
+        expect(sleeps).toEqual(RELAY_RETRY_DELAYS_MS);
+    });
+
+    it('does not retry the daily quota or other errors', async () => {
+        const quota = vi.fn().mockResolvedValue({ status: 429, body: { error: 'daily_quota_exceeded' } }) as unknown as AbdmRelaySend;
+        await expect(relayAt(quota).svc.send('abha', 'GET', '/x')).rejects.toThrow('daily_quota_exceeded');
+        expect(quota).toHaveBeenCalledTimes(1);
+        const bad = vi.fn().mockResolvedValue({ status: 400, body: {} }) as unknown as AbdmRelaySend;
+        await expect(relayAt(bad).svc.send('abha', 'GET', '/x')).rejects.toThrow('HTTP 400');
+        expect(bad).toHaveBeenCalledTimes(1);
     });
 });

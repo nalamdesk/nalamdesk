@@ -146,7 +146,20 @@ export function abdmErrorDetail(body: any): string {
     const fields = Object.entries(body)
         .filter(([key, value]) => key !== 'timestamp' && key !== 'error' && typeof value === 'string')
         .map(([key, value]) => `${key}: ${value}`);
-    return fields.join('; ').slice(0, 300);
+    if (fields.length) return fields.join('; ').slice(0, 300);
+    // No message at all: a short snippet of what ABDM sent, so a bare 4xx is
+    // not a dead end. Long digit runs and addresses are masked: the body can
+    // echo the identifier that was sent.
+    const snippet = redactAbdmSnippet(JSON.stringify(body));
+    return snippet && snippet !== '{}' ? `ABDM said: ${snippet}` : '';
+}
+
+/** Masks what could identify a person in an ABDM error snippet; caps it at 160 characters. */
+export function redactAbdmSnippet(text: string): string {
+    return String(text || '')
+        .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/g, '<address>')
+        .replace(/\d[\d\s-]{4,}\d/g, '<digits>')
+        .slice(0, 160);
 }
 
 /** The ABDM settings the desk sees: registry identity, the relay connection, and no secrets. */

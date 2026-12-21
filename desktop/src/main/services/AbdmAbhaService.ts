@@ -371,6 +371,9 @@ export class AbdmAbhaService {
     async lookupAddress(abhaAddress: string): Promise<{ exists: boolean; name: string; mock: boolean }> {
         const address = String(abhaAddress || '').trim();
         if (!address) throw new Error('Health ID is required.');
+        // The PHR search takes addresses only; ABDM answers a bare HTTP 400
+        // to an ABHA number, which is verified by a login code instead.
+        if (formatAbhaNumber(address)) throw new Error('An ABHA number is checked with a login code, not a search. Use "Verify" to send the code.');
         // PHR search needs no patient token; an unknown address is an error
         // answer ("User not found"), which reads as not found here.
         let result: { json: any; mock: boolean };

@@ -38,12 +38,21 @@ export interface CodeableConcept {
 
 export interface Reference {
     reference?: string;
+    /** The target's resource type, required by some NRCeS section slices. */
+    type?: string;
     display?: string;
 }
 
 export interface Identifier {
+    type?: CodeableConcept;
     system?: string;
     value?: string;
+}
+
+export interface Meta {
+    versionId?: string;
+    lastUpdated?: string;
+    profile?: string[];
 }
 
 export interface HumanName {
@@ -85,6 +94,7 @@ export interface Annotation {
 export interface Resource {
     resourceType: ResourceType;
     id?: string;
+    meta?: Meta;
 }
 
 export interface BundleEntry {
@@ -116,6 +126,7 @@ export interface Composition extends Resource {
     date: string;
     author: Reference[];
     title: string;
+    custodian?: Reference;
     section?: CompositionSection[];
 }
 
@@ -153,9 +164,12 @@ export interface Encounter extends Resource {
     resourceType: 'Encounter';
     identifier?: Identifier[];
     status: 'finished' | 'in-progress' | 'planned' | string;
+    class: Coding;
     subject?: Reference;
     participant?: Array<{ individual?: Reference }>;
     period?: Period;
+    diagnosis?: Array<{ condition: Reference; use?: CodeableConcept }>;
+    serviceProvider?: Reference;
 }
 
 export interface Medication extends Resource {
@@ -183,6 +197,7 @@ export interface Dosage {
 }
 
 export interface DispenseRequest {
+    validityPeriod?: Period;
     quantity?: Quantity;
     expectedSupplyDuration?: Quantity;
     numberOfRepeatsAllowed?: number;
@@ -197,7 +212,6 @@ export interface MedicationRequest extends Resource {
     subject: Reference;
     requester?: Reference;
     authoredOn?: string;
-    validityPeriod?: Period;
     dosageInstruction?: Dosage[];
     dispenseRequest?: DispenseRequest;
     note?: Annotation[];
@@ -221,18 +235,22 @@ export interface AllergyIntolerance extends Resource {
 export interface Observation extends Resource {
     resourceType: 'Observation';
     status: 'final' | 'amended' | 'entered-in-error' | string;
+    category?: CodeableConcept[];
     code: CodeableConcept;
     subject?: Reference;
     encounter?: Reference;
     effectiveDateTime?: string;
     valueQuantity?: Quantity;
     interpretation?: CodeableConcept[];
+    component?: Array<{ code: CodeableConcept; valueQuantity?: Quantity }>;
 }
 
 export interface Condition extends Resource {
     resourceType: 'Condition';
     clinicalStatus?: CodeableConcept;
+    category?: CodeableConcept[];
     code?: CodeableConcept;
     subject: Reference;
+    encounter?: Reference;
     onsetDateTime?: string;
 }

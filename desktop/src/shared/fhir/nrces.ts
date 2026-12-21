@@ -47,16 +47,43 @@ export interface ExportablePrescriptionLine {
     instruction?: string;
 }
 
-/** Sections an OPConsultRecord Composition carries, in order. */
+/** NRCeS FHIR IG (ndhm.in 6.5.0) profile URLs the ABDM documents claim. */
+const NRCES_SD = 'https://nrces.in/ndhm/fhir/r4/StructureDefinition';
+export const NRCES_PROFILE = {
+    DocumentBundle: `${NRCES_SD}/DocumentBundle`,
+    OPConsultRecord: `${NRCES_SD}/OPConsultRecord`,
+    PrescriptionRecord: `${NRCES_SD}/PrescriptionRecord`,
+    Patient: `${NRCES_SD}/Patient`,
+    Practitioner: `${NRCES_SD}/Practitioner`,
+    Organization: `${NRCES_SD}/Organization`,
+    Encounter: `${NRCES_SD}/Encounter`,
+    Condition: `${NRCES_SD}/Condition`,
+    AllergyIntolerance: `${NRCES_SD}/AllergyIntolerance`,
+    MedicationRequest: `${NRCES_SD}/MedicationRequest`,
+    ObservationVitalSigns: `${NRCES_SD}/ObservationVitalSigns`
+} as const;
+
+export const SNOMED = 'http://snomed.info/sct';
+
+/** Composition.type codes the NRCeS document profiles fix. */
+export const DOCUMENT_TYPE = {
+    OPConsultRecord: { system: SNOMED, code: '371530004', display: 'Clinical consultation report' },
+    PrescriptionRecord: { system: SNOMED, code: '440545006', display: 'Prescription record' }
+} as const;
+
+/**
+ * Sections an OPConsultRecord Composition carries, in order, with the SNOMED
+ * codes its slices fix. A section is left out when it has nothing in it.
+ */
 export const OP_CONSULT_SECTIONS = [
-    'Chief Complaints',
-    'Observations',
-    'Diagnosis',
-    'Prescription',
-    'Advice'
+    { key: 'ChiefComplaints', title: 'Chief complaints', code: '422843007', display: 'Chief complaint section' },
+    { key: 'PhysicalExamination', title: 'Physical examination', code: '425044008', display: 'Physical exam section' },
+    { key: 'Allergies', title: 'Allergies', code: '722446000', display: 'Allergy record' },
+    { key: 'MedicalHistory', title: 'Medical history', code: '371529009', display: 'History and physical report' },
+    { key: 'Medications', title: 'Medications', code: '721912009', display: 'Medication summary document' }
 ] as const;
 
-export type OpConsultSection = (typeof OP_CONSULT_SECTIONS)[number];
+export type OpConsultSection = (typeof OP_CONSULT_SECTIONS)[number]['key'];
 
 /** IPS sections with the LOINC document-ontology codes consumers classify on. */
 export const IPS_SECTIONS = [

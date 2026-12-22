@@ -23,8 +23,11 @@ fontsource); no third-party requests on the page.
 
 The desktop app and the self-hosted NalamDesk Server (app and browser
 clients, facilities and departments, per-facility roles, vault key
-providers, off-site backups). No hosted-cloud features, no placeholders:
-every section renders finished copy drawn from shipped workflows (queue and
+providers, off-site backups), plus two labelled exceptions: the hosted
+service as "coming soon" (no price, no sign-up) and NHA's Digital Health
+Incentive Scheme (recheck https://abdm.gov.in/DHIS when its terms end in
+March 2027; NalamDesk is not live on production ABDM). No placeholders:
+everything else renders finished copy drawn from shipped workflows (queue and
 triage, consult guardrails, vitals, print, receipts and day close, vault,
 backups, roles, server). Server setup links to the docs, not to a download.
 

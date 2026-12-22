@@ -10,6 +10,8 @@ const linuxDownload = '/download/linux';
 const windowsDownload = '/download/windows';
 const repo = 'https://github.com/nalamdesk/nalamdesk';
 const serverDocs = 'https://docs.nalamdesk.com/docs/server/overview';
+// NHA's scheme page. Recheck the rate and period below when a new corrigendum lands.
+const dhis = 'https://abdm.gov.in/DHIS';
 ---
 <Base title={title} description={description}>
   <div class="bg-cobalt text-center text-[13px] font-medium text-white">
@@ -24,6 +26,7 @@ const serverDocs = 'https://docs.nalamdesk.com/docs/server/overview';
       <nav class="hidden gap-5 md:flex" aria-label="Primary">
         <a class="text-sm text-slate2 hover:text-ink" href="#platform">Platform</a>
         <a class="text-sm text-slate2 hover:text-ink" href="#server">Server</a>
+        <a class="text-sm text-slate2 hover:text-ink" href="#hosted">Hosted</a>
         <a class="text-sm text-slate2 hover:text-ink" href="#security">Security</a>
         <a class="text-sm text-slate2 hover:text-ink" href={docs} target="_blank" rel="noopener">Docs</a>
       </nav>
@@ -152,6 +155,12 @@ const serverDocs = 'https://docs.nalamdesk.com/docs/server/overview';
       </div>
     </section>
 
+    <section class="mx-auto max-w-4xl px-5 pt-12 md:pt-16" id="hosted" aria-label="Hosted NalamDesk">
+      <p class="font-mono text-[13px] font-semibold uppercase tracking-[0.08em] text-cobalt">Coming soon</p>
+      <h2 class="mt-2 max-w-2xl font-display text-[26px] font-bold leading-snug md:text-[30px]">Hosted NalamDesk, for clinics that would rather not run a server.</h2>
+      <p class="mt-2.5 max-w-2xl text-[15px] leading-relaxed text-slate2">We will run NalamDesk Server for your clinic and you will open it in a browser, with nothing to install. Each clinic gets its own encrypted vault on a server in Mumbai. Your records will sit on infrastructure we operate, and you will need an internet connection to reach them. It is not open for sign-up yet.</p>
+    </section>
+
     <section class="mx-auto max-w-4xl px-5 pb-12 pt-12 md:pb-16 md:pt-16" id="security">
       <div class="reveal border-t-2 border-ink py-9 transition-colors hover:bg-wash/60 md:px-2">
         <h2 class="max-w-xl font-display text-[26px] font-bold leading-snug md:text-[30px]">Safety you cannot bypass.</h2>
@@ -159,7 +168,7 @@ const serverDocs = 'https://docs.nalamdesk.com/docs/server/overview';
       </div>
       <div class="reveal border-t border-line py-9 transition-colors hover:bg-wash/60 md:px-2">
         <h2 class="max-w-xl font-display text-[26px] font-bold leading-snug md:text-[30px]">The vault lives on hardware you control.</h2>
-        <p class="mt-2.5 max-w-2xl text-[15px] leading-relaxed text-slate2">Full database encryption on your computer or your own server, never on ours. A server unlocks with a key file, systemd credentials, a TPM, Windows DPAPI, your KMS or a typed passphrase, plus an offline recovery code. No password reset, by design.</p>
+        <p class="mt-2.5 max-w-2xl text-[15px] leading-relaxed text-slate2">With the desktop app or your own server, the database is fully encrypted on your hardware, never on ours. A server unlocks with a key file, systemd credentials, a TPM, Windows DPAPI, your KMS or a typed passphrase, plus an offline recovery code. No password reset, by design.</p>
       </div>
       <div class="reveal border-t border-line py-9 transition-colors hover:bg-wash/60 md:px-2">
         <h2 class="max-w-xl font-display text-[26px] font-bold leading-snug md:text-[30px]">Roles keep the floor calm.</h2>
@@ -190,6 +199,15 @@ const serverDocs = 'https://docs.nalamdesk.com/docs/server/overview';
       </div>
     </section>
 
+    <section class="border-t border-line bg-white" id="dhis" aria-label="Digital Health Incentive Scheme">
+      <div class="mx-auto max-w-4xl px-5 py-12 md:py-14">
+        <h2 class="max-w-2xl font-display text-[22px] font-bold leading-snug">Your facility can earn government incentives for digital records.</h2>
+        <p class="mt-2.5 max-w-2xl text-[15px] leading-relaxed text-slate2">The National Health Authority's <a href={dhis} target="_blank" rel="noopener" class="font-semibold text-cobalt hover:underline">Digital Health Incentive Scheme (DHIS)</a> pays facilities registered in the Health Facility Registry (HFR). For health records linked to KYC-verified ABHA accounts, the current rate is ₹10 per eligible record above 100 a month. The current terms run from October 2026 to March 2027, and NHA can change them.</p>
+        <p class="mt-2.5 max-w-2xl text-[15px] leading-relaxed text-slate2">You register and claim through your own HFR profile, and the incentive is yours. NalamDesk takes no cut of it.</p>
+        <p class="mt-2.5 max-w-2xl text-[14px] leading-relaxed text-slate2">NalamDesk is still in ABDM sandbox testing, so you cannot earn DHIS incentives through it yet.</p>
+      </div>
+    </section>
+
     <script type="application/ld+json">
     {
       "@context": "https://schema.org",
@@ -198,7 +216,7 @@ const serverDocs = 'https://docs.nalamdesk.com/docs/server/overview';
         {
           "@type": "Question",
           "name": "Is my data safe?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Records live encrypted on your own computer or your own NalamDesk Server. Nothing clinical goes to NalamDesk Cloud." }
+          "acceptedAnswer": { "@type": "Answer", "text": "With the desktop app or your own NalamDesk Server, records live encrypted on your hardware and nothing clinical goes to NalamDesk Cloud. The hosted service, coming soon, will keep records on servers we operate." }
         },
         {
           "@type": "Question",
@@ -218,7 +236,7 @@ const serverDocs = 'https://docs.nalamdesk.com/docs/server/overview';
         {
           "@type": "Question",
           "name": "What does it cost?",
-          "acceptedAnswer": { "@type": "Answer", "text": "NalamDesk is free software under AGPL-3.0." }
+          "acceptedAnswer": { "@type": "Answer", "text": "NalamDesk is free software under AGPL-3.0. A price for the hosted service has not been announced." }
         }
       ]
     }
@@ -228,7 +246,7 @@ const serverDocs = 'https://docs.nalamdesk.com/docs/server/overview';
       <div class="mt-2 divide-y divide-line border-y border-line">
         <details class="group py-4">
           <summary class="cursor-pointer list-none text-[15px] font-semibold before:mr-2 before:content-['+'] group-open:before:content-['–']">Is my data safe?</summary>
-          <p class="mt-2 text-[14.5px] leading-relaxed text-slate2">Records live encrypted on your own computer or your own NalamDesk Server. Nothing clinical goes to NalamDesk Cloud.</p>
+          <p class="mt-2 text-[14.5px] leading-relaxed text-slate2">With the desktop app or your own NalamDesk Server, records live encrypted on your hardware and nothing clinical goes to NalamDesk Cloud. The hosted service, coming soon, will keep records on servers we operate.</p>
         </details>
         <details class="group py-4">
           <summary class="cursor-pointer list-none text-[15px] font-semibold before:mr-2 before:content-['+'] group-open:before:content-['–']">Can I work without internet?</summary>
@@ -244,7 +262,7 @@ const serverDocs = 'https://docs.nalamdesk.com/docs/server/overview';
         </details>
         <details class="group py-4">
           <summary class="cursor-pointer list-none text-[15px] font-semibold before:mr-2 before:content-['+'] group-open:before:content-['–']">What does it cost?</summary>
-          <p class="mt-2 text-[14.5px] leading-relaxed text-slate2">NalamDesk is <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener" class="font-semibold text-cobalt hover:underline">free software under AGPL-3.0</a>. The beta is a free download for Windows and Linux.</p>
+          <p class="mt-2 text-[14.5px] leading-relaxed text-slate2">NalamDesk is <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener" class="font-semibold text-cobalt hover:underline">free software under AGPL-3.0</a>. The beta is a free download for Windows and Linux. A price for the hosted service has not been announced.</p>
         </details>
       </div>
     </section>

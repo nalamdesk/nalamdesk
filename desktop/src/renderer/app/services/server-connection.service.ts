@@ -56,6 +56,8 @@ export type JoinBrowserResult = { ok: true; device: BrowserDevice } | { ok: fals
 export class ServerConnectionService {
     readonly state = signal<ConnectionState>({ kind: 'connecting' });
     readonly events = new Subject<ServerEventMessage>();
+    /** The server is the public demo clinic, once it has said hello. */
+    readonly demo = signal(false);
     readonly bridge: NalamdeskClientBridge | null = clientBridge();
     private readonly client: ServerClient;
     private eventsAbort: AbortController | null = null;
@@ -80,8 +82,10 @@ export class ServerConnectionService {
         return this.client.signedIn;
     }
 
-    hello(): Promise<ServerHello> {
-        return this.client.hello();
+    async hello(): Promise<ServerHello> {
+        const hello = await this.client.hello();
+        this.zone.run(() => this.demo.set(!!hello.demo));
+        return hello;
     }
 
     browserDevice(): BrowserDevice | null {
@@ -115,7 +119,14 @@ export class ServerConnectionService {
     }
 
     async login(username: string, password: string): Promise<LoginResult> {
-        const result = await this.client.login(username, password);
+        return this.signedInAs(await this.client.login(username, password));
+    }
+
+    async startDemo(): Promise<LoginResult> {
+        return this.signedInAs(await this.client.startDemo());
+    }
+
+    private signedInAs(result: LoginResult): LoginResult {
         if (result.ok) this.startEvents();
         return result;
     }

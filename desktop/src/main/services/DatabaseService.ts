@@ -772,6 +772,35 @@ export class DatabaseService {
         return this.getDemoSeedState();
     }
 
+    private static readonly PUBLIC_DEMO_META_KEY = 'public_demo';
+
+    /**
+     * Fills an empty vault as the public demo clinic (NALAMDESK_DEMO): one
+     * doctor account every visitor shares, a few made-up patients, and a
+     * marker without which the server refuses to sign anyone in unasked.
+     */
+    async seedPublicDemo(doctor: { username: string; password: string }) {
+        this.saveSettings({ clinic_name: 'NalamDesk Demo Clinic', doctor_name: 'Dr. Priya Raman' });
+        await this.saveUser({
+            username: doctor.username, password: doctor.password, role: 'doctor', name: 'Dr. Priya Raman',
+            specialty: 'General Medicine', license_number: 'DEMO-0000'
+        });
+        const doctorId = Number((this.getUserByUsername(doctor.username) as any).id);
+        const { patientIds } = this.seedDemoData(doctorId);
+        const [meenakshi, , fatima] = patientIds;
+        this.saveCondition({ patient_id: meenakshi, condition_name: 'Type 2 diabetes mellitus', onset_date: '2021-04-01' }, doctorId);
+        this.saveMedication({ patient_id: meenakshi, medicine_name: 'Metformin 500 mg', dosage: '1 tablet', frequency: 'Twice daily' }, doctorId);
+        this.saveAllergy({ patient_id: meenakshi, substance: 'Penicillin', reaction: 'Rash' }, doctorId);
+        this.saveCondition({ patient_id: fatima, condition_name: 'Hypertension', onset_date: '2018-09-01' }, doctorId);
+        this.saveMedication({ patient_id: fatima, medicine_name: 'Amlodipine 5 mg', dosage: '1 tablet', frequency: 'Once daily' }, doctorId);
+        this.db.prepare('INSERT INTO app_meta (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)')
+            .run(DatabaseService.PUBLIC_DEMO_META_KEY, '1');
+    }
+
+    isPublicDemo(): boolean {
+        return !!this.db.prepare('SELECT value FROM app_meta WHERE key = ?').get(DatabaseService.PUBLIC_DEMO_META_KEY);
+    }
+
     /**
      * Removes exactly the rows recorded in the seed snapshot. Tolerates
      * rows the user already deleted by hand; refuses when never seeded.

@@ -52,6 +52,8 @@ export interface ClinicsStackProps extends StackProps {
         /** Clinics the host creates (or restores) by itself. */
         demoClinics?: string[];
     };
+    /** A clinic anyone may try, served only through DemoEdgeStack's CloudFront distribution. */
+    publicDemo?: string;
     /** Commit the host builds the server image from, instead of pulling serverVersion. */
     sourceRef?: string;
     /** Pin an AMI; defaults to the latest Amazon Linux 2023 arm64, looked up once and kept in cdk.context.json. */
@@ -136,6 +138,7 @@ export class ClinicsStack extends Stack {
             // As systemd reads it: 2026-12-30 18:00:00 UTC.
             `STOP_AT="${test ? new Date(test.stopAt).toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' UTC') : ''}"`,
             `DEMO_CLINICS="${(test?.demoClinics ?? []).join(' ')}"`,
+            `PUBLIC_DEMO=${props.publicDemo ?? ''}`,
             `SERVER_IMAGE=${serverImage}`,
             // Built on the host from host/caddy.Dockerfile.
             'CADDY_IMAGE=nalamdesk-caddy:2.11-ratelimit-0.1.0',

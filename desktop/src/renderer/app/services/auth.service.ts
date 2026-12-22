@@ -59,6 +59,19 @@ export class AuthService {
         }
     }
 
+    /** One click into the public demo clinic, as its doctor. */
+    async startDemo(): Promise<LoginOutcome> {
+        if (!this.server) return { success: false, error: 'Network Error' };
+        try {
+            const result = await this.server.startDemo();
+            if (!result.ok) return { success: false, error: result.error };
+            this.setUser({ ...result.user, facilityId: result.facilityId });
+            return { success: true, facilityId: result.facilityId, facilities: result.facilities ?? [] };
+        } catch {
+            return { success: false, error: 'Network Error' };
+        }
+    }
+
     async checkSetup(): Promise<{ isSetup: boolean, hasRecovery: boolean, vaultState?: string, configVersion?: number }> {
         if (window.electron) {
             return await window.electron.checkSetup();

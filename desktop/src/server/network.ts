@@ -12,6 +12,7 @@ import { base32Encode, formatJoinCode, JOIN_SECRET_LENGTH } from '../shared/join
 import { loadOrCreateTls, TlsMaterial } from './tls';
 import type { ServerAuthStore, SessionPolicy } from './auth-store';
 import type { LoginLimiter } from './rate-limit';
+import { PUBLIC_DEMO_USERNAME } from './public-demo';
 
 export interface ApiServerOptions {
     /** Serve HTTPS with this certificate. */
@@ -20,6 +21,8 @@ export interface ApiServerOptions {
     behindProxy?: boolean;
     /** Only joined computers may sign in (NalamDesk Server). */
     requireDevice?: boolean;
+    /** The public demo: sign-in with no password, as this user only. */
+    publicDemo?: { username: string };
     /** Access token lifetime; clients refresh before it ends. */
     accessTokenTtlSec?: number;
     sessionPolicy?: SessionPolicy;
@@ -50,7 +53,9 @@ export function buildNetworkOptions({ dataDir, env = process.env }: BuildNetwork
             keyFile: env['NALAMDESK_TLS_KEY'] || undefined,
             hostnames
         });
-    return { tls, behindProxy, requireDevice: true };
+    // The public demo clinic: anyone may sign in as its doctor, from any browser.
+    const publicDemo = env['NALAMDESK_DEMO'] === '1' ? { username: PUBLIC_DEMO_USERNAME } : undefined;
+    return { tls, behindProxy, requireDevice: !publicDemo, publicDemo };
 }
 
 /** The fingerprint a join code carries for this server's certificate. */

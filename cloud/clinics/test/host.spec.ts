@@ -229,3 +229,49 @@ describe('nalamdesk-host', () => {
         expect(result.stdout).toBe('');
     });
 });
+
+describe('the public demo', () => {
+    const secretFile = () => path.join(dir, 'demo-secret');
+    const caddyfile = () => fs.readFileSync(path.join(dir, 'caddy', 'Caddyfile'), 'utf8');
+    const secretParam = '/nalamdesk/sandbox/clinics/demo/origin-secret';
+
+    beforeEach(() => {
+        env.PUBLIC_DEMO = 'demo';
+        env.DEMO_SECRET_FILE = secretFile();
+    });
+
+    it('serves only requests that came through CloudFront, on a network with no way out', () => {
+        expect(run('demo-setup').status).toBe(0);
+        const secret = fs.readFileSync(secretFile(), 'utf8');
+        expect(secret).toMatch(/^[0-9a-f]{64}$/);
+        expect(fs.readFileSync(param(secretParam), 'utf8')).toBe(secret);
+        expect(caddyfile()).toContain(`demo.clinics-sandbox.example.in {\n\t@cloudfront header X-Origin-Verify ${secret}\n`);
+        expect(caddyfile()).toContain('respond 403');
+        expect(caddyfile()).toContain('reverse_proxy nd-demo:3000');
+        expect(log()).toContain('docker network create --internal nd-demo');
+        expect(log()).toContain('systemctl restart nalamdesk-demo.service');
+        expect(log()).toContain('systemctl enable --now nalamdesk-demo-reset.timer');
+    });
+
+    it('keeps the secret a rebuilt host finds, so CloudFront still gets in', () => {
+        fs.writeFileSync(param(secretParam), 'abc123');
+        expect(run('demo-setup').status).toBe(0);
+        expect(caddyfile()).toContain('X-Origin-Verify abc123');
+        expect(log()).not.toContain('ssm put-parameter');
+    });
+
+    it('is not a clinic: nothing to back up, and its name is taken', () => {
+        run('demo-setup');
+        expect(run('list').stdout).toBe('');
+        const add = run('add', 'demo', 'Someone');
+        expect(add.status).not.toBe(0);
+        expect(add.stderr).toContain('public demo');
+    });
+
+    it('is not served at all without PUBLIC_DEMO', () => {
+        fs.writeFileSync(secretFile(), 'abc123');
+        env.PUBLIC_DEMO = '';
+        expect(run('caddy-prepare').status).toBe(0);
+        expect(caddyfile()).not.toContain('X-Origin-Verify');
+    });
+});

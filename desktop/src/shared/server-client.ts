@@ -59,6 +59,8 @@ export interface ServerHello {
     minProtocol: number;
     serverVersion: string;
     requireDevice: boolean;
+    /** The public demo clinic: sign-in without a password. */
+    demo?: boolean;
     tls: { selfSigned: boolean; fingerprint256: string } | null;
 }
 
@@ -223,11 +225,20 @@ export class ServerClient {
     }
 
     async login(username: string, password: string): Promise<LoginResult> {
+        return this.signIn('/api/auth/login', { username, password });
+    }
+
+    /** Signs in to the public demo clinic as its doctor. */
+    async startDemo(): Promise<LoginResult> {
+        return this.signIn('/api/demo/session', {});
+    }
+
+    private async signIn(path: string, payload: object): Promise<LoginResult> {
         const res = await this.send({
             method: 'POST',
-            path: '/api/auth/login',
+            path,
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ username, password })
+            body: JSON.stringify(payload)
         });
         const body = parseJson(res.body);
         if (res.status !== 200) {

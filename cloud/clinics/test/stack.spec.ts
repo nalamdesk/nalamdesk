@@ -5,6 +5,7 @@ import * as s3 from 'aws-cdk-lib/aws-s3';
 import { describe, expect, it } from 'vitest';
 import { ClinicBackupsStack } from '../infra/backups-stack.js';
 import { ClinicsStack } from '../infra/clinics-stack.js';
+import { DemoEdgeStack } from '../infra/demo-edge-stack.js';
 
 function synth(host = 'a', extra: Partial<ConstructorParameters<typeof ClinicsStack>[2]> = {}) {
     const app = new App();
@@ -136,5 +137,35 @@ describe('ClinicBackupsStack', () => {
         template.hasResource('AWS::S3::Bucket', { DeletionPolicy: 'Retain' });
         const [bucket] = Object.values(template.findResources('AWS::S3::Bucket')) as any[];
         expect(bucket.Properties.LifecycleConfiguration.Rules.some((r: any) => r.ExpirationInDays)).toBe(false);
+    });
+});
+
+describe('DemoEdgeStack', () => {
+    const stack = new DemoEdgeStack(new App(), 'Demo', {
+        env: { account: '111111111111', region: 'us-east-1' },
+        stage: 'sandbox',
+        domainName: 'demo.example.in',
+        zoneName: 'example.in',
+        originDomain: 'demo.clinics-sandbox.example.in',
+        originSecretParameter: '/nalamdesk/sandbox/clinics/demo/origin-secret',
+        parameterRegion: 'ap-south-1'
+    });
+    const template = Template.fromStack(stack);
+
+    it('puts the distribution and its web ACL on the Free flat-rate plan', () => {
+        template.hasResourceProperties('AWS::PricingPlanManager::Subscription', { PlanFamily: 'CloudFront', PlanTier: 'FREE' });
+        const plan = Object.values(template.findResources('AWS::PricingPlanManager::Subscription'))[0] as any;
+        expect(plan.Properties.ResourceArns).toHaveLength(2);
+        const rules = (Object.values(template.findResources('AWS::WAFv2::WebACL'))[0] as any).Properties.Rules;
+        expect(rules.length).toBeLessThanOrEqual(5);
+    });
+
+    it('meets the plan: every edge, at most five behaviours, and a web ACL', () => {
+        const config = (Object.values(template.findResources('AWS::CloudFront::Distribution'))[0] as any).Properties.DistributionConfig;
+        expect(config.PriceClass).toBe('PriceClass_All');
+        expect(config.CacheBehaviors.length + 1).toBeLessThanOrEqual(5);
+        expect(config.WebACLId).toBeDefined();
+        expect(config.Origins[0].DomainName).toBe('demo.clinics-sandbox.example.in');
+        expect(config.Origins[0].OriginCustomHeaders[0].HeaderName).toBe('X-Origin-Verify');
     });
 });

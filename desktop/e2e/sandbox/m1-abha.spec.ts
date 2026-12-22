@@ -12,6 +12,8 @@
  *   ABDM_SANDBOX=1 NALAMDESK_RELAY_URL=https://abdm-sandbox.<zone> \
  *     npx playwright test e2e/sandbox/m1-abha.spec.ts --headed --reporter=list --trace off
  *
+ * To run one row, keep the two setup tests: -g "sign-in|M1 setup|A4"
+ *
  * ABHA_PATIENT names the test patient (default "ABHA Test One").
  */
 import { _electron as electron, expect, test } from '@playwright/test';
@@ -58,6 +60,17 @@ test.describe.serial('M1 ABHA on the ABDM sandbox (manual)', () => {
         await expect(w.getByRole('heading', { name: 'Patients' })).toBeVisible();
         if (await grid.isVisible()) await grid.click();
         await w.locator(`.ag-row:has-text("${PATIENT}")`).first().click();
+    }
+
+    /** The profile button reads "Manage" once the patient has a health ID. */
+    const openHealthId = () => w.getByRole('button', { name: /^(Link Health ID|Manage)$/ }).first().click();
+
+    /** The card image ABDM sent must show; an error instead fails at once. */
+    async function expectCardImage(step: string) {
+        const image = dialog().locator('img[alt="Health ID card"]');
+        const error = dialog().locator('p.bg-red-100');
+        await expect(image.or(error), 'the card image ABDM sent is shown').toBeVisible({ timeout: 60_000 });
+        if (await error.isVisible()) await failAfterInspect(step, await error.innerText());
     }
 
     test.beforeAll(async () => {
@@ -123,7 +136,7 @@ test.describe.serial('M1 ABHA on the ABDM sandbox (manual)', () => {
         await app?.close().catch(() => undefined);
     });
 
-    test('login (automatic on the dev sandbox, else typed by the person)', async () => {
+    test('sign-in (automatic on the dev sandbox, else typed by the person)', async () => {
         // Logged in once the app leaves the login (and any password-change) screen.
         const atLogin = () => w.evaluate(() => /^#\/(login|setup|change-password|recover)/.test(location.hash) || location.hash === '' || location.hash === '#/');
         // The admin password of the local dev sandbox database only (the
@@ -164,9 +177,9 @@ test.describe.serial('M1 ABHA on the ABDM sandbox (manual)', () => {
         expect(result?.mode).not.toBe('mock');
     });
 
-    test('A3: ABHA enrolment by Aadhaar OTP', async () => {
+    test('A3: create an ABHA with an Aadhaar OTP', async () => {
         await openPatient();
-        await w.locator('button:has-text("Link Health ID")').first().click();
+        await openHealthId();
         await dialog().locator('button:has-text("New ID instead")').click();
 
         // A16: every consent box visible and tickable; greyed declarations stay as they are.
@@ -211,12 +224,12 @@ test.describe.serial('M1 ABHA on the ABDM sandbox (manual)', () => {
         expect(outcome, 'timed out waiting for the OTP to be verified').toBe('card');
         const address = await dialog().locator('p.font-mono.text-blue-700').innerText();
         expect(address.trim().length, 'an ABHA address is shown').toBeGreaterThan(3);
-        await expect(dialog().locator('img[alt="Health ID card"]'), 'the card image ABDM sent is shown').toBeVisible();
+        await expectCardImage('A3 card');
         say('PASS A3: ABHA created and the card is shown');
     });
-    test('A4: link an existing ABHA by address, verified with an ABHA login OTP', async () => {
+    test('A4: link an existing ABHA by address', async () => {
         await openPatient();
-        await w.locator('button:has-text("Link Health ID")').first().click();
+        await openHealthId();
         const error = dialog().locator('p.bg-red-100');
 
         // Step 1: the person types the ABHA address and presses Verify (search).
@@ -243,7 +256,7 @@ test.describe.serial('M1 ABHA on the ABDM sandbox (manual)', () => {
         if (await error.isVisible()) await failAfterInspect('A4 verify', await error.innerText());
         const address = await dialog().locator('p.font-mono.text-blue-700').innerText();
         expect(address.trim().length, 'an ABHA address is shown').toBeGreaterThan(3);
-        await expect(dialog().locator('img[alt="Health ID card"]'), 'the card image ABDM sent is shown').toBeVisible();
+        await expectCardImage('A4 card');
         say('PASS A4 step 3: login code accepted and the card is shown');
 
         // Step 4: link it to the test patient.

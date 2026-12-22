@@ -978,6 +978,33 @@ describe('Clinical Safety, Practitioner Provenance & Actionable Triage', () => {
                 .get(first.patientId).n).toBe(1);
         });
 
+        it('saves the ABHA number a patient shares, and matches the chart by it', () => {
+            const share = (extra: object) => service.receiveAbhaShare(
+                { name: 'Meera', mobile: '9876500002', age: 30, gender: 'Female', abhaNumber: '91-1111-2222-3337', ...extra }, 20) as any;
+            const first: any = service.acceptShareTokenAndCheckIn(share({}).id, 20);
+            expect((service.getPatientById(first.patientId) as any).abha_number).toBe('91-1111-2222-3337');
+            const second: any = service.acceptShareTokenAndCheckIn(share({ abhaAddress: 'meera@sbx' }).id, 20);
+            expect(second.patientId).toBe(first.patientId);
+        });
+
+        it('adds a shared ABHA number to the chart it matched by address', () => {
+            const saved: any = service.savePatient(
+                { name: 'Ravi', mobile: '9876500003', age: 50, gender: 'Male', abha_address: 'ravi@sbx' });
+            const id = Number(saved.lastInsertRowid);
+            const token: any = service.receiveAbhaShare(
+                { name: 'Ravi', abhaAddress: 'ravi@sbx', abhaNumber: '91999988887777' }, 20);
+            service.acceptShareTokenAndCheckIn(token.id, 20);
+            expect((service.getPatientById(id) as any).abha_number).toBe('91-9999-8888-7777');
+            expect(service.getIdentifiers(id)).toContainEqual(
+                expect.objectContaining({ system: 'abha-number', value: '91-9999-8888-7777' }));
+        });
+
+        it('still checks in when the shared ABHA number is malformed', () => {
+            const token: any = service.receiveAbhaShare(
+                { name: 'Anu', mobile: '9876500004', age: 20, gender: 'Female', abhaNumber: '123' }, 20);
+            expect((service.acceptShareTokenAndCheckIn(token.id, 20) as any).outcome).toBe('checked-in');
+        });
+
         it('assigns yearly care context references to encounters', () => {
             const year = new Date().getFullYear();
             const q1 = queuePatient(1);
@@ -1599,6 +1626,70 @@ describe('Clinical Safety, Practitioner Provenance & Actionable Triage', () => {
             expect(service.getPatientById(did).abha_address).toBe('dup@sbx');
             expect(service.getPatientById(sid).abha_address).toBeNull();
             expect(() => service.unmergePatients(did, 99)).toThrow('No open merge');
+        });
+
+        describe('merge keeps the whole history', () => {
+            const tables = ['prescriptions', 'lab_orders', 'lab_results', 'invoices', 'follow_ups',
+                'abdm_hip_links', 'patient_identifiers'];
+            const owned = (table: string, patientId: number) => Number((db.prepare(
+                `SELECT COUNT(*) as count FROM ${table} WHERE patient_id = ?`).get(patientId) as any).count);
+
+            function seed() {
+                db.prepare('DELETE FROM patients').run();
+                const s: any = service.savePatient({ name: 'Survivor', mobile: '9111111111', age: 40, gender: 'Male' });
+                const d: any = service.savePatient({
+                    name: 'Duplicate', mobile: '9222222222', age: 38, gender: 'Male', abha_number: '91-1111-2222-3337'
+                });
+                const sid = Number(s.lastInsertRowid);
+                const did = Number(d.lastInsertRowid);
+                db.exec('PRAGMA foreign_keys = OFF');
+                db.prepare(`INSERT INTO prescriptions (visit_id, patient_id, rx_number, requester_id) VALUES (1, ?, 'RX-1', 99)`).run(did);
+                db.prepare(`INSERT INTO lab_orders (visit_id, patient_id, test_code, test_name) VALUES (1, ?, 'HB', 'Hb')`).run(did);
+                db.prepare(`INSERT INTO lab_results (order_id, patient_id, analyte_code, analyte_name, value_num) VALUES (1, ?, 'HB', 'Hb', 12)`).run(did);
+                db.prepare(`INSERT INTO invoices (number, visit_id, patient_id, total) VALUES ('INV-1', 1, ?, 100)`).run(did);
+                db.prepare(`INSERT INTO follow_ups (visit_id, patient_id, due_date) VALUES (1, ?, '2027-01-01')`).run(did);
+                db.prepare(`INSERT INTO abdm_hip_links (care_context_ref, abha_address, patient_id, via) VALUES ('OP-1', 'd@sbx', ?, 'clinic')`).run(did);
+                db.exec('PRAGMA foreign_keys = ON');
+                service.saveIdentifier(did, { system: 'abha-number', value: '91-1111-2222-3337' });
+                return { sid, did };
+            }
+            const numberOf = (id: number) => (service.getPatientById(id) as any).abha_number;
+
+            function expectOwner(owner: number, other: number) {
+                for (const table of tables) {
+                    expect([table, owned(table, owner) > 0, owned(table, other)]).toEqual([table, true, 0]);
+                }
+                expect(numberOf(owner)).toBeTruthy();
+                expect(numberOf(other)).toBeNull();
+            }
+
+            it('moves every patient table and the ABHA number, and undoes it', () => {
+                const { sid, did } = seed();
+                service.mergePatients({ survivorId: sid, duplicateId: did, reason: 'same person' }, 99);
+                expectOwner(sid, did);
+                service.unmergePatients(did, 99);
+                expectOwner(did, sid);
+            });
+
+            it('repairs charts merged before those tables were covered', async () => {
+                const { sid, did } = seed();
+                const merge = db.prepare(`INSERT INTO patient_merges (survivor_id, duplicate_id, reason)
+                    VALUES (?, ?, 'old merge')`).run(sid, did);
+                expect(Number(merge.lastInsertRowid)).toBeGreaterThan(0);
+                db.prepare('UPDATE patients SET merged_into = ? WHERE id = ?').run(sid, did);
+                await service.migrate();
+                await service.migrate();
+                expectOwner(sid, did);
+                service.unmergePatients(did, 99);
+                expectOwner(did, sid);
+            });
+
+            it('refuses to merge two different ABHA numbers', () => {
+                const { sid, did } = seed();
+                db.prepare(`UPDATE patients SET abha_number = '91-9999-8888-7777' WHERE id = ?`).run(sid);
+                expect(() => service.mergePatients({ survivorId: sid, duplicateId: did, reason: 'x' }, 99))
+                    .toThrow('ABHA numbers');
+            });
         });
 
         it('moves rows in text-PK tables and restores them on unmerge', () => {

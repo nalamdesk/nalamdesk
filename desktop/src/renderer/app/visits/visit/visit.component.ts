@@ -1100,14 +1100,13 @@ export class VisitComponent implements OnInit {
           }
           throw error;
         });
-      const [visits, allPatients, vitals, activeEncounter, safetyContext] = await Promise.all([
+      const [visits, p, vitals, activeEncounter, safetyContext] = await Promise.all([
         this.dataService.invoke<any[]>('getVisits', this.patientId),
-        this.dataService.invoke<any[]>('getPatients', ''),
+        this.dataService.invoke<any>('getPatientById', this.patientId),
         this.dataService.invoke<any>('getVitals', this.patientId),
         activeEncounterRequest,
         this.dataService.invoke<any>('getPatientSafetyContext', this.patientId).catch(() => null)
       ]);
-      const p = allPatients.find((patient: any) => patient.id === this.patientId);
       let resumedEncounter: any = null;
       let resumeDenied = false;
       if (activeEncounter) {
@@ -1721,13 +1720,12 @@ export class VisitComponent implements OnInit {
   }
 
   private async loadFinishedVisitView() {
-    const [visits, allPatients, vitals, safetyContext] = await Promise.all([
+    const [visits, patient, vitals, safetyContext] = await Promise.all([
       this.dataService.invoke<any[]>('getVisits', this.patientId),
-      this.dataService.invoke<any[]>('getPatients', ''),
+      this.dataService.invoke<any>('getPatientById', this.patientId),
       this.dataService.invoke<any>('getVitals', this.patientId),
       this.dataService.invoke<any>('getPatientSafetyContext', this.patientId).catch(() => null)
     ]);
-    const patient = allPatients.find((item: any) => item.id === this.patientId);
     const finished = (visits || []).filter((visit: any) => visit.status !== 'in-progress');
     const target = this.viewVisitId != null
       ? finished.find((visit: any) => Number(visit.id) === Number(this.viewVisitId))

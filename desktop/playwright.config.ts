@@ -3,6 +3,8 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
     testDir: './e2e',
+    // Needs packaged builds; run with playwright.packaged.config.ts.
+    testIgnore: '**/packaged/**',
     // Cold CI runners (fontconfig/shader caches, keyring init) need a larger
     // first-launch budget; local runs keep the tighter default.
     timeout: process.env['CI'] ? 120000 : 60000,

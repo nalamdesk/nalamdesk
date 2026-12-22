@@ -1,0 +1,93 @@
+name: Packaged Join
+
+# The packaged desktop app joins a staged NalamDesk Server and signs in
+# (desktop/e2e/packaged/). Unit tests run under Node, which accepts
+# certificates and early keychain reads that the packaged app does not, so
+# only this catches a join that is broken for real users.
+#
+# Like Feature CI: ubuntu on PRs, all three desktop platforms on master.
+on:
+  pull_request:
+    branches:
+      - master
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/packaged-join.yml'
+      - '!**.md'
+  push:
+    branches:
+      - master
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/packaged-join.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: packaged-join-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  join:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest", "windows-latest", "macos-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ./desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --prefer-offline --no-audit --no-fund
+
+      - name: Build
+        env:
+          NALAMDESK_BUILD_COMMIT: ${{ github.sha }}
+        run: |
+          npm run build:server
+          npm run build
+
+      - name: Stage the server
+        run: node scripts/package-server.js stage --bundle-node
+
+      - name: Package the app
+        if: runner.os != 'macOS'
+        run: npx electron-builder --dir --publish never
+
+      # Ad-hoc signature: an unsigned bundle does not start on Apple silicon.
+      - name: Package the app (macOS)
+        if: runner.os == 'macOS'
+        run: npx electron-builder --mac --dir --publish never -c.mac.identity=-
+
+      - name: Join the packaged app to the server (Linux)
+        if: runner.os == 'Linux'
+        # No XDG_CURRENT_DESKTOP, so this is also the non-GNOME desktop where
+        # Chromium would pick a plain-text key store unless the app asks for
+        # libsecret.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth libgtk-3-0 libgbm1 libasound2t64 libnss3 libsecret-1-0 gnome-keyring dbus
+          sudo chown root release/linux-unpacked/chrome-sandbox
+          sudo chmod 4755 release/linux-unpacked/chrome-sandbox
+          dbus-run-session -- bash -ec '
+            printf nalamdesk-ci | gnome-keyring-daemon --daemonize --login --components=secrets
+            sleep 1
+            printf nalamdesk-ci | gnome-keyring-daemon --replace --unlock --daemonize --components=secrets
+            xvfb-run -a npm run e2e:packaged
+          '
+
+      - name: Join the packaged app to the server
+        if: runner.os != 'Linux'
+        run: npm run e2e:packaged

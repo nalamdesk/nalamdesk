@@ -11,6 +11,8 @@ import { getDevUiProxyUrl, isDevRuntime } from '../../shared/runtime-config';
 import { configureUserDataPath, safeStorageCipher } from './electron-env';
 import { forgetServerConnection, loadServerConnection, type ServerConnection } from './connection-store';
 import { createPinnedTransport } from './pinned-transport';
+import { preferLinuxGnomeLibsecret } from '../linuxKeyring';
+import type { ServerTransport } from '../../shared/server-client';
 import { ClientStreams, sanitizeRendererRequest } from './client-bridge';
 import { olderServerVersion, sendUnlessPlanWouldBeLost } from './server-age';
 import { bindUpdateIpc, createUpdateService, type UpdaterPort } from '../updates/updateService';
@@ -18,24 +20,34 @@ import { bindUpdateIpc, createUpdateService, type UpdaterPort } from '../updates
 const isDev = isDevRuntime(app.isPackaged);
 const userDataPath = configureUserDataPath();
 
+// Linux: force gnome-libsecret before Chromium/OSCrypt picks basic_text.
+preferLinuxGnomeLibsecret(app.commandLine);
+
+// Set by openConnection() once the app is ready, before any window exists.
 let connection: ServerConnection | null = null;
 let connectionError: string | null = null;
-try {
-    connection = loadServerConnection(userDataPath, safeStorageCipher);
-    if (!connection) connectionError = 'CONNECTION_UNREADABLE';
-} catch (e) {
-    // The keychain could not open the device credential (another OS user,
-    // a reset keychain): the computer must join again.
-    log.warn(`[Client] Could not read the server connection: ${(e as Error).message}`);
-    connectionError = 'DEVICE_CREDENTIAL_UNREADABLE';
+let transport: ServerTransport;
+
+// safeStorage works only after `ready` on Windows and Linux (macOS allows it
+// earlier), so the device credential cannot be read while this module loads.
+function openConnection(): void {
+    try {
+        connection = loadServerConnection(userDataPath, safeStorageCipher);
+        if (!connection) connectionError = 'CONNECTION_UNREADABLE';
+    } catch (e) {
+        // The keychain could not open the device credential (another OS user,
+        // a reset keychain): the computer must join again.
+        log.warn(`[Client] Could not read the server connection: ${(e as Error).message}`);
+        connectionError = 'DEVICE_CREDENTIAL_UNREADABLE';
+    }
+    transport = createPinnedTransport({
+        serverUrl: connection?.serverUrl ?? 'https://invalid.localhost',
+        pinnedCert: connection?.pinnedCert ?? null,
+        fingerprint256: connection?.fingerprint256 ?? null,
+        deviceToken: connection?.deviceToken ?? null
+    });
 }
 
-const transport = createPinnedTransport({
-    serverUrl: connection?.serverUrl ?? 'https://invalid.localhost',
-    pinnedCert: connection?.pinnedCert ?? null,
-    fingerprint256: connection?.fingerprint256 ?? null,
-    deviceToken: connection?.deviceToken ?? null
-});
 const streams = new ClientStreams(() => transport);
 let mainWindow: BrowserWindow | null = null;
 
@@ -181,6 +193,7 @@ if (app.requestSingleInstanceLock()) {
         mainWindow?.focus();
     });
     void app.whenReady().then(async () => {
+        openConnection();
         applySecurityPolicy();
         // The UI checks for updates at launch and offers the update.
         await createWindow();

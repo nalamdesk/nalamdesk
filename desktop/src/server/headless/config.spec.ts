@@ -2,21 +2,29 @@ import { describe, expect, it } from 'vitest';
 import * as path from 'path';
 import { loadServerConfig, readConfigFile, readSecretFromEnv } from './config';
 
-const files = (map: Record<string, string>) => (file: string) => {
-    if (!(file in map)) throw new Error(`ENOENT ${file}`);
-    return map[file];
+// The loader resolves paths, which on Windows adds a drive and backslashes,
+// so both the fake files and the expectations are resolved the same way.
+const abs = (file: string) => path.resolve('/', file);
+
+const files = (map: Record<string, string>) => {
+    const byPath = new Map(Object.entries(map).map(([file, text]) => [abs(file), text]));
+    return (file: string) => {
+        const text = byPath.get(abs(file));
+        if (text === undefined) throw new Error(`ENOENT ${file}`);
+        return text;
+    };
 };
 
 describe('loadServerConfig', () => {
     it('defaults to a key file in the data directory on the standard port', () => {
         const config = loadServerConfig({ env: { NALAMDESK_DATA_DIR: '/srv/nd' }, cwd: '/', defaultStaticPath: '/ui' });
         expect(config).toEqual({
-            dataDir: '/srv/nd',
-            dbPath: path.join('/srv/nd', 'nalamdesk.db'),
+            dataDir: abs('/srv/nd'),
+            dbPath: abs('/srv/nd/nalamdesk.db'),
             host: '0.0.0.0',
             port: 3000,
             staticPath: '/ui',
-            keyProvider: { provider: 'key-file', keyPath: path.join('/srv/nd', 'vault.key') },
+            keyProvider: { provider: 'key-file', keyPath: abs('/srv/nd/vault.key') },
             offsiteBackup: null
         });
     });
@@ -86,10 +94,10 @@ describe('loadServerConfig', () => {
             '/etc/nalamdesk/server.json': JSON.stringify({ dataDir: 'data', port: 8443, keyFile: 'keys/vault.key', host: '127.0.0.1' })
         });
         const fromFile = loadServerConfig({ env: {}, configPath: '/etc/nalamdesk/server.json', readFile, cwd: '/' });
-        expect(fromFile.dataDir).toBe('/etc/nalamdesk/data');
+        expect(fromFile.dataDir).toBe(abs('/etc/nalamdesk/data'));
         expect(fromFile.port).toBe(8443);
         expect(fromFile.host).toBe('127.0.0.1');
-        expect(fromFile.keyProvider).toEqual({ provider: 'key-file', keyPath: '/etc/nalamdesk/keys/vault.key' });
+        expect(fromFile.keyProvider).toEqual({ provider: 'key-file', keyPath: abs('/etc/nalamdesk/keys/vault.key') });
 
         const overridden = loadServerConfig({
             env: { NALAMDESK_CONFIG: '/etc/nalamdesk/server.json', NALAMDESK_PORT: '9000', NALAMDESK_KEY_PROVIDER: 'passphrase' },
@@ -124,10 +132,10 @@ describe('external key providers', () => {
 
     it('configures systemd credentials and TPM with a default credential name and store', () => {
         expect(load({ NALAMDESK_KEY_PROVIDER: 'systemd-creds' })).toEqual({
-            provider: 'systemd-creds', credentialName: 'nalamdesk-vault-key', credentialPath: '/etc/credstore.encrypted/nalamdesk-vault-key'
+            provider: 'systemd-creds', credentialName: 'nalamdesk-vault-key', credentialPath: path.join('/etc/credstore.encrypted', 'nalamdesk-vault-key')
         });
         expect(load({ NALAMDESK_KEY_PROVIDER: 'tpm', NALAMDESK_CREDENTIAL_NAME: 'nd-key' })).toEqual({
-            provider: 'tpm', credentialName: 'nd-key', credentialPath: '/etc/credstore.encrypted/nd-key'
+            provider: 'tpm', credentialName: 'nd-key', credentialPath: path.join('/etc/credstore.encrypted', 'nd-key')
         });
     });
 
@@ -136,8 +144,8 @@ describe('external key providers', () => {
             '/etc/nd/dpapi.json': JSON.stringify({ keyProvider: 'dpapi', dpapiBlob: 'keys/vault.dpapi' }),
             '/etc/nd/kms.json': JSON.stringify({ keyProvider: 'kms', keyCommand: 'aws kms decrypt --query Plaintext' })
         });
-        expect(load({}, readFile, '/etc/nd/dpapi.json')).toEqual({ provider: 'dpapi', blobPath: '/etc/nd/keys/vault.dpapi' });
-        expect(load({ NALAMDESK_KEY_PROVIDER: 'dpapi' })).toEqual({ provider: 'dpapi', blobPath: path.join('/srv/nd', 'vault.dpapi') });
+        expect(load({}, readFile, '/etc/nd/dpapi.json')).toEqual({ provider: 'dpapi', blobPath: abs('/etc/nd/keys/vault.dpapi') });
+        expect(load({ NALAMDESK_KEY_PROVIDER: 'dpapi' })).toEqual({ provider: 'dpapi', blobPath: abs('/srv/nd/vault.dpapi') });
         expect(load({}, readFile, '/etc/nd/kms.json')).toEqual({ provider: 'kms', command: 'aws kms decrypt --query Plaintext' });
         expect(load({ NALAMDESK_KEY_COMMAND: 'vault-key' }, readFile, '/etc/nd/kms.json')).toEqual({ provider: 'kms', command: 'vault-key' });
     });

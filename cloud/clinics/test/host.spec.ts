@@ -21,7 +21,9 @@ case "$1" in
   pull)
     ref="\${@: -1}"
     [ -f "$STUB_DIR/no-pull" ] && exit 1
-    touch "$STUB_DIR/images/$(key "$ref")" ;;
+    touch "$STUB_DIR/images/$(key "$ref")"
+    mkdir -p "$STUB_DIR/releases"
+    if [[ "$ref" =~ :v([0-9.]+)$ ]]; then echo "\${BASH_REMATCH[1]}" > "$STUB_DIR/releases/$(digest_of "$ref")"; fi ;;
   image)
     ref="\${@: -1}"
     case "$ref" in sha256:*) ref=$(cat "$STUB_DIR/running-ref") ;; esac
@@ -30,7 +32,15 @@ case "$1" in
     repo="\${ref%@*}"; echo "\${repo%:*}@sha256:$(digest_of "$ref")" ;;
   run)
     case "$*" in
-      *"--entrypoint node"*) cat "$STUB_DIR/release" 2>/dev/null || echo 0.0.15; exit 0 ;;
+      *"--entrypoint node"*) cat "$STUB_DIR/releases/$(digest_of "\${@: -3:1}")" 2>/dev/null || cat "$STUB_DIR/release" 2>/dev/null || echo 0.0.15; exit 0 ;;
+      "run -d "*)
+        # The offline check: a new version changes the data it opens.
+        image="\${@: -1}"
+        echo "$image" > "$STUB_DIR/check-image"
+        id=\${4#nd-}; id=\${id%-check}
+        echo "migrated" >> "$DATA_DIR/disks/$id.img"
+        [ -f "$STUB_DIR/power-cut" ] && kill -9 $PPID
+        exit 0 ;;
     esac
     for arg in "$@"; do
       case "$arg" in *:/run/nalamdesk) dir=\${arg%%:*}; head -c 32 /dev/urandom > "$dir/vault.key" ;; esac
@@ -50,7 +60,21 @@ case "$1" in
     [ "$2" = create ] && touch "$STUB_DIR/net-$3"
     exit 0 ;;
   exec)
-    case "$*" in *join-code*) echo "Join code: JOIN-1234" ;; esac ;;
+    case "$*" in
+      *join-code*) echo "Join code: JOIN-1234" ;;
+      *" backup") [ -f "$STUB_DIR/no-backup" ] || [ -f "$STUB_DIR/down" ] && exit 1 ;;
+      *"/api/server/hello"*)
+        # "down": the clinic as it is now serves nothing, until it has another image.
+        [ -f "$STUB_DIR/down" ] && [ "\${2%-check}" = "$2" ] && grep -q "$(cat "$STUB_DIR/down")" "$DATA_DIR/versions/\${2#nd-}.env" && exit 1
+        # A container answers with its image's release, unless that image is broken.
+        case "$2" in
+          *-check) image=$(cat "$STUB_DIR/check-image"); broken="$STUB_DIR/broken-check" ;;
+          *) image=$(sed -n 's/^SERVER_IMAGE=//p' "$DATA_DIR/versions/\${2#nd-}.env"); broken="$STUB_DIR/broken-live" ;;
+        esac
+        [ -f "$broken" ] && [ "$image" = "$(cat "$broken")" ] && exit 1
+        if [ -f "$STUB_DIR/unnamed" ]; then printf unknown; else cat "$STUB_DIR/releases/$(digest_of "$image")" 2>/dev/null || printf 0.0.15; fi ;;
+    esac
+    exit 0 ;;
 esac
 `,
     aws: `#!/usr/bin/env bash
@@ -81,6 +105,8 @@ echo "systemctl $*" >> "$STUB_LOG"
 exit 0
 `,
     chown: '#!/usr/bin/env bash\nexit 0\n',
+    // Test machines have no XFS to share blocks on.
+    cp: '#!/usr/bin/env bash\nargs=()\nfor a; do [[ "$a" == --reflink* ]] || args+=("$a"); done\nexec /bin/cp "\${args[@]}"\n',
     mountpoint: '#!/usr/bin/env bash\nexit 1\n',
     mount: '#!/usr/bin/env bash\necho "mount $*" >> "$STUB_LOG"\n',
     'mkfs.xfs': '#!/usr/bin/env bash\nexit 0\n'
@@ -115,7 +141,7 @@ beforeEach(() => {
         'SERVER_IMAGE=ghcr.io/nalamdesk/nalamdesk-server:latest', `DATA_ROOT=${dir}/srv`, `RUN_ROOT=${dir}/run`,
         `CADDY_DIR=${dir}/caddy`, ''
     ].join('\n'));
-    env = { PATH: `${bin}:${process.env.PATH}`, NALAMDESK_HOST_CONFIG: path.join(dir, 'host.env'), STUB_LOG: path.join(dir, 'log'), STUB_DIR: path.join(dir, 'stubs') };
+    env = { PATH: `${bin}:${process.env.PATH}`, NALAMDESK_HOST_CONFIG: path.join(dir, 'host.env'), STUB_LOG: path.join(dir, 'log'), STUB_DIR: path.join(dir, 'stubs'), DATA_DIR: path.join(dir, 'srv'), ANSWER_SECONDS: '1' };
 });
 
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -155,6 +181,17 @@ describe('nalamdesk-host', () => {
         expect(log()).toContain('docker exec nd-sunrise nalamdesk-server backup');
         // The temporary secrets are gone.
         expect(fs.existsSync(path.join(dir, 'run', 'sunrise-init'))).toBe(false);
+    });
+
+    it('starts the clinic it added, whatever the other clinics are called', () => {
+        run('add', 'sunrise', 'Sunrise Clinic');
+        fs.writeFileSync(path.join(dir, 'log'), '');
+        const result = run('add', 'lotus', 'Lotus Clinic');
+        expect(result.status).toBe(0);
+        expect(result.stdout).toContain("Clinic 'lotus' is running");
+        expect(log()).toContain('systemctl enable --now nalamdesk-clinic@lotus.service');
+        expect(log()).not.toContain('nalamdesk-clinic@sunrise');
+        expect(log()).toContain('docker exec nd-lotus nalamdesk-server join-code');
     });
 
     it('never makes a second vault for a clinic that already has a key', () => {
@@ -384,6 +421,195 @@ describe('a version for each clinic', () => {
             'EnvironmentFile=/etc/nalamdesk/host.env',
             'EnvironmentFile=/srv/nalamdesk/versions/%i.env'
         ]);
+    });
+});
+
+describe('upgrading one clinic', () => {
+    const NEW = `${IMAGES}:v0.0.16`;
+    const disk = () => fs.readFileSync(path.join(dir, 'srv', 'disks', 'sunrise.img'), 'utf8');
+    const srv = (...parts: string[]) => path.join(dir, 'srv', ...parts);
+    const stub = (name: string, value = '') => fs.writeFileSync(path.join(dir, 'stubs', name), value);
+    const record = () => fs.readFileSync(versionFile('sunrise'), 'utf8');
+    const stored = () => fs.readFileSync(param('/nalamdesk/sandbox/clinics/sunrise/version'), 'utf8');
+    let before: string;
+
+    beforeEach(() => {
+        fs.appendFileSync(path.join(dir, 'host.env'), `CLINIC_DISK=1M\nFSTAB=${dir}/fstab\nALERT_TOPIC_ARN=arn:aws:sns:ap-south-1:1:alerts\n`);
+        fs.writeFileSync(path.join(dir, 'fstab'), '');
+        expect(run('add', 'sunrise', 'Sunrise Clinic').status).toBe(0);
+        expect(run('add', 'lotus', 'Lotus Clinic').status).toBe(0);
+        fs.writeFileSync(srv('disks', 'sunrise.img'), 'patients\n');
+        before = record();
+        fs.mkdirSync(srv('clinics', 'sunrise', 'backups'), { recursive: true });
+        fs.writeFileSync(path.join(dir, 'log'), '');
+    });
+
+    const asBefore = () => {
+        expect(disk()).toBe('patients\n');
+        expect(record()).toBe(before);
+        expect(`${stored()}\n`).toBe(before);
+        expect(fs.existsSync(srv('upgrades', 'sunrise.state'))).toBe(false);
+        expect(fs.existsSync(srv('upgrades', 'sunrise.img'))).toBe(false);
+    };
+
+    it('backs up, stops, copies, tries offline, and only then serves the new version', () => {
+        const result = run('upgrade', 'sunrise', 'v0.0.16');
+        expect(result.stderr).toBe('');
+        expect(result.status).toBe(0);
+        expect(result.stdout).toContain("Clinic 'sunrise' moved from 0.0.15 to 0.0.16.");
+        expect(record()).toBe(`CLINIC_VERSION=0.0.16\nSERVER_IMAGE=${digest(NEW)}\n`);
+        const steps = [
+            'docker exec nd-sunrise nalamdesk-server backup', 's3://backups/clinics/sunrise/',
+            'docker network disconnect nd-sunrise nd-caddy', 'systemctl stop nalamdesk-clinic@sunrise',
+            'docker run -d --name nd-sunrise-check --network none', 'ssm put-parameter --name /nalamdesk/sandbox/clinics/sunrise/version',
+            'systemctl start nalamdesk-clinic@sunrise', 'docker network connect nd-sunrise nd-caddy',
+            'nalamdesk-server note-upgrade --from 0.0.15 --to 0.0.16 --outcome changed'
+        ];
+        const at = steps.map((step) => log().indexOf(step));
+        expect(at.every((position) => position >= 0), String(at)).toBe(true);
+        expect(at).toEqual([...at].sort((a, b) => a - b));
+        // The old disk and version are kept, and the other clinic is not touched.
+        expect(fs.readFileSync(srv('saved', 'sunrise.img'), 'utf8')).toBe('patients\n');
+        expect(fs.readFileSync(srv('saved', 'sunrise.env'), 'utf8')).toBe(before);
+        expect(fs.readFileSync(versionFile('lotus'), 'utf8')).toContain('CLINIC_VERSION=0.0.15');
+        expect(log()).not.toMatch(/(stop|start|restart) nalamdesk-clinic@lotus|nd-lotus/);
+        expect(log()).not.toContain('sns publish');
+    });
+
+    it.each([
+        ['cannot open the data', 'broken-check'],
+        ['stops answering once it serves', 'broken-live']
+    ])('puts the old version and data back when the new one %s', (_what, how) => {
+        stub(how, digest(NEW));
+        const result = run('upgrade', 'sunrise', 'v0.0.16');
+        expect(result.status).toBe(1);
+        asBefore();
+        expect(log()).toContain('docker network connect nd-sunrise nd-caddy');
+        expect(log()).toContain('--outcome returned');
+        expect(log()).toMatch(/aws sns publish .* is running 0\.0\.15 again/);
+        expect(fs.existsSync(srv('saved', 'sunrise.img'))).toBe(false);
+    });
+
+    it('accepts "unknown" only from the releases that could not say their version', () => {
+        stub('unnamed');
+        const result = run('upgrade', 'sunrise', 'v0.0.16');
+        expect(result.status).toBe(1);
+        // 0.0.16 has to name itself; going back to 0.0.15 does not need it to.
+        asBefore();
+        expect(log()).toContain('--outcome returned');
+    });
+
+    it('can move a clinic that is down to a version that fixes it', () => {
+        stub('down', digest(`${IMAGES}:latest`));
+        const result = run('upgrade', 'sunrise', 'v0.0.16');
+        expect(result.status).toBe(0);
+        expect(result.stderr).toContain('is not answering');
+        expect(record()).toContain('CLINIC_VERSION=0.0.16');
+        expect(fs.readFileSync(srv('saved', 'sunrise.img'), 'utf8')).toBe('patients\n');
+    });
+
+    it('puts a clinic that was down back as it was, without waiting for it to answer', () => {
+        stub('down', digest(`${IMAGES}:latest`));
+        stub('broken-check', digest(NEW));
+        expect(run('upgrade', 'sunrise', 'v0.0.16').status).toBe(1);
+        asBefore();
+        expect(log()).toContain('--outcome returned');
+    });
+
+    it('changes nothing when the clinic cannot be backed up', () => {
+        stub('no-backup');
+        const result = run('upgrade', 'sunrise', 'v0.0.16');
+        expect(result.stderr).toContain('could not be backed up');
+        expect(log()).not.toContain('systemctl stop');
+        asBefore();
+    });
+
+    it('returns a clinic after the power is cut in the middle', () => {
+        stub('power-cut');
+        expect(run('upgrade', 'sunrise', 'v0.0.16').signal).toBe('SIGKILL');
+        expect(disk()).toBe('patients\nmigrated\n');
+        fs.rmSync(path.join(dir, 'stubs', 'power-cut'));
+
+        // Until it is put back it does not start, and its half-changed data does not reach S3.
+        expect(run('prepare', 'sunrise').stderr).toContain('was interrupted');
+        fs.writeFileSync(path.join(dir, 'log'), '');
+        expect(run('offsite').status).toBe(0);
+        expect(log()).not.toContain('s3://backups/clinics/sunrise/');
+        expect(run('upgrade', 'sunrise', 'v0.0.16').stderr).toContain('nalamdesk-host recover');
+
+        expect(run('recover').status).toBe(0);
+        asBefore();
+        expect(run('prepare', 'sunrise').status).toBe(0);
+        expect(log()).toContain('systemctl start nalamdesk-clinic@sunrise');
+        expect(log()).toMatch(/aws sns publish .* was interrupted/);
+    });
+
+    it('keeps data written since, when cut off before the copy was made', () => {
+        fs.mkdirSync(srv('upgrades'), { recursive: true });
+        fs.writeFileSync(srv('upgrades', 'sunrise.state'), `PHASE=saving\n${before}`);
+        fs.writeFileSync(srv('upgrades', 'sunrise.img.new'), 'half a copy');
+        expect(run('recover').status).toBe(0);
+        asBefore();
+        expect(fs.existsSync(srv('upgrades', 'sunrise.img.new'))).toBe(false);
+    });
+
+    it('does one change at a time on a host', () => {
+        fs.mkdirSync(path.join(dir, 'run'), { recursive: true });
+        const result = spawnSync('flock', [path.join(dir, 'run', 'upgrade.lock'), 'bash', SCRIPT, 'upgrade', 'sunrise', 'v0.0.16'], { env, encoding: 'utf8' });
+        expect(result.stderr).toContain('another version change is running');
+        asBefore();
+    });
+
+    it('takes only real versions, and never an older one by upgrade', () => {
+        for (const version of ['latest', 'v1', 'v0.0.16; reboot', 'docker.io/someone/else:v0.0.16']) {
+            expect(run('upgrade', 'sunrise', version).stderr, version).toContain('not a version');
+        }
+        const older = run('upgrade', 'sunrise', 'v0.0.14');
+        expect(older.stderr).toContain('older than');
+        asBefore();
+    });
+
+    it('goes back on the current data when the old version can open it', () => {
+        run('upgrade', 'sunrise', 'v0.0.16');
+        fs.writeFileSync(srv('disks', 'sunrise.img'), 'patients\nand today\u0027s\n');
+        const result = run('go-back', 'sunrise');
+        expect(result.status).toBe(0);
+        expect(record()).toBe(before);
+        expect(disk()).toContain('and today');
+    });
+
+    it('stays put when the old version cannot open the data, unless told to lose changes', () => {
+        run('upgrade', 'sunrise', 'v0.0.16');
+        const upgraded = record();
+        fs.writeFileSync(srv('disks', 'sunrise.img'), 'newer schema\n');
+        stub('broken-check', digest(`${IMAGES}:latest`));
+        expect(run('go-back', 'sunrise').status).toBe(1);
+        expect(record()).toBe(upgraded);
+        expect(disk()).toBe('newer schema\n');
+        // The copy from before the upgrade is still there to go back to.
+        expect(fs.readFileSync(srv('saved', 'sunrise.img'), 'utf8')).toBe('patients\n');
+
+        fs.rmSync(path.join(dir, 'stubs', 'broken-check'));
+        const result = run('go-back', 'sunrise', '--lose-changes');
+        expect(result.status).toBe(0);
+        expect(record()).toBe(before);
+        expect(disk()).toBe('patients\nmigrated\n');
+        expect(fs.readFileSync(srv('saved', 'sunrise.img'), 'utf8')).toBe('newer schema\n');
+    });
+
+    it('drops the saved copy after 7 days', () => {
+        run('upgrade', 'sunrise', 'v0.0.16');
+        const age = (days: number) => {
+            const then = new Date(Date.now() - days * 86_400_000);
+            fs.utimesSync(srv('saved', 'sunrise.img'), then, then);
+        };
+        age(6);
+        run('offsite');
+        expect(fs.existsSync(srv('saved', 'sunrise.img'))).toBe(true);
+        age(8);
+        run('offsite');
+        expect(fs.readdirSync(srv('saved'))).toEqual([]);
+        expect(run('go-back', 'sunrise').stderr).toContain('no earlier version');
     });
 });
 

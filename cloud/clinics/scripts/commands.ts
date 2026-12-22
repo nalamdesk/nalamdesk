@@ -8,9 +8,13 @@ export type CliRequest =
     | { command: 'devices'; stage?: string; host: string; clinic: string; reason: string; action: 'list' }
     | { command: 'devices'; stage?: string; host: string; clinic: string; reason: string; action: 'revoke'; device: string }
     | { command: 'list'; stage?: string; host: string }
+    | { command: 'upgrade'; stage?: string; host: string; clinic: string; reason: string; version: string }
+    | { command: 'go-back'; stage?: string; host: string; clinic: string; reason: string; loseChanges: boolean }
     | { command: 'update-host'; stage?: string; host: string };
 
 const CLINIC_ID = /^[a-z0-9][a-z0-9-]{1,40}$/;
+// A release, or the commit image of a test host.
+const VERSION = /^(v\d+\.\d+\.\d+|commit-[0-9a-f]{40})$/;
 const HOST = '/opt/nalamdesk-host/nalamdesk-host';
 
 /** Single-quotes a value for bash. */
@@ -59,9 +63,17 @@ export function parseCli(argv: string[]): CliRequest {
             if (positional[0] === 'revoke' && positional[1]) return { command, ...base, clinic: id, reason, action: 'revoke', device: positional[1] };
             throw new Error('devices takes list, or revoke <id>.');
         }
+        case 'upgrade': {
+            const id = clinic();
+            const version = required('version');
+            if (!VERSION.test(version)) throw new Error('--version is a release such as v0.0.16.');
+            return { command, ...base, clinic: id, reason: required('reason'), version };
+        }
+        case 'go-back':
+            return { command, ...base, clinic: clinic(), reason: required('reason'), loseChanges: flags['lose-changes'] === true };
         case 'list': return { command, ...base };
         case 'update-host': return { command, ...base };
-        default: throw new Error('Commands: add, handoff, join-code, devices, list, update-host.');
+        default: throw new Error('Commands: add, handoff, join-code, devices, list, upgrade, go-back, update-host.');
     }
 }
 
@@ -81,6 +93,13 @@ export function buildHostCommand(request: Exclude<CliRequest, { command: 'handof
             return request.action === 'list'
                 ? { script: `${HOST} devices ${q(request.clinic)} list`, comment: `devices list ${request.clinic}: ${request.reason}` }
                 : { script: `${HOST} devices ${q(request.clinic)} revoke ${q(request.device)}`, comment: `devices revoke ${request.clinic}: ${request.reason}` };
+        case 'upgrade':
+            return { script: `${HOST} upgrade ${q(request.clinic)} ${q(request.version)}`, comment: `upgrade ${request.clinic} ${request.version}: ${request.reason}` };
+        case 'go-back':
+            return {
+                script: `${HOST} go-back ${q(request.clinic)}${request.loseChanges ? ' --lose-changes' : ''}`,
+                comment: `go-back ${request.clinic}${request.loseChanges ? ' losing changes' : ''}: ${request.reason}`
+            };
         case 'list':
             return { script: `${HOST} list`, comment: 'list' };
         case 'update-host':

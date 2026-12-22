@@ -8,6 +8,8 @@ import * as logs from 'aws-cdk-lib/aws-logs';
 import { ARecord, HostedZone, RecordTarget } from 'aws-cdk-lib/aws-route53';
 import type * as s3 from 'aws-cdk-lib/aws-s3';
 import { BucketDeployment, Source } from 'aws-cdk-lib/aws-s3-deployment';
+import * as sns from 'aws-cdk-lib/aws-sns';
+import { EmailSubscription } from 'aws-cdk-lib/aws-sns-subscriptions';
 import { StringParameter } from 'aws-cdk-lib/aws-ssm';
 import type { Construct } from 'constructs';
 import { clinicDomain, clinicParameters, coreParam, type Stage } from './contract.js';
@@ -43,6 +45,8 @@ export interface ClinicsStackProps extends StackProps {
     availabilityZone?: string;
     /** Let's Encrypt account email (optional). */
     acmeEmail?: string;
+    /** Told when a clinic's upgrade is undone. AWS asks it to confirm once. */
+    alertEmail?: string;
     /** Where backups and the host scripts go (ClinicBackupsStack). */
     backups: s3.IBucket;
     /** A short-lived test host. */
@@ -124,6 +128,12 @@ export class ClinicsStack extends Stack {
         bucket.grantRead(role, 'host/*');
         role.addToPolicy(new iam.PolicyStatement({ actions: ['s3:ListBucket'], resources: [bucket.bucketArn] }));
 
+        // Upgrade failures. Encryption would need a key that costs money, and
+        // a message holds only the host, the clinic's id and version numbers.
+        const alerts = new sns.Topic(this, 'Alerts', { displayName: `NalamDesk ${stage} clinic alerts` });
+        alerts.grantPublish(role);
+        if (props.alertEmail) alerts.addSubscription(new EmailSubscription(props.alertEmail));
+
         if (props.sourceRef && !/^[0-9a-f]{40}$/.test(props.sourceRef)) throw new Error('sourceRef must be a full commit id.');
         const serverImage = props.sourceRef
             ? `ghcr.io/nalamdesk/nalamdesk-server:commit-${props.sourceRef}`
@@ -147,6 +157,7 @@ export class ClinicsStack extends Stack {
             `CLINIC_MEMORY=${props.clinicMemory ?? '512m'}`,
             `CLINIC_CPUS=${props.clinicCpus ?? '0.35'}`,
             `ACME_EMAIL=${props.acmeEmail ?? ''}`,
+            `ALERT_TOPIC_ARN=${alerts.topicArn}`,
             `AWS_DEFAULT_REGION=${this.region}`,
             ''
         ].join('\n');

@@ -46,10 +46,11 @@ install -d -m 755 "$DATA_ROOT/clinics" "$DATA_ROOT/versions"
 install -m 644 "$HERE"/nalamdesk-clinic@.service "$HERE"/nalamdesk-caddy.service \
     "$HERE"/nalamdesk-imds-block.service "$HERE"/nalamdesk-offsite.service "$HERE"/nalamdesk-offsite.timer \
     "$HERE"/nalamdesk-final-backup.service "$HERE"/nalamdesk-stop.service \
+    "$HERE"/nalamdesk-recover.service "$HERE"/nalamdesk-recover.timer \
     "$HERE"/nalamdesk-demo.service "$HERE"/nalamdesk-demo-reset.service "$HERE"/nalamdesk-demo-reset.timer \
     /etc/systemd/system/
 systemctl daemon-reload
-systemctl enable --now nalamdesk-imds-block.service nalamdesk-offsite.timer >/dev/null 2>&1
+systemctl enable --now nalamdesk-imds-block.service nalamdesk-offsite.timer nalamdesk-recover.timer >/dev/null 2>&1
 
 # The hard stop comes first, so it holds even if something below fails.
 if [ -n "$STOP_AT" ]; then
@@ -103,4 +104,13 @@ fi
 for id in $DEMO_CLINICS; do
     /opt/nalamdesk-host/nalamdesk-host ensure "$id" "Demo: $id" || echo "demo clinic $id did not start" >&2
 done
+# A test host runs one commit: move its clinics up to it, so that every test
+# deploy tries an upgrade too. Hosts that stay upgrade a clinic only when asked.
+if [ -n "$STOP_AT" ] && [ -n "$SOURCE_REF" ]; then
+    for env in "$DATA_ROOT"/clinics/*/clinic.env; do
+        [ -f "$env" ] || continue
+        id=$(basename "$(dirname "$env")")
+        /opt/nalamdesk-host/nalamdesk-host upgrade "$id" "commit-$SOURCE_REF" || echo "clinic $id was not upgraded" >&2
+    done
+fi
 echo "NalamDesk host ready."

@@ -70,6 +70,14 @@ describe('ClinicsStack', () => {
         });
     });
 
+    it('can tell us when an upgrade is undone, by email when an address is given', () => {
+        template.resourceCountIs('AWS::SNS::Topic', 1);
+        template.resourceCountIs('AWS::SNS::Subscription', 0);
+        const statements = Object.values(template.findResources('AWS::IAM::Policy')).flatMap((p: any) => p.Properties.PolicyDocument.Statement);
+        expect(statements.filter((s: any) => [s.Action].flat().includes('sns:Publish'))).toHaveLength(1);
+        synth('a', { alertEmail: 'ops@example.in' }).hasResourceProperties('AWS::SNS::Subscription', { Protocol: 'email', Endpoint: 'ops@example.in' });
+    });
+
     it('requires IMDSv2', () => {
         template.hasResourceProperties('AWS::EC2::LaunchTemplate', {
             LaunchTemplateData: { MetadataOptions: { HttpTokens: 'required' } }

@@ -26,7 +26,7 @@ agent, a front door and handovers to survive VMs that stop.
 | Clinic server | Container `nd-<clinic>`, restarted by `nalamdesk-clinic@<clinic>.service`. No published port; only Caddy shares its network. Capped at 512 MB (`CLINIC_MEMORY`), 0.35 vCPU (`clinicCpus`), 256 processes and a 2 GB disk of its own (`clinicDisk`), with a read-only root and no Linux capabilities. |
 | HTTPS | Caddy container `nd-caddy`, one site per clinic, certificates from Let's Encrypt. Each site answers 429 past 300 requests in 10 seconds (stock Caddy has no limiter, so `host/caddy.Dockerfile` adds `caddy-ratelimit`). |
 | Clinic data | `/srv/nalamdesk/clinics/<clinic>` on its own encrypted gp3 volume. Data Lifecycle Manager snapshots it daily at 02:00 IST and keeps 7. Deleting the stack leaves a final snapshot. |
-| Version | Each clinic's own: see [Versions](#versions). |
+| Version | Each clinic's own: see [Versions](#versions) and [Upgrading one clinic](#upgrading-one-clinic). |
 | Vault key | `/nalamdesk/<stage>/clinics/<clinic>/vault-key` (SecureString). The unit copies it to `/run/nalamdesk/<clinic>/vault.key` (tmpfs, mode 0400) before each start. The host may add a key but never overwrite or delete one. |
 | Off-site backups | The server writes an encrypted `.ndbackup` every day; `nalamdesk-offsite.timer` copies new ones hourly to `s3://<bucket>/clinics/<clinic>/`, kept until deleted. The bucket is its own stack (`NalamdeskClinicBackups-<stage>`), so deleting a host leaves it. A backup opens only with the clinic's recovery code. |
 | Host scripts | `cloud/clinics/host`, put in `s3://<bucket>/host/` by each deploy. The user data never changes, so a deploy never restarts the server. |
@@ -97,6 +97,51 @@ digest.
 
 `npm run clinic -- list` shows each clinic's release. The public demo has no
 record and follows `SERVER_IMAGE`.
+
+## Upgrading one clinic
+
+```
+npm run clinic -- upgrade --stage sandbox --clinic sunrise --version v0.0.16 --reason "Ticket 42"
+```
+
+Only that clinic is interrupted. The host, one upgrade at a time:
+
+1. **Prepares.** Downloads the image, checks there is disk space, writes a
+   backup and copies it to S3. The clinic keeps working, and a failure here
+   changes nothing. A clinic that is already down has no new backup; its disk is
+   still copied.
+2. **Stops and saves.** Disconnects the clinic from Caddy, stops it and copies
+   its whole disk (`cp --reflink`: instant on XFS, sharing space until the data
+   changes).
+3. **Checks offline.** Runs the new version on the clinic's data with no
+   network. It must answer `/api/server/hello` with its release.
+4. **Starts** it, checks again, then reconnects Caddy.
+
+If step 3 or 4 fails, the saved disk and the previous version are put back, an
+email is sent and the clinic's audit log says so. A marker in
+`/srv/nalamdesk/upgrades/` lets `nalamdesk-recover.timer` do the same after a
+crash or a power cut; until it has, the clinic does not start. What the new
+version printed during the check is in `upgrades/<clinic>.check.log`.
+
+The disk and version from before are kept for 7 days:
+
+```
+npm run clinic -- go-back --stage sandbox --clinic sunrise --reason "Ticket 42"
+```
+
+tries the previous version on the current data, and loses nothing if it can open
+it. If it cannot (the newer version changed the database), the clinic stays as
+it is, and `--lose-changes` restores the saved disk, **losing everything entered
+since the upgrade**. A fixed release is usually the better answer.
+
+Releases up to 0.0.15 answer `unknown` for their own version when packaged, so
+for those the check only shows that they answer.
+
+Alerts go to the stack's SNS topic. Give a host an address with
+`-c alertEmail=<address>`; AWS sends it one confirmation link to click.
+
+A test host moves its clinics to the commit it was deployed from, so every test
+deploy also tries an upgrade.
 
 ## Clinics
 

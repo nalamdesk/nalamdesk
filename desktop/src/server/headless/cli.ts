@@ -182,6 +182,8 @@ Commands:
                                  Issue a one-time code that joins a computer (default 15 minutes).
   devices list                   List joined computers.
   devices revoke <id>            Revoke a computer and sign out its sessions.
+  note-upgrade --from <version> --to <version> --outcome changed|returned
+                                 Record a version change of this server in the audit log.
 
 Options:
   --config <file>                JSON config file (or NALAMDESK_CONFIG).
@@ -682,6 +684,29 @@ async function cmdBackup(args: ParsedArgs, config: ServerConfig, io: CliIO, deps
     }
 }
 
+const RELEASE = /^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/;
+
+/** What whoever changed this server's version (a hosting script, an operator) leaves in the clinic's own audit log. */
+async function cmdNoteUpgrade(args: ParsedArgs, config: ServerConfig, io: CliIO, deps: CliDeps): Promise<number> {
+    const from = flagString(args, 'from') ?? '';
+    const to = flagString(args, 'to') ?? '';
+    const outcome = flagString(args, 'outcome');
+    if (!RELEASE.test(from) || !RELEASE.test(to) || (outcome !== 'changed' && outcome !== 'returned')) {
+        io.err('Usage: nalamdesk-server note-upgrade --from <version> --to <version> --outcome changed|returned');
+        return 2;
+    }
+    const { vault, database } = await unlock(config, io, deps);
+    try {
+        const what = outcome === 'changed'
+            ? `Server version changed from ${from} to ${to}`
+            : `Server upgrade from ${from} to ${to} failed; the server and its data were returned to ${from}`;
+        database.logAudit('SERVER_UPGRADE', 'system', null, null, `${what}, by ${consoleActor(io.env)}`);
+        return 0;
+    } finally {
+        vault.closeDb();
+    }
+}
+
 async function readRecoveryCode(io: CliIO): Promise<string> {
     const fromEnv = readSecretFromEnv('NALAMDESK_RECOVERY_CODE', io.env);
     if (fromEnv !== undefined) return fromEnv.trim().toUpperCase();
@@ -888,6 +913,7 @@ export async function runCli(argv: string[], io: CliIO, deps: CliDeps): Promise<
             case 'restore': return await cmdRestore(args, config, io, deps);
             case 'join-code': return await cmdJoinCode(args, config, io, deps);
             case 'devices': return await cmdDevices(args, config, io, deps);
+            case 'note-upgrade': return await cmdNoteUpgrade(args, config, io, deps);
             default:
                 io.err(`Unknown command "${command}".`);
                 io.err(USAGE);

@@ -76,9 +76,11 @@ export const deps: CliDeps = {
                 backupScheduleFollower(backups)
             );
             backups.initAutomatedBackup();
-            services.start();
         }
         await server.start(config.port, config.host);
+        // Only once it answers: collecting messages deletes them from the cloud,
+        // so a version that cannot start must never take one.
+        if (!network.publicDemo) services.start();
         // join-code reads this, so codes pin what clients will actually see.
         writeServingState(config.dataDir, servingStateFrom(network));
         if (network.behindProxy) {

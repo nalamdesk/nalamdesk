@@ -1,5 +1,6 @@
 [Unit]
 Description=NalamDesk Caddy (HTTPS for every clinic)
+# Every clinic shares it, so it is capped like they are.
 After=docker.service
 Requires=docker.service
 
@@ -7,6 +8,7 @@ Requires=docker.service
 EnvironmentFile=/etc/nalamdesk/host.env
 ExecStartPre=/opt/nalamdesk-host/nalamdesk-host caddy-prepare
 ExecStart=/usr/bin/docker run --rm --name nd-caddy -p 80:80 -p 443:443 \
+    --memory 256m --memory-swap 256m --cpus 0.5 --pids-limit 256 \
     --log-opt max-size=10m --log-opt max-file=3 \
     -v /etc/nalamdesk/caddy:/etc/caddy:ro \
     -v ${DATA_ROOT}/caddy/data:/data \

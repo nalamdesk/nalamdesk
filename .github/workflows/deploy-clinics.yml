@@ -65,6 +65,7 @@ jobs:
             echo "stop_at=$stop_at"
             echo "instance_type=$(jq -r .instanceType test-run.json)"
             echo "demo_clinic=$(jq -r .demoClinic test-run.json)"
+            echo "az=$(jq -r .availabilityZone test-run.json)"
           } >> "$GITHUB_OUTPUT"
 
       - name: Setup Node.js
@@ -97,9 +98,10 @@ jobs:
           STOP_AT: ${{ steps.request.outputs.stop_at }}
           INSTANCE_TYPE: ${{ steps.request.outputs.instance_type }}
           DEMO_CLINIC: ${{ steps.request.outputs.demo_clinic }}
+          AZ: ${{ steps.request.outputs.az }}
         run: |
           args=(-c "stage=$STAGE" -c "zoneName=$ZONE_NAME" -c "stopAt=$STOP_AT" -c "instanceType=$INSTANCE_TYPE" \
-            -c "demoClinic=$DEMO_CLINIC" -c "sourceRef=$GITHUB_SHA")
+            -c "demoClinic=$DEMO_CLINIC" -c "sourceRef=$GITHUB_SHA" -c "availabilityZone=$AZ")
           if [ "$ACTION" = up ]; then
             npx cdk deploy --all --require-approval never --progress events --outputs-file "$RUNNER_TEMP/outputs.json" "${args[@]}"
           else
@@ -153,4 +155,5 @@ jobs:
           export AWS_ACCESS_KEY_ID=$key AWS_SECRET_ACCESS_KEY=$secret AWS_SESSION_TOKEN=$token
           id=$(aws cloudformation describe-stacks --stack-name "NalamdeskClinics-$STAGE" \
             --query "Stacks[0].Outputs[?OutputKey=='InstanceId'].OutputValue" --output text)
+          if [ "$id" = None ]; then echo "No server was created."; exit 0; fi
           aws ec2 get-console-output --instance-id "$id" --latest --query Output --output text | tail -n 80

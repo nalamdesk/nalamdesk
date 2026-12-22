@@ -8,6 +8,7 @@ import { backupsStackName, parseStage, stackName } from './contract.js';
 //   npx cdk deploy -c zoneName=example.in [-c stage=production] [-c host=b]
 //     [-c instanceType=t4g.small] [-c serverVersion=v0.0.20] [-c acmeEmail=ops@example.in]
 //     [-c stopAt=2026-12-30T18:00:00Z [-c demoClinic=demo-clinic]]   a short-lived test host
+//     [-c availabilityZone=ap-south-1b]   when the default zone has no capacity
 //     [-c sourceRef=<commit>]   build the server image on the host from this commit
 //     [-c amiId=ami-...]   pins the AMI; otherwise the latest Amazon Linux 2023 arm64, kept in cdk.context.json
 const app = new App();
@@ -31,6 +32,7 @@ new ClinicsStack(app, stackName(stage, host), {
     backups: backups.bucket,
     test: stopAt ? { stopAt, demoClinic: context('demoClinic') } : undefined,
     sourceRef: context('sourceRef'),
+    availabilityZone: context('availabilityZone'),
     stage,
     zoneName,
     host,

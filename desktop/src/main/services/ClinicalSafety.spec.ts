@@ -567,6 +567,18 @@ describe('Clinical Safety, Practitioner Provenance & Actionable Triage', () => {
             expect(r.collections.collected).toBe(0);
         });
 
+        it('charges the consultation fee once per visit, and again if that invoice is voided', () => {
+            service.saveSettings({ consultation_fee: 300 });
+            const visit = finish(1, 'Asthma', 'rp-fee');
+            const bill = () => service.createInvoice(
+                { visitId: visit.id, items: [{ description: 'Dressing', rate: 100 }] }, 99) as any;
+            const first = bill();
+            expect(first.total).toBe(400);
+            expect(bill().total).toBe(100);
+            service.voidInvoice(first.id, 'wrong patient', 99);
+            expect(bill().total).toBe(400);
+        });
+
         it('leaves voided invoices out of the billed total', () => {
             const visit = finish(1, 'Asthma', 'rp-void');
             const kept: any = service.createInvoice({ visitId: visit.id, items: [{ description: 'Visit', rate: 100 }] }, 99);
@@ -1547,7 +1559,8 @@ describe('Clinical Safety, Practitioner Provenance & Actionable Triage', () => {
                 expect(invoice.subtotal).toBe(550);
                 expect(invoice.total).toBe(550);
                 expect(invoice.balance).toMatchObject({ total: 550, paid: 0, due: 550 });
-                expect(() => service.createInvoice({ visitId, items: [] }, 99)).not.toThrow();
+                // The fee is already billed, so an empty second invoice has nothing to charge.
+                expect(() => service.createInvoice({ visitId, items: [] }, 99)).toThrow('At least one charge line');
             });
 
             it('walks partial payments to paid and refuses overpayment', () => {

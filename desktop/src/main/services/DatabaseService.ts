@@ -2418,6 +2418,7 @@ export class DatabaseService {
     // Billing ledger: immutable invoices, append-only payments.
     // ------------------------------------------------------------------
     static readonly PAYMENT_METHODS = ['cash', 'upi', 'card'];
+    static readonly CONSULTATION_FEE_LINE = 'Consultation fee';
     static readonly INVOICE_STATUSES = ['unpaid', 'partial', 'paid', 'voided', 'refunded'];
 
     private static readonly DOCUMENT_PREFIXES: Record<DocumentKind, string> = {
@@ -2614,7 +2615,8 @@ export class DatabaseService {
 
     /**
      * Creates an invoice for a visit: auto consultation-fee line (configurable
-     * settings.consultation_fee, may be zero) plus caller-supplied lines.
+     * settings.consultation_fee, may be zero; charged once per visit, and again
+     * only if the invoice carrying it was voided) plus caller-supplied lines.
      * Totals derive from lines; they are never accepted from the caller.
      */
     createInvoice(input: {
@@ -2630,7 +2632,13 @@ export class DatabaseService {
         if (visit.status === 'in-progress') throw new Error('Finish the encounter before billing it.');
         const lines = [...(input?.items || [])];
         const fee = Number((this.getSettings() as any)?.consultation_fee || 0);
-        if (fee > 0) lines.unshift({ description: 'Consultation fee', quantity: 1, rate: fee });
+        const charged = fee > 0 && this.db.prepare(`SELECT 1 FROM invoice_items i
+            JOIN invoices v ON v.id = i.invoice_id
+            WHERE v.visit_id = ? AND v.status != 'voided' AND i.description = ? LIMIT 1`)
+            .get(visitId, DatabaseService.CONSULTATION_FEE_LINE);
+        if (fee > 0 && !charged) {
+            lines.unshift({ description: DatabaseService.CONSULTATION_FEE_LINE, quantity: 1, rate: fee });
+        }
         if (lines.length === 0) throw new Error('At least one charge line is required.');
         const normalized = lines.map((line, index) => {
             const description = String(line?.description || '').trim();

@@ -479,7 +479,7 @@ interface Visit {
                         <div class="flex flex-wrap items-center gap-2">
                             <button (click)="addChargeLine()" class="text-sm text-blue-600 border border-blue-200 hover:bg-blue-50 px-3 py-1.5 rounded">+ Charge line</button>
                             <button (click)="createInvoice()" [disabled]="billingLoading || !hasManualChargeLines()" class="px-4 py-1.5 text-sm bg-blue-600 text-white font-medium rounded hover:bg-blue-700 disabled:opacity-50">Create invoice</button>
-                            <span class="text-[11px] text-gray-400">Consultation fee auto-added per clinic settings.</span>
+                            <span class="text-[11px] text-gray-400">Consultation fee is added once per visit, per clinic settings.</span>
                         </div>
                     </div>
                  </div>

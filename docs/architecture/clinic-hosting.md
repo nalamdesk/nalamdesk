@@ -57,8 +57,9 @@ host (below) rather than a bigger one.
 ## Deploy
 
 Needs `cloud/core` deployed (it owns the DNS zone) and an AWS session in the
-account. Hosts that stay are deployed by hand; the short-lived test host
-below has a workflow.
+account. Hosts that stay are deployed by hand or with the workflow under
+[Offering releases](#offering-releases-and-deadlines); the short-lived test host
+below has its own.
 
 ```
 cd cloud/clinics && npm ci
@@ -142,6 +143,45 @@ Alerts go to the stack's SNS topic. Give a host an address with
 
 A test host moves its clinics to the commit it was deployed from, so every test
 deploy also tries an upgrade.
+
+## Offering releases and deadlines
+
+A clinic moves only to a release listed in
+[`cloud/clinics/releases.json`](../../cloud/clinics/releases.json). The
+repository is public, so the file never names a clinic.
+
+```json
+{ "releases": [ {
+  "version": "v0.0.16",
+  "digest": "sha256:<64 hex digits>",
+  "notes": "Faster patient search.",
+  "security": false,
+  "audience": "all",
+  "offeredToAll": "2027-01-10"
+} ] }
+```
+
+- `digest` is what `docker buildx imagetools inspect
+  ghcr.io/nalamdesk/nalamdesk-server:v0.0.16` prints as `Digest:`. Hosts run
+  those bytes, whatever the tag says later.
+- `audience: "test"` offers it to the test host and to the clinics named in
+  `TEST_CLINICS` (ours) first. Change it to `"all"` and set `offeredToAll` once
+  it has run there.
+- **Deadline:** 30 days after `offeredToAll`, or 7 for `security: true`
+  (`deadlineDays` can make that shorter). After it, `nalamdesk-deadlines.timer`
+  upgrades the clinic at night (02:00 IST), one clinic at a time. One that fails
+  is put back, an email is sent, and it is not tried again by itself.
+- A new clinic starts on the newest release offered to everyone.
+
+Merging a change to the file runs
+`.github/workflows/deploy-clinic-releases.yml`, which writes it to the hosts'
+bucket (`NalamdeskClinicReleases-<stage>`) and touches no server. Withdraw a
+release by removing it.
+
+The same workflow, run by hand with **host**, creates or updates a host that
+stays. It keeps the server's image, zone and size, and reads the repository
+variables `NALAMDESK_ZONE_NAME`, `NALAMDESK_ALERT_EMAIL` and
+`NALAMDESK_TEST_CLINICS`.
 
 ## Clinics
 

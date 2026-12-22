@@ -12,6 +12,8 @@
  *   ABDM_SANDBOX=1 NALAMDESK_RELAY_URL=https://abdm-sandbox.<zone> \
  *     npx playwright test e2e/sandbox/m1-abha.spec.ts --headed --reporter=list --trace off
  *
+ * To run one row, keep the two setup tests: -g "sign-in|M1 setup|A12"
+ *
  * ABHA_PATIENT names the test patient (default "ABHA Test One").
  */
 import { _electron as electron, expect, test } from '@playwright/test';
@@ -58,6 +60,17 @@ test.describe.serial('M1 ABHA on the ABDM sandbox (manual)', () => {
         await expect(w.getByRole('heading', { name: 'Patients' })).toBeVisible();
         if (await grid.isVisible()) await grid.click();
         await w.locator(`.ag-row:has-text("${PATIENT}")`).first().click();
+    }
+
+    /** The profile button reads "Manage" once the patient has a health ID. */
+    const openHealthId = () => w.getByRole('button', { name: /^(Link Health ID|Manage)$/ }).first().click();
+
+    /** The card image ABDM sent must show; an error instead fails at once. */
+    async function expectCardImage(step: string) {
+        const image = dialog().locator('img[alt="Health ID card"]');
+        const error = dialog().locator('p.bg-red-100');
+        await expect(image.or(error), 'the card image ABDM sent is shown').toBeVisible({ timeout: 60_000 });
+        if (await error.isVisible()) await failAfterInspect(step, await error.innerText());
     }
 
     test.beforeAll(async () => {
@@ -123,7 +136,7 @@ test.describe.serial('M1 ABHA on the ABDM sandbox (manual)', () => {
         await app?.close().catch(() => undefined);
     });
 
-    test('login (automatic on the dev sandbox, else typed by the person)', async () => {
+    test('sign-in (automatic on the dev sandbox, else typed by the person)', async () => {
         // Logged in once the app leaves the login (and any password-change) screen.
         const atLogin = () => w.evaluate(() => /^#\/(login|setup|change-password|recover)/.test(location.hash) || location.hash === '' || location.hash === '#/');
         // The admin password of the local dev sandbox database only (the
@@ -164,9 +177,9 @@ test.describe.serial('M1 ABHA on the ABDM sandbox (manual)', () => {
         expect(result?.mode).not.toBe('mock');
     });
 
-    test('A3: ABHA enrolment by Aadhaar OTP', async () => {
+    test('A3: create an ABHA with an Aadhaar OTP', async () => {
         await openPatient();
-        await w.locator('button:has-text("Link Health ID")').first().click();
+        await openHealthId();
         await dialog().locator('button:has-text("New ID instead")').click();
 
         // A16: every consent box visible and tickable; greyed declarations stay as they are.
@@ -211,11 +224,12 @@ test.describe.serial('M1 ABHA on the ABDM sandbox (manual)', () => {
         expect(outcome, 'timed out waiting for the OTP to be verified').toBe('card');
         const address = await dialog().locator('p.font-mono.text-blue-700').innerText();
         expect(address.trim().length, 'an ABHA address is shown').toBeGreaterThan(3);
+        await expectCardImage('A3 card');
         say('PASS A3: ABHA created and the card is shown');
     });
-    test('A4: link an existing ABHA by address, verified with an ABHA login OTP', async () => {
+    test('A12: link an existing ABHA by address', async () => {
         await openPatient();
-        await w.locator('button:has-text("Link Health ID")').first().click();
+        await openHealthId();
         const error = dialog().locator('p.bg-red-100');
 
         // Step 1: the person types the ABHA address and presses Verify (search).
@@ -223,35 +237,36 @@ test.describe.serial('M1 ABHA on the ABDM sandbox (manual)', () => {
         const found = dialog().locator('div.bg-green-50');
         const miss = dialog().locator('p.bg-amber-50');
         await expect(found.or(miss).or(error)).toBeVisible({ timeout: HUMAN_MS });
-        if (await error.isVisible()) await failAfterInspect('A4 search', await error.innerText());
-        if (await miss.isVisible()) await failAfterInspect('A4 search', 'ABDM found no health ID with that address.');
+        if (await error.isVisible()) await failAfterInspect('A12 search', await error.innerText());
+        if (await miss.isVisible()) await failAfterInspect('A12 search', 'ABDM found no health ID with that address.');
         await expect(dialog().locator('text=Mock gateway')).toHaveCount(0);
-        say('PASS A4 step 1: ABDM found the address (not the mock gateway)');
+        say('PASS A12 step 1: ABDM found the address (not the mock gateway)');
 
         // Step 2: ask ABDM for a login code to the ABHA's mobile.
         await found.locator('button:has-text("Verify with login code instead")').click();
         const otpInput = dialog().locator('input[placeholder="Enter the code sent to the patient"]');
         await expect(otpInput.or(error)).toBeVisible({ timeout: 60_000 });
-        if (await error.isVisible()) await failAfterInspect('A4 login code', await error.innerText());
-        say('PASS A4 step 2: ABDM sent a login code');
+        if (await error.isVisible()) await failAfterInspect('A12 login code', await error.innerText());
+        say('PASS A12 step 2: ABDM sent a login code');
 
         // Step 3: the person types the code and presses Verify & Continue.
         say('WAITING: type the code and press Verify & Continue.');
         const card = dialog().locator('text=Health ID Card');
         await expect(card.or(error)).toBeVisible({ timeout: HUMAN_MS });
-        if (await error.isVisible()) await failAfterInspect('A4 verify', await error.innerText());
+        if (await error.isVisible()) await failAfterInspect('A12 verify', await error.innerText());
         const address = await dialog().locator('p.font-mono.text-blue-700').innerText();
         expect(address.trim().length, 'an ABHA address is shown').toBeGreaterThan(3);
-        say('PASS A4 step 3: login code accepted and the card is shown');
+        await expectCardImage('A12 card');
+        say('PASS A12 step 3: login code accepted and the card is shown');
 
         // Step 4: link it to the test patient.
         const linkButton = dialog().locator('button:has-text("Link to Patient")');
         if (await linkButton.isVisible()) {
             await linkButton.click();
             await expect(dialog().or(error)).toHaveCount(0, { timeout: 30_000 }).catch(async () => {
-                if (await error.isVisible()) await failAfterInspect('A4 link', await error.innerText());
+                if (await error.isVisible()) await failAfterInspect('A12 link', await error.innerText());
             });
         }
-        say('PASS A4: health ID linked to the patient');
+        say('PASS A12: health ID linked to the patient');
     });
 });

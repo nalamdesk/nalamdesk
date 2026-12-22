@@ -36,6 +36,21 @@ describe('outbound proxy', () => {
         expect(Buffer.from(call.init.body as Uint8Array).toString()).toBe(JSON.stringify({ loginId: 'rsa-ciphertext' }));
     });
 
+    it('forwards Accept and returns a card image byte for byte', async () => {
+        const h = await harness();
+        const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff]);
+        h.setUpstream(() => new Response(png, { status: 200, headers: { 'content-type': 'image/png' } }));
+        const res = await h.app.request('/abdm/abha/v3/phr/web/login/profile/abha/phr-card', {
+            headers: signedHeaders({ accept: 'application/json, */*;q=0.8', 'x-token': 'Bearer patient' })
+        });
+        expect(res.status).toBe(200);
+        expect(res.headers.get('content-type')).toBe('image/png');
+        expect(new Uint8Array(await res.arrayBuffer())).toEqual(png);
+        const headers = h.upstreamCalls[0]!.init.headers as Headers;
+        expect(headers.get('accept')).toBe('application/json, */*;q=0.8');
+        expect(headers.get('x-token')).toBe('Bearer patient');
+    });
+
     it('adds X-CM-ID and X-HIP-ID on gateway calls, X-HIU-ID on M3 calls', async () => {
         const h = await harness();
         await h.app.request('/abdm/gateway/patient-share/v3/on-share', { method: 'POST', headers: signedHeaders(), body: '{}' });

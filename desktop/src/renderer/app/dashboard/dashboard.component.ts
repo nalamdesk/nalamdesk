@@ -40,6 +40,25 @@ export function greetingForLocalHour(hour: number): string {
             </div>
         </div>
 
+        <!-- Google Drive backup stopped with the update: its admins hear about it here, not only in Settings. -->
+        <div *ngIf="driveRetiredNotice" data-testid="dashboard-drive-retired" role="alert"
+             class="mb-8 rounded-2xl border border-amber-300 bg-amber-50 p-5 flex flex-col md:flex-row md:items-center gap-4">
+          <div class="flex-1">
+            <h2 class="text-lg font-bold text-amber-900">Google Drive backup has stopped</h2>
+            <p class="text-sm text-amber-900 mt-1">
+              This version no longer uploads backups to Google Drive. To keep a copy off this computer, choose a backup copy folder.
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <button (click)="chooseBackupFolder()" class="px-4 py-2 bg-amber-700 text-white text-sm font-medium rounded hover:bg-amber-800 transition-colors">
+              Choose a folder
+            </button>
+            <button (click)="dismissDriveRetiredNotice()" class="text-xs text-amber-800 underline underline-offset-2 px-1">
+              {{ 'Dismiss' | t }}
+            </button>
+          </div>
+        </div>
+
         <!-- First-run onboarding banner -->
         <div *ngIf="showWelcomeBanner" class="mb-8 rounded-2xl border border-blue-200 bg-blue-50/70 p-5 flex flex-col md:flex-row md:items-center gap-4">
           <div class="flex-1">
@@ -326,6 +345,10 @@ export class DashboardComponent implements OnInit, OnDestroy {
   demoSeedLoading = false;
   showWelcomeBanner = false;
 
+  /** A desktop clinic that had Google Drive backup set up, until an admin dismisses the notice. */
+  driveRetiredNotice = false;
+  isElectron = !!(window as any).electron;
+
   // Daily close (billing roles)
   dailyClose: any = null;
   showCloseModal = false;
@@ -390,6 +413,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
         this.stats = dashboardStats || { totalPatients: 0, todayVisits: 0 };
       });
       await this.loadOnboardingState();
+      await this.loadDriveRetiredNotice();
 
       // Load Queue Count
       const queue = await this.dataService.invoke<any>('getQueue');
@@ -477,6 +501,32 @@ export class DashboardComponent implements OnInit, OnDestroy {
       // Empty clinics show it once until dismissed.
       this.showWelcomeBanner = seeded || ((this.stats?.totalPatients || 0) === 0 && !dismissed);
     });
+  }
+
+  // -- Retired Google Drive backup -------------------------------------
+  private async loadDriveRetiredNotice(): Promise<void> {
+    let retired = false;
+    if (this.isElectron && this.isAdmin) {
+      try {
+        // The stored client ID marks a clinic that had Drive set up.
+        const settings = await this.dataService.invoke<any>('getSettings');
+        retired = !!settings?.drive_client_id;
+      } catch (e) {
+        console.error('[Dashboard] Backup settings unavailable', e);
+      }
+    }
+    this.ngZone.run(() => { this.driveRetiredNotice = retired; });
+  }
+
+  chooseBackupFolder(): void {
+    void this.router.navigate(['/settings'], { queryParams: { tab: 'backup' } });
+  }
+
+  async dismissDriveRetiredNotice(): Promise<void> {
+    this.driveRetiredNotice = false;
+    try {
+      await this.dataService.invoke('saveSettings', { drive_client_id: '' });
+    } catch (e) { console.error(e); }
   }
 
   startTour(): void {

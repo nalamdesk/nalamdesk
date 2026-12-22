@@ -116,6 +116,51 @@ describe('DashboardComponent', () => {
         expect(cloud.saveAppointment).not.toHaveBeenCalled();
     });
 
+    describe('retired Google Drive backup notice', () => {
+        const withClientId = (id: string | null) => mockDataService.invoke.mockImplementation((method: string) => {
+            if (method === 'getDashboardStats') return Promise.resolve({ totalPatients: 12, todayVisits: 0 });
+            if (method === 'getSettings') return Promise.resolve({ drive_client_id: id });
+            return Promise.resolve(null);
+        });
+
+        beforeEach(() => {
+            component.currentUser = { id: 1, role: 'admin', name: 'Admin' };
+            component.isElectron = true;
+        });
+
+        it('tells a desktop admin whose clinic had Drive set up', async () => {
+            withClientId('cid');
+            await component.loadData();
+            expect(component.driveRetiredNotice).toBe(true);
+        });
+
+        it('stays quiet for clinics without Drive, other roles and browsers', async () => {
+            withClientId(null);
+            await component.loadData();
+            expect(component.driveRetiredNotice).toBe(false);
+
+            withClientId('cid');
+            component.currentUser = { id: 2, role: 'doctor', name: 'Doc' };
+            await component.loadData();
+            expect(component.driveRetiredNotice).toBe(false);
+
+            component.currentUser = { id: 1, role: 'admin', name: 'Admin' };
+            component.isElectron = false;
+            await component.loadData();
+            expect(component.driveRetiredNotice).toBe(false);
+        });
+
+        it('links to the backup tab, and dismissing clears the marker', async () => {
+            component.chooseBackupFolder();
+            expect(mockRouter.navigate).toHaveBeenCalledWith(['/settings'], { queryParams: { tab: 'backup' } });
+
+            withClientId('cid');
+            await component.dismissDriveRetiredNotice();
+            expect(component.driveRetiredNotice).toBe(false);
+            expect(mockDataService.invoke).toHaveBeenCalledWith('saveSettings', { drive_client_id: '' });
+        });
+    });
+
     describe('onboarding banner and demo seed', () => {
         const tour = { start: vi.fn() };
 

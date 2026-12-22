@@ -12,6 +12,14 @@ function releaseNotes(tag) {
     const version = String(tag || '').replace(/^v/, '');
     if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version)) throw new Error(`Not a release tag: ${tag}`);
     return [
+        ...(version === '0.0.15' ? [
+            '## Google Drive backup has stopped',
+            '',
+            'This version no longer uploads backups to Google Drive. If your clinic relied on it, open',
+            'Settings, then Backup, and choose a backup copy folder (for example your Google Drive for desktop',
+            'or OneDrive folder, or a USB disk). Copies already in Google Drive stay there.',
+            ''
+        ] : []),
         '## Download NalamDesk',
         '',
         'Most clinics should download from [nalamdesk.com](https://nalamdesk.com/#get), which always offers the right file.',

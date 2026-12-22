@@ -23,7 +23,7 @@ agent, a front door and handovers to survive VMs that stop.
 
 | Piece | Where |
 | --- | --- |
-| Clinic server | Container `nd-<clinic>`, restarted by `nalamdesk-clinic@<clinic>.service`. No published port; only Caddy shares its network. Memory capped (`CLINIC_MEMORY`, 512 MB by default). |
+| Clinic server | Container `nd-<clinic>`, restarted by `nalamdesk-clinic@<clinic>.service`. No published port; only Caddy shares its network. Capped at 512 MB (`CLINIC_MEMORY`), 0.75 vCPU (`clinicCpus`) and 256 processes, with no Linux capabilities. Request rates are not capped, and Caddy and the host's CPU credits are shared. |
 | HTTPS | Caddy container `nd-caddy`, one site per clinic, certificates from Let's Encrypt. |
 | Clinic data | `/srv/nalamdesk/clinics/<clinic>` on its own encrypted gp3 volume. Data Lifecycle Manager snapshots it daily at 02:00 IST and keeps 7. Deleting the stack leaves a final snapshot. |
 | Vault key | `/nalamdesk/<stage>/clinics/<clinic>/vault-key` (SecureString). The unit copies it to `/run/nalamdesk/<clinic>/vault.key` (tmpfs, mode 0400) before each start. The host may add a key but never overwrite or delete one. |
@@ -100,8 +100,9 @@ in Session Manager's command history, so keep join codes short-lived.
 
 - **up:** one server with no Elastic IP, data volume or snapshots. It builds the
   server image from the deployed commit (no published release is needed), which
-  takes up to an hour on a small machine, then creates `demoClinic` or restores
-  it from S3. CPU credits are `standard`, so it never bills for extra CPU.
+  takes up to an hour on a small machine, then creates each of `demoClinics` or
+  restores it from S3. The workflow then floods the first one and times the
+  second (`scripts/load-test.mjs`). CPU credits are `standard`, so it never bills for extra CPU.
 - **stopAt:** the server backs up every clinic to S3 and terminates itself. Its
   disk and public IP go with it. The workflow refuses `up` after this time, and
   removes the rest of the stack on 30 and 31 December.
@@ -109,7 +110,7 @@ in Session Manager's command history, so keep join codes short-lived.
   Parameter Store stay, and the next `up` restores from them.
 
 Use made-up patient data only. To sign in, read
-`/nalamdesk/sandbox/clinics/demo-clinic/handoff` in Parameter Store. For a new
+`/nalamdesk/sandbox/clinics/<clinic>/handoff` in Parameter Store. For a new
 join code, open a Session Manager shell and run
 `sudo /opt/nalamdesk-host/nalamdesk-host join-code demo-clinic`.
 

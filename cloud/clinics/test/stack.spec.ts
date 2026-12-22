@@ -101,7 +101,7 @@ describe('ClinicsStack test host', () => {
     const template = synth('a', {
         instanceType: 't4g.medium',
         sourceRef: 'a'.repeat(40),
-        test: { stopAt: '2026-12-30T18:00:00Z', demoClinic: 'demo-clinic' }
+        test: { stopAt: '2026-12-30T18:00:00Z', demoClinics: ['demo-clinic', 'demo-two'] }
     });
 
     it('creates one server and nothing that would keep billing without it', () => {

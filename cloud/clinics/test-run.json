@@ -3,5 +3,5 @@
     "stopAt": "2026-12-30T18:00:00Z",
     "instanceType": "t4g.medium",
     "availabilityZone": "ap-south-1b",
-    "demoClinic": "demo-clinic"
+    "demoClinics": ["demo-clinic", "demo-two"]
 }

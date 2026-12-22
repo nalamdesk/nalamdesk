@@ -3,7 +3,7 @@
 // the bundled UI talks to the server through this process, which pins the
 // server's certificate and adds the computer's device credential.
 
-import { app, BrowserWindow, ipcMain, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, session, shell } from 'electron';
 import * as path from 'node:path';
 import { autoUpdater } from 'electron-updater';
 import log from 'electron-log';
@@ -12,6 +12,7 @@ import { configureUserDataPath, safeStorageCipher } from './electron-env';
 import { forgetServerConnection, loadServerConnection, type ServerConnection } from './connection-store';
 import { createPinnedTransport } from './pinned-transport';
 import { ClientStreams, sanitizeRendererRequest } from './client-bridge';
+import { olderServerVersion, sendUnlessPlanWouldBeLost } from './server-age';
 import { bindUpdateIpc, createUpdateService, type UpdaterPort } from '../updates/updateService';
 
 const isDev = isDevRuntime(app.isPackaged);
@@ -61,7 +62,7 @@ ipcMain.handle('client:request', async (event, input) => {
     if (!isOwnWindow(event) || !connection) throw new Error('NOT_CONNECTED');
     const req = sanitizeRendererRequest(input);
     if (!req) throw new Error('REQUEST_NOT_ALLOWED');
-    return transport.request(req);
+    return sendUnlessPlanWouldBeLost(transport, req);
 });
 
 ipcMain.handle('client:streamOpen', (event, id: string, input) => {
@@ -109,6 +110,20 @@ ipcMain.handle('client:openExternal', async (event, url: string) => {
     if (!isOwnWindow(event)) return;
     if (typeof url === 'string' && url.startsWith('https://')) await shell.openExternal(url);
 });
+
+/** Said once per launch; the window stays usable underneath. */
+async function warnIfServerIsOlder(): Promise<void> {
+    if (!connection || !mainWindow) return;
+    const version = await olderServerVersion(transport);
+    if (!version || !mainWindow) return;
+    await dialog.showMessageBox(mainWindow, {
+        type: 'warning',
+        title: 'Update the clinic server',
+        message: `The clinic server is on version ${version}; this computer is on ${app.getVersion()}.`,
+        detail: 'Ask whoever runs the server to update it. Until then, a visit with a review date or tests cannot be saved, '
+            + 'and Pharmacy, Follow-ups, Reports, lab results and the queue board do not work.'
+    });
+}
 
 function applySecurityPolicy(): void {
     const csp = isDev
@@ -169,6 +184,7 @@ if (app.requestSingleInstanceLock()) {
         applySecurityPolicy();
         // The UI checks for updates at launch and offers the update.
         await createWindow();
+        void warnIfServerIsOlder();
     });
     app.on('window-all-closed', () => app.quit());
     app.on('activate', () => {

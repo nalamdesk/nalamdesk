@@ -31,6 +31,16 @@ describe.skipIf(!process.versions.electron)('SecurityService SQLCipher integrati
     });
     afterEach(() => fs.rmSync(directory, { recursive: true, force: true }));
 
+    /** Unlocks the vault as a restart would, then lets go of the file: Windows cannot delete an open one. */
+    const reopen = async (store: DeviceKeyStore) => {
+        const service = new SecurityService(store);
+        try {
+            return await service.initializeDevice(dbPath, directory);
+        } finally {
+            service.closeDb();
+        }
+    };
+
     const createEncryptedDb = (key: Buffer, value = 'legacy-preserved') => {
         const db = new Database(dbPath);
         db.pragma(`key = "x'${key.toString('hex')}'"`);
@@ -91,7 +101,7 @@ describe.skipIf(!process.versions.electron)('SecurityService SQLCipher integrati
             expect(retrySecurity.getPendingRecoveryCode()).toBe(code);
             expect(await retryDatabase.validateUser('admin', 'admin-password')).toMatchObject({ success: true });
             retrySecurity.closeDb();
-            await expect(new SecurityService(store).initializeDevice(dbPath, directory))
+            await expect(reopen(store))
                 .resolves.toEqual({ migrated: false });
         }
     );
@@ -158,7 +168,7 @@ describe.skipIf(!process.versions.electron)('SecurityService SQLCipher integrati
         const replacement = new SecurityService(replacementStore);
         await expect(replacement.recoverDevice(code, directory, dbPath)).resolves.toEqual({ migrated: false });
         replacement.closeDb();
-        await expect(new SecurityService(replacementStore).initializeDevice(dbPath, directory)).resolves.toEqual({ migrated: false });
+        await expect(reopen(replacementStore)).resolves.toEqual({ migrated: false });
     });
 
     it('rejects valid key material paired with a different vault identity', async () => {
@@ -172,7 +182,7 @@ describe.skipIf(!process.versions.electron)('SecurityService SQLCipher integrati
         config.vaultId = '00000000-0000-4000-8000-000000000000';
         fs.writeFileSync(configPath, JSON.stringify(config));
 
-        await expect(new SecurityService(store).initializeDevice(dbPath, directory)).rejects.toThrow('VAULT_BINDING_MISMATCH');
+        await expect(reopen(store)).rejects.toThrow('VAULT_BINDING_MISMATCH');
     });
 
     it('allows admin, doctor, nurse, and receptionist to be first login after separate cold starts', async () => {
@@ -220,7 +230,7 @@ describe.skipIf(!process.versions.electron)('SecurityService SQLCipher integrati
         expect(migrated.getDb().prepare('SELECT value FROM clinical_data').get()).toEqual({ value: 'legacy-preserved' });
         expect(migrated.getPendingRecoveryCode()).toBeTruthy();
         migrated.closeDb();
-        await expect(new SecurityService(store).initializeDevice(dbPath, directory)).resolves.toEqual({ migrated: false });
+        await expect(reopen(store)).resolves.toEqual({ migrated: false });
     });
 
     it('migrates and rekeys a real v1 SQLCipher database', async () => {
@@ -235,6 +245,7 @@ describe.skipIf(!process.versions.electron)('SecurityService SQLCipher integrati
         await migrated.migrateLegacy('legacy-master', dbPath, directory);
         expect(migrated.getDb().prepare('SELECT value FROM clinical_data').get()).toEqual({ value: 'legacy-preserved' });
         expect(fs.existsSync(path.join(directory, 'salt.bin.migrated'))).toBe(true);
+        migrated.closeDb();
     });
 
     it('restores the real v1 database and old key when migration fails after rekey', async () => {
@@ -300,9 +311,9 @@ describe.skipIf(!process.versions.electron)('SecurityService SQLCipher integrati
             recovered.acknowledgePendingRecoveryCode(rotatedCode!);
         }
         recovered.closeDb();
-        await expect(new SecurityService(newStore).initializeDevice(dbPath, directory))
+        await expect(reopen(newStore))
             .resolves.toEqual({ migrated: false });
-        await expect(new SecurityService(oldStore).initializeDevice(dbPath, directory))
+        await expect(reopen(oldStore))
             .rejects.toThrow('DEVICE_UNLOCK_FAILED');
     });
 });

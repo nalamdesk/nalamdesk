@@ -1,4 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -10,10 +11,27 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'host', 'nalamdesk-host');
 
 const STUBS: Record<string, string> = {
+    // Images are files in $STUB_DIR/images; a registry image's digest is that of its name.
     docker: `#!/usr/bin/env bash
 echo "docker $*" >> "$STUB_LOG"
+key() { printf '%s' "$1" | tr '/:@' '___'; }
+digest_of() { case "$1" in *@sha256:*) echo "\${1#*@sha256:}" ;; *) printf '%s' "$1" | sha256sum | cut -d' ' -f1 ;; esac; }
+mkdir -p "$STUB_DIR/images"
 case "$1" in
+  pull)
+    ref="\${@: -1}"
+    [ -f "$STUB_DIR/no-pull" ] && exit 1
+    touch "$STUB_DIR/images/$(key "$ref")" ;;
+  image)
+    ref="\${@: -1}"
+    case "$ref" in sha256:*) ref=$(cat "$STUB_DIR/running-ref") ;; esac
+    [ -f "$STUB_DIR/images/$(key "$ref")" ] || [ -f "$STUB_DIR/running-ref" ] || exit 1
+    [ -f "$STUB_DIR/local-build" ] && exit 0
+    repo="\${ref%@*}"; echo "\${repo%:*}@sha256:$(digest_of "$ref")" ;;
   run)
+    case "$*" in
+      *"--entrypoint node"*) cat "$STUB_DIR/release" 2>/dev/null || echo 0.0.15; exit 0 ;;
+    esac
     for arg in "$@"; do
       case "$arg" in *:/run/nalamdesk) dir=\${arg%%:*}; head -c 32 /dev/urandom > "$dir/vault.key" ;; esac
     done
@@ -21,7 +39,12 @@ case "$1" in
     echo "Running Migration v1 (Baseline)..."
     echo "  Recovery code:  ABCD-EFGH" ;;
   inspect)
-    case "$*" in *Health*) echo healthy ;; *Running*) echo true ;; esac ;;
+    case "$*" in
+      *Health*) echo healthy ;;
+      *Running*) echo true ;;
+      *Config.Image*) cat "$STUB_DIR/running-ref" 2>/dev/null || exit 1 ;;
+      *.Image*) echo sha256:abc ;;
+    esac ;;
   network)
     [ "$2" = inspect ] && [ ! -f "$STUB_DIR/net-$3" ] && exit 1
     [ "$2" = create ] && touch "$STUB_DIR/net-$3"
@@ -33,7 +56,9 @@ esac
     aws: `#!/usr/bin/env bash
 echo "aws $*" >> "$STUB_LOG"
 if [ "$1 $2" = "ssm get-parameter" ]; then
-  name=$4; [ -f "$STUB_DIR/param\${name//\\//_}" ] || exit 254
+  name=$4
+  if [ -f "$STUB_DIR/ssm-down" ]; then echo "An error occurred (ThrottlingException)" >&2; exit 254; fi
+  [ -f "$STUB_DIR/param\${name//\\//_}" ] || { echo "An error occurred (ParameterNotFound)" >&2; exit 254; }
   cat "$STUB_DIR/param\${name//\\//_}"; exit 0
 fi
 if [ "$1 $2" = "s3api list-objects-v2" ]; then
@@ -45,7 +70,7 @@ fi
 if [ "$1 $2" = "s3 cp" ]; then echo bundle > "$4"; exit 0; fi
 if [ "$1 $2" = "ssm put-parameter" ]; then
   name=$4; file=$8; file=\${file#file://}
-  [ -f "$STUB_DIR/param\${name//\\//_}" ] && exit 254
+  [ -f "$STUB_DIR/param\${name//\\//_}" ] && [[ "$*" != *--overwrite ]] && exit 254
   cp "$file" "$STUB_DIR/param\${name//\\//_}"; exit 0
 fi
 exit 0
@@ -68,6 +93,14 @@ function run(...args: string[]) {
     return spawnSync('bash', [SCRIPT, ...args], { env, encoding: 'utf8' });
 }
 const log = () => fs.readFileSync(path.join(dir, 'log'), 'utf8');
+const IMAGES = 'ghcr.io/nalamdesk/nalamdesk-server';
+const digest = (ref: string) => `${IMAGES}@sha256:${createHash('sha256').update(ref).digest('hex')}`;
+const versionFile = (id: string) => path.join(dir, 'srv', 'versions', `${id}.env`);
+const hostSetting = (key: string, value: string) => {
+    const file = path.join(dir, 'host.env');
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(new RegExp(`^${key}=.*$`, 'm'), `${key}=${value}`));
+};
+const release = (value: string) => fs.writeFileSync(path.join(dir, 'stubs', 'release'), value);
 const param = (name: string) => path.join(dir, 'stubs', `param${name.replace(/\//g, '_')}`);
 
 beforeEach(() => {
@@ -103,6 +136,11 @@ describe('nalamdesk-host', () => {
         expect(fs.readdirSync(path.join(dir, 'srv', 'clinics', 'sunrise'))).toEqual(['clinic.env']);
 
         expect(log()).toMatch(/docker run --rm --network none .* init --clinic-name Sunrise Clinic/);
+        // Recorded before it ever runs: the release and the exact image.
+        const record = `CLINIC_VERSION=0.0.15\nSERVER_IMAGE=${digest(`${IMAGES}:latest`)}`;
+        expect(fs.readFileSync(param('/nalamdesk/sandbox/clinics/sunrise/version'), 'utf8')).toBe(record);
+        expect(fs.readFileSync(versionFile('sunrise'), 'utf8')).toBe(`${record}\n`);
+        expect(log().indexOf('clinics/sunrise/version')).toBeLessThan(log().indexOf('systemctl enable --now nalamdesk-clinic@sunrise'));
         expect(fs.readFileSync(path.join(dir, 'caddy', 'Caddyfile'), 'utf8')).toContain('sunrise.clinics-sandbox.example.in {\n\trate_limit {\n\t\tzone nd-sunrise {\n\t\t\tkey static\n\t\t\tevents 300\n\t\t\twindow 10s\n\t\t}\n\t}\n\treverse_proxy nd-sunrise:3000\n}');
         expect(log()).toContain('systemctl enable --now nalamdesk-clinic@sunrise.service');
         expect(log()).toContain('docker network connect nd-sunrise nd-caddy');
@@ -217,7 +255,7 @@ describe('nalamdesk-host', () => {
 
     it('lists clinics with their links', () => {
         run('add', 'sunrise', 'Sunrise Clinic');
-        expect(run('list').stdout).toBe('sunrise\thttps://sunrise.clinics-sandbox.example.in\tactive\n');
+        expect(run('list').stdout).toBe('sunrise\thttps://sunrise.clinics-sandbox.example.in\tactive\t0.0.15\n');
     });
 
     it('passes shellcheck', () => {
@@ -227,6 +265,125 @@ describe('nalamdesk-host', () => {
         const hostDir = path.dirname(SCRIPT);
         const result = spawnSync('shellcheck', [SCRIPT, path.join(hostDir, 'install.sh')], { encoding: 'utf8' });
         expect(result.stdout).toBe('');
+    });
+});
+
+describe('a version for each clinic', () => {
+    const versionParam = (id: string) => `/nalamdesk/sandbox/clinics/${id}/version`;
+    const loseTheHost = (id: string) => {
+        fs.rmSync(path.join(dir, 'srv'), { recursive: true });
+        fs.rmSync(path.join(dir, 'run'), { recursive: true });
+        fs.rmSync(path.join(dir, 'stubs', 'images'), { recursive: true });
+        fs.writeFileSync(path.join(dir, 'stubs', 's3-clinic'), id);
+        fs.writeFileSync(path.join(dir, 'log'), '');
+    };
+
+    it('leaves a clinic on its version when the host moves to a newer one', () => {
+        run('add', 'sunrise', 'Sunrise Clinic');
+        hostSetting('SERVER_IMAGE', `${IMAGES}:v0.0.16`);
+        release('0.0.16');
+        expect(run('add', 'lotus', 'Lotus Clinic').status).toBe(0);
+        expect(run('record-versions').status).toBe(0);
+        expect(fs.readFileSync(versionFile('sunrise'), 'utf8')).toContain(`CLINIC_VERSION=0.0.15\nSERVER_IMAGE=${digest(`${IMAGES}:latest`)}`);
+        expect(fs.readFileSync(versionFile('lotus'), 'utf8')).toContain(`CLINIC_VERSION=0.0.16\nSERVER_IMAGE=${digest(`${IMAGES}:v0.0.16`)}`);
+    });
+
+    it('restores a clinic with its recorded version, not the new host\'s', () => {
+        run('add', 'sunrise', 'Sunrise Clinic');
+        const recorded = fs.readFileSync(versionFile('sunrise'), 'utf8');
+        loseTheHost('sunrise');
+        hostSetting('SERVER_IMAGE', `${IMAGES}:v0.0.16`);
+        release('0.0.16');
+
+        expect(run('restore', 'sunrise').status).toBe(0);
+        const image = digest(`${IMAGES}:latest`);
+        expect(log()).toContain(`docker pull -q ${image}`);
+        expect(log()).toMatch(new RegExp(`${image} import /run/secrets/backup.ndbackup`));
+        expect(log()).not.toContain('put-parameter');
+        expect(fs.readFileSync(versionFile('sunrise'), 'utf8')).toBe(recorded);
+    });
+
+    it('records the host\'s version when restoring a clinic that has none', () => {
+        run('add', 'sunrise', 'Sunrise Clinic');
+        fs.rmSync(param(versionParam('sunrise')));
+        loseTheHost('sunrise');
+        expect(run('restore', 'sunrise').status).toBe(0);
+        expect(fs.readFileSync(param(versionParam('sunrise')), 'utf8')).toContain(digest(`${IMAGES}:latest`));
+    });
+
+    it('does not guess a version it cannot read', () => {
+        run('add', 'sunrise', 'Sunrise Clinic');
+        loseTheHost('sunrise');
+        fs.writeFileSync(path.join(dir, 'stubs', 'ssm-down'), '');
+        const result = run('restore', 'sunrise');
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toContain('ThrottlingException');
+        expect(log()).not.toContain('docker run');
+    });
+
+    it('refuses a record that names another image or sets anything else', () => {
+        run('add', 'sunrise', 'Sunrise Clinic');
+        loseTheHost('sunrise');
+        for (const record of [
+            'CLINIC_VERSION=0.0.15\nSERVER_IMAGE=docker.io/someone/else:latest',
+            `CLINIC_VERSION=0.0.15\nSERVER_IMAGE=${IMAGES}:v0.0.15\nCLINIC_MEMORY=8g`,
+            `SERVER_IMAGE=${IMAGES}:v0.0.15`
+        ]) {
+            fs.writeFileSync(param(versionParam('sunrise')), record);
+            const result = run('restore', 'sunrise');
+            expect(result.status, record).not.toBe(0);
+            expect(result.stderr).toContain('is not valid');
+        }
+        expect(log()).not.toContain('docker run');
+    });
+
+    describe('on a host from before records', () => {
+        beforeEach(() => {
+            run('add', 'sunrise', 'Sunrise Clinic');
+            fs.rmSync(versionFile('sunrise'));
+            fs.rmSync(param(versionParam('sunrise')));
+            fs.writeFileSync(path.join(dir, 'log'), '');
+            hostSetting('SERVER_IMAGE', `${IMAGES}:v0.0.16`);
+        });
+
+        it('records the image a clinic is running', () => {
+            fs.writeFileSync(path.join(dir, 'stubs', 'running-ref'), `${IMAGES}:latest`);
+            const result = run('record-versions', `${IMAGES}:v0.0.14`);
+            expect(result.status).toBe(0);
+            expect(result.stdout).toBe("Recorded 'sunrise' at 0.0.15.\n");
+            expect(fs.readFileSync(versionFile('sunrise'), 'utf8')).toContain(digest(`${IMAGES}:latest`));
+            expect(log()).not.toContain('systemctl');
+        });
+
+        it('records the image the host used before, for a stopped clinic', () => {
+            expect(run('record-versions', `${IMAGES}:v0.0.14`).status).toBe(0);
+            expect(fs.readFileSync(versionFile('sunrise'), 'utf8')).toContain(digest(`${IMAGES}:v0.0.14`));
+        });
+
+        it('keeps the name of an image that was built on the host', () => {
+            const built = `${IMAGES}:commit-${'a'.repeat(40)}`;
+            fs.writeFileSync(path.join(dir, 'stubs', 'running-ref'), built);
+            fs.writeFileSync(path.join(dir, 'stubs', 'local-build'), '');
+            expect(run('record-versions').status).toBe(0);
+            expect(fs.readFileSync(versionFile('sunrise'), 'utf8')).toBe(`CLINIC_VERSION=0.0.15\nSERVER_IMAGE=${built}\n`);
+        });
+    });
+
+    it('takes up new settings without restarting Caddy', () => {
+        run('add', 'sunrise', 'Sunrise Clinic');
+        fs.writeFileSync(path.join(dir, 'log'), '');
+        expect(run('caddy-refresh').status).toBe(0);
+        expect(log()).toContain('docker exec nd-caddy caddy reload');
+        expect(log()).not.toContain('docker rm');
+        expect(log()).not.toContain('systemctl');
+    });
+
+    it('is read by the clinic\'s unit after the host\'s settings, and is required there', () => {
+        const unit = fs.readFileSync(path.join(path.dirname(SCRIPT), 'nalamdesk-clinic@.service'), 'utf8');
+        expect(unit.match(/^EnvironmentFile=.*$/gm)).toEqual([
+            'EnvironmentFile=/etc/nalamdesk/host.env',
+            'EnvironmentFile=/srv/nalamdesk/versions/%i.env'
+        ]);
     });
 });
 

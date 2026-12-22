@@ -7,6 +7,8 @@ set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 
 install -d -m 755 /etc/nalamdesk /etc/nalamdesk/caddy /opt/nalamdesk-host
+# What clinics without a version record have been running.
+previous_image=$(sed -n 's/^SERVER_IMAGE=//p' /etc/nalamdesk/host.env 2>/dev/null || true)
 install -m 600 "$HERE/host.env" /etc/nalamdesk/host.env
 # shellcheck source=/dev/null
 . /etc/nalamdesk/host.env
@@ -36,7 +38,10 @@ if [ -n "$DATA_VOLUME_ID" ] && ! mountpoint -q "$DATA_ROOT"; then
     grep -q "$uuid" /etc/fstab || echo "UUID=$uuid $DATA_ROOT xfs defaults,nofail 0 2" >> /etc/fstab
     mount "$DATA_ROOT"
 fi
-install -d -m 755 "$DATA_ROOT/clinics"
+install -d -m 755 "$DATA_ROOT/clinics" "$DATA_ROOT/versions"
+# Before the new units, which need each clinic's record, and before any download
+# moves a tag such as latest.
+/opt/nalamdesk-host/nalamdesk-host record-versions "$previous_image"
 
 install -m 644 "$HERE"/nalamdesk-clinic@.service "$HERE"/nalamdesk-caddy.service \
     "$HERE"/nalamdesk-imds-block.service "$HERE"/nalamdesk-offsite.service "$HERE"/nalamdesk-offsite.timer \
@@ -56,31 +61,32 @@ if [ -n "$STOP_AT" ]; then
 fi
 
 # The deploy workflow publishes both images before it creates the host, so they
-# are normally just downloaded. One that cannot be is built here, which takes a
-# small machine a long time. Without a commit, pull the published release.
+# are normally just downloaded. SERVER_IMAGE is what a new clinic (and the public
+# demo) starts on. Without a commit it is a release, whose tag is downloaded again.
 if [ -z "$SOURCE_REF" ]; then
     docker pull -q "$SERVER_IMAGE" >/dev/null
-elif ! docker image inspect "$SERVER_IMAGE" >/dev/null 2>&1 && ! docker pull -q "$SERVER_IMAGE" >/dev/null; then
-    echo "Building the server image from $SOURCE_REF..."
-    src=$(mktemp -d /var/tmp/nalamdesk-src.XXXXXX)
-    curl -fsSL "https://github.com/nalamdesk/nalamdesk/archive/$SOURCE_REF.tar.gz" | tar -xz -C "$src" --strip-components=1
-    docker build -q -f "$src/desktop/packaging/server/Dockerfile" -t "$SERVER_IMAGE" \
-        --build-arg "NALAMDESK_BUILD_COMMIT=$SOURCE_REF" "$src/desktop" >/dev/null
-    rm -rf "$src"
+else
+    /opt/nalamdesk-host/nalamdesk-host fetch-image "$SERVER_IMAGE"
 fi
 if ! docker image inspect "$CADDY_IMAGE" >/dev/null 2>&1 && ! docker pull -q "$CADDY_IMAGE" >/dev/null; then
     echo "Building Caddy with the rate limiter..."
     docker build -q -t "$CADDY_IMAGE" - < "$HERE/caddy.Dockerfile" >/dev/null
 fi
 
+# Caddy is shared by every clinic, so it restarts only when what it runs changes.
+caddy_runs=$({ echo "$CADDY_IMAGE $DATA_ROOT"; cat /etc/systemd/system/nalamdesk-caddy.service; } | sha256sum | cut -d' ' -f1)
 systemctl enable nalamdesk-caddy.service >/dev/null 2>&1
-systemctl restart nalamdesk-caddy.service
-# Restart clinics so an image change takes effect: a few seconds of downtime each.
+if [ "$(cat /etc/nalamdesk/caddy.sha256 2>/dev/null || true)" = "$caddy_runs" ] && systemctl is-active --quiet nalamdesk-caddy.service; then
+    /opt/nalamdesk-host/nalamdesk-host caddy-refresh
+else
+    systemctl restart nalamdesk-caddy.service
+    echo "$caddy_runs" > /etc/nalamdesk/caddy.sha256
+fi
+# Clinics keep running their own versions: only a stopped one is started.
 for env in "$DATA_ROOT"/clinics/*/clinic.env; do
     [ -f "$env" ] || continue
     id=$(basename "$(dirname "$env")")
-    systemctl enable "nalamdesk-clinic@$id.service" >/dev/null 2>&1
-    systemctl restart "nalamdesk-clinic@$id.service"
+    systemctl enable --now "nalamdesk-clinic@$id.service" >/dev/null 2>&1
 done
 systemctl enable --now nalamdesk-final-backup.service >/dev/null 2>&1
 

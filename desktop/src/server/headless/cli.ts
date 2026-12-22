@@ -109,6 +109,8 @@ export const JOIN_CODE_DEFAULT_MINUTES = 15;
 export const JOIN_CODE_MAX_MINUTES = 24 * 60;
 
 export interface CliDeps {
+    /** Opens a SQLite file that only serves as a lock on the data folder. */
+    openLockDatabase(file: string): LockDatabase;
     createVault(store: DeviceKeyStore): CliVault;
     createDatabase(): CliDatabase;
     provision(vault: CliVault, database: CliDatabase, adminPassword: string, clinic: Record<string, unknown>,
@@ -483,7 +485,7 @@ async function cmdImport(args: ParsedArgs, config: ServerConfig, io: CliIO, deps
 async function cmdStart(config: ServerConfig, io: CliIO, deps: CliDeps): Promise<number> {
     if (!fs.existsSync(config.dataDir)) throw new Error('This server has no vault yet. Run `nalamdesk-server init` first.');
     // Held before the vault opens, so a restore never runs under this server.
-    acquireRunLock(config);
+    const lock = acquireRunLock(config, deps.openLockDatabase);
     try {
         const { vault, database, store } = await unlock(config, io, deps);
         if (vault.getPendingRecoveryCode()) {
@@ -497,7 +499,7 @@ async function cmdStart(config: ServerConfig, io: CliIO, deps: CliDeps): Promise
         vault.closeDb();
         return 0;
     } finally {
-        releaseRunLock(config);
+        releaseRunLock(config, lock);
     }
 }
 
@@ -512,20 +514,57 @@ function processAlive(pid: number): boolean {
     }
 }
 
-/** The pid in a lock file, or null when it is missing or unreadable. */
-function readLockPid(lock: string): number | null {
+// A pid alone cannot tell a running server from a dead one: every container's
+// server has the same pid, and after a reboot another program can have it. So
+// the holder also keeps an exclusive SQLite lock on OS_LOCK, which the
+// operating system drops when the process dies, however it dies. The second
+// line of the pid file says its writer held that lock.
+const OS_LOCK = 'server.lock';
+const HOLDS_OS_LOCK = 'os-lock';
+
+export interface LockDatabase {
+    exec(sql: string): unknown;
+    close(): void;
+}
+type OpenLockDatabase = CliDeps['openLockDatabase'];
+
+/** The data folder's OS lock, or null while another process has it. */
+function takeOsLock(config: ServerConfig, open: OpenLockDatabase): LockDatabase | null {
+    const file = path.join(config.dataDir, OS_LOCK);
+    let db: LockDatabase | null = null;
     try {
-        const pid = Number.parseInt(fs.readFileSync(lock, 'utf8'), 10);
-        return Number.isInteger(pid) && pid > 0 ? pid : null;
+        db = open(file);
+        db.exec('BEGIN EXCLUSIVE');
+        fs.chmodSync(file, 0o600);
+        return db;
+    } catch (error: any) {
+        db?.close();
+        if (/database is locked/i.test(error?.message ?? '')) return null;
+        throw new Error(`Could not lock ${file}: ${error?.message ?? error}`);
+    }
+}
+
+/** A lock file's pid (null when missing or unreadable) and whether its writer held the OS lock. */
+function readRunLock(lock: string): { pid: number | null; osLocked: boolean } {
+    try {
+        const [first, second] = fs.readFileSync(lock, 'utf8').split('\n');
+        const pid = Number.parseInt(first ?? '', 10);
+        return { pid: Number.isInteger(pid) && pid > 0 ? pid : null, osLocked: second === HOLDS_OS_LOCK };
     } catch {
-        return null;
+        return { pid: null, osLocked: false };
     }
 }
 
 /** The pid of a server running on this data directory, if any. */
-export function runningServerPid(config: ServerConfig): number | null {
-    const pid = readLockPid(path.join(config.dataDir, RUN_LOCK));
-    return pid !== null && pid !== process.pid && processAlive(pid) ? pid : null;
+export function runningServerPid(config: ServerConfig, open: OpenLockDatabase): number | null {
+    const { pid, osLocked } = readRunLock(path.join(config.dataDir, RUN_LOCK));
+    if (pid === null) return null;
+    if (osLocked) {
+        const free = takeOsLock(config, open);
+        free?.close();
+        return free ? null : pid;
+    }
+    return pid !== process.pid && processAlive(pid) ? pid : null;
 }
 
 /**
@@ -533,14 +572,14 @@ export function runningServerPid(config: ServerConfig): number | null {
  * the lock first, the file moved aside is theirs: it goes back and this
  * process stops.
  */
-function reclaimStaleLock(lock: string, deadHolder: number, config: ServerConfig): void {
+function reclaimStaleLock(lock: string, deadHolder: number | null, config: ServerConfig): void {
     const aside = `${lock}.stale-${crypto.randomUUID()}`;
     try {
         fs.renameSync(lock, aside);
     } catch {
         return; // Already moved by another process; retry the link.
     }
-    const moved = readLockPid(aside);
+    const moved = readRunLock(aside).pid;
     if (moved !== deadHolder) {
         try { fs.linkSync(aside, lock); } catch { /* the lock was taken again meanwhile */ }
         fs.rmSync(aside, { force: true });
@@ -550,39 +589,51 @@ function reclaimStaleLock(lock: string, deadHolder: number, config: ServerConfig
 }
 
 /**
- * Takes the data directory's run lock. The pid is written to a private file
- * first and published with link(), which fails if the lock exists, so the
- * lock never exists without its pid. Only a lock whose holder is known dead
- * is reclaimed, by renaming it aside.
+ * Takes the data directory's run lock: the OS lock, then the pid file, which
+ * older versions also read. The pid is written to a private file first and
+ * published with link(), which fails if the lock exists, so the pid file never
+ * exists without its pid. A pid file left by a dead holder is reclaimed by
+ * renaming it aside.
  */
-function acquireRunLock(config: ServerConfig): void {
+function acquireRunLock(config: ServerConfig, open: OpenLockDatabase): LockDatabase {
     const lock = path.join(config.dataDir, RUN_LOCK);
+    const busy = (pid: number | null) => `A server or restore${pid ? ` (pid ${pid})` : ''} is already running on ${config.dataDir}.`;
+    const osLock = takeOsLock(config, open);
+    if (!osLock) throw new Error(busy(readRunLock(lock).pid));
     const draft = `${lock}.${process.pid}.${crypto.randomUUID()}`;
-    fs.writeFileSync(draft, String(process.pid), { mode: 0o600 });
     try {
+        fs.writeFileSync(draft, `${process.pid}\n${HOLDS_OS_LOCK}\n`, { mode: 0o600 });
         for (let attempt = 0; attempt < 2; attempt++) {
             try {
                 fs.linkSync(draft, lock);
-                return;
+                return osLock;
             } catch (error: any) {
                 if (error?.code !== 'EEXIST') throw error;
             }
-            const holder = readLockPid(lock);
-            if (holder === null || holder === process.pid || processAlive(holder)) {
-                throw new Error(`A server or restore${holder ? ` (pid ${holder})` : ''} is already running on ${config.dataDir}.`);
+            const holder = readRunLock(lock);
+            // Having the OS lock proves a holder that used it is gone. An older
+            // version's lock only has its pid to go by.
+            if (!holder.osLocked) {
+                if (holder.pid === null || processAlive(holder.pid)) {
+                    throw new Error(`${busy(holder.pid)} If none is, delete ${lock} and try again.`);
+                }
             }
-            reclaimStaleLock(lock, holder, config);
+            reclaimStaleLock(lock, holder.pid, config);
         }
         throw new Error(`Could not take the run lock in ${config.dataDir}. Try again.`);
+    } catch (error) {
+        osLock.close();
+        throw error;
     } finally {
         fs.rmSync(draft, { force: true });
     }
 }
 
-function releaseRunLock(config: ServerConfig): void {
+function releaseRunLock(config: ServerConfig, osLock: LockDatabase): void {
     try {
         fs.unlinkSync(path.join(config.dataDir, RUN_LOCK));
     } catch { /* already gone */ }
+    osLock.close();
 }
 
 function backupStamp(): string {
@@ -623,14 +674,14 @@ async function cmdRestore(args: ParsedArgs, config: ServerConfig, io: CliIO, dep
     const bundle = path.resolve(file);
     if (!fs.existsSync(bundle)) throw new Error(`${bundle} does not exist.`);
     fs.mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
-    const running = runningServerPid(config);
+    const running = runningServerPid(config, deps.openLockDatabase);
     if (running) throw new Error(`Stop the server (pid ${running}) before restoring.`);
     // Held for the whole restore, so a server cannot start on the vault mid-way.
-    acquireRunLock(config);
+    const lock = acquireRunLock(config, deps.openLockDatabase);
     try {
         return await restoreUnderLock(bundle, config, io, deps);
     } finally {
-        releaseRunLock(config);
+        releaseRunLock(config, lock);
     }
 }
 

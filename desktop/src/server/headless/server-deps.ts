@@ -4,6 +4,7 @@ import { DatabaseService } from '../../main/services/DatabaseService';
 import { ProvisioningService } from '../../main/services/ProvisioningService';
 import { SecurityService } from '../../main/services/SecurityService';
 import * as path from 'path';
+import Database from 'better-sqlite3-multiple-ciphers';
 import { BackupService } from '../../main/services/BackupService';
 import type { DeviceKeyStore } from '../../main/services/DeviceKeyStore';
 import { buildIdentityPath, readBuildIdentityFile } from '../../main/appVersionInfo';
@@ -35,6 +36,8 @@ export function createBackups(vault: SecurityService, database: DatabaseService,
 }
 
 export const deps: CliDeps = {
+    // No busy wait: a lock someone else holds is the answer.
+    openLockDatabase: (file) => new Database(file, { timeout: 0 }),
     createVault: (store) => new SecurityService(store),
     createDatabase: () => new DatabaseService() as any,
     provision: (vault, database, adminPassword, clinic, config) =>

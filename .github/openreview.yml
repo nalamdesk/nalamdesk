@@ -11,14 +11,13 @@ defaults:
   max_diff_chars: 80000
 
 providers:
-  # Single reviewer: minimax-m3.1-flash-free on the OpenCode Go subscription
-  # key. space-bunny-free was MiniMax's stealth name for this same model;
-  # OpenCode retired that ID when MiniMax M3.1 Flash launched (2026-10-19)
-  # and lists it as minimax-m3.1-flash-free (free, limited time, no Go quota,
-  # no training, 0-day retention). Same model, so the measured reasoning cap
-  # below still applies. Fallback if it goes away: cat-jam-free, which
-  # openreview reviews itself with. Avoid longcat-2.5-preview-free: it answers
-  # prose instead of the JSON contract on real diffs.
+  # Single reviewer: minimax-m3.1-flash on the OpenCode Go subscription key.
+  # It is the paid ID of the free minimax-m3.1-flash-free used before, which
+  # OpenCode Go stopped serving (every review then failed). Same model, so the
+  # measured reasoning cap below still applies. It draws on the plan's monthly
+  # allowance. The current list: https://opencode.ai/zen/go/v1/models
+  # Avoid longcat-2.5-preview-free: it answers prose instead of the JSON
+  # contract on real diffs.
   # Proven on openreview's own repo: reasoning models spend thinking from the
   # 2000-token output budget, and on an uncapped run both agents burned the
   # whole budget and bailed to {"findings":[]} on every PR. Capping the think
@@ -27,7 +26,7 @@ providers:
   # failure, no reason to pay for it here.
   opencode:
     protocol: openai-chat
-    model: minimax-m3.1-flash-free
+    model: minimax-m3.1-flash
     base_url: https://opencode.ai/zen/go/v1
     key_from: secrets.OPENCODE_API_KEY
     # Stays active (measured, do not remove): without it the think eats the

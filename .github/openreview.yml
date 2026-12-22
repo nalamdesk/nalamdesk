@@ -11,28 +11,21 @@ defaults:
   max_diff_chars: 80000
 
 providers:
-  # Single reviewer: minimax-m3.1-flash on the OpenCode Go subscription key.
-  # It is the paid ID of the free minimax-m3.1-flash-free used before, which
-  # OpenCode Go stopped serving (every review then failed). Same model, so the
-  # measured reasoning cap below still applies. It draws on the plan's monthly
-  # allowance. The current list: https://opencode.ai/zen/go/v1/models
-  # Avoid longcat-2.5-preview-free: it answers prose instead of the JSON
-  # contract on real diffs.
-  # Proven on openreview's own repo: reasoning models spend thinking from the
-  # 2000-token output budget, and on an uncapped run both agents burned the
-  # whole budget and bailed to {"findings":[]} on every PR. Capping the think
-  # fixes it (same 80k-char diff: 0/5 parseable uncapped, 2/2 with real
-  # findings capped). glm-5.3-flash removed outright — heavier thinker, same
-  # failure, no reason to pay for it here.
-  opencode:
+  # Single reviewer: GLM 5.4 on Amazon Bedrock, paid from the AWS credit that
+  # expires on 31 December 2026. The workflow stops running after that date.
+  # Z.AI models are not sold through AWS Marketplace, unlike Claude.
+  # Only global or US inference profiles exist for this model, so diffs may be
+  # processed outside India. Fine for this repo's public code, never for
+  # patient data.
+  bedrock:
     protocol: openai-chat
-    model: minimax-m3.1-flash
-    base_url: https://opencode.ai/zen/go/v1
-    key_from: secrets.OPENCODE_API_KEY
-    # Stays active (measured, do not remove): without it the think eats the
-    # answer (empty content, finish_reason=length). json_mode stays at its
-    # default true for the same reason — the JSON contract needs both.
-    extra_body: { reasoning_effort: "low" }
+    model: global.zai.glm-5.4
+    base_url: https://bedrock-runtime.ap-south-1.amazonaws.com/openai/v1
+    key_from: secrets.BEDROCK_API_KEY
+    retries: 1 # every attempt is billed
+    # Reasoning is always on, defaults to "max" and is paid out of the output
+    # budget. Price per million tokens: $1.40 in, $4.40 out.
+    extra_body: { reasoning_effort: "low", max_tokens: 8000 }
 
 reviews:
   - id: correctness
@@ -41,7 +34,7 @@ reviews:
     profile: balanced # noise preset (v0.11); explicit max_findings below wins
     max_findings: 5 # mechanical cap matching the "at most 5" prompt instruction
     main:
-      provider: opencode
+      provider: bedrock
       instructions: >-
         Synthesize sub-agent findings for the NalamDesk clinic desktop app
         (Electron + Angular + SQLite). Report at most 5 findings, P1/P2 only,
@@ -56,8 +49,8 @@ reviews:
         (significant bug, likely-wrong behavior, missing coverage on risky
         paths — should fix). Never emit P3/P4 or untagged findings.
     subagents:
-      - name: minimax-check
-        provider: opencode
+      - name: second-check
+        provider: bedrock
         instructions: >-
           Independent correctness pass: real bugs, race conditions, null
           handling, broken error paths. At most 5 findings, high confidence
@@ -75,7 +68,7 @@ reviews:
     profile: balanced # noise preset (v0.11); explicit max_findings below wins
     max_findings: 5 # mechanical cap matching the "at most 5" prompt instruction
     main:
-      provider: opencode
+      provider: bedrock
       instructions: >-
         Staff security reviewer for a clinic app guarding patient data.
         Focus: Cedar/RBAC default-deny, admin-only destructive actions,
@@ -87,7 +80,7 @@ reviews:
         four characters with severity field "high".
     subagents:
       - name: secrets-scan
-        provider: opencode
+        provider: bedrock
         instructions: >-
           Find leaked secrets, hardcoded credentials, keys in logs or
           comments, overly broad file/IPC permissions. At most 5 findings,

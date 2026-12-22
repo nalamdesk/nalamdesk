@@ -411,6 +411,8 @@ export class SettingsComponent implements OnInit, OnDestroy {
     this.loadSettings();
     void this.profileService.load();
     this.loadAppVersion();
+    // The dashboard links straight to the backup tab.
+    if (this.canManageBackups && this.router.url?.includes('tab=backup')) this.switchTab('backup');
     if (this.isElectron) void this.loadDefaultBackupPath();
     if (this.canManageBackups) void this.loadBackupHealth();
     if (!this.isElectron && this.currentUser?.role === 'admin') this.loadServerBackups().catch(() => undefined);

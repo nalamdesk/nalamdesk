@@ -24,7 +24,7 @@ agent, a front door and handovers to survive VMs that stop.
 | Piece | Where |
 | --- | --- |
 | Clinic server | Container `nd-<clinic>`, restarted by `nalamdesk-clinic@<clinic>.service`. No published port; only Caddy shares its network. Capped at 512 MB (`CLINIC_MEMORY`), 0.35 vCPU (`clinicCpus`), 256 processes and a 2 GB disk of its own (`clinicDisk`), with a read-only root and no Linux capabilities. |
-| HTTPS | Caddy container `nd-caddy`, one site per clinic, certificates from Let's Encrypt. Each site answers 429 past 300 requests in 10 seconds (stock Caddy has no limiter, so the host builds it with `caddy-ratelimit`). |
+| HTTPS | Caddy container `nd-caddy`, one site per clinic, certificates from Let's Encrypt. Each site answers 429 past 300 requests in 10 seconds (stock Caddy has no limiter, so `host/caddy.Dockerfile` adds `caddy-ratelimit`). |
 | Clinic data | `/srv/nalamdesk/clinics/<clinic>` on its own encrypted gp3 volume. Data Lifecycle Manager snapshots it daily at 02:00 IST and keeps 7. Deleting the stack leaves a final snapshot. |
 | Vault key | `/nalamdesk/<stage>/clinics/<clinic>/vault-key` (SecureString). The unit copies it to `/run/nalamdesk/<clinic>/vault.key` (tmpfs, mode 0400) before each start. The host may add a key but never overwrite or delete one. |
 | Off-site backups | The server writes an encrypted `.ndbackup` every day; `nalamdesk-offsite.timer` copies new ones hourly to `s3://<bucket>/clinics/<clinic>/`, kept until deleted. The bucket is its own stack (`NalamdeskClinicBackups-<stage>`), so deleting a host leaves it. A backup opens only with the clinic's recovery code. |
@@ -111,10 +111,13 @@ in Session Manager's command history, so keep join codes short-lived.
 `.github/workflows/deploy-clinics.yml` creates or removes one, as
 `cloud/clinics/test-run.json` says: merging a change to that file deploys it.
 
-- **up:** one server with no Elastic IP, data volume or snapshots. It builds the
-  server image from the deployed commit (no published release is needed), which
-  takes up to an hour on a small machine, then creates each of `demoClinics` or
-  restores it from S3. The workflow then floods the first one and times the
+- **up:** one server with no Elastic IP, data volume or snapshots. The workflow
+  first publishes the server image for the deployed commit (no release is
+  needed) and the Caddy image to GHCR, and the server downloads them. Both
+  packages must be **public**, which an organisation owner sets once per package
+  under Package settings. A server that cannot download an image builds it
+  itself, which takes about half an hour on a small machine. It then creates
+  each of `demoClinics` or restores it from S3. The workflow then floods the first one and times the
   second (`scripts/load-test.mjs`). CPU credits are `standard`, so it never bills for extra CPU.
 - **stopAt:** the server backs up every clinic to S3 and terminates itself. Its
   disk and public IP go with it. The workflow refuses `up` after this time, and

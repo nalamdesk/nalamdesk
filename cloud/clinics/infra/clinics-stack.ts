@@ -54,7 +54,7 @@ export interface ClinicsStackProps extends StackProps {
     };
     /** A clinic anyone may try, served only through DemoEdgeStack's CloudFront distribution. */
     publicDemo?: string;
-    /** Commit the host builds the server image from, instead of pulling serverVersion. */
+    /** Run the server image built from this commit, instead of serverVersion. */
     sourceRef?: string;
     /** Pin an AMI; defaults to the latest Amazon Linux 2023 arm64, looked up once and kept in cdk.context.json. */
     machineImage?: ec2.IMachineImage;
@@ -126,7 +126,7 @@ export class ClinicsStack extends Stack {
 
         if (props.sourceRef && !/^[0-9a-f]{40}$/.test(props.sourceRef)) throw new Error('sourceRef must be a full commit id.');
         const serverImage = props.sourceRef
-            ? `nalamdesk-server:${props.sourceRef}`
+            ? `ghcr.io/nalamdesk/nalamdesk-server:commit-${props.sourceRef}`
             : `ghcr.io/nalamdesk/nalamdesk-server:${props.serverVersion ?? 'latest'}`;
         const hostEnv = [
             `STAGE=${stage}`,
@@ -140,8 +140,8 @@ export class ClinicsStack extends Stack {
             `DEMO_CLINICS="${(test?.demoClinics ?? []).join(' ')}"`,
             `PUBLIC_DEMO=${props.publicDemo ?? ''}`,
             `SERVER_IMAGE=${serverImage}`,
-            // Built on the host from host/caddy.Dockerfile.
-            'CADDY_IMAGE=nalamdesk-caddy:2.11-ratelimit-0.1.0',
+            // From host/caddy.Dockerfile; deploy-clinics.yml publishes it under this tag.
+            'CADDY_IMAGE=ghcr.io/nalamdesk/nalamdesk-caddy:2.11-ratelimit-0.1.0',
             `CLINIC_DISK=${props.clinicDisk ?? '2G'}`,
             'DATA_ROOT=/srv/nalamdesk',
             `CLINIC_MEMORY=${props.clinicMemory ?? '512m'}`,

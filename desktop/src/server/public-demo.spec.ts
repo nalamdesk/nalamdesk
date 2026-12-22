@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import * as fs from 'node:fs';
 import * as os from 'node:os';
+import * as path from 'node:path';
 import { DatabaseService } from '../main/services/DatabaseService';
 import { TestDatabase } from '../main/testing/TestDatabase';
 import { ApiServer } from './app';
@@ -44,6 +46,21 @@ describe('public demo clinic', () => {
         const queue = await post('/api/ipc/getQueue', [], token);
         expect(queue.statusCode).toBe(200);
         expect(queue.json()).toHaveLength(3);
+    });
+
+    it('lets the CDN keep files named by their content, and nothing else', async () => {
+        const web = fs.mkdtempSync(path.join(os.tmpdir(), 'nalamdesk-web-'));
+        fs.writeFileSync(path.join(web, 'main-AB12CD34.js'), '1');
+        fs.writeFileSync(path.join(web, 'index.html'), '<html></html>');
+        const files = new ApiServer(service, web, undefined, undefined, { publicDemo: { username: PUBLIC_DEMO_USERNAME } });
+        try {
+            const cache = async (url: string) => (await files.inject({ method: 'GET', url })).headers['cache-control'];
+            expect(await cache('/main-AB12CD34.js')).toBe('public, max-age=86400, immutable');
+            expect(await cache('/index.html')).toBe('public, max-age=0');
+        } finally {
+            await files.close();
+            fs.rmSync(web, { recursive: true, force: true });
+        }
     });
 
     it('takes no passwords and joins no computers', async () => {

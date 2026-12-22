@@ -477,8 +477,10 @@ export class ApiServer {
                 prefix: '/',
                 // The demo sits behind a CDN: files named by their content can be kept there.
                 ...(this.options.publicDemo ? {
+                    cacheControl: false,
                     setHeaders: (res: { setHeader(name: string, value: string): void }, filePath: string) => {
-                        if (/-[A-Z0-9]{8}\.(js|css)$/.test(filePath)) res.setHeader('cache-control', 'public, max-age=86400, immutable');
+                        res.setHeader('cache-control', /-[A-Z0-9]{8}\.(js|css)$/.test(filePath)
+                            ? 'public, max-age=86400, immutable' : 'public, max-age=0');
                     }
                 } : {}),
             });

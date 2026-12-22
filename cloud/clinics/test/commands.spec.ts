@@ -38,6 +38,21 @@ describe('operator CLI', () => {
         expect(script).toContain('bash /tmp/nalamdesk-host/install.sh');
     });
 
+    it('upgrades or returns one clinic, with a reason CloudTrail records', () => {
+        const run = (...argv: string[]) => buildHostCommand(parseCli(argv) as never, 'b');
+        expect(run('upgrade', '--clinic', 'sunrise', '--version', 'v0.0.16', '--reason', 'Ticket 42')).toEqual({
+            script: `/opt/nalamdesk-host/nalamdesk-host upgrade 'sunrise' 'v0.0.16'`,
+            comment: 'upgrade sunrise v0.0.16: Ticket 42'
+        });
+        expect(run('go-back', '--clinic', 'sunrise', '--reason', 'r').script).toBe(`/opt/nalamdesk-host/nalamdesk-host go-back 'sunrise'`);
+        expect(run('go-back', '--clinic', 'sunrise', '--reason', 'r', '--lose-changes')).toEqual({
+            script: `/opt/nalamdesk-host/nalamdesk-host go-back 'sunrise' --lose-changes`,
+            comment: 'go-back sunrise losing changes: r'
+        });
+        expect(() => parseCli(['upgrade', '--clinic', 'sunrise', '--version', 'v0.0.16'])).toThrow(/--reason/);
+        expect(() => parseCli(['upgrade', '--clinic', 'sunrise', '--reason', 'r', '--version', 'latest'])).toThrow(/--version/);
+    });
+
     it('defaults to the first host', () => {
         expect(parseCli(['list'])).toEqual({ command: 'list', stage: undefined, host: 'a' });
         expect(parseCli(['list', '--host', 'b']).host).toBe('b');

@@ -147,6 +147,25 @@ describe('nalamdesk-server CLI', () => {
     });
     afterEach(() => fs.rmSync(directory, { recursive: true, force: true }));
 
+    it('records a version change in the clinic\'s audit log', async () => {
+        const { io } = makeIo(env);
+        expect(await runCli(['init', '--clinic-name', 'Asha Clinic'], makeIo({ ...env, NALAMDESK_ADMIN_PASSWORD: 'a-strong-admin-password' }).io, deps)).toBe(0);
+        audits.length = 0;
+        expect(await runCli(['note-upgrade', '--from', '0.0.15', '--to', '0.0.16', '--outcome', 'changed'], io, deps)).toBe(0);
+        expect(await runCli(['note-upgrade', '--from', '0.0.16', '--to', '0.0.17', '--outcome', 'returned'], io, deps)).toBe(0);
+        expect(audits).toEqual([
+            expect.stringMatching(/^SERVER_UPGRADE: Server version changed from 0\.0\.15 to 0\.0\.16, by .+ on .+$/),
+            expect.stringMatching(/^SERVER_UPGRADE: Server upgrade from 0\.0\.16 to 0\.0\.17 failed; the server and its data were returned to 0\.0\.16, by /)
+        ]);
+    });
+
+    it('writes nothing for a version change it does not understand', async () => {
+        for (const args of [['--from', '0.0.15', '--to', 'latest', '--outcome', 'changed'], ['--from', '0.0.15', '--to', '0.0.16', '--outcome', 'ok'], []]) {
+            expect(await runCli(['note-upgrade', ...args], makeIo(env).io, deps), args.join(' ')).toBe(2);
+        }
+        expect(audits).toEqual([]);
+    });
+
     it('parses commands, flags and --flag=value', () => {
         const args = parseArgs(['key', 'add', '--provider', 'key-file', '--label=Rack 2', '--force']);
         expect(args.positional).toEqual(['key', 'add']);

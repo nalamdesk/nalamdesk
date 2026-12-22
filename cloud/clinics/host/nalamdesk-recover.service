@@ -1,0 +1,9 @@
+[Unit]
+Description=Put back a clinic whose upgrade was interrupted
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/nalamdesk-host/nalamdesk-host recover

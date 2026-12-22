@@ -12,13 +12,19 @@
 #   nalamdesk-host restore-all             restore every clinic in S3 that is not here
 #   nalamdesk-host ensure <clinic> <name>  add the clinic unless it is here or in S3
 #   nalamdesk-host demo-setup              serve the public demo clinic named by PUBLIC_DEMO
+#   nalamdesk-host upgrade <clinic> <v0.0.0 | commit-<sha>>
+#                                          move one clinic to a newer version, or leave it as it was
+#   nalamdesk-host go-back <clinic> [--lose-changes]
+#                                          return to the version before the last upgrade
+#   nalamdesk-host recover                 finish or undo an upgrade that was interrupted
 #
 # Every clinic has its own recorded version (release and exact image), in
 # Parameter Store and in <DATA_ROOT>/versions/<clinic>.env, which its unit
 # reads. SERVER_IMAGE is only what a new clinic starts on.
 #
 # Internal, used by the systemd units and install.sh: prepare <clinic>, demo-prepare,
-# caddy-prepare, caddy-connect, caddy-refresh, fetch-image <image>, record-versions [<image>].
+# caddy-prepare, caddy-connect, caddy-refresh, fetch-image <image>, record-versions [<image>],
+# undo <clinic>, clean-up.
 set -euo pipefail
 umask 077
 
@@ -55,6 +61,16 @@ DEMO_SECRET_FILE=${DEMO_SECRET_FILE:-/etc/nalamdesk/demo-origin-secret}
 CLINICS="$DATA_ROOT/clinics"
 # Outside each clinic's own folder, so its container cannot change its version.
 VERSIONS="$DATA_ROOT/versions"
+# One per clinic while its version is being changed: what to put back if it fails.
+UPGRADES="$DATA_ROOT/upgrades"
+# Each clinic's disk and version from before its last change, kept for 7 days.
+SAVED="$DATA_ROOT/saved"
+SAVED_DAYS=7
+SERVER_REPO=ghcr.io/nalamdesk/nalamdesk-server
+# Releases up to this one answer "unknown" for their own version when packaged.
+LAST_UNNAMED=0.0.15
+# How long a version may take to answer, in seconds. A migration runs in it.
+ANSWER_SECONDS=${ANSWER_SECONDS:-180}
 PARAMS="/nalamdesk/$STAGE/clinics"
 
 die() { echo "nalamdesk-host: $*" >&2; exit 1; }
@@ -109,6 +125,9 @@ ensure_image() {
 # image built here has no digest and keeps its name.
 pinned_image() {
     local ref=$1 repo digest
+    # A commit's image is published once, so its name is exact; one built here
+    # could not be downloaded again by the digest the build gave it.
+    if [[ "$ref" =~ :commit-[0-9a-f]{40}$ ]]; then printf '%s' "$ref"; return 0; fi
     repo=${ref%@*}
     repo=${repo%:*}
     digest=$("$DOCKER" image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "${2:-$ref}" \
@@ -137,10 +156,15 @@ write_version_file() {
 
 # Parameter Store first: the record must never be behind a backup a version wrote.
 record_version() {
-    local id=$1 image=$2 release record tmp
+    local id=$1 image=$2 release record
     release=$(image_release "$image")
     record=$(printf 'CLINIC_VERSION=%s\nSERVER_IMAGE=%s' "$release" "$image")
     valid_record "$record" || die "cannot record version '$release' of image '$image' for '$id'"
+    put_record "$id" "$record"
+}
+
+put_record() {
+    local id=$1 record=$2 tmp
     mkdir -p "$RUN_ROOT"
     tmp="$RUN_ROOT/.$id.version"
     printf '%s' "$record" > "$tmp"
@@ -172,6 +196,7 @@ clinic_release() {
 }
 
 write_caddyfile() {
+    local id
     mkdir -p "$CADDY_DIR"
     local tmp="$CADDY_DIR/.Caddyfile.$$"
     {
@@ -202,7 +227,9 @@ caddy_running() {
     [ "$("$DOCKER" inspect -f '{{.State.Running}}' nd-caddy 2>/dev/null || true)" = "true" ]
 }
 
+# A clinic in the middle of a version change stays cut off until it is done.
 connect_caddy() {
+    [ -f "$UPGRADES/$1.state" ] && return 0
     caddy_running || return 0
     "$DOCKER" network connect "nd-$1" nd-caddy 2>/dev/null || true
 }
@@ -419,7 +446,338 @@ cmd_ensure() {
     fi
 }
 
+# ----- Changing one clinic's version -------------------------------------------
+#
+# The clinic is cut off from Caddy and stopped, its whole disk is copied, the new
+# version is tried on the data with no network, and only then does it serve.
+# Anything that fails puts the copy and the old version back. The state file says
+# how far it got, so `recover` can do the same after a crash or a power cut.
+
+version_lock() {
+    mkdir -p "$RUN_ROOT"
+    exec 8>"$RUN_ROOT/upgrade.lock"
+    flock -n 8 || die "another version change is running on this host"
+}
+
+clinic_lock() {
+    exec 9>"$RUN_ROOT/$1.upgrade.lock"
+    flock -n 9 || die "a version change of '$1' is running"
+}
+
+state_get() {
+    sed -n "s/^$2=//p" "$UPGRADES/$1.state"
+}
+
+state_put() {
+    local id=$1
+    shift
+    mkdir -p "$UPGRADES"
+    printf '%s\n' "$@" > "$UPGRADES/.$id.state.new"
+    mv -f "$UPGRADES/.$id.state.new" "$UPGRADES/$id.state"
+    sync
+}
+
+set_phase() {
+    state_put "$1" "PHASE=$2" "WAS_ANSWERING=$(state_get "$1" WAS_ANSWERING)" \
+        "CLINIC_VERSION=$(state_get "$1" CLINIC_VERSION)" "SERVER_IMAGE=$(state_get "$1" SERVER_IMAGE)"
+}
+
+# Whether the clinic is serving now.
+answering() {
+    [ -n "$("$DOCKER" exec "nd-$1" node -e \
+        "fetch('http://127.0.0.1:3000/api/server/hello').then((r)=>r.json()).then((j)=>process.stdout.write(String(j.serverVersion)))" \
+        2>/dev/null || true)" ]
+}
+
+disk_of() {
+    echo "$DATA_ROOT/disks/$1.img"
+}
+
+# A copy of a clinic's whole disk. On XFS it is instant and shares space with
+# the original until one of them changes. It is complete or not there at all.
+copy_disk() {
+    mkdir -p "$(dirname "$2")"
+    cp --reflink=always "$1" "$2.new"
+    sync
+    mv -f "$2.new" "$2"
+}
+
+# The clinic must be stopped: its disk is unmounted while it is copied or replaced.
+unmount_clinic() {
+    ! mountpoint -q "$CLINICS/$1" || umount "$CLINICS/$1"
+}
+
+save_disk() {
+    unmount_clinic "$1"
+    copy_disk "$(disk_of "$1")" "$2"
+    clinic_volume "$1"
+}
+
+replace_disk() {
+    unmount_clinic "$1"
+    copy_disk "$2" "$(disk_of "$1")"
+    clinic_volume "$1"
+}
+
+# Waits until the server in a container answers as the release expected of it.
+wait_answer() {
+    local container=$1 want=$2 got="" end=$((SECONDS + ANSWER_SECONDS))
+    while [ "$SECONDS" -lt "$end" ]; do
+        got=$("$DOCKER" exec "$container" node -e \
+            "fetch('http://127.0.0.1:3000/api/server/hello').then((r)=>r.json()).then((j)=>process.stdout.write(String(j.serverVersion)))" \
+            2>/dev/null || true)
+        [ "$got" = "$want" ] && return 0
+        [ "$got" = unknown ] && ! older_than "$LAST_UNNAMED" "$want" && return 0
+        [ "$("$DOCKER" inspect -f '{{.State.Running}}' "$container" 2>/dev/null || true)" != "false" ] || break
+        sleep 1
+    done
+    echo "nalamdesk-host: $container did not answer as $want (${got:-no answer})" >&2
+    return 1
+}
+
+# The new version on the clinic's real data, with no network: it can change the
+# database, but it can reach nobody and take no message from the cloud.
+check_offline() {
+    local id=$1 image=$2 want=$3 ok=0
+    "$DOCKER" rm -f "nd-$id-check" >/dev/null 2>&1 || true
+    rm -f "${CLINICS:?}/${id:?}/server.pid"
+    if "$DOCKER" run -d --name "nd-$id-check" --network none \
+        --memory "${CLINIC_MEMORY:-512m}" --memory-swap "${CLINIC_MEMORY:-512m}" --cpus "${CLINIC_CPUS:-0.35}" --pids-limit 256 \
+        --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:size=64m \
+        -v "$CLINICS/$id:/var/lib/nalamdesk" \
+        -v "$RUN_ROOT/$id:/run/nalamdesk:ro" \
+        -e NALAMDESK_KEY_FILE=/run/nalamdesk/vault.key \
+        -e NALAMDESK_TLS=proxy \
+        "$image" >/dev/null && wait_answer "nd-$id-check" "$want"; then
+        ok=1
+    fi
+    # Kept for the operator, not printed: command output is stored in Session Manager.
+    "$DOCKER" logs "nd-$id-check" > "$UPGRADES/$id.check.log" 2>&1 || true
+    "$DOCKER" stop -t 30 "nd-$id-check" >/dev/null 2>&1 || true
+    "$DOCKER" rm -f "nd-$id-check" >/dev/null 2>&1 || true
+    rm -f "${CLINICS:?}/${id:?}/server.pid"
+    [ "$ok" = 1 ]
+}
+
+alert() {
+    echo "nalamdesk-host: $1" >&2
+    [ -n "${ALERT_TOPIC_ARN:-}" ] || return 0
+    "$AWS" sns publish --topic-arn "$ALERT_TOPIC_ARN" --subject "NalamDesk $STAGE: a clinic upgrade needs a look" \
+        --message "Host ${HOST_NAME:-a}: $1" >/dev/null || echo "nalamdesk-host: the alert email was not sent" >&2
+}
+
+# Best effort: a version older than this command cannot write the entry.
+audit_change() {
+    "$DOCKER" exec "nd-$1" nalamdesk-server note-upgrade --from "$2" --to "$3" --outcome "$4" >/dev/null 2>&1 || true
+}
+
+# Puts back what the state file holds. Safe to run again if interrupted.
+undo_change() {
+    local id=$1 phase version image record
+    phase=$(state_get "$id" PHASE)
+    version=$(state_get "$id" CLINIC_VERSION)
+    image=$(state_get "$id" SERVER_IMAGE)
+    record=$(printf 'CLINIC_VERSION=%s\nSERVER_IMAGE=%s' "$version" "$image")
+    valid_record "$record" || die "the state of the upgrade of '$id' is not readable: $UPGRADES/$id.state"
+
+    "$DOCKER" rm -f "nd-$id-check" >/dev/null 2>&1 || true
+    systemctl stop "nalamdesk-clinic@$id.service" >/dev/null 2>&1 || true
+    "$DOCKER" rm -f "nd-$id" >/dev/null 2>&1 || true
+    # While saving, the data has not been touched and there may be no copy yet.
+    if [ "$phase" != saving ]; then
+        replace_disk "$id" "$UPGRADES/$id.img"
+    else
+        clinic_volume "$id"
+    fi
+    put_record "$id" "$record"
+    fetch_key "$id"
+    ensure_image "$image"
+    systemctl start "nalamdesk-clinic@$id.service"
+    # One that was not serving before the change is put back as it was, not fixed.
+    if [ "$(state_get "$id" WAS_ANSWERING)" != no ]; then
+        wait_answer "nd-$id" "$version" || die "'$id' did not start again on $version; see: journalctl -u nalamdesk-clinic@$id"
+    fi
+    rm -f "${UPGRADES:?}/${id:?}.state" "${UPGRADES:?}/${id:?}.img" "${UPGRADES:?}/${id:?}.img.new"
+    connect_caddy "$id"
+    reload_caddy
+}
+
+# Runs if a change stops part way for any reason.
+undo_on_exit() {
+    local status=$? id=$CHANGING version
+    trap - EXIT
+    [ -f "$UPGRADES/$id.state" ] || exit "$status"
+    version=$(state_get "$id" CLINIC_VERSION)
+    # In its own process, so that a failure inside it is seen.
+    if "$0" undo "$id"; then
+        audit_change "$id" "$version" "$CHANGING_TO" returned
+        alert "'$id' could not move to $CHANGING_TO and is running $version again, as before."
+    else
+        alert "'$id' could not move to $CHANGING_TO and is NOT running. The host keeps trying to return it to $version."
+    fi
+    exit 1
+}
+
+# Moves a clinic to an image. With "saved" data it also takes back the disk from
+# before the last change, losing what was entered since.
+change_version() {
+    local id=$1 image=$2 release=$3 data=$4 from from_image started need free
+    from=$(clinic_release "$id")
+    from_image=$(clinic_image "$id")
+
+    # Nothing is changed yet: a failure here just stops.
+    need=$(du -B1 "$(disk_of "$id")" | cut -f1)
+    free=$(df -B1 --output=avail "$DATA_ROOT" | tail -n1 | tr -d ' ')
+    [ "$free" -gt $((need + 268435456)) ] || die "not enough free disk to keep a copy of '$id' (needs $((need / 1048576 + 256)) MB)"
+    # A clinic that is down cannot make one, and may need another version to come
+    # back. The copy of its disk still holds everything.
+    local was_answering=yes
+    if "$DOCKER" exec "nd-$id" nalamdesk-server backup >/dev/null; then
+        offsite_clinic "$id" || die "the backup of '$id' did not reach S3, so it was not changed"
+    elif answering "$id"; then
+        die "'$id' could not be backed up, so it was not changed"
+    else
+        was_answering=no
+        echo "nalamdesk-host: '$id' is not answering, so there is no new backup; its disk is copied as it is" >&2
+    fi
+
+    CHANGING=$id
+    CHANGING_TO=$release
+    started=$SECONDS
+    state_put "$id" PHASE=saving "WAS_ANSWERING=$was_answering" "CLINIC_VERSION=$from" "SERVER_IMAGE=$from_image"
+    trap undo_on_exit EXIT
+
+    "$DOCKER" network disconnect "nd-$id" nd-caddy >/dev/null 2>&1 || true
+    systemctl stop "nalamdesk-clinic@$id.service"
+    save_disk "$id" "$UPGRADES/$id.img"
+    set_phase "$id" saved
+    [ "$data" != saved ] || replace_disk "$id" "$SAVED/$id.img"
+
+    check_offline "$id" "$image" "$release"
+    set_phase "$id" starting
+    record_version "$id" "$image"
+    systemctl start "nalamdesk-clinic@$id.service"
+    wait_answer "nd-$id" "$release"
+
+    # It works: from here on there is no automatic way back.
+    rm -f "${UPGRADES:?}/${id:?}.state"
+    trap - EXIT
+    mkdir -p "$SAVED"
+    printf 'CLINIC_VERSION=%s\nSERVER_IMAGE=%s\n' "$from" "$from_image" > "$SAVED/$id.env"
+    mv -f "$UPGRADES/$id.img" "$SAVED/$id.img"
+    # Its age counts from now, not from the clinic's last write.
+    touch "$SAVED/$id.img"
+    connect_caddy "$id"
+    reload_caddy
+    audit_change "$id" "$from" "$release" changed
+    echo "Clinic '$id' moved from $from to $release. It was away for $((SECONDS - started)) seconds."
+}
+
+target_image() {
+    case "$1" in
+        v[0-9]* | commit-*)
+            [[ "$1" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+|commit-[0-9a-f]{40})$ ]] || die "not a version: '$1'"
+            echo "$SERVER_REPO:$1" ;;
+        "$SERVER_REPO"[:@]*) echo "$1" ;;
+        *) die "not a version: '$1'" ;;
+    esac
+}
+
+older_than() {
+    [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n1)" = "$1" ]
+}
+
+ready_to_change() {
+    local id=$1
+    known_id "$id"
+    [ -n "$CLINIC_DISK" ] || die "upgrades need each clinic on its own disk (CLINIC_DISK)"
+    version_lock
+    clinic_lock "$id"
+    [ ! -f "$UPGRADES/$id.state" ] || die "an earlier change of '$id' was interrupted; run: nalamdesk-host recover"
+    [ -f "$VERSIONS/$id.env" ] || die "'$id' has no recorded version"
+}
+
+cmd_upgrade() {
+    local id=${1:-} want=${2:-} ref image release current
+    [ -n "$want" ] || die "usage: nalamdesk-host upgrade <clinic> <version>"
+    ready_to_change "$id"
+    ref=$(target_image "$want")
+    ensure_image "$ref"
+    image=$(pinned_image "$ref")
+    if [ "$image" = "$(clinic_image "$id")" ]; then
+        echo "Clinic '$id' already runs $want."
+        return 0
+    fi
+    release=$(image_release "$image")
+    current=$(clinic_release "$id")
+    ! older_than "$release" "$current" || die "$release is older than the $current that '$id' runs; see: nalamdesk-host go-back"
+    change_version "$id" "$image" "$release" current
+    cmd_clean_up
+}
+
+cmd_go_back() {
+    local id=${1:-} flag=${2:-} image release data=current
+    [ -n "$id" ] || die "usage: nalamdesk-host go-back <clinic> [--lose-changes]"
+    [ -z "$flag" ] || [ "$flag" = --lose-changes ] || die "usage: nalamdesk-host go-back <clinic> [--lose-changes]"
+    ready_to_change "$id"
+    [ -f "$SAVED/$id.env" ] || die "there is no earlier version of '$id' to go back to (it is kept $SAVED_DAYS days)"
+    image=$(sed -n 's/^SERVER_IMAGE=//p' "$SAVED/$id.env")
+    release=$(sed -n 's/^CLINIC_VERSION=//p' "$SAVED/$id.env")
+    ensure_image "$image"
+    if [ "$flag" = --lose-changes ]; then
+        data=saved
+    else
+        echo "Trying $release on the current data. If it cannot open it, '$id' stays as it is and going back needs --lose-changes."
+    fi
+    change_version "$id" "$image" "$release" "$data"
+}
+
+cmd_undo() {
+    known_id "${1:-}"
+    undo_change "$1"
+}
+
+# Run every few minutes and after a boot.
+cmd_recover() {
+    local file id version failed=0
+    mkdir -p "$RUN_ROOT"
+    exec 8>"$RUN_ROOT/upgrade.lock"
+    flock -n 8 || return 0
+    for file in "$UPGRADES"/*.state; do
+        [ -f "$file" ] || continue
+        id=$(basename "$file" .state)
+        version=$(state_get "$id" CLINIC_VERSION)
+        exec 9>"$RUN_ROOT/$id.upgrade.lock"
+        flock -n 9 || continue
+        if "$0" undo "$id"; then
+            alert "An upgrade of '$id' was interrupted. It is running $version again, as before."
+        else
+            failed=1
+        fi
+    done
+    return "$failed"
+}
+
+# Removes saved copies past their days, then images that nothing runs or keeps.
+cmd_clean_up() {
+    local copy id keep="" ref image
+    for copy in "$SAVED"/*.img; do
+        [ -f "$copy" ] || continue
+        id=$(basename "$copy" .img)
+        if [ -n "$(find "$copy" -mtime +$((SAVED_DAYS - 1)))" ]; then
+            rm -f "${SAVED:?}/${id:?}.img" "${SAVED:?}/${id:?}.env"
+        fi
+    done
+    for ref in "$SERVER_IMAGE" $(cat "$VERSIONS"/*.env "$SAVED"/*.env "$UPGRADES"/*.state 2>/dev/null | sed -n 's/^SERVER_IMAGE=//p'); do
+        keep="$keep $("$DOCKER" image inspect -f '{{.Id}}' "$ref" 2>/dev/null || true)"
+    done
+    for image in $("$DOCKER" images --no-trunc --quiet "$SERVER_REPO" | sort -u); do
+        case " $keep " in *" $image "*) ;; *) "$DOCKER" image rm -f "$image" >/dev/null 2>&1 || true ;; esac
+    done
+}
+
 cmd_final_backup() {
+    local id
     local failed=0
     for id in $(clinic_ids); do
         "$DOCKER" exec "nd-$id" nalamdesk-server backup >/dev/null || failed=1
@@ -431,6 +789,10 @@ cmd_final_backup() {
 cmd_prepare() {
     local id=${1:-}
     known_id "$id"
+    # Only the change itself may start a clinic that is being changed.
+    if [ -f "$UPGRADES/$id.state" ] && flock -n "$RUN_ROOT/$id.upgrade.lock" true; then
+        die "an upgrade of '$id' was interrupted; 'nalamdesk-host recover' puts it back"
+    fi
     ensure_network "$id"
     "$DOCKER" rm -f "nd-$id" >/dev/null 2>&1 || true
     # The server is pid 1 in every container, so a lock left by a crash or an
@@ -496,6 +858,7 @@ cmd_record_versions() {
 
 # Takes up new settings without restarting Caddy.
 cmd_caddy_refresh() {
+    local id
     [ -z "$PUBLIC_DEMO" ] || ensure_demo_network
     write_caddyfile
     for id in $(clinic_ids); do ensure_network "$id"; done
@@ -504,6 +867,7 @@ cmd_caddy_refresh() {
 }
 
 cmd_caddy_prepare() {
+    local id
     [ -z "$PUBLIC_DEMO" ] || ensure_demo_network
     write_caddyfile
     for id in $(clinic_ids); do ensure_network "$id"; done
@@ -512,6 +876,7 @@ cmd_caddy_prepare() {
 }
 
 cmd_caddy_connect() {
+    local id
     for _ in $(seq 1 30); do caddy_running && break; sleep 1; done
     for id in $(clinic_ids) $PUBLIC_DEMO; do connect_caddy "$id"; done
 }
@@ -534,18 +899,26 @@ cmd_devices() {
 }
 
 cmd_list() {
+    local id
     for id in $(clinic_ids); do
         printf '%s\thttps://%s.%s\t%s\t%s\n' "$id" "$id" "$CLINIC_DOMAIN" "$(systemctl is-active "nalamdesk-clinic@$id.service" 2>/dev/null || true)" "$(clinic_release "$id")"
     done
 }
 
 # The server writes a daily encrypted .ndbackup to <data>/backups; it opens only with the clinic's recovery code.
+offsite_clinic() {
+    [ -d "$CLINICS/$1/backups" ] || return 0
+    "$AWS" s3 sync "$CLINICS/$1/backups/" "s3://$BACKUP_BUCKET/clinics/$1/" \
+        --exclude '*' --include '*.ndbackup' --only-show-errors
+}
+
 cmd_offsite() {
+    local id
     local failed=0
     for id in $(clinic_ids); do
-        [ -d "$CLINICS/$id/backups" ] || continue
-        "$AWS" s3 sync "$CLINICS/$id/backups/" "s3://$BACKUP_BUCKET/clinics/$id/" \
-            --exclude '*' --include '*.ndbackup' --only-show-errors || failed=1
+        # Mid-change, a backup could be from a version that is about to be undone.
+        [ ! -f "$UPGRADES/$id.state" ] || continue
+        offsite_clinic "$id" || failed=1
     done
     return "$failed"
 }
@@ -555,7 +928,12 @@ case "${1:-}" in
     join-code) shift; cmd_join_code "$@" ;;
     devices) shift; cmd_devices "$@" ;;
     list) cmd_list ;;
-    offsite) cmd_offsite ;;
+    offsite) cmd_offsite; flock -n "$RUN_ROOT/upgrade.lock" "$0" clean-up || true ;;
+    upgrade) shift; cmd_upgrade "$@" ;;
+    go-back) shift; cmd_go_back "$@" ;;
+    recover) cmd_recover ;;
+    undo) shift; cmd_undo "$@" ;;
+    clean-up) cmd_clean_up ;;
     final-backup) cmd_final_backup ;;
     restore) shift; cmd_restore "$@" ;;
     restore-all) cmd_restore_all ;;
@@ -568,5 +946,5 @@ case "${1:-}" in
     caddy-refresh) cmd_caddy_refresh ;;
     fetch-image) shift; ensure_image "$1" ;;
     record-versions) shift; cmd_record_versions "$@" ;;
-    *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

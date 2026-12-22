@@ -1,0 +1,9 @@
+[Unit]
+Description=Look for interrupted clinic upgrades, after a boot and every few minutes
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=2min
+
+[Install]
+WantedBy=timers.target

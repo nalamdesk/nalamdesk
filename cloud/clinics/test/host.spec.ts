@@ -55,7 +55,10 @@ echo "systemctl $*" >> "$STUB_LOG"
 [ "$1" = is-active ] && echo active
 exit 0
 `,
-    chown: '#!/usr/bin/env bash\nexit 0\n'
+    chown: '#!/usr/bin/env bash\nexit 0\n',
+    mountpoint: '#!/usr/bin/env bash\nexit 1\n',
+    mount: '#!/usr/bin/env bash\necho "mount $*" >> "$STUB_LOG"\n',
+    'mkfs.xfs': '#!/usr/bin/env bash\nexit 0\n'
 };
 
 let dir: string;
@@ -100,7 +103,7 @@ describe('nalamdesk-host', () => {
         expect(fs.readdirSync(path.join(dir, 'srv', 'clinics', 'sunrise'))).toEqual(['clinic.env']);
 
         expect(log()).toMatch(/docker run --rm --network none .* init --clinic-name Sunrise Clinic/);
-        expect(fs.readFileSync(path.join(dir, 'caddy', 'Caddyfile'), 'utf8')).toContain('sunrise.clinics-sandbox.example.in {\n\treverse_proxy nd-sunrise:3000\n}');
+        expect(fs.readFileSync(path.join(dir, 'caddy', 'Caddyfile'), 'utf8')).toContain('sunrise.clinics-sandbox.example.in {\n\trate_limit {\n\t\tzone nd-sunrise {\n\t\t\tkey static\n\t\t\tevents 300\n\t\t\twindow 10s\n\t\t}\n\t}\n\treverse_proxy nd-sunrise:3000\n}');
         expect(log()).toContain('systemctl enable --now nalamdesk-clinic@sunrise.service');
         expect(log()).toContain('docker network connect nd-sunrise nd-caddy');
         expect(log()).toContain('docker exec nd-caddy caddy reload');
@@ -139,6 +142,14 @@ describe('nalamdesk-host', () => {
         const key = path.join(dir, 'run', 'sunrise', 'vault.key');
         expect(fs.statSync(key).mode & 0o777).toBe(0o400);
         expect(fs.statSync(key).size).toBe(32);
+    });
+
+    it('clears a run lock left by a crash before starting a clinic', () => {
+        run('add', 'sunrise', 'Sunrise Clinic');
+        const lock = path.join(dir, 'srv', 'clinics', 'sunrise', 'server.pid');
+        fs.writeFileSync(lock, '1');
+        expect(run('prepare', 'sunrise').status).toBe(0);
+        expect(fs.existsSync(lock)).toBe(false);
     });
 
     it('runs join codes and device commands only for clinics on this host', () => {
@@ -192,6 +203,16 @@ describe('nalamdesk-host', () => {
         fs.writeFileSync(path.join(dir, 'log'), '');
         expect(run('final-backup').status).toBe(0);
         expect(log()).toMatch(/docker exec nd-sunrise nalamdesk-server backup\n[\s\S]*aws s3 sync/);
+    });
+
+    it('gives each clinic a disk of its own, mounted again at boot', () => {
+        fs.appendFileSync(path.join(dir, 'host.env'), `CLINIC_DISK=1G\nFSTAB=${dir}/fstab\n`);
+        fs.writeFileSync(path.join(dir, 'fstab'), '');
+        expect(run('add', 'sunrise', 'Sunrise Clinic').status).toBe(0);
+        expect(fs.statSync(path.join(dir, 'srv', 'disks', 'sunrise.img')).size).toBe(1024 ** 3);
+        expect(fs.readFileSync(path.join(dir, 'fstab'), 'utf8'))
+            .toBe(`${dir}/srv/disks/sunrise.img ${dir}/srv/clinics/sunrise xfs loop,nofail,x-systemd.before=nalamdesk-caddy.service 0 0\n`);
+        expect(log()).toContain(`mount ${dir}/srv/clinics/sunrise`);
     });
 
     it('lists clinics with their links', () => {

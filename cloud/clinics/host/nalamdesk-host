@@ -35,6 +35,10 @@ CADDY_DIR=${CADDY_DIR:-/etc/nalamdesk/caddy}
 DOCKER=${DOCKER:-docker}
 AWS=${AWS:-aws}
 CHOWN=${CHOWN:-chown}
+FSTAB=${FSTAB:-/etc/fstab}
+CLINIC_DISK=${CLINIC_DISK:-}
+# Requests one clinic may make in any 10 seconds before Caddy answers 429.
+CLINIC_RATE=${CLINIC_RATE:-300}
 # The server image runs as this user (desktop/packaging/server/Dockerfile).
 SERVER_UID=10001
 
@@ -78,7 +82,8 @@ write_caddyfile() {
             printf '{\n\temail %s\n}\n' "$ACME_EMAIL"
         fi
         for id in $(clinic_ids); do
-            printf '\n%s.%s {\n\treverse_proxy nd-%s:3000\n}\n' "$id" "$CLINIC_DOMAIN" "$id"
+            printf '\n%s.%s {\n\trate_limit {\n\t\tzone nd-%s {\n\t\t\tkey static\n\t\t\tevents %s\n\t\t\twindow 10s\n\t\t}\n\t}\n\treverse_proxy nd-%s:3000\n}\n' \
+                "$id" "$CLINIC_DOMAIN" "$id" "$CLINIC_RATE" "$id"
         done
     } > "$tmp"
     chmod 644 "$tmp"
@@ -117,6 +122,26 @@ fetch_key() {
     mv -f "$dir/vault.key.new" "$dir/vault.key"
 }
 
+# A filesystem of its own for each clinic, so one cannot fill the disk the
+# others write to. It is a sparse file, mounted again at boot through fstab.
+clinic_volume() {
+    local id=$1
+    local data="$CLINICS/$id" image="$DATA_ROOT/disks/$id.img"
+    mkdir -p "$data"
+    [ -n "$CLINIC_DISK" ] || return 0
+    mountpoint -q "$data" && return 0
+    mkdir -p "$DATA_ROOT/disks"
+    if [ ! -f "$image" ]; then
+        truncate -s "$CLINIC_DISK" "$image.new"
+        mkfs.xfs -q -f "$image.new"
+        mv "$image.new" "$image"
+    fi
+    grep -qF "$image " "$FSTAB" \
+        || echo "$image $data xfs loop,nofail,x-systemd.before=nalamdesk-caddy.service 0 0" >> "$FSTAB"
+    systemctl daemon-reload
+    mount "$data"
+}
+
 wait_healthy() {
     local id=$1 status
     for _ in $(seq 1 60); do
@@ -137,7 +162,7 @@ cmd_add() {
         die "a vault key for '$id' already exists in Parameter Store; restore that clinic instead of creating it again"
     fi
 
-    mkdir -p "$data"
+    clinic_volume "$id"
     "$CHOWN" "$SERVER_UID:$SERVER_UID" "$data"
     chmod 700 "$data"
 
@@ -231,8 +256,8 @@ cmd_restore() {
 
     fetch_key "$id"
     # A leftover from a restore that stopped half way is not a clinic yet.
-    rm -rf "$data"
-    mkdir -p "$data"
+    clinic_volume "$id"
+    find "$data" -mindepth 1 -delete
     "$CHOWN" "$SERVER_UID:$SERVER_UID" "$data"
     chmod 700 "$data"
     "$DOCKER" run --rm --network none \
@@ -287,6 +312,10 @@ cmd_prepare() {
     known_id "$id"
     ensure_network "$id"
     "$DOCKER" rm -f "nd-$id" >/dev/null 2>&1 || true
+    # The server is pid 1 in every container, so a lock left by a crash or an
+    # out-of-memory kill looks like its own and stops it for good. Only this
+    # unit runs the clinic, and its container is gone by now.
+    rm -f "$CLINICS/$id/server.pid"
     fetch_key "$id"
 }
 

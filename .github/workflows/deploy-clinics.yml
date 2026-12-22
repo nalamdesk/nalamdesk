@@ -65,7 +65,7 @@ jobs:
             echo "stop_at=$stop_at"
             echo "instance_type=$(jq -r .instanceType test-run.json)"
             echo "demo_clinics=$(jq -r '.demoClinics | join(",")' test-run.json)"
-            echo "az=$(jq -r .availabilityZone test-run.json)"
+            echo "zones=$(jq -r '.availabilityZones | join(" ")' test-run.json)"
           } >> "$GITHUB_OUTPUT"
 
       - name: Setup Node.js
@@ -93,21 +93,35 @@ jobs:
 
       - name: Deploy or remove the host
         working-directory: ./cloud/clinics
+        shell: bash
         env:
           ACTION: ${{ steps.request.outputs.action }}
           STOP_AT: ${{ steps.request.outputs.stop_at }}
           INSTANCE_TYPE: ${{ steps.request.outputs.instance_type }}
           DEMO_CLINICS: ${{ steps.request.outputs.demo_clinics }}
-          AZ: ${{ steps.request.outputs.az }}
+          ZONES: ${{ steps.request.outputs.zones }}
         run: |
           args=(-c "stage=$STAGE" -c "zoneName=$ZONE_NAME" -c "stopAt=$STOP_AT" -c "instanceType=$INSTANCE_TYPE" \
-            -c "demoClinics=$DEMO_CLINICS" -c "sourceRef=$GITHUB_SHA" -c "availabilityZone=$AZ")
-          if [ "$ACTION" = up ]; then
-            npx cdk deploy --all --require-approval never --progress events --outputs-file "$RUNNER_TEMP/outputs.json" "${args[@]}"
-          else
+            -c "demoClinics=$DEMO_CLINICS" -c "sourceRef=$GITHUB_SHA")
+          if [ "$ACTION" != up ]; then
             # Only the host: the backups stack is left alone.
             npx cdk destroy "NalamdeskClinics-$STAGE" --exclusively --force --progress events "${args[@]}"
+            exit 0
           fi
+          # A host that is already there stays in its zone: moving it replaces it.
+          have=$(../../.github/scripts/as-lookup-role.sh aws cloudformation describe-stacks --stack-name "NalamdeskClinics-$STAGE" \
+            --query "Stacks[0].[StackStatus, Outputs[?OutputKey=='AvailabilityZone'].OutputValue | [0]]" --output text 2>/dev/null || true)
+          read -r status zone <<< "$have"
+          case "$status" in CREATE_COMPLETE | UPDATE_COMPLETE | UPDATE_ROLLBACK_COMPLETE) ZONES=$zone ;; esac
+          # A zone can be out of a server size for a while, so try the next one.
+          for az in $ZONES; do
+            if npx cdk deploy --all --require-approval never --progress events --outputs-file "$RUNNER_TEMP/outputs.json" \
+              "${args[@]}" -c "availabilityZone=$az" 2>&1 | tee "$RUNNER_TEMP/deploy.log"; then exit 0; fi
+            grep -q "sufficient $INSTANCE_TYPE capacity" "$RUNNER_TEMP/deploy.log" || exit 1
+            echo "::warning::No $INSTANCE_TYPE capacity in $az"
+          done
+          echo "::error::No zone had $INSTANCE_TYPE capacity"
+          exit 1
 
       # First boot builds the server image on the host, which takes a while
       # on a small machine.
@@ -144,11 +158,11 @@ jobs:
         run: |
           IFS=, read -r first second _ <<< "$DEMO_CLINICS"
           if [ -z "$second" ]; then echo "Only one demo clinic; nothing to compare."; exit 0; fi
-          node scripts/load-test.mjs "https://$first.$DOMAIN" "https://$second.$DOMAIN" | tee "$RUNNER_TEMP/load.md"
+          LOAD_SECONDS=300 node scripts/load-test.mjs "https://$first.$DOMAIN" "https://$second.$DOMAIN" | tee "$RUNNER_TEMP/load.md"
           { echo "### Load test"; cat "$RUNNER_TEMP/load.md"; } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Get credentials again for the boot log
-        if: failure() && steps.request.outputs.action == 'up'
+      - name: Get credentials again
+        if: steps.wait.outcome == 'success' || (failure() && steps.request.outputs.action == 'up')
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
@@ -156,18 +170,31 @@ jobs:
           aws-region: ap-south-1
           mask-aws-account-id: true
 
+      # What the load cost in CPU credits. Basic monitoring reports every 5 minutes.
+      - name: Show CPU use and credits
+        if: steps.wait.outcome == 'success'
+        shell: bash
+        run: |
+          sleep 420
+          id=$(jq -r --arg stack "NalamdeskClinics-$STAGE" '.[$stack].InstanceId' "$RUNNER_TEMP/outputs.json")
+          {
+            echo "### CPU over the last 30 minutes"
+            for metric in CPUUtilization CPUCreditUsage CPUCreditBalance; do
+              echo "#### $metric"
+              echo '```'
+              .github/scripts/as-lookup-role.sh aws cloudwatch get-metric-statistics --namespace AWS/EC2 --metric-name "$metric" \
+                --dimensions "Name=InstanceId,Value=$id" --statistics Average Maximum --period 300 \
+                --start-time "$(date -u -d '-30 min' +%FT%TZ)" --end-time "$(date -u +%FT%TZ)" \
+                --query 'sort_by(Datapoints, &Timestamp)[].[Timestamp, Average, Maximum]' --output text
+              echo '```'
+            done
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
       # The host prints links, never passwords or codes, so its log is safe here.
       - name: Show the host's boot log
         if: failure() && steps.request.outputs.action == 'up'
         run: |
-          account=$(aws sts get-caller-identity --query Account --output text)
-          echo "::add-mask::$account"
-          read -r key secret token < <(aws sts assume-role --role-arn "arn:aws:iam::$account:role/cdk-hnb659fds-lookup-role-$account-ap-south-1" \
-            --role-session-name boot-log --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' --output text)
-          echo "::add-mask::$secret"
-          echo "::add-mask::$token"
-          export AWS_ACCESS_KEY_ID=$key AWS_SECRET_ACCESS_KEY=$secret AWS_SESSION_TOKEN=$token
-          id=$(aws cloudformation describe-stacks --stack-name "NalamdeskClinics-$STAGE" \
+          id=$(.github/scripts/as-lookup-role.sh aws cloudformation describe-stacks --stack-name "NalamdeskClinics-$STAGE" \
             --query "Stacks[0].Outputs[?OutputKey=='InstanceId'].OutputValue" --output text)
           if [ "$id" = None ]; then echo "No server was created."; exit 0; fi
-          aws ec2 get-console-output --instance-id "$id" --latest --query Output --output text | tail -n 80
+          .github/scripts/as-lookup-role.sh aws ec2 get-console-output --instance-id "$id" --latest --query Output --output text | tail -n 80

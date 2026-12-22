@@ -2,6 +2,6 @@
     "action": "up",
     "stopAt": "2026-12-30T18:00:00Z",
     "instanceType": "t4g.medium",
-    "availabilityZone": "ap-south-1b",
+    "availabilityZones": ["ap-south-1c", "ap-south-1a", "ap-south-1b"],
     "demoClinics": ["demo-clinic", "demo-two"]
 }

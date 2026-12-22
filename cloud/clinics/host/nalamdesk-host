@@ -18,6 +18,7 @@
 #                                          return to the version before the last upgrade
 #   nalamdesk-host recover                 finish or undo an upgrade that was interrupted
 #   nalamdesk-host upgrade-overdue         upgrade clinics whose deadline has passed
+#   nalamdesk-host requests                do what clinic admins asked for; say what is offered
 #
 # Every clinic has its own recorded version (release and exact image), in
 # Parameter Store and in <DATA_ROOT>/versions/<clinic>.env, which its unit
@@ -25,7 +26,7 @@
 #
 # Internal, used by the systemd units and install.sh: prepare <clinic>, demo-prepare,
 # caddy-prepare, caddy-connect, caddy-refresh, fetch-image <image>, record-versions [<image>],
-# undo <clinic>, clean-up.
+# undo <clinic>, clean-up, request <clinic>.
 set -euo pipefail
 umask 077
 
@@ -71,8 +72,14 @@ SERVER_REPO=ghcr.io/nalamdesk/nalamdesk-server
 # A release that failed at a clinic's deadline, so it is not tried every night.
 FAILED="$DATA_ROOT/failed"
 TEST_CLINICS=${TEST_CLINICS:-}
+# How the last change of each clinic's version ended, for its admins to see.
+RESULTS="$DATA_ROOT/results"
 # Another version change holds the lock.
 BUSY=75
+# How long an admin's upgrade waits for one already running.
+BUSY_WAIT=${BUSY_WAIT:-10}
+# How often the every-minute run reads the offered releases again.
+RELEASES_MINUTES=${RELEASES_MINUTES:-10}
 # Releases up to this one answer "unknown" for their own version when packaged.
 LAST_UNNAMED=0.0.15
 # How long a version may take to answer, in seconds. A migration runs in it.
@@ -211,15 +218,19 @@ test_host() {
 }
 
 load_releases() {
-    local err
+    local err new
     mkdir -p "$RUN_ROOT"
-    err="$RUN_ROOT/.releases.err"
-    if ! "$AWS" s3 cp "s3://$BACKUP_BUCKET/releases/releases.json" "$RUN_ROOT/.releases.new" --only-show-errors 2>"$err"; then
+    err="$RUN_ROOT/.releases.err.$$"
+    new="$RUN_ROOT/.releases.new.$$"
+    if ! "$AWS" s3 cp "s3://$BACKUP_BUCKET/releases/releases.json" "$new" --only-show-errors 2>"$err"; then
         grep -qE '\(404\)|NoSuchKey|does not exist' "$err" || die "cannot read the offered releases: $(cat "$err")"
-        echo '{"releases":[]}' > "$RUN_ROOT/.releases.new"
+        echo '{"releases":[]}' > "$new"
     fi
-    jq -e '.releases | type == "array"' "$RUN_ROOT/.releases.new" >/dev/null || die "the offered releases are not readable"
-    mv -f "$RUN_ROOT/.releases.new" "$RUN_ROOT/releases.json"
+    rm -f "$err"
+    jq -e '.releases | type == "array"' "$new" >/dev/null || die "the offered releases are not readable"
+    mv -f "$new" "$RUN_ROOT/releases.json"
+    # The download keeps the object's own time; this is when it was last read.
+    touch "$RUN_ROOT/releases.json"
 }
 
 # One line each: version, digest, deadline in seconds (0: none yet). $1 is "test" or "all".
@@ -542,7 +553,8 @@ state_put() {
 
 set_phase() {
     state_put "$1" "PHASE=$2" "WAS_ANSWERING=$(state_get "$1" WAS_ANSWERING)" \
-        "CLINIC_VERSION=$(state_get "$1" CLINIC_VERSION)" "SERVER_IMAGE=$(state_get "$1" SERVER_IMAGE)"
+        "CLINIC_VERSION=$(state_get "$1" CLINIC_VERSION)" "SERVER_IMAGE=$(state_get "$1" SERVER_IMAGE)" \
+        "TARGET_VERSION=$(state_get "$1" TARGET_VERSION)"
 }
 
 # Whether the clinic is serving now.
@@ -634,6 +646,12 @@ audit_change() {
     "$DOCKER" exec "nd-$1" nalamdesk-server note-upgrade --from "$2" --to "$3" --outcome "$4" >/dev/null 2>&1 || true
 }
 
+record_result() {
+    mkdir -p "$RESULTS"
+    printf '{"version":"%s","outcome":"%s","at":"%s"}\n' "$2" "$3" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$RESULTS/.$1.new"
+    mv -f "$RESULTS/.$1.new" "$RESULTS/$1.json"
+}
+
 # Puts back what the state file holds. Safe to run again if interrupted.
 undo_change() {
     local id=$1 phase version image record
@@ -673,9 +691,11 @@ undo_on_exit() {
     version=$(state_get "$id" CLINIC_VERSION)
     # In its own process, so that a failure inside it is seen.
     if "$0" undo "$id"; then
+        record_result "$id" "$CHANGING_TO" returned
         audit_change "$id" "$version" "$CHANGING_TO" returned
         alert "'$id' could not move to $CHANGING_TO and is running $version again, as before."
     else
+        record_result "$id" "$CHANGING_TO" failed
         alert "'$id' could not move to $CHANGING_TO and is NOT running. The host keeps trying to return it to $version."
     fi
     exit 1
@@ -707,7 +727,8 @@ change_version() {
     CHANGING=$id
     CHANGING_TO=$release
     started=$SECONDS
-    state_put "$id" PHASE=saving "WAS_ANSWERING=$was_answering" "CLINIC_VERSION=$from" "SERVER_IMAGE=$from_image"
+    state_put "$id" PHASE=saving "WAS_ANSWERING=$was_answering" "CLINIC_VERSION=$from" "SERVER_IMAGE=$from_image" \
+        "TARGET_VERSION=$release"
     trap undo_on_exit EXIT
 
     "$DOCKER" network disconnect "nd-$id" nd-caddy >/dev/null 2>&1 || true
@@ -732,6 +753,7 @@ change_version() {
     touch "$SAVED/$id.img"
     connect_caddy "$id"
     reload_caddy
+    record_result "$id" "$release" changed
     audit_change "$id" "$from" "$release" changed
     echo "Clinic '$id' moved from $from to $release. It was away for $((SECONDS - started)) seconds."
 }
@@ -825,6 +847,103 @@ cmd_upgrade_overdue() {
     done
 }
 
+# ----- What a clinic's admin asks for ------------------------------------------
+#
+# The server writes the admin's choice to a file in the clinic's own folder and
+# reads what is offered from the folder the host shares with it. The file comes
+# from a container, so nothing in it is trusted: the most it can do is move its
+# own clinic to a release that is already offered to it.
+
+request_of() {
+    echo "$CLINICS/$1/upgrade-request.json"
+}
+
+# "version seconds" from a request that is what it should be; fails otherwise.
+read_request() {
+    local file body
+    file=$(request_of "$1")
+    [ -f "$file" ] && [ ! -L "$file" ] || return 1
+    # Never follows a link put there since, nor waits on a pipe.
+    body=$(dd if="$file" iflag=nofollow,nonblock bs=1025 count=1 2>/dev/null | tr -d '\000') || return 1
+    [ "${#body}" -le 1024 ] || return 1
+    jq -ers 'select(length == 1) | .[0]
+        | select(type == "object" and (keys - ["at", "version"]) == [])
+        | select((.version | type == "string") and (.version | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$")))
+        | "\(.version) \(.at | fromdate)"' <<< "$body" 2>/dev/null
+}
+
+drop_request() {
+    rm -f "${CLINICS:?}/${1:?}/upgrade-request.json" 2>/dev/null || true
+}
+
+handle_request() {
+    local id=$1 file request version at current offer status
+    file=$(request_of "$id")
+    [ -e "$file" ] || [ -L "$file" ] || return 0
+    [ ! -f "$UPGRADES/$id.state" ] || return 0
+    request=$(read_request "$id") || { drop_request "$id"; return 0; }
+    read -r version at <<< "$request"
+    current=$(clinic_release "$id")
+    offer=$(offered "$(audience_of "$id")" | awk -v version="$version" '$1 == version')
+    if [ -z "$offer" ] || [ -z "$current" ] || ! older_than "$current" "${version#v}"; then
+        drop_request "$id"
+        return 0
+    fi
+    [ "${at%.*}" -le "$(date +%s)" ] || return 0
+    # Gone before the change, so the copy of the disk does not ask again.
+    drop_request "$id"
+    rm -f "${RESULTS:?}/${id:?}.json"
+    for _ in $(seq 1 60); do
+        status=0
+        "$0" upgrade "$id" "$version" || status=$?
+        [ "$status" = "$BUSY" ] || break
+        sleep "$BUSY_WAIT"
+    done
+    if [ "$status" != 0 ] && [ ! -f "$RESULTS/$id.json" ]; then
+        # It stopped before anything changed.
+        record_result "$id" "${version#v}" failed
+        alert "'$id' asked for $version and could not be upgraded. It was not changed."
+    fi
+}
+
+# What the clinic's server may show its admins: the releases offered to it that
+# are newer than what it runs, and how its last change ended.
+publish_status() {
+    local id=$1 current last new="$RUN_ROOT/.$1.status.$$"
+    current=$(clinic_release "$id")
+    [ -n "$current" ] && [ -d "$RUN_ROOT/$id" ] || return 0
+    last=$(cat "$RESULTS/$id.json" 2>/dev/null || echo null)
+    jq -c --arg who "$(audience_of "$id")" --arg current "$current" --argjson last "$last" '
+        def parts: ltrimstr("v") | split("-")[0] | split(".") | map(tonumber);
+        [.releases[]
+            | select(.audience == "all" or $who == "test")
+            | select((.version | parts) > ($current | parts))] as $newer
+        | ($newer | sort_by(.version | parts) | last) as $top
+        | [$newer[]
+            | select(.audience == "all")
+            | (.offeredToAll + "T00:00:00Z" | fromdate) + 86400 * (if .security then (.deadlineDays // 7) else 30 end)]
+          as $deadlines
+        | {current: $current, last: $last,
+           available: (if $top == null then null else
+             {version: ($top.version | ltrimstr("v")), notes: $top.notes, security: any($newer[]; .security),
+              deadline: ($deadlines | min | if . == null then null else todate end)} end)}
+    ' "$RUN_ROOT/releases.json" > "$new"
+    chmod 444 "$new"
+    mv -f "$new" "$RUN_ROOT/$id/version.json"
+}
+
+# Run every minute.
+cmd_requests() {
+    local id
+    [ -n "$(clinic_ids)" ] || return 0
+    [ -n "$(find "$RUN_ROOT/releases.json" -mmin "-$RELEASES_MINUTES" 2>/dev/null)" ] || load_releases
+    for id in $(clinic_ids); do
+        # In its own process, so that one clinic's failure does not stop the rest.
+        "$0" request "$id" || echo "nalamdesk-host: could not handle the upgrade request of '$id'" >&2
+        publish_status "$id"
+    done
+}
+
 cmd_go_back() {
     local id=${1:-} flag=${2:-} image release data=current
     [ -n "$id" ] || die "usage: nalamdesk-host go-back <clinic> [--lose-changes]"
@@ -849,7 +968,7 @@ cmd_undo() {
 
 # Run every few minutes and after a boot.
 cmd_recover() {
-    local file id version failed=0
+    local file id version target failed=0
     mkdir -p "$RUN_ROOT"
     exec 8>"$RUN_ROOT/upgrade.lock"
     flock -n 8 || return 0
@@ -857,9 +976,11 @@ cmd_recover() {
         [ -f "$file" ] || continue
         id=$(basename "$file" .state)
         version=$(state_get "$id" CLINIC_VERSION)
+        target=$(state_get "$id" TARGET_VERSION)
         exec 9>"$RUN_ROOT/$id.upgrade.lock"
         flock -n 9 || continue
         if "$0" undo "$id"; then
+            [ -z "$target" ] || record_result "$id" "$target" returned
             alert "An upgrade of '$id' was interrupted. It is running $version again, as before."
         else
             failed=1
@@ -1043,6 +1164,8 @@ case "${1:-}" in
     go-back) shift; cmd_go_back "$@" ;;
     recover) cmd_recover ;;
     upgrade-overdue) cmd_upgrade_overdue ;;
+    requests) cmd_requests ;;
+    request) shift; known_id "${1:-}"; handle_request "$1" ;;
     undo) shift; cmd_undo "$@" ;;
     clean-up) cmd_clean_up ;;
     final-backup) cmd_final_backup ;;
@@ -1057,5 +1180,5 @@ case "${1:-}" in
     caddy-refresh) cmd_caddy_refresh ;;
     fetch-image) shift; ensure_image "$1" ;;
     record-versions) shift; cmd_record_versions "$@" ;;
-    *) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

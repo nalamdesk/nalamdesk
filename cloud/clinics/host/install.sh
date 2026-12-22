@@ -48,10 +48,11 @@ install -m 644 "$HERE"/nalamdesk-clinic@.service "$HERE"/nalamdesk-caddy.service
     "$HERE"/nalamdesk-final-backup.service "$HERE"/nalamdesk-stop.service \
     "$HERE"/nalamdesk-recover.service "$HERE"/nalamdesk-recover.timer \
     "$HERE"/nalamdesk-deadlines.service "$HERE"/nalamdesk-deadlines.timer \
+    "$HERE"/nalamdesk-requests.service "$HERE"/nalamdesk-requests.timer \
     "$HERE"/nalamdesk-demo.service "$HERE"/nalamdesk-demo-reset.service "$HERE"/nalamdesk-demo-reset.timer \
     /etc/systemd/system/
 systemctl daemon-reload
-systemctl enable --now nalamdesk-imds-block.service nalamdesk-offsite.timer nalamdesk-recover.timer nalamdesk-deadlines.timer >/dev/null 2>&1
+systemctl enable --now nalamdesk-imds-block.service nalamdesk-offsite.timer nalamdesk-recover.timer nalamdesk-deadlines.timer nalamdesk-requests.timer >/dev/null 2>&1
 
 # The hard stop comes first, so it holds even if something below fails.
 if [ -n "$STOP_AT" ]; then

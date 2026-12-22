@@ -1,0 +1,9 @@
+[Unit]
+Description=Look for upgrade requests every minute
+
+[Timer]
+OnCalendar=*:*
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

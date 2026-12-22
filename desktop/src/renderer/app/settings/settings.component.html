@@ -166,6 +166,8 @@
                 <p class="text-xs text-gray-400 mt-3">Exports to {{ profileService.exportLabel() }}. Identity prompts lead with {{ profileService.identifierLabel() }}.</p>
             </div>
 
+            <app-server-version *ngIf="canSeeServerVersion"></app-server-version>
+
             <div class="bg-white p-4 md:p-6 rounded-lg shadow-sm border border-gray-200" *ngIf="canUpdateApp" data-testid="settings-updates">
                 <div class="flex items-center justify-between mb-4">
                     <div>

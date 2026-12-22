@@ -14,7 +14,7 @@ import { createPinnedTransport } from './pinned-transport';
 import { preferLinuxGnomeLibsecret } from '../linuxKeyring';
 import type { ServerTransport } from '../../shared/server-client';
 import { ClientStreams, sanitizeRendererRequest } from './client-bridge';
-import { olderServerVersion, sendUnlessPlanWouldBeLost } from './server-age';
+import { olderServerVersion, sendUnlessPlanWouldBeLost, serverRelease } from './server-age';
 import { bindUpdateIpc, createUpdateService, type UpdaterPort } from '../updates/updateService';
 
 const isDev = isDevRuntime(app.isPackaged);
@@ -101,8 +101,8 @@ ipcMain.handle('client:disconnect', (event) => {
     return true;
 });
 
-// Updates (#211): the same feed and in-app panel as the single-PC app.
-// The server is upgraded by its operator.
+// Updates (#211): the same in-app panel as the single-PC app, following the
+// release the server runs. The server is upgraded by whoever runs it.
 const updateService = createUpdateService({
     updater: autoUpdater as unknown as UpdaterPort,
     isPackaged: app.isPackaged,
@@ -113,7 +113,8 @@ const updateService = createUpdateService({
     send: (channel, payload) => {
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
     },
-    openExternal: (url) => (url.startsWith('https://') ? shell.openExternal(url) : undefined)
+    openExternal: (url) => (url.startsWith('https://') ? shell.openExternal(url) : undefined),
+    serverRelease: async () => (connection ? serverRelease(transport) : null)
 });
 bindUpdateIpc(ipcMain, updateService, (event) => isOwnWindow(event as Electron.IpcMainInvokeEvent));
 autoUpdater.logger = log;

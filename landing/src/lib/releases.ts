@@ -3,6 +3,8 @@
 // visitors and the desktop app never leave nalamdesk.com and hosting can move
 // without a new app release: the app's default update feed is
 // https://nalamdesk.com/updates/desktop (desktop/src/main/updates/updateFeed.ts).
+// A computer joined to a clinic server asks .../updates/desktop/vX.Y.Z instead,
+// the feed of the release its server runs.
 
 const RELEASES_REPO = 'https://github.com/nalamdesk/releases';
 
@@ -11,6 +13,10 @@ const SAFE_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const FILE_VERSION = /\d+\.\d+\.\d+/;
 const CHANNEL_FILE = /^latest(-[a-z]+)?\.yml$/;
 
+export function isReleaseTag(tag: string): boolean {
+  return /^v\d+\.\d+\.\d+$/.test(tag);
+}
+
 export function isSafeFileName(name: string): boolean {
   return SAFE_FILE.test(name) && !name.includes('..');
 }
@@ -18,12 +24,14 @@ export function isSafeFileName(name: string): boolean {
 /**
  * Where a feed file lives. Versioned packages and blockmaps resolve to their
  * own tagged release, so differential updates can still fetch an old
- * version's blockmap. Channel files (`latest*.yml`) follow the latest release.
+ * version's blockmap. Channel files (`latest*.yml`) follow the latest release,
+ * or the one `release` names.
  */
-export function assetUrl(file: string): string {
+export function assetUrl(file: string, release?: string): string {
   const version = CHANNEL_FILE.test(file) ? null : FILE_VERSION.exec(file)?.[0];
-  return version
-    ? `${RELEASES_REPO}/releases/download/v${version}/${file}`
+  const tag = version ? `v${version}` : release;
+  return tag
+    ? `${RELEASES_REPO}/releases/download/${tag}/${file}`
     : `${RELEASES_REPO}/releases/latest/download/${file}`;
 }
 
@@ -38,9 +46,9 @@ export function parseChannel(yml: string): { version?: string; path?: string } {
  * files never change, so Cloudflare caches them; channel files are never
  * cached, so a new release shows up on the next update check.
  */
-export async function proxyAsset(file: string, download = false, range?: string | null): Promise<Response> {
+export async function proxyAsset(file: string, download = false, range?: string | null, release?: string): Promise<Response> {
   const channel = CHANNEL_FILE.test(file);
-  const upstream = await fetch(assetUrl(file), {
+  const upstream = await fetch(assetUrl(file, release), {
     redirect: 'follow',
     // electron-updater's differential download asks for byte ranges of the package.
     headers: range && !channel ? { Range: range } : undefined,

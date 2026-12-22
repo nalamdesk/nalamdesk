@@ -428,8 +428,10 @@ The server never updates itself. To upgrade:
 
 Database migrations run on start, after the automatic pre-migration copy.
 Server and app share one version number. The server accepts clients on its
-own version and the one before, so upgrade the server first, then the clinic
-computers.
+own version and the one before, so upgrade the server first. Each joined
+computer then offers the server's version, not the latest one: a computer that
+is ahead is offered the older release. Windows and Linux AppImage install it;
+macOS and .deb download its installer.
 
 ## Monitoring
 

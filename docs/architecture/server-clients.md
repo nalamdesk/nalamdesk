@@ -82,3 +82,10 @@ The client-mode app updates itself with the same feed and in-app panel as
 the single-PC app: its preload exposes `nalamdeskClient.updates`, the UI
 checks at launch, and Settings → General has Check for updates. The server
 is upgraded by its operator.
+
+A joined computer follows its server, not the latest release: the app asks
+`/api/server/hello` for the server's release and reads
+`nalamdesk.com/updates/desktop/v<release>/`, allowing a downgrade (a joined
+computer holds no patient data). The app's screens are built into it, so a
+newer app could otherwise call something an older server does not have. When
+the server cannot say its release, nothing is offered.

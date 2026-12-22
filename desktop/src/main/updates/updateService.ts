@@ -35,6 +35,7 @@ export interface UpdateInfoLike {
 export interface UpdaterPort {
     autoDownload: boolean;
     autoInstallOnAppQuit: boolean;
+    allowDowngrade?: boolean;
     setFeedURL(options: unknown): void;
     checkForUpdates(): Promise<{ updateInfo: UpdateInfoLike } | null>;
     downloadUpdate(cancelToken?: CancelToken): Promise<unknown>;
@@ -63,6 +64,8 @@ export interface UpdateStatus {
     verifiedSignature: boolean;
     integrityNote: string;
     packaged: boolean;
+    /** The clinic server's release, on a computer joined to one. */
+    serverVersion?: string;
 }
 
 export interface UpdateServiceDeps {
@@ -74,6 +77,12 @@ export interface UpdateServiceDeps {
     getVersion: () => string;
     send: (channel: string, payload: UpdateStatus) => void;
     openExternal: (url: string) => Promise<void> | void;
+    /**
+     * Set on a computer joined to a clinic server: the release that server
+     * runs, or null when it can't be told. The app then follows the server,
+     * to an older release too (a joined computer holds no patient data).
+     */
+    serverRelease?: () => Promise<string | null>;
 }
 
 function createCancelToken(): CancelToken {
@@ -117,11 +126,20 @@ export class DesktopUpdateService {
             return this.publish(this.baseStatus('skipped', source, 'no-feed'));
         }
 
-        this.configureUpdater();
         this.publish({ ...this.baseStatus('checking', source) });
         try {
+            let server: string | undefined;
+            // A GitHub feed has no address per release; it stays on the latest.
+            if (this.deps.serverRelease && this.feed.provider === 'generic') {
+                server = (await this.deps.serverRelease()) ?? undefined;
+                if (!server) return this.publish(this.baseStatus('skipped', source, 'server-version-unknown'));
+                if (server === this.deps.getVersion()) {
+                    return this.publish({ ...this.baseStatus('up-to-date', source), serverVersion: server });
+                }
+            }
+            this.configureUpdater(server);
             const result = await this.deps.updater.checkForUpdates();
-            return this.applyCheckResult(result?.updateInfo, source);
+            return this.applyCheckResult(result?.updateInfo, source, server);
         } catch (error) {
             return this.fail(source, error);
         }
@@ -146,7 +164,6 @@ export class DesktopUpdateService {
             return this.fail('manual', new Error('No update is ready to download.'));
         }
 
-        this.configureUpdater();
         this.cancelToken = createCancelToken();
         this.publish({ ...this.status, state: 'downloading', percent: 0, error: undefined });
         try {
@@ -183,7 +200,7 @@ export class DesktopUpdateService {
         return this.getStatus();
     }
 
-    private applyCheckResult(info: UpdateInfoLike | undefined, source: UpdateCheckSource): UpdateStatus {
+    private applyCheckResult(info: UpdateInfoLike | undefined, source: UpdateCheckSource, server?: string): UpdateStatus {
         this.lastInfo = info || null;
         if (hasInsecureUpdateArtifact(info)) {
             return this.fail(source, new Error('The update feed listed an insecure HTTP download.'));
@@ -196,7 +213,12 @@ export class DesktopUpdateService {
             feedHasAppImage: feedHasAppImage(info)
         });
         const claim = signatureClaim(this.signatureMode());
-        if (!availableVersion || !isNewerVersion(availableVersion, currentVersion)) {
+        // Following a server, only its release is an update, older or newer.
+        const isUpdate = server
+            ? availableVersion === server
+            : !!availableVersion && isNewerVersion(availableVersion, currentVersion);
+        if (!isUpdate) {
+            if (server) return this.fail(source, new Error(`The update feed has no version ${server}.`));
             return this.publish({
                 ...this.baseStatus('up-to-date', source),
                 ...claim,
@@ -206,6 +228,7 @@ export class DesktopUpdateService {
         }
         return this.publish({
             ...this.baseStatus('available', source),
+            ...this.serverDownload(info, server, apply.mode),
             availableVersion,
             releaseNotes: formatReleaseNotes(info?.releaseNotes),
             applyMode: apply.mode,
@@ -214,11 +237,26 @@ export class DesktopUpdateService {
         });
     }
 
-    private configureUpdater(): void {
-        if (this.configured || !this.feed) return;
+    /** Where the installer is for a computer that can't update itself: the server's release, not the latest. */
+    private serverDownload(info: UpdateInfoLike | undefined, server: string | undefined, mode: OsApplyMode) {
+        if (!server || this.feed?.provider !== 'generic') return {};
+        const wanted = this.deps.platform === 'darwin' ? /\.dmg$/i : /\.deb$/i;
+        const file = info?.files?.map((entry) => entry.url ?? '').find((url) => wanted.test(url) && /^[A-Za-z0-9._-]+$/.test(url));
+        const page = mode === 'open-download-page' && file ? { downloadPageUrl: `${this.feed.url}/v${server}/${file}` } : {};
+        return { serverVersion: server, ...page };
+    }
+
+    private configureUpdater(server?: string): void {
+        // A server's release can change while the app runs, so that feed is set every time.
+        if (!this.feed || (this.configured && !server)) return;
         this.deps.updater.autoDownload = false;
         this.deps.updater.autoInstallOnAppQuit = false;
-        this.deps.updater.setFeedURL(toElectronUpdaterOptions(this.feed));
+        const options = toElectronUpdaterOptions(this.feed);
+        if (server) {
+            this.deps.updater.allowDowngrade = true;
+            options['url'] = `${options['url']}/v${server}`;
+        }
+        this.deps.updater.setFeedURL(options);
         this.configured = true;
     }
 

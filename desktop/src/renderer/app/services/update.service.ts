@@ -15,6 +15,8 @@ export interface AppUpdateStatus {
     verifiedSignature?: boolean;
     integrityNote?: string;
     packaged?: boolean;
+    /** Set on a computer joined to a clinic server, which this app follows. */
+    serverVersion?: string;
 }
 
 export interface AppUpdatesApi {

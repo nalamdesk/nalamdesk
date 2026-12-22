@@ -140,8 +140,8 @@ The server never updates itself, so upgrade it before the clinic computers
 - **Windows:** extract the new zip and run its `install-service.ps1` again.
 
 Database changes run on start, after the server keeps a copy of the
-database as `nalamdesk.db.bak`. The app on each computer keeps updating
-itself as usual.
+database as `nalamdesk.db.bak`. The app on each joined computer then offers
+the server's version, older or newer than its own, instead of the latest.
 
 The full operator guide, with every setting and the hardened service
 details, is [self-hosting.md](https://github.com/nalamdesk/nalamdesk/blob/master/docs/self-hosting.md)

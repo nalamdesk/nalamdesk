@@ -36,6 +36,75 @@ function createService(updater: UpdaterPort, extra: Record<string, unknown> = {}
     return { service, send, openExternal, updater };
 }
 
+describe('a computer joined to a clinic server', () => {
+    const feed = 'https://updates.example.clinic/nalamdesk';
+    const offering = (version: string, files: string[] = [`NalamDesk-Setup-${version}.exe`]) =>
+        mockUpdater({ checkForUpdates: vi.fn().mockResolvedValue({ updateInfo: { version, files: files.map((url) => ({ url })) } }) });
+    const joined = (updater: UpdaterPort, server: string | null, extra: Record<string, unknown> = {}) =>
+        createService(updater, { serverRelease: async () => server, ...extra });
+
+    it.each([['newer', '0.0.9'], ['older', '0.0.7']])('is offered its server\'s release when it is %s', async (_which, server) => {
+        const updater = offering(server);
+        const { service } = joined(updater, server);
+        const status = await service.check({ source: 'startup' });
+        expect(status).toMatchObject({ state: 'available', availableVersion: server, serverVersion: server, currentVersion: '0.0.8' });
+        expect(updater.setFeedURL).toHaveBeenCalledWith({ provider: 'generic', url: `${feed}/v${server}` });
+        expect(updater.allowDowngrade).toBe(true);
+    });
+
+    it('asks nothing of the feed when it already runs that release', async () => {
+        const updater = offering('0.0.9');
+        const status = await joined(updater, '0.0.8').service.check({ source: 'manual' });
+        expect(status).toMatchObject({ state: 'up-to-date', serverVersion: '0.0.8' });
+        expect(updater.checkForUpdates).not.toHaveBeenCalled();
+    });
+
+    it('is offered nothing while the server\'s release is not known', async () => {
+        const updater = offering('0.0.9');
+        const status = await joined(updater, null).service.check({ source: 'startup' });
+        expect(status).toMatchObject({ state: 'skipped', reason: 'server-version-unknown' });
+        expect(updater.checkForUpdates).not.toHaveBeenCalled();
+    });
+
+    it('follows the server when it moves while the app is running', async () => {
+        let server = '0.0.9';
+        const updater = mockUpdater({ checkForUpdates: vi.fn(async () => ({ updateInfo: { version: server } })) });
+        const { service } = createService(updater, { serverRelease: async () => server });
+        await service.check({ source: 'startup' });
+        server = '0.0.10';
+        expect(await service.check({ source: 'manual' })).toMatchObject({ availableVersion: '0.0.10' });
+        expect(updater.setFeedURL).toHaveBeenLastCalledWith({ provider: 'generic', url: `${feed}/v0.0.10` });
+    });
+
+    it('takes no other release than the server\'s from a feed', async () => {
+        const status = await joined(offering('0.0.12'), '0.0.9').service.check({ source: 'manual' });
+        expect(status.state).toBe('error');
+    });
+
+    it.each([
+        ['darwin', 'NalamDesk-0.0.9-arm64.dmg'],
+        ['linux', 'nalamdesk-desktop_0.0.9_amd64.deb']
+    ])('on %s, without self-update, downloads the server release\'s installer', async (platform, file) => {
+        const { service, openExternal } = joined(offering('0.0.9', [file]), '0.0.9', { platform });
+        const status = await service.check({ source: 'manual' });
+        expect(status.downloadPageUrl).toBe(`${feed}/v0.0.9/${file}`);
+        await service.download();
+        expect(openExternal).toHaveBeenCalledWith(`${feed}/v0.0.9/${file}`);
+    });
+
+    it('never makes an installer link from an address in the feed', async () => {
+        const status = await joined(offering('0.0.9', ['https://elsewhere.example/x.dmg']), '0.0.9', { platform: 'darwin' }).service.check();
+        expect(status.downloadPageUrl).not.toContain('elsewhere');
+    });
+
+    it('leaves a single-computer clinic on the latest release, never an older one', async () => {
+        const updater = offering('0.0.7');
+        const status = await createService(updater).service.check({ source: 'manual' });
+        expect(status.state).toBe('up-to-date');
+        expect(updater.allowDowngrade).toBeUndefined();
+    });
+});
+
 describe('DesktopUpdateService', () => {
     it('skips unpackaged / development builds', async () => {
         const updater = mockUpdater();

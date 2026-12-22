@@ -72,6 +72,16 @@ describe('UpdatePromptComponent', () => {
         component.ngOnDestroy();
     });
 
+    it('says it is matching the clinic server, older or newer', () => {
+        updates.status = () => ({ state: 'available', currentVersion: '0.0.17', availableVersion: '0.0.16', serverVersion: '0.0.16' });
+        expect(component.title).toBe('Match the clinic server');
+        expect(component.body).toBe('The clinic server runs 0.0.16; this computer runs 0.0.17.');
+        updates.status = () => ({ state: 'up-to-date', currentVersion: '0.0.16', serverVersion: '0.0.16' });
+        expect(component.body).toBe('This app is 0.0.16, the same as the clinic server.');
+        updates.status = () => ({ state: 'skipped', reason: 'server-version-unknown' });
+        expect(component.body).toContain('could not be read');
+    });
+
     it('installs a downloaded update from the prompt', () => {
         updates.status = () => ({
             state: 'downloaded',

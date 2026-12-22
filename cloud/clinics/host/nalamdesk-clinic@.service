@@ -10,6 +10,9 @@ Wants=nalamdesk-imds-block.service
 
 [Service]
 EnvironmentFile=/etc/nalamdesk/host.env
+# Read after host.env: this clinic's own version replaces SERVER_IMAGE. It is
+# required, so a clinic never starts on a version it was not recorded at.
+EnvironmentFile=/srv/nalamdesk/versions/%i.env
 ExecStartPre=/opt/nalamdesk-host/nalamdesk-host prepare %i
 # Each clinic gets its own network; only Caddy joins it. No port is published.
 # Its memory, CPU, processes and disk are capped, so one busy clinic cannot starve the rest.

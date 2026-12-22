@@ -231,12 +231,21 @@ const restoreOperationGate = new RestoreOperationGate();
 // ... (cloud sync init logic)
 // DB init happens via IPC. ApiServer will report 503 if DB not ready (guarded in handler).
 // ... (cloud sync init logic)
-console.log('[Main] Starting ApiServer...');
-try {
-    void apiServer.start(apiPort); // Fire and forget (it logs its own success)
-    console.log('[Main] ApiServer start command issued.');
-} catch (e) {
-    console.error('[Main] ApiServer failed to start immediately:', e);
+// A second copy of the app is already quitting; the port belongs to the first.
+if (gotTheLock) {
+    console.log('[Main] Starting ApiServer...');
+    apiServer.start(apiPort).catch((err) => {
+        // ApiServer logs the failure. The clinic computer keeps working without it.
+        const portTaken = err?.code === 'EADDRINUSE';
+        void app.whenReady().then(() => dialog.showMessageBox({
+            type: 'warning',
+            title: 'Network sharing is off',
+            message: 'Other devices cannot connect to this computer.',
+            detail: portTaken
+                ? `Port ${apiPort} is in use by another program. You can keep working here. Close that program, then restart NalamDesk.`
+                : 'You can keep working here. Restart NalamDesk to try again.'
+        }));
+    });
 }
 
 // Removing global currentUser variable

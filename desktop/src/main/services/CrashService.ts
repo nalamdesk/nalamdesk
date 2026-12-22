@@ -36,7 +36,19 @@ export class CrashService {
         });
     }
 
+    // Never rejects: a rejection here would re-enter the unhandledRejection
+    // handler above and loop forever, leaving the app unable to start or quit.
     private async handleCrash(error: any, context: string) {
+        try {
+            // Electron refuses dialogs until the app is ready.
+            await app.whenReady();
+            await this.showCrashDialog(error, context);
+        } catch (e) {
+            log.error('Could not show the crash dialog:', e);
+        }
+    }
+
+    private async showCrashDialog(error: any, context: string) {
         const report = this.generateReport(error, context);
 
         // Show Dialog

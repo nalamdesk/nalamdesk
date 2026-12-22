@@ -54,24 +54,22 @@ if [ -n "$STOP_AT" ]; then
     systemctl restart nalamdesk-stop.timer
 fi
 
-# Build the server from a commit, or pull a published release.
-if [ -n "$SOURCE_REF" ] && ! docker image inspect "$SERVER_IMAGE" >/dev/null 2>&1; then
+# The deploy workflow publishes both images before it creates the host, so they
+# are normally just downloaded. One that cannot be is built here, which takes a
+# small machine a long time. Without a commit, pull the published release.
+if [ -z "$SOURCE_REF" ]; then
+    docker pull -q "$SERVER_IMAGE" >/dev/null
+elif ! docker image inspect "$SERVER_IMAGE" >/dev/null 2>&1 && ! docker pull -q "$SERVER_IMAGE" >/dev/null; then
     echo "Building the server image from $SOURCE_REF..."
     src=$(mktemp -d /var/tmp/nalamdesk-src.XXXXXX)
     curl -fsSL "https://github.com/nalamdesk/nalamdesk/archive/$SOURCE_REF.tar.gz" | tar -xz -C "$src" --strip-components=1
     docker build -q -f "$src/desktop/packaging/server/Dockerfile" -t "$SERVER_IMAGE" \
         --build-arg "NALAMDESK_BUILD_COMMIT=$SOURCE_REF" "$src/desktop" >/dev/null
     rm -rf "$src"
-elif [ -z "$SOURCE_REF" ]; then
-    docker pull -q "$SERVER_IMAGE" >/dev/null
 fi
-if [[ "$CADDY_IMAGE" == nalamdesk-caddy:* ]]; then
-    if ! docker image inspect "$CADDY_IMAGE" >/dev/null 2>&1; then
-        echo "Building Caddy with the rate limiter..."
-        docker build -q -t "$CADDY_IMAGE" - < "$HERE/caddy.Dockerfile" >/dev/null
-    fi
-else
-    docker pull -q "$CADDY_IMAGE" >/dev/null
+if ! docker image inspect "$CADDY_IMAGE" >/dev/null 2>&1 && ! docker pull -q "$CADDY_IMAGE" >/dev/null; then
+    echo "Building Caddy with the rate limiter..."
+    docker build -q -t "$CADDY_IMAGE" - < "$HERE/caddy.Dockerfile" >/dev/null
 fi
 
 systemctl enable nalamdesk-caddy.service >/dev/null 2>&1

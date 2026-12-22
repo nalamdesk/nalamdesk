@@ -32,8 +32,70 @@ permissions:
   contents: read
 
 jobs:
+  # Builds the host's two images on an arm64 runner and publishes them to GHCR,
+  # so the host only downloads them. The host builds whatever it cannot
+  # download, so a failure here makes the deploy slow rather than stopping it.
+  images:
+    name: Clinic host images
+    if: github.event_name != 'schedule' && inputs.action != 'down'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      CADDY_IMAGE: ghcr.io/nalamdesk/nalamdesk-caddy:2.11-ratelimit-0.1.0
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Is a server wanted?
+        id: request
+        env:
+          OVERRIDE: ${{ inputs.action }}
+        run: |
+          action=$(jq -r .action cloud/clinics/test-run.json)
+          case "$OVERRIDE" in up | down) action=$OVERRIDE ;; esac
+          echo "action=$action" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+        if: steps.request.outputs.action == 'up'
+
+      - name: Log in to GHCR
+        if: steps.request.outputs.action == 'up'
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The layer cache is the one Server Packages fills on master.
+      - name: Publish the server image
+        if: steps.request.outputs.action == 'up'
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: desktop
+          file: desktop/packaging/server/Dockerfile
+          push: true
+          provenance: false
+          tags: ghcr.io/nalamdesk/nalamdesk-server:commit-${{ github.sha }}
+          build-args: |
+            NALAMDESK_BUILD_COMMIT=${{ github.sha }}
+          cache-from: type=gha,scope=server-arm64
+
+      - name: Publish Caddy, once per version
+        if: steps.request.outputs.action == 'up'
+        run: |
+          if ! docker buildx imagetools inspect "$CADDY_IMAGE" >/dev/null 2>&1; then
+            docker buildx build --push --provenance=false -t "$CADDY_IMAGE" - < cloud/clinics/host/caddy.Dockerfile
+          fi
+
   deploy:
     name: Test clinic host
+    needs: images
+    # Runs when the images were skipped or failed too: removing a server needs
+    # none, and a new one can build its own.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 150
     environment:
@@ -123,8 +185,8 @@ jobs:
           echo "::error::No zone had $INSTANCE_TYPE capacity"
           exit 1
 
-      # First boot builds the server image on the host, which takes a while
-      # on a small machine.
+      # First boot downloads the images. It builds any it cannot download,
+      # which takes a while on a small machine.
       - name: Wait for the demo clinics
         id: wait
         if: steps.request.outputs.action == 'up'

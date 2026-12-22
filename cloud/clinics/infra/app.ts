@@ -9,7 +9,7 @@ import { backupsStackName, parseStage, stackName } from './contract.js';
 //     [-c instanceType=t4g.small] [-c serverVersion=v0.0.20] [-c acmeEmail=ops@example.in]
 //     [-c stopAt=2026-12-30T18:00:00Z [-c demoClinics=demo-clinic,demo-two]]   a short-lived test host
 //     [-c availabilityZone=ap-south-1b]   when the default zone has no capacity
-//     [-c sourceRef=<commit>]   build the server image on the host from this commit
+//     [-c sourceRef=<commit>]   run the server image built from this commit
 //     [-c amiId=ami-...]   pins the AMI; otherwise the latest Amazon Linux 2023 arm64, kept in cdk.context.json
 const app = new App();
 const context = (name: string): string | undefined => {

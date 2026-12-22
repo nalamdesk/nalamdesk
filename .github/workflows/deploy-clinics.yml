@@ -64,7 +64,8 @@ jobs:
             echo "action=$action"
             echo "stop_at=$stop_at"
             echo "instance_type=$(jq -r .instanceType test-run.json)"
-            echo "demo_clinic=$(jq -r .demoClinic test-run.json)"
+            echo "demo_clinics=$(jq -r '.demoClinics | join(",")' test-run.json)"
+            echo "az=$(jq -r .availabilityZone test-run.json)"
           } >> "$GITHUB_OUTPUT"
 
       - name: Setup Node.js
@@ -96,10 +97,11 @@ jobs:
           ACTION: ${{ steps.request.outputs.action }}
           STOP_AT: ${{ steps.request.outputs.stop_at }}
           INSTANCE_TYPE: ${{ steps.request.outputs.instance_type }}
-          DEMO_CLINIC: ${{ steps.request.outputs.demo_clinic }}
+          DEMO_CLINICS: ${{ steps.request.outputs.demo_clinics }}
+          AZ: ${{ steps.request.outputs.az }}
         run: |
           args=(-c "stage=$STAGE" -c "zoneName=$ZONE_NAME" -c "stopAt=$STOP_AT" -c "instanceType=$INSTANCE_TYPE" \
-            -c "demoClinic=$DEMO_CLINIC" -c "sourceRef=$GITHUB_SHA")
+            -c "demoClinics=$DEMO_CLINICS" -c "sourceRef=$GITHUB_SHA" -c "availabilityZone=$AZ")
           if [ "$ACTION" = up ]; then
             npx cdk deploy --all --require-approval never --progress events --outputs-file "$RUNNER_TEMP/outputs.json" "${args[@]}"
           else
@@ -109,27 +111,41 @@ jobs:
 
       # First boot builds the server image on the host, which takes a while
       # on a small machine.
-      - name: Wait for the demo clinic
+      - name: Wait for the demo clinics
+        id: wait
         if: steps.request.outputs.action == 'up'
         env:
-          DEMO_CLINIC: ${{ steps.request.outputs.demo_clinic }}
+          DEMO_CLINICS: ${{ steps.request.outputs.demo_clinics }}
         run: |
           domain=$(jq -r --arg stack "NalamdeskClinics-$STAGE" '.[$stack].ClinicDomain' "$RUNNER_TEMP/outputs.json")
-          url="https://$DEMO_CLINIC.$domain"
-          for attempt in $(seq 1 110); do
-            if curl -fsS --max-time 15 -H 'x-nalamdesk-protocol: 1' "$url/api/server/hello"; then
-              echo
-              {
-                echo "### Test clinic is up: $url"
-                echo "Sign-in details: Parameter Store \`/nalamdesk/$STAGE/clinics/$DEMO_CLINIC/handoff\`."
-              } >> "$GITHUB_STEP_SUMMARY"
-              exit 0
-            fi
-            echo "Attempt $attempt: not up yet"
-            sleep 60
+          echo "domain=$domain" >> "$GITHUB_OUTPUT"
+          attempt=0
+          for clinic in ${DEMO_CLINICS//,/ }; do
+            url="https://$clinic.$domain"
+            until curl -fsS --max-time 15 -H 'x-nalamdesk-protocol: 1' "$url/api/server/hello"; do
+              attempt=$((attempt + 1))
+              if [ "$attempt" -ge 110 ]; then echo "::error::$url did not answer"; exit 1; fi
+              echo "Attempt $attempt: $clinic not up yet"
+              sleep 60
+            done
+            echo
+            {
+              echo "### Test clinic is up: $url"
+              echo "Sign-in details: Parameter Store \`/nalamdesk/$STAGE/clinics/$clinic/handoff\`."
+            } >> "$GITHUB_STEP_SUMMARY"
           done
-          echo "::error::$url did not answer"
-          exit 1
+
+      - name: Check that one clinic's traffic does not slow another
+        if: steps.request.outputs.action == 'up'
+        working-directory: ./cloud/clinics
+        env:
+          DEMO_CLINICS: ${{ steps.request.outputs.demo_clinics }}
+          DOMAIN: ${{ steps.wait.outputs.domain }}
+        run: |
+          IFS=, read -r first second _ <<< "$DEMO_CLINICS"
+          if [ -z "$second" ]; then echo "Only one demo clinic; nothing to compare."; exit 0; fi
+          node scripts/load-test.mjs "https://$first.$DOMAIN" "https://$second.$DOMAIN" | tee "$RUNNER_TEMP/load.md"
+          { echo "### Load test"; cat "$RUNNER_TEMP/load.md"; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Get credentials again for the boot log
         if: failure() && steps.request.outputs.action == 'up'
@@ -153,4 +169,5 @@ jobs:
           export AWS_ACCESS_KEY_ID=$key AWS_SECRET_ACCESS_KEY=$secret AWS_SESSION_TOKEN=$token
           id=$(aws cloudformation describe-stacks --stack-name "NalamdeskClinics-$STAGE" \
             --query "Stacks[0].Outputs[?OutputKey=='InstanceId'].OutputValue" --output text)
+          if [ "$id" = None ]; then echo "No server was created."; exit 0; fi
           aws ec2 get-console-output --instance-id "$id" --latest --query Output --output text | tail -n 80

@@ -81,7 +81,7 @@ systemctl enable --now nalamdesk-final-backup.service >/dev/null 2>&1
 if [ -n "$STOP_AT" ]; then
     /opt/nalamdesk-host/nalamdesk-host restore-all || echo "some clinics could not be restored" >&2
 fi
-if [ -n "$DEMO_CLINIC" ]; then
-    /opt/nalamdesk-host/nalamdesk-host ensure "$DEMO_CLINIC" "Demo Clinic"
-fi
+for id in $DEMO_CLINICS; do
+    /opt/nalamdesk-host/nalamdesk-host ensure "$id" "Demo: $id" || echo "demo clinic $id did not start" >&2
+done
 echo "NalamDesk host ready."

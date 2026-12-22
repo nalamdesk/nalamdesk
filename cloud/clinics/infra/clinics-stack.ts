@@ -35,6 +35,8 @@ export interface ClinicsStackProps extends StackProps {
     serverVersion?: string;
     /** Memory cap per clinic container, in Docker's format. */
     clinicMemory?: string;
+    /** vCPUs one clinic may use (the host has 2 on every t4g size). */
+    clinicCpus?: string;
     /** Defaults to <region>a. */
     availabilityZone?: string;
     /** Let's Encrypt account email (optional). */
@@ -45,8 +47,8 @@ export interface ClinicsStackProps extends StackProps {
     test?: {
         /** UTC, e.g. 2026-12-30T18:00:00Z: final backup, then the machine terminates. */
         stopAt: string;
-        /** A clinic the host creates (or restores) by itself. */
-        demoClinic?: string;
+        /** Clinics the host creates (or restores) by itself. */
+        demoClinics?: string[];
     };
     /** Commit the host builds the server image from, instead of pulling serverVersion. */
     sourceRef?: string;
@@ -131,11 +133,12 @@ export class ClinicsStack extends Stack {
             `SOURCE_REF=${props.sourceRef ?? ''}`,
             // As systemd reads it: 2026-12-30 18:00:00 UTC.
             `STOP_AT="${test ? new Date(test.stopAt).toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' UTC') : ''}"`,
-            `DEMO_CLINIC=${test?.demoClinic ?? ''}`,
+            `DEMO_CLINICS="${(test?.demoClinics ?? []).join(' ')}"`,
             `SERVER_IMAGE=${serverImage}`,
             'CADDY_IMAGE=caddy:2',
             'DATA_ROOT=/srv/nalamdesk',
             `CLINIC_MEMORY=${props.clinicMemory ?? '512m'}`,
+            `CLINIC_CPUS=${props.clinicCpus ?? '0.75'}`,
             `ACME_EMAIL=${props.acmeEmail ?? ''}`,
             `AWS_DEFAULT_REGION=${this.region}`,
             ''

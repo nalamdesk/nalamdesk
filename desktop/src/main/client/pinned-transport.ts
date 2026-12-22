@@ -48,13 +48,17 @@ export function normalizeServerUrl(input: string): string | null {
     return `https://${url.host}`;
 }
 
-function tlsOptions(options: PinnedTransportOptions): https.RequestOptions {
+function tlsOptions(options: PinnedTransportOptions): https.RequestOptions & Pick<tls.SecureContextOptions, 'allowPartialTrustChain'> {
     if (!options.pinnedCert) return {};
     const expected = normalizeFingerprint(options.fingerprint256);
     return {
         // Trust only the pinned certificate, and only by its fingerprint: a
         // self-signed certificate often lacks the IP or name being dialled.
         ca: options.pinnedCert,
+        // The pinned certificate is the server's own, not an authority's. Let
+        // it anchor the chain: Electron's TLS (BoringSSL) otherwise rejects it
+        // with UNABLE_TO_VERIFY_LEAF_SIGNATURE, though Node accepts it.
+        allowPartialTrustChain: true,
         // Reviewed (Sonar S5527): the identity check is the pinned
         // fingerprint, which is stricter than a hostname match.
         checkServerIdentity: (_host: string, cert: tls.PeerCertificate) => // NOSONAR

@@ -24,6 +24,7 @@ import {
 } from '../../main/services/ExternalKeyStores';
 import type { KeySlotSummary } from '../../main/services/SecurityService';
 import { createOffsiteTarget } from './offsite';
+import { PUBLIC_DEMO_USERNAME } from '../public-demo';
 import { KEY_PROVIDERS, loadServerConfig, readSecretFromEnv, type KeyProviderConfig, type ServerConfig } from './config';
 
 /**
@@ -61,6 +62,7 @@ export interface CliDatabase {
     setDb(db: any): void;
     migrate(options?: { skipBackup?: boolean }): Promise<void>;
     logAudit(action: string, table: string, recordId: number | null, userId: number | null, details: string): void;
+    seedPublicDemo(doctor: { username: string; password: string }): Promise<void>;
 }
 
 export interface RunningServer {
@@ -480,11 +482,33 @@ async function cmdImport(args: ParsedArgs, config: ServerConfig, io: CliIO, deps
     return 0;
 }
 
+/**
+ * The public demo starts from nothing each time: a new vault in an empty data
+ * directory, filled with made-up data. Its admin password, recovery code and
+ * the doctor's password are random and kept nowhere, so nobody signs in with one.
+ */
+async function prepareDemoClinic(config: ServerConfig, io: CliIO, deps: CliDeps): Promise<void> {
+    const probe = deps.createVault({ status: () => ({ available: true, provider: 'probe' }), protect: (v) => v, unprotect: (v) => v });
+    probe.reconcileProvisioning(config.dbPath, config.dataDir);
+    if (probe.isSetup(config.dataDir).isSetup) return;
+    const secret = () => crypto.randomBytes(24).toString('base64url');
+    const store = await openKeyStore(config, io, { create: true, exec: deps.keyExec });
+    const vault = deps.createVault(store);
+    const database = deps.createDatabase();
+    await deps.provision(vault, database, secret(), {}, config);
+    await database.seedPublicDemo({ username: PUBLIC_DEMO_USERNAME, password: secret() });
+    vault.acknowledgePendingRecoveryCode(vault.getPendingRecoveryCode()!);
+    vault.closeDb();
+    io.out('Created the public demo clinic.');
+}
+
 async function cmdStart(config: ServerConfig, io: CliIO, deps: CliDeps): Promise<number> {
+    if (io.env['NALAMDESK_DEMO'] === '1') fs.mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
     if (!fs.existsSync(config.dataDir)) throw new Error('This server has no vault yet. Run `nalamdesk-server init` first.');
     // Held before the vault opens, so a restore never runs under this server.
     acquireRunLock(config);
     try {
+        if (io.env['NALAMDESK_DEMO'] === '1') await prepareDemoClinic(config, io, deps);
         const { vault, database, store } = await unlock(config, io, deps);
         if (vault.getPendingRecoveryCode()) {
             io.err('Warning: the recovery code has not been confirmed. Run `nalamdesk-server recovery confirm`.');

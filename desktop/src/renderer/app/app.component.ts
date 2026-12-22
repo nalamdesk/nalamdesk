@@ -9,13 +9,15 @@ import { UniversalDialogComponent } from './shared/components/universal-dialog/u
 import { UpdatePromptComponent } from './shared/components/update-prompt/update-prompt.component';
 
 import { BackupSetupComponent } from './setup/backup-setup.component';
+import { DemoBannerComponent } from './shared/components/demo-banner/demo-banner.component';
 import { ConnectionBannerComponent } from './shared/components/connection-banner/connection-banner.component';
 
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [CommonModule, RouterOutlet, UniversalDialogComponent, BackupSetupComponent, UpdatePromptComponent, ConnectionBannerComponent],
+  imports: [CommonModule, RouterOutlet, UniversalDialogComponent, BackupSetupComponent, UpdatePromptComponent, ConnectionBannerComponent, DemoBannerComponent],
   template: `
+    <app-demo-banner></app-demo-banner>
     <app-connection-banner></app-connection-banner>
     <router-outlet></router-outlet>
     <app-universal-dialog

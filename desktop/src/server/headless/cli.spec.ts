@@ -78,6 +78,7 @@ describe('nalamdesk-server CLI', () => {
     let backupCalls: { created: string[]; restored: Array<[string, string]>; restoreError: Error | null };
     let devices: CliJoinedDevice[];
     let joinCodes: { deviceName?: string | null; ttlMs: number }[];
+    let demoDoctors: { username: string; password: string }[];
 
     beforeEach(() => {
         directory = fs.mkdtempSync(path.join(os.tmpdir(), 'nalamdesk-cli-'));
@@ -88,10 +89,12 @@ describe('nalamdesk-server CLI', () => {
         backupCalls = { created: [], restored: [], restoreError: null };
         devices = [];
         joinCodes = [];
+        demoDoctors = [];
         const database = (): CliDatabase => ({
             setDb: () => { },
             migrate: async () => { },
-            logAudit: (action, _t, _r, _u, details) => { audits.push(`${action}: ${details}`); }
+            logAudit: (action, _t, _r, _u, details) => { audits.push(`${action}: ${details}`); },
+            seedPublicDemo: async (doctor) => { demoDoctors.push(doctor); }
         });
         deps = {
             createVault: (store) => new FakeVault(store),
@@ -145,6 +148,20 @@ describe('nalamdesk-server CLI', () => {
         const args = parseArgs(['key', 'add', '--provider', 'key-file', '--label=Rack 2', '--force']);
         expect(args.positional).toEqual(['key', 'add']);
         expect(Object.fromEntries(args.flags)).toEqual({ provider: 'key-file', label: 'Rack 2', force: true });
+    });
+
+    it('start makes the public demo clinic once, with passwords nobody is told', async () => {
+        const { io, out } = makeIo({ ...env, NALAMDESK_DEMO: '1' });
+        const provision = vi.spyOn(deps, 'provision');
+        expect(await runCli(['start'], io, deps)).toBe(0);
+        expect(demoDoctors).toEqual([{ username: 'doctor', password: expect.stringMatching(/^.{32}$/) }]);
+        expect(FakeVault.state.pending).toBeNull();
+        expect(out.join('\n')).not.toContain('AAAA-BBBB');
+        expect(out.join('\n')).not.toContain(demoDoctors[0].password);
+        expect(out.join('\n')).not.toContain(provision.mock.calls[0][2]);
+
+        expect(await runCli(['start'], io, deps)).toBe(0);
+        expect(provision).toHaveBeenCalledTimes(1);
     });
 
     it('init creates a key file, provisions, prints the recovery code and audits', async () => {

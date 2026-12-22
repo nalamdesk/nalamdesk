@@ -60,14 +60,21 @@ export const deps: CliDeps = {
             notify: (event) => api?.events.publish(CLINIC_EVENT_TOPICS[event])
         });
         const backups = createBackups(vault as unknown as SecurityService, db, store, config);
+        // Never sign the public in to a clinic that was not made as the demo.
+        if (network.publicDemo && !db.isPublicDemo()) {
+            throw new Error('NALAMDESK_DEMO is set, but this vault holds a real clinic. Nothing is served.');
+        }
         const server = new ApiServer(db, config.staticPath, undefined, services, network);
         api = server;
-        server.registerServiceMethods(
-            { ...createCloudMethods(db, services), ...createBackupMethods(backups) },
-            backupScheduleFollower(backups)
-        );
-        backups.initAutomatedBackup();
-        services.start();
+        // The demo keeps to itself: no cloud pairing, mailbox, ABDM or backups.
+        if (!network.publicDemo) {
+            server.registerServiceMethods(
+                { ...createCloudMethods(db, services), ...createBackupMethods(backups) },
+                backupScheduleFollower(backups)
+            );
+            backups.initAutomatedBackup();
+            services.start();
+        }
         await server.start(config.port, config.host);
         // join-code reads this, so codes pin what clients will actually see.
         writeServingState(config.dataDir, servingStateFrom(network));

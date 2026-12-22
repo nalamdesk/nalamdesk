@@ -27,6 +27,7 @@ import { AuthStoreNotReady, DEFAULT_SESSION_POLICY, JoinedDevice, ServerAuthStor
 import { EventHub } from './events';
 import { ApiServerOptions, DEFAULT_JOIN_CODE_TTL_MS, issueJoinCode, joinFingerprint } from './network';
 import { LoginLimiter, SlidingWindowLimiter } from './rate-limit';
+import { OFF_IN_PUBLIC_DEMO } from './public-demo';
 import { parseJoinCode, fingerprintPrefix } from '../shared/join-code';
 import {
     checkClientProtocol, DEVICE_HEADER, MIN_SUPPORTED_PROTOCOL, PROTOCOL_HEADER, PROTOCOL_VERSION, SERVER_VERSION_HEADER
@@ -474,6 +475,12 @@ export class ApiServer {
             this.fastify.register(fastifyStatic, {
                 root: this.staticPath,
                 prefix: '/',
+                // The demo sits behind a CDN: files named by their content can be kept there.
+                ...(this.options.publicDemo ? {
+                    setHeaders: (res: { setHeader(name: string, value: string): void }, filePath: string) => {
+                        if (/-[A-Z0-9]{8}\.(js|css)$/.test(filePath)) res.setHeader('cache-control', 'public, max-age=86400, immutable');
+                    }
+                } : {}),
             });
         }
 
@@ -506,8 +513,13 @@ export class ApiServer {
 
         // API Routes
         this.fastify.get('/api/server/hello', this.handleHello.bind(this));
-        this.fastify.post('/api/devices/join', this.handleJoin.bind(this));
-        this.fastify.post('/api/auth/login', this.handleLogin.bind(this));
+        if (this.options.publicDemo) {
+            // No passwords to guess and no computers to join.
+            this.fastify.post('/api/demo/session', this.handleDemoSession.bind(this));
+        } else {
+            this.fastify.post('/api/devices/join', this.handleJoin.bind(this));
+            this.fastify.post('/api/auth/login', this.handleLogin.bind(this));
+        }
         this.fastify.post('/api/auth/refresh', this.handleRefresh.bind(this));
 
         // ABDM callbacks and HIU data pushes reach this computer through the
@@ -786,6 +798,7 @@ export class ApiServer {
             minProtocol: MIN_SUPPORTED_PROTOCOL,
             serverVersion: serverReleaseVersion(),
             requireDevice: !!this.options.requireDevice,
+            ...(this.options.publicDemo ? { demo: true } : {}),
             tls: this.options.tls
                 ? { selfSigned: this.options.tls.selfSigned, fingerprint256: this.options.tls.fingerprint256 }
                 : null
@@ -979,31 +992,47 @@ export class ApiServer {
                 return reply.code(500).send({ error: 'Auth error' });
             }
             this.loginLimiter.recordSuccess(ip, username);
-            // Sign-in starts in one facility: the one asked for, or the
-            // user's default. No facility means no access (#195).
-            const facilities = this.dbService.getUserFacilities(user.id);
-            const facility = chooseFacility(facilities, body.facilityId);
-            if (!facility) {
-                this.audit('LOGIN_NO_FACILITY', user.id, 'Signed in without access to the requested facility', device?.id ?? null);
-                return reply.code(403).send({ error: 'NO_FACILITY_ACCESS' });
-            }
-            const created = this.authStore
-                ? this.authStore.createSession({ userId: user.id, deviceId: device?.id ?? null, ip, facilityId: facility.id })
-                : null;
-            if (created) {
-                this.audit('LOGIN', user.id, `Signed in${device ? ` on "${device.name}"` : ''} from ${ip}`, device?.id ?? null);
-            }
-            return {
-                token: this.issueAccessToken(user, created?.session ?? null, facility.id),
-                ...(created ? { refreshToken: created.refreshToken } : {}),
-                expiresIn: this.accessTtlSec,
-                facilityId: facility.id,
-                facilities,
-                user: { id: user.id, username: user.username, role: facility.role, name: user.name }
-            };
+            return this.startSession(user, body.facilityId, ip, device, reply);
         } finally {
             this.dbService.endWork();
         }
+    }
+
+    /** Signs a visitor in as the demo doctor; registered only on the public demo. */
+    private async handleDemoSession(request: FastifyRequest, reply: FastifyReply) {
+        this.dbService.beginWork();
+        try {
+            const user = this.dbService.getUserByUsername(this.options.publicDemo!.username);
+            if (!user || user.active === 0 || user.role === 'admin') return reply.code(503).send({ error: 'SERVER_STARTING' });
+            return this.startSession(user, undefined, request.ip, null, reply);
+        } finally {
+            this.dbService.endWork();
+        }
+    }
+
+    private startSession(user: any, requestedFacilityId: unknown, ip: string, device: JoinedDevice | null, reply: FastifyReply) {
+        // Sign-in starts in one facility: the one asked for, or the
+        // user's default. No facility means no access (#195).
+        const facilities = this.dbService.getUserFacilities(user.id);
+        const facility = chooseFacility(facilities, requestedFacilityId as any);
+        if (!facility) {
+            this.audit('LOGIN_NO_FACILITY', user.id, 'Signed in without access to the requested facility', device?.id ?? null);
+            return reply.code(403).send({ error: 'NO_FACILITY_ACCESS' });
+        }
+        const created = this.authStore
+            ? this.authStore.createSession({ userId: user.id, deviceId: device?.id ?? null, ip, facilityId: facility.id })
+            : null;
+        if (created) {
+            this.audit('LOGIN', user.id, `Signed in${device ? ` on "${device.name}"` : ''} from ${ip}`, device?.id ?? null);
+        }
+        return {
+            token: this.issueAccessToken(user, created?.session ?? null, facility.id),
+            ...(created ? { refreshToken: created.refreshToken } : {}),
+            expiresIn: this.accessTtlSec,
+            facilityId: facility.id,
+            facilities,
+            user: { id: user.id, username: user.username, role: facility.role, name: user.name }
+        };
     }
 
     // Generic IPC wrapper for DataService
@@ -1016,6 +1045,12 @@ export class ApiServer {
         }
 
         const user = (request as any).user;
+
+        // In the demo nothing reaches an outside gateway; its stored settings are still read.
+        if (this.options.publicDemo && (OFF_IN_PUBLIC_DEMO.has(method)
+            || (ABDM_SERVICE_METHODS.has(method) && method !== 'abdmGetConfig'))) {
+            return reply.code(403).send({ error: 'Not available in the demo' });
+        }
 
         const serviceMethod = this.serviceMethods.get(method);
         if (serviceMethod) return this.handleServiceMethod(serviceMethod, method, args, user, reply);

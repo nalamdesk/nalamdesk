@@ -56,6 +56,19 @@ function defaultBrowserName(): string {
           </button>
         </div>
 
+        <div *ngIf="server.demo()" data-testid="demo-sign-in">
+          <p class="text-sm text-gray-300 mb-4">
+            Try NalamDesk as a doctor, with made-up patients. No account needed.
+          </p>
+          <p class="text-sm text-amber-200 mb-4">
+            Everyone shares this clinic and it resets every hour. Do not enter real patient details.
+          </p>
+          <button type="button" (click)="onStartDemo()" [disabled]="isLoading"
+            class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded disabled:opacity-50 disabled:cursor-not-allowed">
+            {{ isLoading ? 'Opening...' : 'Open the demo' }}
+          </button>
+        </div>
+
         <form *ngIf="needsJoin" (ngSubmit)="onJoin()" data-testid="join-browser-form">
           <p class="text-sm text-gray-300 mb-4">
             Join this browser to the NalamDesk Server. Ask an admin for a join code
@@ -101,7 +114,7 @@ function defaultBrowserName(): string {
           </button>
         </form>
 
-        <form (ngSubmit)="onLogin()" *ngIf="!pendingRecoveryCode && !needsJoin && !choosingFacility">
+        <form (ngSubmit)="onLogin()" *ngIf="!pendingRecoveryCode && !needsJoin && !choosingFacility && !server.demo()">
           <div class="mb-4">
             <label class="block text-gray-400 text-sm font-bold mb-2" for="username">
               {{ 'Username' | t }}
@@ -299,6 +312,21 @@ export class LoginComponent implements OnInit {
         console.error(e);
       });
     }
+  }
+
+  async onStartDemo() {
+    this.isLoading = true;
+    this.error = '';
+    const result = await this.authService.startDemo();
+    this.ngZone.run(() => {
+      this.isLoading = false;
+      if (result.success) {
+        this.facilities.seed(result.facilityId, result.facilities);
+        this.router.navigate(['/dashboard']);
+      } else {
+        this.error = 'The demo is restarting. Try again in a minute.';
+      }
+    });
   }
 
   label(role: string): string {

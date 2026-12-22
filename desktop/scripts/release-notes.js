@@ -13,6 +13,12 @@ function releaseNotes(tag) {
     if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version)) throw new Error(`Not a release tag: ${tag}`);
     return [
         ...(version === '0.0.15' ? [
+            '## Clinics with a server: update the server first',
+            '',
+            'If other computers join a NalamDesk Server, update the server to v0.0.15 before updating them.',
+            'On an older server, visits with a review date or tests cannot be saved, and Pharmacy, Follow-ups,',
+            'Reports, lab results and the queue board do not work.',
+            '',
             '## Google Drive backup has stopped',
             '',
             'This version no longer uploads backups to Google Drive. If your clinic relied on it, open',

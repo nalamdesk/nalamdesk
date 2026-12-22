@@ -1404,9 +1404,9 @@ export class VisitComponent implements OnInit {
       return true;
     } catch (e) {
       console.error('Save failed', e);
-      if (this.editingVisitId) {
-        await this.dialogService?.open({ title: 'Update failed', message: this.errorMessage(e, 'The visit could not be updated.'), type: 'error' });
-      }
+      await this.dialogService?.open(this.editingVisitId
+        ? { title: 'Update failed', message: this.errorMessage(e, 'The visit could not be updated.'), type: 'error' }
+        : { title: 'Save failed', message: this.errorMessage(e, 'The visit could not be saved.'), type: 'error' });
       return false;
     }
   }
@@ -1708,7 +1708,7 @@ export class VisitComponent implements OnInit {
       console.error(e);
       await this.dialogService?.open({
         title: 'Postpone failed',
-        message: 'The consultation could not be postponed.',
+        message: this.errorMessage(e, 'The consultation could not be postponed.'),
         type: 'error'
       });
     } finally {

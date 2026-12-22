@@ -35,8 +35,8 @@ agent, a front door and handovers to survive VMs that stop.
 
 Memory, CPU, processes, disk and requests are capped per clinic. Still shared:
 
-- **Caddy.** A flood is refused per clinic, but each TLS connection still
-  costs Caddy CPU.
+- **Caddy.** Capped at 0.5 vCPU and 256 MB. A flood is refused per clinic, but
+  each TLS connection still costs Caddy some of that.
 - **CPU credits.** A t4g.medium earns 24 an hour: 0.4 vCPU sustained for the
   whole host. At 0.35 vCPU one busy clinic alone stays just under that; two
   busy clinics spend credits faster than they are earned, and once they run

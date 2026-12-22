@@ -198,3 +198,21 @@ jobs:
             --query "Stacks[0].Outputs[?OutputKey=='InstanceId'].OutputValue" --output text)
           if [ "$id" = None ]; then echo "No server was created."; exit 0; fi
           .github/scripts/as-lookup-role.sh aws ec2 get-console-output --instance-id "$id" --latest --query Output --output text | tail -n 80
+
+      # On a rebuilt host this is where "restored from" shows.
+      - name: Show what the host did with its clinics
+        if: steps.wait.outcome == 'success'
+        run: |
+          id=$(jq -r --arg stack "NalamdeskClinics-$STAGE" '.[$stack].InstanceId' "$RUNNER_TEMP/outputs.json")
+          .github/scripts/as-lookup-role.sh aws ec2 get-console-output --instance-id "$id" --latest --query Output --output text \
+            | grep -E "Clinic '|NalamDesk host ready|could not|did not" || echo "Nothing about clinics in the boot log yet."
+
+      # Names and times only; the backups are encrypted and are not read.
+      - name: List the backups kept in S3
+        if: always() && steps.request.outcome == 'success'
+        run: |
+          bucket=$(.github/scripts/as-lookup-role.sh aws cloudformation describe-stacks --stack-name "NalamdeskClinicBackups-$STAGE" \
+            --query "Stacks[0].Outputs[?OutputKey=='BackupBucket'].OutputValue" --output text)
+          echo "::add-mask::$bucket"
+          .github/scripts/as-lookup-role.sh aws s3api list-objects-v2 --bucket "$bucket" --prefix clinics/ \
+            --query 'Contents[].[LastModified, Size, Key]' --output text

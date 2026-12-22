@@ -9,6 +9,8 @@ const docs = 'https://docs.nalamdesk.com/';
 const linuxDownload = '/download/linux';
 const windowsDownload = '/download/windows';
 const repo = 'https://github.com/nalamdesk/nalamdesk';
+// The public demo clinic (cloud/clinics, publicDemo): made-up data, reset hourly.
+const demo = 'https://demo.cloud.nalamdesk.com';
 const serverDocs = 'https://docs.nalamdesk.com/docs/server/overview';
 // NHA's scheme page. Recheck the rate and period below when a new corrigendum lands.
 const dhis = 'https://abdm.gov.in/DHIS';
@@ -47,8 +49,10 @@ const dhis = 'https://abdm.gov.in/DHIS';
       </p>
       <div class="mt-7 flex flex-wrap items-center gap-3">
         <a href="#get" class="rounded-md bg-cobalt px-5 py-2.5 text-sm font-semibold text-white">Download the beta</a>
+        <a href={demo} target="_blank" rel="noopener" class="rounded-md border border-cobalt px-5 py-2.5 text-sm font-semibold text-cobalt">Try the demo</a>
         <a href="#platform" class="text-sm font-semibold text-cobalt hover:underline">Explore the platform</a>
       </div>
+      <p class="mt-3 text-[13px] text-slate2">The demo opens in your browser, signed in as a doctor. Its patients are made up and it resets every hour, so do not enter real details.</p>
       <div class="mt-8 max-w-xl rounded-lg border border-line text-[13px]">
         <div class="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5 last:border-b-0">
           <span class="font-mono text-slate2">Windows · setup .exe</span>

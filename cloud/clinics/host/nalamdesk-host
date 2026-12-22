@@ -7,6 +7,10 @@
 #   nalamdesk-host devices <clinic> list | revoke <id>
 #   nalamdesk-host list                    clinics on this host and their state
 #   nalamdesk-host offsite                 copy every clinic's backups to S3
+#   nalamdesk-host final-backup            back up every clinic now and copy it to S3
+#   nalamdesk-host restore <clinic>        bring a clinic back from S3 onto this host
+#   nalamdesk-host restore-all             restore every clinic in S3 that is not here
+#   nalamdesk-host ensure <clinic> <name>  add the clinic unless it is here or in S3
 #
 # Internal, used by the systemd units: prepare <clinic>, caddy-prepare, caddy-connect.
 set -euo pipefail
@@ -163,12 +167,7 @@ cmd_add() {
 
     printf 'CLINIC_NAME=%q\n' "$name" > "$data/clinic.env"
     chmod 600 "$data/clinic.env"
-    ensure_network "$id"
-    write_caddyfile
-    systemctl enable --now "nalamdesk-clinic@$id.service" >/dev/null 2>&1
-    wait_healthy "$id"
-    connect_caddy "$id"
-    reload_caddy
+    start_clinic "$id"
 
     "$DOCKER" exec "nd-$id" nalamdesk-server join-code --name "First computer" --minutes 1440 > "$secrets/join.txt"
     {
@@ -177,14 +176,110 @@ cmd_add() {
         echo "Admin user: admin"
         echo "Admin password: $password"
         echo
-        cat "$secrets/init.txt"
+        # Without the database's migration log: a parameter holds 4 KB at most.
+        grep -vE '^(\[DB\]|Running Migration)' "$secrets/init.txt"
         echo
         cat "$secrets/join.txt"
     } > "$secrets/handoff.txt"
     ssm_put "$PARAMS/$id/handoff" "$secrets/handoff.txt"
 
+    # So S3 holds something to restore this clinic from, from the first day.
+    if ! { "$DOCKER" exec "nd-$id" nalamdesk-server backup >/dev/null && cmd_offsite; }; then
+        echo "nalamdesk-host: the first backup of '$id' did not reach S3" >&2
+    fi
+
     echo "Clinic '$id' is running at https://$id.$CLINIC_DOMAIN"
     echo "Its sign-in details are in Parameter Store: $PARAMS/$id/handoff"
+}
+
+start_clinic() {
+    local id=$1
+    ensure_network "$id"
+    write_caddyfile
+    systemctl enable --now "nalamdesk-clinic@$id.service" >/dev/null 2>&1
+    wait_healthy "$id"
+    connect_caddy "$id"
+    reload_caddy
+}
+
+# The query is JMESPath, so its backticks are not for the shell.
+# shellcheck disable=SC2016
+latest_backup() {
+    "$AWS" s3api list-objects-v2 --bucket "$BACKUP_BUCKET" --prefix "clinics/$1/" \
+        --query 'sort_by(Contents || `[]`, &LastModified)[-1].Key' --output text
+}
+
+# A new host: the vault key and recovery code come from Parameter Store, the data from S3.
+cmd_restore() {
+    local id=${1:-}
+    valid_id "$id"
+    local data="$CLINICS/$id"
+    [ -f "$data/clinic.env" ] && die "clinic '$id' is already on this host"
+    local key
+    key=$(latest_backup "$id")
+    [ -n "$key" ] && [ "$key" != "None" ] || die "no backup for '$id' in s3://$BACKUP_BUCKET"
+
+    secrets="$RUN_ROOT/$id-init"
+    mkdir -p "$secrets"
+    trap 'rm -rf "$secrets"' EXIT
+    "$CHOWN" "$SERVER_UID:$SERVER_UID" "$secrets"
+    chmod 700 "$secrets"
+    ssm_get "$PARAMS/$id/handoff" | awk '/Recovery code:/ {print $NF}' > "$secrets/recovery-code"
+    [ -s "$secrets/recovery-code" ] || die "no recovery code in $PARAMS/$id/handoff"
+    "$AWS" s3 cp "s3://$BACKUP_BUCKET/$key" "$secrets/backup.ndbackup" --only-show-errors
+    "$CHOWN" "$SERVER_UID:$SERVER_UID" "$secrets/recovery-code" "$secrets/backup.ndbackup"
+
+    fetch_key "$id"
+    # A leftover from a restore that stopped half way is not a clinic yet.
+    rm -rf "$data"
+    mkdir -p "$data"
+    "$CHOWN" "$SERVER_UID:$SERVER_UID" "$data"
+    chmod 700 "$data"
+    "$DOCKER" run --rm --network none \
+        -v "$data:/var/lib/nalamdesk" \
+        -v "$RUN_ROOT/$id:/run/nalamdesk:ro" \
+        -v "$secrets:/run/secrets:ro" \
+        -e NALAMDESK_KEY_FILE=/run/nalamdesk/vault.key \
+        -e NALAMDESK_RECOVERY_CODE_FILE=/run/secrets/recovery-code \
+        "$SERVER_IMAGE" import /run/secrets/backup.ndbackup
+    printf 'RESTORED_FROM=%q\n' "$key" > "$data/clinic.env"
+    chmod 600 "$data/clinic.env"
+    start_clinic "$id"
+    echo "Clinic '$id' restored from s3://$BACKUP_BUCKET/$key"
+}
+
+cmd_restore_all() {
+    local failed=0 prefix id
+    for prefix in $("$AWS" s3api list-objects-v2 --bucket "$BACKUP_BUCKET" --prefix clinics/ --delimiter / \
+        --query 'CommonPrefixes[].Prefix' --output text); do
+        [ "$prefix" = "None" ] && continue
+        id=${prefix#clinics/}
+        id=${id%/}
+        [ -f "$CLINICS/$id/clinic.env" ] && continue
+        # In its own process, so one clinic's failure does not stop the rest.
+        "$0" restore "$id" || failed=1
+    done
+    return "$failed"
+}
+
+cmd_ensure() {
+    local id=${1:-} name=${2:-}
+    valid_id "$id"
+    [ -f "$CLINICS/$id/clinic.env" ] && return 0
+    if "$AWS" ssm get-parameter --name "$PARAMS/$id/vault-key" >/dev/null 2>&1; then
+        cmd_restore "$id"
+    else
+        cmd_add "$id" "$name"
+    fi
+}
+
+cmd_final_backup() {
+    local failed=0
+    for id in $(clinic_ids); do
+        "$DOCKER" exec "nd-$id" nalamdesk-server backup >/dev/null || failed=1
+    done
+    cmd_offsite || failed=1
+    return "$failed"
 }
 
 cmd_prepare() {
@@ -247,8 +342,12 @@ case "${1:-}" in
     devices) shift; cmd_devices "$@" ;;
     list) cmd_list ;;
     offsite) cmd_offsite ;;
+    final-backup) cmd_final_backup ;;
+    restore) shift; cmd_restore "$@" ;;
+    restore-all) cmd_restore_all ;;
+    ensure) shift; cmd_ensure "$@" ;;
     prepare) shift; cmd_prepare "$@" ;;
     caddy-prepare) cmd_caddy_prepare ;;
     caddy-connect) cmd_caddy_connect ;;
-    *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

@@ -18,5 +18,8 @@ export function clinicDomain(stage: Stage, zoneName: string): string {
 /** Where a clinic's vault key and one-time sign-in details live. */
 export const clinicParameters = (stage: Stage) => `/nalamdesk/${stage}/clinics`;
 
+/** Kept when a host is deleted. */
+export const backupsStackName = (stage: Stage, host = 'a') => (host === 'a' ? `NalamdeskClinicBackups-${stage}` : `NalamdeskClinicBackups-${stage}-${host}`);
+
 /** The first host keeps the plain name. */
 export const stackName = (stage: Stage, host = 'a') => (host === 'a' ? `NalamdeskClinics-${stage}` : `NalamdeskClinics-${stage}-${host}`);

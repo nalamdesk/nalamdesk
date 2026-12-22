@@ -1,0 +1,6 @@
+[Unit]
+Description=Shut this NalamDesk test host down (the final backup runs on the way)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/shutdown -h now

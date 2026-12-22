@@ -17,6 +17,8 @@ case "$1" in
     for arg in "$@"; do
       case "$arg" in *:/run/nalamdesk) dir=\${arg%%:*}; head -c 32 /dev/urandom > "$dir/vault.key" ;; esac
     done
+    echo "[DB] Migrating to v1..."
+    echo "Running Migration v1 (Baseline)..."
     echo "  Recovery code:  ABCD-EFGH" ;;
   inspect)
     case "$*" in *Health*) echo healthy ;; *Running*) echo true ;; esac ;;
@@ -34,6 +36,13 @@ if [ "$1 $2" = "ssm get-parameter" ]; then
   name=$4; [ -f "$STUB_DIR/param\${name//\\//_}" ] || exit 254
   cat "$STUB_DIR/param\${name//\\//_}"; exit 0
 fi
+if [ "$1 $2" = "s3api list-objects-v2" ]; then
+  if [[ "$*" == *--delimiter* ]]; then
+    if [ -f "$STUB_DIR/s3-clinic" ]; then echo "clinics/$(cat "$STUB_DIR/s3-clinic")/"; else echo None; fi
+  elif [ -f "$STUB_DIR/s3-clinic" ]; then echo "clinics/$(cat "$STUB_DIR/s3-clinic")/latest.ndbackup"; else echo None; fi
+  exit 0
+fi
+if [ "$1 $2" = "s3 cp" ]; then echo bundle > "$4"; exit 0; fi
 if [ "$1 $2" = "ssm put-parameter" ]; then
   name=$4; file=$8; file=\${file#file://}
   [ -f "$STUB_DIR/param\${name//\\//_}" ] && exit 254
@@ -100,6 +109,9 @@ describe('nalamdesk-host', () => {
         expect(handoff).toContain('Admin password: ');
         expect(handoff).toContain('Recovery code:  ABCD-EFGH');
         expect(handoff).toContain('Join code: JOIN-1234');
+        // The migration log would not fit in a parameter.
+        expect(handoff).not.toContain('Migrat');
+        expect(log()).toContain('docker exec nd-sunrise nalamdesk-server backup');
         // The temporary secrets are gone.
         expect(fs.existsSync(path.join(dir, 'run', 'sunrise-init'))).toBe(false);
     });
@@ -144,6 +156,42 @@ describe('nalamdesk-host', () => {
         fs.mkdirSync(path.join(dir, 'srv', 'clinics', 'sunrise', 'backups'));
         expect(run('offsite').status).toBe(0);
         expect(log()).toContain(`aws s3 sync ${dir}/srv/clinics/sunrise/backups/ s3://backups/clinics/sunrise/ --exclude * --include *.ndbackup --only-show-errors`);
+    });
+
+    it('restores a clinic on a new host from S3 and Parameter Store', () => {
+        run('add', 'sunrise', 'Sunrise Clinic');
+        fs.rmSync(path.join(dir, 'srv'), { recursive: true });
+        fs.rmSync(path.join(dir, 'run'), { recursive: true });
+        fs.writeFileSync(path.join(dir, 'stubs', 's3-clinic'), 'sunrise');
+        fs.writeFileSync(path.join(dir, 'log'), '');
+
+        const result = run('ensure', 'sunrise', 'Sunrise Clinic');
+        expect(result.stderr).toBe('');
+        expect(result.status).toBe(0);
+        expect(log()).toContain('aws s3 cp s3://backups/clinics/sunrise/latest.ndbackup');
+        expect(log()).toMatch(/docker run --rm --network none .* import \/run\/secrets\/backup.ndbackup/);
+        expect(log()).not.toContain(' init ');
+        expect(log()).not.toContain('put-parameter');
+        expect(fs.existsSync(path.join(dir, 'srv', 'clinics', 'sunrise', 'clinic.env'))).toBe(true);
+        expect(fs.existsSync(path.join(dir, 'run', 'sunrise-init'))).toBe(false);
+        // Already here: nothing more to restore.
+        fs.writeFileSync(path.join(dir, 'log'), '');
+        expect(run('restore-all').status).toBe(0);
+        expect(log()).not.toContain('docker run');
+    });
+
+    it('does not restore over a clinic, or one without a backup', () => {
+        run('add', 'sunrise', 'Sunrise Clinic');
+        expect(run('restore', 'sunrise').stderr).toContain('already on this host');
+        expect(run('restore', 'sunset').stderr).toContain("no backup for 'sunset'");
+    });
+
+    it('backs up every clinic and copies it off before a shutdown', () => {
+        run('add', 'sunrise', 'Sunrise Clinic');
+        fs.mkdirSync(path.join(dir, 'srv', 'clinics', 'sunrise', 'backups'));
+        fs.writeFileSync(path.join(dir, 'log'), '');
+        expect(run('final-backup').status).toBe(0);
+        expect(log()).toMatch(/docker exec nd-sunrise nalamdesk-server backup\n[\s\S]*aws s3 sync/);
     });
 
     it('lists clinics with their links', () => {

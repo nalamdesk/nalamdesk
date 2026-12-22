@@ -1,0 +1,15 @@
+[Unit]
+Description=Back up every clinic to S3 when this host shuts down
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/true
+ExecStop=/opt/nalamdesk-host/nalamdesk-host final-backup
+TimeoutStopSec=300
+
+[Install]
+WantedBy=multi-user.target

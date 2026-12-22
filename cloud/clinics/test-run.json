@@ -1,0 +1,6 @@
+{
+    "action": "up",
+    "stopAt": "2026-12-30T18:00:00Z",
+    "instanceType": "t4g.medium",
+    "demoClinic": "demo-clinic"
+}

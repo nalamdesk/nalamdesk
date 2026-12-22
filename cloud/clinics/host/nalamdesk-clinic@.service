@@ -1,6 +1,8 @@
 [Unit]
 Description=NalamDesk clinic %i
 After=docker.service nalamdesk-imds-block.service
+# So the final backup runs while the clinic is still up: started before it, stopped after it.
+Before=nalamdesk-final-backup.service
 Requires=docker.service
 Wants=nalamdesk-imds-block.service
 

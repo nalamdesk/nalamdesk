@@ -1,13 +1,18 @@
 import { App } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
+import * as s3 from 'aws-cdk-lib/aws-s3';
 import { describe, expect, it } from 'vitest';
+import { ClinicBackupsStack } from '../infra/backups-stack.js';
 import { ClinicsStack } from '../infra/clinics-stack.js';
 
 function synth(host = 'a', extra: Partial<ConstructorParameters<typeof ClinicsStack>[2]> = {}) {
     const app = new App();
+    const env = { account: '111111111111', region: 'ap-south-1' };
+    const backups: s3.IBucket = new ClinicBackupsStack(app, `Backups-${host}`, { env }).bucket;
     const stack = new ClinicsStack(app, `Test-${host}`, {
-        env: { account: '111111111111', region: 'ap-south-1' },
+        env,
+        backups,
         stage: 'sandbox',
         zoneName: 'example.in',
         host,
@@ -89,5 +94,47 @@ describe('ClinicsStack', () => {
 
     it('rejects a host name that would not make a safe tag or stack name', () => {
         expect(() => synth('B-1')).toThrow(/host must be/);
+    });
+});
+
+describe('ClinicsStack test host', () => {
+    const template = synth('a', {
+        instanceType: 't4g.medium',
+        sourceRef: 'a'.repeat(40),
+        test: { stopAt: '2026-12-30T18:00:00Z', demoClinic: 'demo-clinic' }
+    });
+
+    it('creates one server and nothing that would keep billing without it', () => {
+        template.resourceCountIs('AWS::EC2::Instance', 1);
+        for (const type of ['AWS::EC2::EIP', 'AWS::EC2::Volume', 'AWS::DLM::LifecyclePolicy', 'AWS::EC2::NatGateway',
+            'AWS::ElasticLoadBalancingV2::LoadBalancer', 'AWS::S3::Bucket']) {
+            template.resourceCountIs(type, 0);
+        }
+    });
+
+    it('terminates on shutdown, takes its disk with it and never buys CPU credits', () => {
+        template.hasResourceProperties('AWS::EC2::Instance', {
+            InstanceType: 't4g.medium',
+            InstanceInitiatedShutdownBehavior: 'terminate',
+            CreditSpecification: { CPUCredits: 'standard' },
+            BlockDeviceMappings: [Match.objectLike({ Ebs: Match.objectLike({ VolumeSize: 30, Encrypted: true }) })]
+        });
+        const [instance] = Object.values(template.findResources('AWS::EC2::Instance')) as any[];
+        expect(instance.Properties.BlockDeviceMappings[0].Ebs.DeleteOnTermination).not.toBe(false);
+    });
+
+    it('rejects a stop time it cannot read', () => {
+        expect(() => synth('a', { test: { stopAt: 'soon' } })).toThrow('stopAt');
+    });
+});
+
+describe('ClinicBackupsStack', () => {
+    it('keeps backups when anything is deleted, and does not expire them', () => {
+        const app = new App();
+        const stack = new ClinicBackupsStack(app, 'B', { env: { account: '111111111111', region: 'ap-south-1' } });
+        const template = Template.fromStack(stack);
+        template.hasResource('AWS::S3::Bucket', { DeletionPolicy: 'Retain' });
+        const [bucket] = Object.values(template.findResources('AWS::S3::Bucket')) as any[];
+        expect(bucket.Properties.LifecycleConfiguration.Rules.some((r: any) => r.ExpirationInDays)).toBe(false);
     });
 });

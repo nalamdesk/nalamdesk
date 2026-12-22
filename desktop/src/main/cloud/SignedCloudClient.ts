@@ -63,6 +63,10 @@ export const RELAY_MAX_IN_FLIGHT = 2;
 const RETRY_DEFAULT_MS = 1_000;
 const RETRY_MAX_MS = 5_000;
 
+// The relay forwards Accept to ABDM, which answers 406 on the ABHA card
+// routes (an image) when only JSON is accepted. JSON stays preferred.
+const ACCEPT = 'application/json, */*;q=0.8';
+
 interface SentResponse extends CloudResponse {
     retryAfterMs?: number;
 }
@@ -184,7 +188,7 @@ export class SignedCloudClient {
         try {
             res = await this.fetchFn(`${base}${path}`, {
                 method,
-                headers: { accept: 'application/json', ...headers },
+                headers: { accept: ACCEPT, ...headers },
                 body: body.length > 0 ? body : undefined,
                 signal: AbortSignal.timeout(this.deps.timeoutMs ?? REQUEST_TIMEOUT_MS)
             });

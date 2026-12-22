@@ -54,6 +54,13 @@ describe('SignedCloudClient ABDM headers', () => {
 });
 
 describe('SignedCloudClient binary answers', () => {
+    it('accepts an image as well as JSON, or ABDM refuses the ABHA card with 406', async () => {
+        const { cloud, fetchFn } = client();
+        await cloud.signed('relay', 'GET', '/abdm/abha/v3/phr/web/login/profile/abha/phr-card', undefined, {});
+        const accept = (fetchFn.mock.calls[0] as any[])[1].headers.accept;
+        expect(accept).toBe('application/json, */*;q=0.8');
+    });
+
     it('returns an image or PDF body as base64 with its content type', async () => {
         const { cloud, fetchFn } = client();
         fetchFn.mockResolvedValueOnce(new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47]), { status: 200, headers: { 'content-type': 'image/png' } }));

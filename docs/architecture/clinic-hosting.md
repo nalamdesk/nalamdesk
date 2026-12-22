@@ -26,6 +26,7 @@ agent, a front door and handovers to survive VMs that stop.
 | Clinic server | Container `nd-<clinic>`, restarted by `nalamdesk-clinic@<clinic>.service`. No published port; only Caddy shares its network. Capped at 512 MB (`CLINIC_MEMORY`), 0.35 vCPU (`clinicCpus`), 256 processes and a 2 GB disk of its own (`clinicDisk`), with a read-only root and no Linux capabilities. |
 | HTTPS | Caddy container `nd-caddy`, one site per clinic, certificates from Let's Encrypt. Each site answers 429 past 300 requests in 10 seconds (stock Caddy has no limiter, so `host/caddy.Dockerfile` adds `caddy-ratelimit`). |
 | Clinic data | `/srv/nalamdesk/clinics/<clinic>` on its own encrypted gp3 volume. Data Lifecycle Manager snapshots it daily at 02:00 IST and keeps 7. Deleting the stack leaves a final snapshot. |
+| Version | Each clinic's own: see [Versions](#versions). |
 | Vault key | `/nalamdesk/<stage>/clinics/<clinic>/vault-key` (SecureString). The unit copies it to `/run/nalamdesk/<clinic>/vault.key` (tmpfs, mode 0400) before each start. The host may add a key but never overwrite or delete one. |
 | Off-site backups | The server writes an encrypted `.ndbackup` every day; `nalamdesk-offsite.timer` copies new ones hourly to `s3://<bucket>/clinics/<clinic>/`, kept until deleted. The bucket is its own stack (`NalamdeskClinicBackups-<stage>`), so deleting a host leaves it. A backup opens only with the clinic's recovery code. |
 | Host scripts | `cloud/clinics/host`, put in `s3://<bucket>/host/` by each deploy. The user data never changes, so a deploy never restarts the server. |
@@ -68,13 +69,34 @@ npx cdk deploy --all -c zoneName=<zone> [-c stage=production] [-c instanceType=t
 The first boot installs Docker and Caddy, formats and mounts the data volume,
 and starts Caddy. `*.clinics-sandbox.<zone>` (`*.clinics.<zone>` in
 production) points at the host's Elastic IP. After a later deploy that changes
-the host scripts or `serverVersion`, apply it:
+the host scripts, apply it:
 
 ```
 npm run clinic -- update-host --stage sandbox
 ```
 
-That restarts each clinic for a few seconds, so run it outside clinic hours.
+It updates the host scripts and Caddy. No clinic restarts or changes version;
+a change to what Caddy runs interrupts every clinic for a few seconds, so run it
+outside clinic hours.
+
+## Versions
+
+Every clinic runs its own recorded version: the release and the exact image
+digest.
+
+- `/nalamdesk/<stage>/clinics/<clinic>/version` in Parameter Store is the
+  record. It outlives the host, and it changes before a new version first
+  starts, so a backup is never newer than its record.
+- `/srv/nalamdesk/versions/<clinic>.env` is the host's copy, which the clinic's
+  unit reads after `host.env`. It is outside the clinic's own folder, so its
+  container cannot change it, and the unit does not start without it.
+- A new clinic starts on `SERVER_IMAGE` (`serverVersion`, or the commit of a
+  test host). A restored clinic starts on its record.
+- A clinic from before records is recorded at the version it was already
+  running, so introducing this upgraded nobody.
+
+`npm run clinic -- list` shows each clinic's release. The public demo has no
+record and follows `SERVER_IMAGE`.
 
 ## Clinics
 
@@ -117,7 +139,7 @@ in Session Manager's command history, so keep join codes short-lived.
   packages must be **public**, which an organisation owner sets once per package
   under Package settings. A server that cannot download an image builds it
   itself, which takes about half an hour on a small machine. It then creates
-  each of `demoClinics` or restores it from S3. The workflow then floods the first one and times the
+  each of `demoClinics` or restores it from S3 (at its recorded version). The workflow then floods the first one and times the
   second (`scripts/load-test.mjs`). CPU credits are `standard`, so it never bills for extra CPU.
 - **stopAt:** the server backs up every clinic to S3 and terminates itself. Its
   disk and public IP go with it. The workflow refuses `up` after this time, and

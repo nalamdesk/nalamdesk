@@ -13,7 +13,12 @@
 #   nalamdesk-host ensure <clinic> <name>  add the clinic unless it is here or in S3
 #   nalamdesk-host demo-setup              serve the public demo clinic named by PUBLIC_DEMO
 #
-# Internal, used by the systemd units: prepare <clinic>, demo-prepare, caddy-prepare, caddy-connect.
+# Every clinic has its own recorded version (release and exact image), in
+# Parameter Store and in <DATA_ROOT>/versions/<clinic>.env, which its unit
+# reads. SERVER_IMAGE is only what a new clinic starts on.
+#
+# Internal, used by the systemd units and install.sh: prepare <clinic>, demo-prepare,
+# caddy-prepare, caddy-connect, caddy-refresh, fetch-image <image>, record-versions [<image>].
 set -euo pipefail
 umask 077
 
@@ -48,6 +53,8 @@ PUBLIC_DEMO=${PUBLIC_DEMO:-}
 DEMO_SECRET_FILE=${DEMO_SECRET_FILE:-/etc/nalamdesk/demo-origin-secret}
 
 CLINICS="$DATA_ROOT/clinics"
+# Outside each clinic's own folder, so its container cannot change its version.
+VERSIONS="$DATA_ROOT/versions"
 PARAMS="/nalamdesk/$STAGE/clinics"
 
 die() { echo "nalamdesk-host: $*" >&2; exit 1; }
@@ -76,6 +83,92 @@ ssm_put() {
 
 ssm_get() {
     "$AWS" ssm get-parameter --name "$1" --with-decryption --query Parameter.Value --output text
+}
+
+# A published commit image that cannot be downloaded is built here, which takes
+# a small machine a long time.
+build_image() {
+    local image=$1 commit=${1##*:commit-} src
+    echo "Building the server image from $commit..." >&2
+    src=$(mktemp -d /var/tmp/nalamdesk-src.XXXXXX)
+    curl -fsSL "https://github.com/nalamdesk/nalamdesk/archive/$commit.tar.gz" | tar -xz -C "$src" --strip-components=1
+    "$DOCKER" build -q -f "$src/desktop/packaging/server/Dockerfile" -t "$image" \
+        --build-arg "NALAMDESK_BUILD_COMMIT=$commit" "$src/desktop" >/dev/null
+    rm -rf "$src"
+}
+
+ensure_image() {
+    "$DOCKER" image inspect "$1" >/dev/null 2>&1 && return 0
+    "$DOCKER" pull -q "$1" >/dev/null && return 0
+    [[ "$1" =~ :commit-[0-9a-f]{40}$ ]] || die "cannot download the image $1"
+    build_image "$1"
+}
+
+# The registry digest of an image, so a rebuilt host runs the same bytes. $1 is
+# the name it was asked for by; $2, if given, the local image to look at. An
+# image built here has no digest and keeps its name.
+pinned_image() {
+    local ref=$1 repo digest
+    repo=${ref%@*}
+    repo=${repo%:*}
+    digest=$("$DOCKER" image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "${2:-$ref}" \
+        | awk -v want="$repo@sha256:" 'index($0, want) == 1 && !found { print; found = 1 }')
+    printf '%s' "${digest:-$ref}"
+}
+
+# The NalamDesk release inside an image, as /api/server/hello reports it.
+image_release() {
+    "$DOCKER" run --rm --network none --entrypoint node "$1" \
+        -p "require('/opt/nalamdesk-server/app/package.json').version"
+}
+
+valid_record() {
+    local pattern=$'^CLINIC_VERSION=[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.]+)?\nSERVER_IMAGE=ghcr\\.io/nalamdesk/nalamdesk-server(:[A-Za-z0-9._-]+|@sha256:[0-9a-f]{64})$'
+    [[ "$1" =~ $pattern ]]
+}
+
+write_version_file() {
+    local id=$1 record=$2
+    mkdir -p "$VERSIONS"
+    chmod 755 "$VERSIONS"
+    printf '%s\n' "$record" > "$VERSIONS/.$id.env.new"
+    mv -f "$VERSIONS/.$id.env.new" "$VERSIONS/$id.env"
+}
+
+# Parameter Store first: the record must never be behind a backup a version wrote.
+record_version() {
+    local id=$1 image=$2 release record tmp
+    release=$(image_release "$image")
+    record=$(printf 'CLINIC_VERSION=%s\nSERVER_IMAGE=%s' "$release" "$image")
+    valid_record "$record" || die "cannot record version '$release' of image '$image' for '$id'"
+    mkdir -p "$RUN_ROOT"
+    tmp="$RUN_ROOT/.$id.version"
+    printf '%s' "$record" > "$tmp"
+    "$AWS" ssm put-parameter --name "$PARAMS/$id/version" --type String --value "file://$tmp" --overwrite >/dev/null
+    rm -f "$tmp"
+    write_version_file "$id" "$record"
+}
+
+# Sets RECORD to the clinic's record in Parameter Store; returns 1 if it has none.
+# Anything else that goes wrong stops: guessing a version could upgrade a clinic.
+read_record() {
+    local id=$1 err
+    mkdir -p "$RUN_ROOT"
+    err="$RUN_ROOT/.$id.version.err"
+    if ! RECORD=$(ssm_get "$PARAMS/$id/version" 2>"$err"); then
+        if grep -q ParameterNotFound "$err"; then rm -f "$err"; return 1; fi
+        die "cannot read the version of '$id': $(cat "$err")"
+    fi
+    rm -f "$err"
+    valid_record "$RECORD" || die "the version record of '$id' is not valid"
+}
+
+clinic_image() {
+    sed -n 's/^SERVER_IMAGE=//p' "$VERSIONS/$1.env"
+}
+
+clinic_release() {
+    sed -n 's/^CLINIC_VERSION=//p' "$VERSIONS/$1.env" 2>/dev/null || true
 }
 
 write_caddyfile() {
@@ -174,6 +267,9 @@ cmd_add() {
         die "a vault key for '$id' already exists in Parameter Store; restore that clinic instead of creating it again"
     fi
 
+    ensure_image "$SERVER_IMAGE"
+    local image
+    image=$(pinned_image "$SERVER_IMAGE")
     clinic_volume "$id"
     "$CHOWN" "$SERVER_UID:$SERVER_UID" "$data"
     chmod 700 "$data"
@@ -197,11 +293,12 @@ cmd_add() {
         -v "$secrets/admin-password:/run/secrets/admin-password:ro" \
         -e NALAMDESK_KEY_FILE=/run/nalamdesk/vault.key \
         -e NALAMDESK_ADMIN_PASSWORD_FILE=/run/secrets/admin-password \
-        "$SERVER_IMAGE" init --clinic-name "$name" > "$secrets/init.txt"
+        "$image" init --clinic-name "$name" > "$secrets/init.txt"
 
     base64 -w0 "$RUN_ROOT/$id/vault.key" > "$secrets/vault-key.b64"
     ssm_put "$PARAMS/$id/vault-key" "$secrets/vault-key.b64"
 
+    record_version "$id" "$image"
     printf 'CLINIC_NAME=%q\n' "$name" > "$data/clinic.env"
     chmod 600 "$data/clinic.env"
     start_clinic "$id"
@@ -255,6 +352,17 @@ cmd_restore() {
     local key
     key=$(latest_backup "$id")
     [ -n "$key" ] && [ "$key" != "None" ] || die "no backup for '$id' in s3://$BACKUP_BUCKET"
+    # The version that wrote the backup, or newer: the record changes before a
+    # version can write one. A clinic from before records takes the host's.
+    local image recorded=""
+    if read_record "$id"; then
+        recorded=$RECORD
+        image=${RECORD##*SERVER_IMAGE=}
+        ensure_image "$image"
+    else
+        ensure_image "$SERVER_IMAGE"
+        image=$(pinned_image "$SERVER_IMAGE")
+    fi
 
     secrets="$RUN_ROOT/$id-init"
     mkdir -p "$secrets"
@@ -278,7 +386,8 @@ cmd_restore() {
         -v "$secrets:/run/secrets:ro" \
         -e NALAMDESK_KEY_FILE=/run/nalamdesk/vault.key \
         -e NALAMDESK_RECOVERY_CODE_FILE=/run/secrets/recovery-code \
-        "$SERVER_IMAGE" import /run/secrets/backup.ndbackup
+        "$image" import /run/secrets/backup.ndbackup
+    if [ -n "$recorded" ]; then write_version_file "$id" "$recorded"; else record_version "$id" "$image"; fi
     printf 'RESTORED_FROM=%q\n' "$key" > "$data/clinic.env"
     chmod 600 "$data/clinic.env"
     start_clinic "$id"
@@ -362,6 +471,38 @@ cmd_demo_setup() {
     echo "Public demo '$PUBLIC_DEMO' started."
 }
 
+# For each clinic without a record, the version it runs now, so that recording
+# upgrades nobody. $1 is the image the host used before this update.
+cmd_record_versions() {
+    local previous=${1:-} id ref current image
+    for id in $(clinic_ids); do
+        [ -f "$VERSIONS/$id.env" ] && continue
+        if read_record "$id"; then
+            write_version_file "$id" "$RECORD"
+            continue
+        fi
+        if ref=$("$DOCKER" inspect -f '{{.Config.Image}}' "nd-$id" 2>/dev/null) && [ -n "$ref" ]; then
+            current=$("$DOCKER" inspect -f '{{.Image}}' "nd-$id")
+            image=$(pinned_image "$ref" "$current")
+        else
+            ref=${previous:-$SERVER_IMAGE}
+            ensure_image "$ref"
+            image=$(pinned_image "$ref")
+        fi
+        record_version "$id" "$image"
+        echo "Recorded '$id' at $(clinic_release "$id")."
+    done
+}
+
+# Takes up new settings without restarting Caddy.
+cmd_caddy_refresh() {
+    [ -z "$PUBLIC_DEMO" ] || ensure_demo_network
+    write_caddyfile
+    for id in $(clinic_ids); do ensure_network "$id"; done
+    for id in $(clinic_ids) $PUBLIC_DEMO; do connect_caddy "$id"; done
+    reload_caddy
+}
+
 cmd_caddy_prepare() {
     [ -z "$PUBLIC_DEMO" ] || ensure_demo_network
     write_caddyfile
@@ -394,7 +535,7 @@ cmd_devices() {
 
 cmd_list() {
     for id in $(clinic_ids); do
-        printf '%s\thttps://%s.%s\t%s\n' "$id" "$id" "$CLINIC_DOMAIN" "$(systemctl is-active "nalamdesk-clinic@$id.service" 2>/dev/null || true)"
+        printf '%s\thttps://%s.%s\t%s\t%s\n' "$id" "$id" "$CLINIC_DOMAIN" "$(systemctl is-active "nalamdesk-clinic@$id.service" 2>/dev/null || true)" "$(clinic_release "$id")"
     done
 }
 
@@ -424,5 +565,8 @@ case "${1:-}" in
     demo-prepare) cmd_demo_prepare ;;
     caddy-prepare) cmd_caddy_prepare ;;
     caddy-connect) cmd_caddy_connect ;;
-    *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    caddy-refresh) cmd_caddy_refresh ;;
+    fetch-image) shift; ensure_image "$1" ;;
+    record-versions) shift; cmd_record_versions "$@" ;;
+    *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

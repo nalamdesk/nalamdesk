@@ -253,9 +253,9 @@ export class AbdmAbhaService {
     }
 
     /** Verifies the enrollment OTP; returns the created health ID and name. */
-    async confirmEnrollmentOtp(txnId: string, otp: string): Promise<{ abhaAddress: string; name: string; mock: boolean }>;
-    async confirmEnrollmentOtp(input: AbdmEnrolConfirm): Promise<{ abhaAddress: string; name: string; mock: boolean }>;
-    async confirmEnrollmentOtp(txnIdOrInput: string | AbdmEnrolConfirm, otp?: string): Promise<{ abhaAddress: string; name: string; mock: boolean }> {
+    async confirmEnrollmentOtp(txnId: string, otp: string): Promise<{ abhaAddress: string; abhaNumber?: string; name: string; mock: boolean }>;
+    async confirmEnrollmentOtp(input: AbdmEnrolConfirm): Promise<{ abhaAddress: string; abhaNumber?: string; name: string; mock: boolean }>;
+    async confirmEnrollmentOtp(txnIdOrInput: string | AbdmEnrolConfirm, otp?: string): Promise<{ abhaAddress: string; abhaNumber?: string; name: string; mock: boolean }> {
         const input: AbdmEnrolConfirm = typeof txnIdOrInput === 'string'
             ? { txnId: txnIdOrInput, otp: otp ?? '' }
             : txnIdOrInput;
@@ -293,7 +293,7 @@ export class AbdmAbhaService {
         if (!mock) {
             this.rememberUserToken([abhaAddress, profile.ABHANumber], json?.tokens?.token ?? json?.token, json?.tokens?.expiresIn ?? json?.expiresIn, 'profile');
         }
-        return { abhaAddress, name: fullName(profile) || String(json?.name || '').trim(), mock };
+        return { abhaAddress, abhaNumber: formatAbhaNumber(String(profile.ABHANumber || '')) || undefined, name: fullName(profile) || String(json?.name || '').trim(), mock };
     }
 
     /** Starts profile login: sends an OTP for an existing health ID address. */
@@ -325,7 +325,7 @@ export class AbdmAbhaService {
     }
 
     /** Verifies the login OTP; returns the health ID and holder name. */
-    async verifyLoginOtp(txnId: string, otp: string): Promise<{ abhaAddress: string; name: string; mock: boolean }> {
+    async verifyLoginOtp(txnId: string, otp: string): Promise<{ abhaAddress: string; abhaNumber?: string; name: string; mock: boolean }> {
         if (!String(txnId || '').trim()) throw new Error('Login transaction is missing. Request a new code.');
         const code = String(otp || '').replace(/\D/g, '');
         if (code.length !== 6) throw new Error('The 6-digit code is required.');
@@ -364,7 +364,8 @@ export class AbdmAbhaService {
             json?.expiresIn ?? json?.tokens?.expiresIn,
             route
         );
-        return { abhaAddress, name: fullName(account) || String(json?.name || '').trim(), mock };
+        const abhaNumber = formatAbhaNumber(String(account.ABHANumber || account.abhaNumber || '')) || undefined;
+        return { abhaAddress, abhaNumber, name: fullName(account) || String(json?.name || '').trim(), mock };
     }
 
     /** Checks whether a health ID exists and returns the holder name. */
@@ -454,7 +455,7 @@ export class AbdmAbhaService {
     }
 
     /** Verifies a login OTP for a secondary user of the same device (v3 login/verify/user). */
-    async verifySecondaryUser(txnId: string, otp: string): Promise<{ abhaAddress: string; name: string; mock: boolean }> {
+    async verifySecondaryUser(txnId: string, otp: string): Promise<{ abhaAddress: string; abhaNumber?: string; name: string; mock: boolean }> {
         if (!String(txnId || '').trim()) throw new Error('Login transaction is missing. Request a new code.');
         const code = String(otp || '').replace(/\D/g, '');
         if (code.length !== 6) throw new Error('The 6-digit code is required.');

@@ -2171,6 +2171,23 @@ export const MIGRATIONS = [
             // the mock while paired ticks it again in Settings → ABDM.
             try { db.exec('UPDATE settings SET abdm_mock = NULL WHERE abdm_mock = 1'); } catch (e) { }
         }
+    },
+    {
+        version: 63,
+        up: (db: any) => {
+            // Health IDs linked after v39 never reached the chart's
+            // identifier list; copy them in.
+            db.exec(`
+                INSERT OR IGNORE INTO patient_identifiers (patient_id, system, value, is_primary)
+                SELECT id, 'abha-address', LOWER(abha_address), 0 FROM patients
+                WHERE abha_address LIKE '%@%'
+                  AND NOT EXISTS (SELECT 1 FROM patient_identifiers i WHERE i.patient_id = patients.id
+                      AND i.system = 'abha-address' AND LOWER(i.value) = LOWER(patients.abha_address));
+                INSERT OR IGNORE INTO patient_identifiers (patient_id, system, value, is_primary)
+                SELECT id, 'abha-number', abha_number, 0 FROM patients
+                WHERE abha_number IS NOT NULL AND abha_number != '';
+            `);
+        }
     }
 ];
 

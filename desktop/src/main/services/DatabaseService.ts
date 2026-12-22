@@ -30,7 +30,7 @@ import type { AbdmInboxRow } from '../cloud/AbdmInbox';
 import * as catalog from '../catalog/catalogStore';
 import { createHash } from 'node:crypto';
 import { assertValidVitals, DEFAULT_VITAL_UNITS, evaluateVitalsAbnormalities } from '../../shared/vitals-validator';
-import { validateAbhaNumber, validateIdentifier } from '../../shared/patient-identifiers';
+import { normalizeAbhaNumber, validateAbhaNumber, validateIdentifier } from '../../shared/patient-identifiers';
 import { durationEndDate } from '../../shared/clinical-timing';
 import { localDateISO } from '../../shared/local-date';
 import { currentAuditDeviceId } from './AuditContext';
@@ -1379,11 +1379,14 @@ export class DatabaseService {
 
     // Links (or unlinks with nulls) a verified ABHA address to a patient.
     // Address shape is validated here so every writer shares one rule.
-    linkAbhaAddress(patientId: number, link: { abhaAddress?: string | null; abhaName?: string | null }, actingUserId?: number) {
+    linkAbhaAddress(patientId: number, link: { abhaAddress?: string | null; abhaName?: string | null; abhaNumber?: string | null }, actingUserId?: number) {
         const id = Number(patientId);
         if (!Number.isInteger(id) || id <= 0) throw new Error('Valid patient id is required.');
         const address = link?.abhaAddress == null ? null : String(link.abhaAddress).trim();
-        if (address !== null && !/^[\w.-]+@[A-Za-z]{2,}$/.test(address)) {
+        // Enrolment can return only the ABHA number, before any address exists.
+        const onlyNumber = address !== null && /^\d{2}-?\d{4}-?\d{4}-?\d{4}$/.test(address)
+            ? normalizeAbhaNumber(address) : null;
+        if (address !== null && !onlyNumber && !/^[\w.-]+@[A-Za-z]{2,}$/.test(address)) {
             throw new Error('Health ID looks invalid. Use the format name@abdm.');
         }
         const name = link?.abhaName == null ? null : String(link.abhaName).trim() || null;
@@ -1395,10 +1398,54 @@ export class DatabaseService {
                 throw new Error('This health ID is already linked to another patient record.');
             }
         }
-        this.db.prepare('UPDATE patients SET abha_address = ?, abha_name = ? WHERE id = ?').run(address, name, id);
+        // Shape only: ABDM issued it, so the desk checksum rule must not refuse it.
+        const number = normalizeAbhaNumber(link?.abhaNumber) || onlyNumber;
+        if (number) {
+            const clash = this.db.prepare(
+                `SELECT id FROM patients WHERE abha_number = ? AND id != ?
+                 UNION SELECT patient_id FROM patient_identifiers WHERE system = 'abha-number' AND value = ? AND patient_id != ? LIMIT 1`
+            ).get(number, id, number, id) as any;
+            if (clash) {
+                throw new Error('This ABHA number is already linked to another patient record.');
+            }
+        }
+        this.db.transaction(() => {
+            const before = this.db.prepare('SELECT abha_address, abha_number FROM patients WHERE id = ?').get(id) as any;
+            // Unlinking clears both; a link without a number keeps the stored one.
+            const nextNumber = address === null ? null : (number ?? before?.abha_number ?? null);
+            this.db.prepare('UPDATE patients SET abha_address = ?, abha_name = ?, abha_number = ? WHERE id = ?')
+                .run(address, name, nextNumber, id);
+            this.syncHealthIds(id, before);
+        })();
         this.logAudit('ABHA_LINK', 'patients', id, actingUserId,
             address ? `Linked health ID ${address}` : 'Removed health ID link');
         return this.getPatientById(id);
+    }
+
+    /**
+     * Keeps the chart's identifier list in step with patients.abha_address and
+     * abha_number. `before` is the row as it was; only those values are
+     * dropped, so identifiers added by hand stay.
+     */
+    private syncHealthIds(patientId: number, before?: { abha_address?: string | null; abha_number?: string | null }) {
+        const after = this.db.prepare('SELECT abha_address, abha_number FROM patients WHERE id = ?').get(patientId) as any;
+        const listed = (row: any) => ({
+            // A number standing in for a missing address is not an address.
+            'abha-address': String(row?.abha_address || '').includes('@') ? String(row.abha_address).toLowerCase() : null,
+            'abha-number': row?.abha_number ? String(row.abha_number) : null
+        });
+        const was = listed(before);
+        const now = listed(after);
+        for (const system of ['abha-address', 'abha-number'] as const) {
+            if (was[system] && was[system] !== now[system]) {
+                this.db.prepare('DELETE FROM patient_identifiers WHERE patient_id = ? AND system = ? AND value = ?')
+                    .run(patientId, system, was[system]);
+            }
+            if (now[system]) {
+                this.db.prepare('INSERT OR IGNORE INTO patient_identifiers (patient_id, system, value, is_primary) VALUES (?, ?, ?, 0)')
+                    .run(patientId, system, now[system]);
+            }
+        }
     }
 
     findPatientByAbhaAddress(address: string) {
@@ -2132,7 +2179,12 @@ export class DatabaseService {
         // ABHA numbers validate (shape + checksum) and stay unique
         // nationally; blank means "none on file", never stored as ''.
         if (patient.abha_number != null && String(patient.abha_number).trim() !== '') {
-            patient.abha_number = validateAbhaNumber(patient.abha_number);
+            const stored = patient.id
+                ? (this.db.prepare('SELECT abha_number FROM patients WHERE id = ?').get(patient.id) as any)?.abha_number
+                : null;
+            // An unchanged number (possibly linked from ABDM) is not re-judged.
+            patient.abha_number = stored && normalizeAbhaNumber(patient.abha_number) === stored
+                ? stored : validateAbhaNumber(patient.abha_number);
         } else {
             patient.abha_number = null;
         }
@@ -2168,7 +2220,8 @@ export class DatabaseService {
             }
             // MRN is immutable: assigned once at registration, never rewritten.
             delete (patient as any).mrn;
-            return this.db.prepare(`
+            const before = this.db.prepare('SELECT abha_address, abha_number FROM patients WHERE id = ?').get(patient.id) as any;
+            const updated = this.db.prepare(`
         UPDATE patients SET
             name = @name,
             mobile = @mobile,
@@ -2189,6 +2242,8 @@ export class DatabaseService {
             abha_address = @abha_address, abha_name = @abha_name, abha_number = @abha_number
         WHERE id = @id
             `).run(patient);
+            this.syncHealthIds(Number(patient.id), before);
+            return updated;
         } else {
             if (!patient.uuid) {
                 patient.uuid = crypto.randomUUID();
@@ -2235,6 +2290,7 @@ export class DatabaseService {
                     throw e;
                 }
             }
+            this.syncHealthIds(Number(created.lastInsertRowid));
             return created;
         }
     }

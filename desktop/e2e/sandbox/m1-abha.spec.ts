@@ -73,6 +73,14 @@ test.describe.serial('M1 ABHA on the ABDM sandbox (manual)', () => {
         if (await error.isVisible()) await failAfterInspect(step, await error.innerText());
     }
 
+    /** The chart's Identifiers list shows the linked health ID and number. */
+    async function expectIdentifiers() {
+        for (const system of ['abha-address', 'abha-number']) {
+            await expect(w.locator('span.uppercase', { hasText: new RegExp(`^\\s*${system}\\s*$`) }).first(),
+                `${system} is listed under Identifiers`).toBeVisible({ timeout: 30_000 });
+        }
+    }
+
     test.beforeAll(async () => {
         if (!process.env['NALAMDESK_RELAY_URL']) throw new Error('Set NALAMDESK_RELAY_URL to the sandbox bridge.');
         // Launched like `npm run dev` (scripts/run-electron.js): the same
@@ -226,6 +234,12 @@ test.describe.serial('M1 ABHA on the ABDM sandbox (manual)', () => {
         expect(address.trim().length, 'an ABHA address is shown').toBeGreaterThan(3);
         await expectCardImage('A3 card');
         say('PASS A3: ABHA created and the card is shown');
+
+        await dialog().locator('button:has-text("Link to Patient")').click();
+        const linked = await expect(dialog()).toHaveCount(0, { timeout: 30_000 }).then(() => true, () => false);
+        if (!linked) await failAfterInspect('A3 link', await error.innerText().catch(() => 'the dialog did not close'));
+        await expectIdentifiers();
+        say('PASS A3: linked, and listed under Identifiers');
     });
     test('A12: link an existing ABHA by address', async () => {
         await openPatient();
@@ -267,6 +281,7 @@ test.describe.serial('M1 ABHA on the ABDM sandbox (manual)', () => {
                 if (await error.isVisible()) await failAfterInspect('A12 link', await error.innerText());
             });
         }
-        say('PASS A12: health ID linked to the patient');
+        await expectIdentifiers();
+        say('PASS A12: health ID linked to the patient and listed under Identifiers');
     });
 });

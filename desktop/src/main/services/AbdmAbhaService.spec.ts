@@ -154,7 +154,7 @@ describe('AbdmAbhaService (through the relay)', () => {
         expect(decrypt((body as any).loginId)).toBe('123456789012');
         expect(relay.send.mock.calls[0]!.slice(0, 3)).toEqual(['abha', 'GET', '/v3/profile/public/certificate']);
 
-        expect(await svc.confirmEnrollmentOtp('live-txn-1', '482916')).toEqual({ abhaAddress: 'real@sbx', name: 'Real Patient', mock: false });
+        expect(await svc.confirmEnrollmentOtp('live-txn-1', '482916')).toEqual({ abhaAddress: 'real@sbx', abhaNumber: '91-1234-5678-9012', name: 'Real Patient', mock: false });
         const [, confirmMethod, confirmPath, confirmBody] = relay.send.mock.calls[2]! as any[];
         expect([confirmMethod, confirmPath]).toEqual(['POST', '/v3/enrollment/enrol/byAadhaar']);
         expect(confirmBody.consent).toEqual({ code: 'abha-enrollment', version: '1.4' });
@@ -275,7 +275,7 @@ describe('AbdmAbhaService (through the relay)', () => {
         expect(relay.send.mock.calls[1]![2]).toBe('/v3/profile/login/request/otp');
         expect(login).toMatchObject({ scope: ['abha-login', 'mobile-verify'], loginHint: 'abha-number', otpSystem: 'abdm' });
         expect(decrypt(login.loginId)).toBe('91-1234-5678-9012');
-        expect(await svc.verifyLoginOtp('live-txn-10', '482916')).toEqual({ abhaAddress: 'real@sbx', name: 'Real Patient', mock: false });
+        expect(await svc.verifyLoginOtp('live-txn-10', '482916')).toEqual({ abhaAddress: 'real@sbx', abhaNumber: '91-1234-5678-9012', name: 'Real Patient', mock: false });
         expect(relay.send.mock.calls[2]![2]).toBe('/v3/profile/login/verify');
     });
 

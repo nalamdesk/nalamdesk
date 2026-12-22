@@ -210,6 +210,16 @@ jobs:
           NODE_EXTRA_CA_CERTS="$work/nd-import.crt" node packaging/server/smoke/login.js https://127.0.0.1:3102 admin "$work/desktop-password" "$code" \
             || { docker logs nd-import; exit 1; }
 
+          # A crash leaves the run lock behind, and every container's server is pid 1.
+          docker kill nd-init
+          docker start nd-init
+          node packaging/server/smoke/login.js wait https://127.0.0.1:3101 || { docker logs nd-init; exit 1; }
+          # While it runs, a second container on the same data must still be refused.
+          if second=$(timeout 60 docker run --rm -v nd-init:/var/lib/nalamdesk nalamdesk-server:test start 2>&1); then
+            echo "A second server started: $second"; exit 1
+          fi
+          grep -q 'already running' <<< "$second" || { echo "$second"; exit 1; }
+
           # A clean stop closes the database within the grace period.
           docker stop -t 30 nd-init nd-import
           test "$(docker inspect -f '{{.State.ExitCode}}' nd-init)" = "0"

@@ -884,6 +884,58 @@ describe('Clinical Safety, Practitioner Provenance & Actionable Triage', () => {
             expect(service.findPatientByAbhaAddress('sita@sbx')).toBeNull();
         });
 
+        it('keeps the chart identifier list in step with the health ID link', () => {
+            const id = Number((service.savePatient({ name: 'Mala', mobile: '9876500002', age: 40, gender: 'Female' }) as any).lastInsertRowid);
+            const listed = () => (service.getIdentifiers(id) as any[])
+                .filter(i => i.system.startsWith('abha')).map(i => `${i.system}:${i.value}`).sort();
+
+            service.linkAbhaAddress(id, { abhaAddress: 'Mala@sbx', abhaNumber: '91123456789012' }, 10);
+            expect(listed()).toEqual(['abha-address:mala@sbx', 'abha-number:91-1234-5678-9012']);
+            expect((service.getPatientById(id) as any).abha_number).toBe('91-1234-5678-9012');
+
+            service.linkAbhaAddress(id, { abhaAddress: 'mala.new@sbx' }, 10);
+            expect(listed()).toEqual(['abha-address:mala.new@sbx', 'abha-number:91-1234-5678-9012']);
+
+            const other = Number((service.savePatient({ name: 'Ravi', mobile: '9876500003', age: 50, gender: 'Male' }) as any).lastInsertRowid);
+            expect(() => service.linkAbhaAddress(other, { abhaAddress: 'ravi@sbx', abhaNumber: '91-1234-5678-9012' }, 10))
+                .toThrow('ABHA number is already linked');
+            expect((service.getPatientById(other) as any).abha_address).toBeNull();
+
+            service.linkAbhaAddress(id, { abhaAddress: null, abhaName: null }, 10);
+            expect(listed()).toEqual([]);
+            expect((service.getPatientById(id) as any).abha_number).toBeNull();
+        });
+
+        it('lists an ABHA number and address typed on the patient form, and keeps an ABDM number editable', () => {
+            const id = Number((service.savePatient({
+                name: 'Kala', mobile: '9876500004', age: 33, gender: 'Female',
+                abha_address: 'Kala@sbx', abha_number: '91-7777-8888-9999'
+            }) as any).lastInsertRowid);
+            const listed = () => (service.getIdentifiers(id) as any[])
+                .filter(i => i.system.startsWith('abha')).map(i => i.value).sort();
+            expect(listed()).toEqual(['91-7777-8888-9999', 'kala@sbx']);
+
+            // A number ABDM issued that fails the desk checksum must not block later edits.
+            service.linkAbhaAddress(id, { abhaAddress: 'kala@sbx', abhaNumber: '91-1111-2222-3333' }, 10);
+            expect(listed()).toEqual(['91-1111-2222-3333', 'kala@sbx']);
+            expect(() => service.savePatient({ id, name: 'Kala R', abha_number: '91-1111-2222-3333' })).not.toThrow();
+            expect(listed()).toEqual(['91-1111-2222-3333', 'kala@sbx']);
+        });
+
+        it('migration v63 lists health IDs linked before the list followed them', async () => {
+            const { MIGRATIONS } = await import('../schema/migrations');
+            db.prepare(`INSERT INTO patients (uuid, name, abha_address, abha_number) VALUES ('p-old', 'Linked', 'Old.Link@sbx', '91-0000-1111-2222')`).run();
+            const v63 = MIGRATIONS.find((m: any) => m.version === 63)!;
+            v63.up(db);
+            v63.up(db);
+            const rows = db.prepare(`SELECT system, value FROM patient_identifiers i JOIN patients p ON p.id = i.patient_id
+                WHERE p.uuid = 'p-old' ORDER BY system`).all();
+            expect(rows).toEqual([
+                { system: 'abha-address', value: 'old.link@sbx' },
+                { system: 'abha-number', value: '91-0000-1111-2222' }
+            ]);
+        });
+
         it('rejects oversized or malformed share payloads', () => {
             expect(() => service.receiveAbhaShare({ name: 'x'.repeat(201) }, 20))
                 .toThrow('too long');

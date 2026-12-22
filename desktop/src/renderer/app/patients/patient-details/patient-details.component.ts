@@ -1229,6 +1229,7 @@ export class PatientDetailsComponent implements OnInit {
         if (this.patient) {
             this.patient = { ...this.patient, abha_address: link.abhaAddress, abha_name: link.abhaName };
         }
+        void this.loadIdentifiers();
     }
 
     // Edit Patient Modal

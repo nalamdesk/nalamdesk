@@ -1330,8 +1330,10 @@ describe('PatientDetailsComponent', () => {
 
         it('links ABDM identities and guards survivor picks', async () => {
             component.patient = { id: 1 } as any;
+            const reload = vi.spyOn(component, 'loadIdentifiers').mockResolvedValue();
             component.onAbhaLinked({ abhaAddress: 'x@sbx', abhaName: 'X' });
             expect(component.patient.abha_address).toBe('x@sbx');
+            expect(reload).toHaveBeenCalled();
             component.patient = null;
             component.onAbhaLinked({ abhaAddress: 'x@sbx', abhaName: 'X' });
 

@@ -1513,7 +1513,8 @@ handleGuardedDb('db:abdmLinkAbha', (_, payload) => {
     const args = payload || {};
     return databaseService.linkAbhaAddress(args.patientId, {
         abhaAddress: args.abhaAddress ?? null,
-        abhaName: args.abhaName ?? null
+        abhaName: args.abhaName ?? null,
+        abhaNumber: args.abhaNumber ?? null
     }, user.id);
 });
 handleGuardedDb('db:abdmGetShareTokens', () => {

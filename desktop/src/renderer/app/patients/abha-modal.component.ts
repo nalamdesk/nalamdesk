@@ -220,6 +220,8 @@ export class AbhaModalComponent {
     otp = '';
     otpMode: OtpMode = 'enroll';
     linkedDone = false;
+    /** ABHA number ABDM returned with the last verified code, saved on link. */
+    private verifiedNumber: { abhaAddress: string; abhaNumber: string } | null = null;
     card: { abhaAddress: string; name: string; gender?: string; dateOfBirth?: string; imageBase64?: string; mimeType?: string } | null = null;
 
     constructor(private dataService: DataService) { }
@@ -349,6 +351,8 @@ export class AbhaModalComponent {
                 otp: this.otp.trim()
             });
             this.noteMock(result);
+            this.verifiedNumber = result?.abhaNumber
+                ? { abhaAddress: result.abhaAddress, abhaNumber: result.abhaNumber } : null;
             await this.showCard(result?.abhaAddress || '', result?.name || '');
         } catch (e) {
             this.error = abhaErrorMessage(e, 'Verification failed.');
@@ -392,7 +396,10 @@ export class AbhaModalComponent {
             await this.dataService.invoke('abdmLinkAbha', {
                 patientId: this.patientId,
                 abhaAddress,
-                abhaName: name || ''
+                abhaName: name || '',
+                // Only for the address the number came with.
+                ...(this.verifiedNumber?.abhaAddress === abhaAddress
+                    ? { abhaNumber: this.verifiedNumber.abhaNumber } : {})
             });
             this.linked.emit({ abhaAddress, abhaName: name || '' });
             this.linkedDone = true;

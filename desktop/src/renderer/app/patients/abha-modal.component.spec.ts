@@ -44,6 +44,22 @@ describe('AbhaModalComponent', () => {
         expect(closed).toHaveLength(1);
     });
 
+    it('saves the ABHA number ABDM returned with the verified code', async () => {
+        mockDataService.invoke.mockImplementation((method: string) => {
+            if (method === 'abdmAbhaConfirmLoginOtp') return Promise.resolve({ abhaAddress: 'asha@sbx', abhaNumber: '91-1234-5678-9012', name: 'Asha' });
+            if (method === 'abdmAbhaCard') return Promise.resolve({ name: 'Asha' });
+            return Promise.resolve({ id: 7 });
+        });
+        component.otpMode = 'login';
+        component.txnId = 't1';
+        component.otp = '482916';
+        await component.confirmOtp();
+        await component.link('Asha');
+        expect(mockDataService.invoke).toHaveBeenCalledWith('abdmLinkAbha', {
+            patientId: 7, abhaAddress: 'asha@sbx', abhaName: 'Asha', abhaNumber: '91-1234-5678-9012'
+        });
+    });
+
     it('reports a miss without blocking and offers enrollment', async () => {
         mockDataService.invoke.mockResolvedValue({ exists: false, mock: true });
         component.address = 'nobody@sbx';

@@ -11,34 +11,21 @@ defaults:
   max_diff_chars: 80000
 
 providers:
-  glm5:
+  # Single reviewer: GLM 5.4 on Amazon Bedrock, paid from the AWS credit that
+  # expires on 31 December 2026. The workflow stops running after that date.
+  # Z.AI models are not sold through AWS Marketplace, unlike Claude.
+  # Only global or US inference profiles exist for this model, so diffs may be
+  # processed outside India. Fine for this repo's public code, never for
+  # patient data.
+  bedrock:
     protocol: openai-chat
-    model: zai.glm-5
+    model: global.zai.glm-5.4
     base_url: https://bedrock-runtime.ap-south-1.amazonaws.com/openai/v1
     key_from: secrets.BEDROCK_API_KEY
-    retries: 0
-    extra_body: { max_tokens: 8000 }
-  kimi:
-    protocol: openai-chat
-    model: moonshotai.kimi-k2.5
-    base_url: https://bedrock-runtime.ap-south-1.amazonaws.com/openai/v1
-    key_from: secrets.BEDROCK_API_KEY
-    retries: 0
-    extra_body: { max_tokens: 8000 }
-  glm53:
-    protocol: openai-chat
-    model: global.zai.glm-5.3
-    base_url: https://bedrock-runtime.ap-south-1.amazonaws.com/openai/v1
-    key_from: secrets.BEDROCK_API_KEY
-    retries: 0
+    retries: 1 # every attempt is billed
+    # Reasoning is always on, defaults to "max" and is paid out of the output
+    # budget. Price per million tokens: $1.40 in, $4.40 out.
     extra_body: { reasoning_effort: "low", max_tokens: 8000 }
-  minimax:
-    protocol: openai-chat
-    model: minimax.minimax-m2.5
-    base_url: https://bedrock-runtime.ap-south-1.amazonaws.com/openai/v1
-    key_from: secrets.BEDROCK_API_KEY
-    retries: 0
-    extra_body: { max_tokens: 8000 }
 
 reviews:
   - id: correctness
@@ -47,7 +34,7 @@ reviews:
     profile: balanced # noise preset (v0.11); explicit max_findings below wins
     max_findings: 5 # mechanical cap matching the "at most 5" prompt instruction
     main:
-      provider: glm5
+      provider: bedrock
       instructions: >-
         Synthesize sub-agent findings for the NalamDesk clinic desktop app
         (Electron + Angular + SQLite). Report at most 5 findings, P1/P2 only,
@@ -63,7 +50,7 @@ reviews:
         paths — should fix). Never emit P3/P4 or untagged findings.
     subagents:
       - name: second-check
-        provider: glm53
+        provider: bedrock
         instructions: >-
           Independent correctness pass: real bugs, race conditions, null
           handling, broken error paths. At most 5 findings, high confidence
@@ -81,7 +68,7 @@ reviews:
     profile: balanced # noise preset (v0.11); explicit max_findings below wins
     max_findings: 5 # mechanical cap matching the "at most 5" prompt instruction
     main:
-      provider: kimi
+      provider: bedrock
       instructions: >-
         Staff security reviewer for a clinic app guarding patient data.
         Focus: Cedar/RBAC default-deny, admin-only destructive actions,
@@ -93,7 +80,7 @@ reviews:
         four characters with severity field "high".
     subagents:
       - name: secrets-scan
-        provider: minimax
+        provider: bedrock
         instructions: >-
           Find leaked secrets, hardcoded credentials, keys in logs or
           comments, overly broad file/IPC permissions. At most 5 findings,

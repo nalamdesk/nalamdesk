@@ -8,6 +8,7 @@ The app's TLS stack (Electron's) and keychain behave differently from Node and
 from each other across operating systems, so unit tests cannot cover this.
 
 ```sh
+npm run build:server
 npm run build
 node scripts/package-server.js stage --bundle-node
 npx electron-builder --dir --publish never

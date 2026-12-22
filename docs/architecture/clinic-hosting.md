@@ -23,13 +23,26 @@ agent, a front door and handovers to survive VMs that stop.
 
 | Piece | Where |
 | --- | --- |
-| Clinic server | Container `nd-<clinic>`, restarted by `nalamdesk-clinic@<clinic>.service`. No published port; only Caddy shares its network. Capped at 512 MB (`CLINIC_MEMORY`), 0.75 vCPU (`clinicCpus`) and 256 processes, with no Linux capabilities. Request rates are not capped, and Caddy and the host's CPU credits are shared. |
-| HTTPS | Caddy container `nd-caddy`, one site per clinic, certificates from Let's Encrypt. |
+| Clinic server | Container `nd-<clinic>`, restarted by `nalamdesk-clinic@<clinic>.service`. No published port; only Caddy shares its network. Capped at 512 MB (`CLINIC_MEMORY`), 0.35 vCPU (`clinicCpus`), 256 processes and a 2 GB disk of its own (`clinicDisk`), with a read-only root and no Linux capabilities. |
+| HTTPS | Caddy container `nd-caddy`, one site per clinic, certificates from Let's Encrypt. Each site answers 429 past 300 requests in 10 seconds (stock Caddy has no limiter, so the host builds it with `caddy-ratelimit`). |
 | Clinic data | `/srv/nalamdesk/clinics/<clinic>` on its own encrypted gp3 volume. Data Lifecycle Manager snapshots it daily at 02:00 IST and keeps 7. Deleting the stack leaves a final snapshot. |
 | Vault key | `/nalamdesk/<stage>/clinics/<clinic>/vault-key` (SecureString). The unit copies it to `/run/nalamdesk/<clinic>/vault.key` (tmpfs, mode 0400) before each start. The host may add a key but never overwrite or delete one. |
 | Off-site backups | The server writes an encrypted `.ndbackup` every day; `nalamdesk-offsite.timer` copies new ones hourly to `s3://<bucket>/clinics/<clinic>/`, kept until deleted. The bucket is its own stack (`NalamdeskClinicBackups-<stage>`), so deleting a host leaves it. A backup opens only with the clinic's recovery code. |
 | Host scripts | `cloud/clinics/host`, put in `s3://<bucket>/host/` by each deploy. The user data never changes, so a deploy never restarts the server. |
 | Operator access | Session Manager only. No SSH key, no port 22. Containers cannot reach the instance metadata service, so they cannot use the host's role. |
+
+## What one clinic can take from the others
+
+Memory, CPU, processes, disk and requests are capped per clinic. Still shared:
+
+- **Caddy.** A flood is refused per clinic, but each TLS connection still
+  costs Caddy CPU.
+- **CPU credits.** A t4g.medium earns 24 an hour: 0.4 vCPU sustained for the
+  whole host. At 0.35 vCPU one busy clinic alone stays just under that; two
+  busy clinics spend credits faster than they are earned, and once they run
+  out everything slows to 0.4 vCPU. A sign-in takes about 0.7 s of wall time
+  at 0.35 vCPU against 0.3 s at 0.75 (measured on x86).
+- **Disk throughput and network.** Not capped.
 
 ## Cost
 

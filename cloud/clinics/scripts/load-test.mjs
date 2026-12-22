@@ -11,6 +11,7 @@ if (!flooded || !measured) {
     process.exit(2);
 }
 const SECONDS = Number(process.env.LOAD_SECONDS ?? 60);
+const QUIET_SECONDS = Math.min(SECONDS, 60);
 const CONNECTIONS = Number(process.env.LOAD_CONNECTIONS ?? 100);
 
 async function hello(url) {
@@ -20,7 +21,7 @@ async function hello(url) {
             headers: { 'x-nalamdesk-protocol': '1' }, signal: AbortSignal.timeout(15_000)
         });
         await response.arrayBuffer();
-        return { ok: response.ok, ms: performance.now() - started };
+        return { ok: response.ok, limited: response.status === 429, ms: performance.now() - started };
     } catch {
         return { ok: false, ms: performance.now() - started };
     }
@@ -40,15 +41,17 @@ async function measure(until) {
 
 async function flood(until) {
     let sent = 0;
+    let limited = 0;
     let failed = 0;
     await Promise.all(Array.from({ length: CONNECTIONS }, async () => {
         while (Date.now() < until) {
             const result = await hello(flooded);
             sent++;
-            if (!result.ok) failed++;
+            if (result.limited) limited++;
+            else if (!result.ok) failed++;
         }
     }));
-    return { sent, failed, perSecond: Math.round(sent / SECONDS) };
+    return { sent, limited, failed, perSecond: Math.round(sent / SECONDS) };
 }
 
 if (!isMainThread) {
@@ -58,7 +61,7 @@ if (!isMainThread) {
 }
 
 async function report() {
-    const quiet = await measure(Date.now() + SECONDS * 1000);
+    const quiet = await measure(Date.now() + QUIET_SECONDS * 1000);
     const worker = new Worker(new URL(import.meta.url), { workerData: [flooded, measured] });
     const finished = new Promise((resolve, reject) => { worker.once('message', resolve); worker.once('error', reject); });
     const busy = await measure(Date.now() + SECONDS * 1000);
@@ -69,5 +72,5 @@ async function report() {
     for (const [label, r] of [['on its own', quiet], ['while the other is flooded', busy]]) {
         console.log(`| ${label} | ${r.requests} | ${r.failed} | ${r.p50} | ${r.p95} |`);
     }
-    console.log(`\nFlood: ${load.sent} requests (${load.perSecond}/s, ${CONNECTIONS} at once), ${load.failed} failed.`);
+    console.log(`\nFlood: ${load.sent} requests (${load.perSecond}/s, ${CONNECTIONS} at once for ${SECONDS}s), ${load.limited} refused by the rate limit, ${load.failed} failed.`);
 }

@@ -4,16 +4,19 @@ After=docker.service nalamdesk-imds-block.service
 # So the final backup runs while the clinic is still up: started before it, stopped after it.
 Before=nalamdesk-final-backup.service
 Requires=docker.service
+# The clinic's own disk (nalamdesk-host clinic_volume).
+RequiresMountsFor=/srv/nalamdesk/clinics/%i
 Wants=nalamdesk-imds-block.service
 
 [Service]
 EnvironmentFile=/etc/nalamdesk/host.env
 ExecStartPre=/opt/nalamdesk-host/nalamdesk-host prepare %i
 # Each clinic gets its own network; only Caddy joins it. No port is published.
-# Its memory, CPU and processes are capped, so one busy clinic cannot starve the rest.
+# Its memory, CPU, processes and disk are capped, so one busy clinic cannot starve the rest.
 ExecStart=/usr/bin/docker run --rm --name nd-%i --network nd-%i \
     --memory ${CLINIC_MEMORY} --memory-swap ${CLINIC_MEMORY} --cpus ${CLINIC_CPUS} --pids-limit 256 \
-    --cap-drop ALL --security-opt no-new-privileges --log-opt max-size=10m --log-opt max-file=3 \
+    --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:size=64m \
+    --log-opt max-size=10m --log-opt max-file=3 \
     -v ${DATA_ROOT}/clinics/%i:/var/lib/nalamdesk \
     -v /run/nalamdesk/%i:/run/nalamdesk:ro \
     -e NALAMDESK_KEY_FILE=/run/nalamdesk/vault.key \

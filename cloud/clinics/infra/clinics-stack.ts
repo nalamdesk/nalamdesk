@@ -37,6 +37,8 @@ export interface ClinicsStackProps extends StackProps {
     clinicMemory?: string;
     /** vCPUs one clinic may use (the host has 2 on every t4g size). */
     clinicCpus?: string;
+    /** Disk one clinic may fill, as `truncate -s` reads it. */
+    clinicDisk?: string;
     /** Defaults to <region>a. */
     availabilityZone?: string;
     /** Let's Encrypt account email (optional). */
@@ -135,10 +137,12 @@ export class ClinicsStack extends Stack {
             `STOP_AT="${test ? new Date(test.stopAt).toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' UTC') : ''}"`,
             `DEMO_CLINICS="${(test?.demoClinics ?? []).join(' ')}"`,
             `SERVER_IMAGE=${serverImage}`,
-            'CADDY_IMAGE=caddy:2',
+            // Built on the host from host/caddy.Dockerfile.
+            'CADDY_IMAGE=nalamdesk-caddy:2.11-ratelimit-0.1.0',
+            `CLINIC_DISK=${props.clinicDisk ?? '2G'}`,
             'DATA_ROOT=/srv/nalamdesk',
             `CLINIC_MEMORY=${props.clinicMemory ?? '512m'}`,
-            `CLINIC_CPUS=${props.clinicCpus ?? '0.75'}`,
+            `CLINIC_CPUS=${props.clinicCpus ?? '0.35'}`,
             `ACME_EMAIL=${props.acmeEmail ?? ''}`,
             `AWS_DEFAULT_REGION=${this.region}`,
             ''
@@ -211,6 +215,7 @@ export class ClinicsStack extends Stack {
 
         new CfnOutput(this, 'InstanceId', { value: instance.instanceId });
         new CfnOutput(this, 'PublicIp', { value: publicIp });
+        new CfnOutput(this, 'AvailabilityZone', { value: this.zone });
         new CfnOutput(this, 'ClinicDomain', { value: domain, description: 'A clinic is https://<clinic>.<this>' });
         new CfnOutput(this, 'BackupBucket', { value: bucket.bucketName });
     }

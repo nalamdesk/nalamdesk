@@ -56,6 +56,7 @@ fi
 
 # Build the server from a commit, or pull a published release.
 if [ -n "$SOURCE_REF" ] && ! docker image inspect "$SERVER_IMAGE" >/dev/null 2>&1; then
+    echo "Building the server image from $SOURCE_REF..."
     src=$(mktemp -d /var/tmp/nalamdesk-src.XXXXXX)
     curl -fsSL "https://github.com/nalamdesk/nalamdesk/archive/$SOURCE_REF.tar.gz" | tar -xz -C "$src" --strip-components=1
     docker build -q -f "$src/desktop/packaging/server/Dockerfile" -t "$SERVER_IMAGE" \
@@ -64,7 +65,14 @@ if [ -n "$SOURCE_REF" ] && ! docker image inspect "$SERVER_IMAGE" >/dev/null 2>&
 elif [ -z "$SOURCE_REF" ]; then
     docker pull -q "$SERVER_IMAGE" >/dev/null
 fi
-docker pull -q "$CADDY_IMAGE" >/dev/null
+if [[ "$CADDY_IMAGE" == nalamdesk-caddy:* ]]; then
+    if ! docker image inspect "$CADDY_IMAGE" >/dev/null 2>&1; then
+        echo "Building Caddy with the rate limiter..."
+        docker build -q -t "$CADDY_IMAGE" - < "$HERE/caddy.Dockerfile" >/dev/null
+    fi
+else
+    docker pull -q "$CADDY_IMAGE" >/dev/null
+fi
 
 systemctl enable nalamdesk-caddy.service >/dev/null 2>&1
 systemctl restart nalamdesk-caddy.service

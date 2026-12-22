@@ -211,6 +211,7 @@ test.describe.serial('M1 ABHA on the ABDM sandbox (manual)', () => {
         expect(outcome, 'timed out waiting for the OTP to be verified').toBe('card');
         const address = await dialog().locator('p.font-mono.text-blue-700').innerText();
         expect(address.trim().length, 'an ABHA address is shown').toBeGreaterThan(3);
+        await expect(dialog().locator('img[alt="Health ID card"]'), 'the card image ABDM sent is shown').toBeVisible();
         say('PASS A3: ABHA created and the card is shown');
     });
     test('A4: link an existing ABHA by address, verified with an ABHA login OTP', async () => {
@@ -242,6 +243,7 @@ test.describe.serial('M1 ABHA on the ABDM sandbox (manual)', () => {
         if (await error.isVisible()) await failAfterInspect('A4 verify', await error.innerText());
         const address = await dialog().locator('p.font-mono.text-blue-700').innerText();
         expect(address.trim().length, 'an ABHA address is shown').toBeGreaterThan(3);
+        await expect(dialog().locator('img[alt="Health ID card"]'), 'the card image ABDM sent is shown').toBeVisible();
         say('PASS A4 step 3: login code accepted and the card is shown');
 
         // Step 4: link it to the test patient.

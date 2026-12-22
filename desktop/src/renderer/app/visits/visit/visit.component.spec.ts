@@ -72,7 +72,7 @@ describe('VisitComponent', () => {
         // Default mock implementation
         mockDataService.invoke.mockImplementation((method: string) => {
             if (method === 'getVisits') return Promise.resolve([]);
-            if (method === 'getPatients') return Promise.resolve([{ id: 1, name: 'John' }]);
+            if (method === 'getPatientById') return Promise.resolve({ id: 1, name: 'John' });
             if (method === 'getQueue') return Promise.resolve([]);
             if (method === 'getVitals') return Promise.resolve({ systolic_bp: 120 });
             if (method === 'getActiveConsultation') return Promise.resolve(null);
@@ -91,7 +91,7 @@ describe('VisitComponent', () => {
         // Override for this specific test
         mockDataService.invoke.mockImplementation((method: string) => {
             if (method === 'getVisits') return Promise.resolve(visits);
-            if (method === 'getPatients') return Promise.resolve([{ id: 1, name: 'John' }]);
+            if (method === 'getPatientById') return Promise.resolve({ id: 1, name: 'John' });
             if (method === 'getQueue') return Promise.resolve([]);
             return Promise.resolve(null);
         });
@@ -110,7 +110,7 @@ describe('VisitComponent', () => {
         mockDataService.invoke.mockImplementation((method: string) => {
             if (method === 'getActiveConsultation') return Promise.resolve(activeEncounter);
             if (method === 'resumeConsultation') return Promise.resolve(activeEncounter);
-            if (method === 'getPatients') return Promise.resolve([{ id: 1, name: 'John' }]);
+            if (method === 'getPatientById') return Promise.resolve({ id: 1, name: 'John' });
             if (method === 'getVitals') return Promise.resolve({});
             return Promise.resolve([]); // Default return array for lists, or null
         });
@@ -130,7 +130,7 @@ describe('VisitComponent', () => {
         const resumePending = new Promise(resolve => { releaseResume = resolve; });
         mockDataService.invoke.mockImplementation((method: string) => {
             if (method === 'getVisits') return Promise.resolve([]);
-            if (method === 'getPatients') return Promise.resolve([{ id: 1, name: 'John' }]);
+            if (method === 'getPatientById') return Promise.resolve({ id: 1, name: 'John' });
             if (method === 'getVitals') return Promise.resolve({});
             if (method === 'getActiveConsultation') return Promise.resolve(activeEncounter);
             if (method === 'resumeConsultation') return resumePending;
@@ -156,7 +156,7 @@ describe('VisitComponent', () => {
         vi.spyOn(console, 'warn').mockImplementation(() => undefined);
         mockDataService.invoke.mockImplementation((method: string) => {
             if (method === 'getVisits') return Promise.resolve(history);
-            if (method === 'getPatients') return Promise.resolve([{ id: 1, name: 'John' }]);
+            if (method === 'getPatientById') return Promise.resolve({ id: 1, name: 'John' });
             if (method === 'getVitals') return Promise.resolve({ pulse: 80 });
             if (method === 'getActiveConsultation') return Promise.reject(new Error('Only the responsible practitioner can access this encounter'));
             return Promise.resolve(null);
@@ -186,7 +186,7 @@ describe('VisitComponent', () => {
         const activeEncounter = { id: 7, patient_id: 1, status: 'in-progress', prescription: [] };
         mockDataService.invoke.mockImplementation((method: string) => {
             if (method === 'getVisits') return Promise.resolve([]);
-            if (method === 'getPatients') return Promise.resolve([{ id: 1, name: 'John' }]);
+            if (method === 'getPatientById') return Promise.resolve({ id: 1, name: 'John' });
             if (method === 'getVitals') return Promise.resolve({});
             if (method === 'getActiveConsultation') return Promise.resolve(activeEncounter);
             if (method === 'resumeConsultation') return Promise.reject(new Error('database is locked'));
@@ -209,7 +209,7 @@ describe('VisitComponent', () => {
         let attempts = 0;
         mockDataService.invoke.mockImplementation((method: string, input: any) => {
             if (method === 'getVisits') return Promise.resolve([]);
-            if (method === 'getPatients') return Promise.resolve([{ id: 1, name: 'John' }]);
+            if (method === 'getPatientById') return Promise.resolve({ id: 1, name: 'John' });
             if (method === 'getVitals') return Promise.resolve({});
             if (method === 'getActiveConsultation') return Promise.resolve(null);
             if (method === 'getQueue') return Promise.resolve([{ id: 9, patient_id: 1, status: 'waiting' }]);
@@ -345,7 +345,8 @@ describe('VisitComponent', () => {
                     ? Promise.reject(new Error('response lost'))
                     : Promise.resolve({ id: 8, patient_id: 2 });
             }
-            if (method === 'getVisits' || method === 'getPatients') return Promise.resolve([]);
+            if (method === 'getVisits') return Promise.resolve([]);
+            if (method === 'getPatientById') return Promise.resolve(undefined);
             return Promise.resolve(null);
         });
 
@@ -439,7 +440,7 @@ describe('VisitComponent', () => {
         mockDataService.invoke.mockImplementation((method: string) => {
             if (method === 'getActiveConsultation') return Promise.resolve(activeEncounter);
             if (method === 'resumeConsultation') return Promise.resolve(activeEncounter);
-            if (method === 'getPatients') return Promise.resolve([{ id: 1, name: 'John' }]);
+            if (method === 'getPatientById') return Promise.resolve({ id: 1, name: 'John' });
             if (method === 'getVitals') return Promise.resolve({});
             return Promise.resolve([]);
         });
@@ -459,7 +460,7 @@ describe('VisitComponent', () => {
         vi.spyOn(console, 'warn').mockImplementation(() => undefined);
         mockDataService.invoke.mockImplementation((method: string) => {
             if (method === 'getVisits') return Promise.resolve([]);
-            if (method === 'getPatients') return Promise.resolve([{ id: 1, name: 'John' }]);
+            if (method === 'getPatientById') return Promise.resolve({ id: 1, name: 'John' });
             if (method === 'getVitals') return Promise.resolve({});
             if (method === 'getActiveConsultation') return Promise.reject(new Error('Only the responsible practitioner can access this encounter'));
             return Promise.resolve(null);
@@ -500,7 +501,7 @@ describe('VisitComponent', () => {
         };
         mockDataService.invoke.mockImplementation((method: string) => {
             if (method === 'getVisits') return Promise.resolve([finished]);
-            if (method === 'getPatients') return Promise.resolve([{ id: 1, name: 'Clinical Tester Sep2' }]);
+            if (method === 'getPatientById') return Promise.resolve({ id: 1, name: 'Clinical Tester Sep2' });
             if (method === 'getVitals') return Promise.resolve({ pulse: 72 });
             return Promise.resolve(null);
         });
@@ -591,7 +592,7 @@ describe('VisitComponent', () => {
         ];
         mockDataService.invoke.mockImplementation((method: string) => {
             if (method === 'getVisits') return Promise.resolve(visits);
-            if (method === 'getPatients') return Promise.resolve([{ id: 1, name: 'John' }]);
+            if (method === 'getPatientById') return Promise.resolve({ id: 1, name: 'John' });
             if (method === 'getVitals') return Promise.resolve({});
             return Promise.resolve(null);
         });
@@ -634,7 +635,7 @@ describe('VisitComponent', () => {
         component.viewVisitId = 99;
         mockDataService.invoke.mockImplementation((method: string) => {
             if (method === 'getVisits') return Promise.resolve([{ id: 42, status: 'finished', diagnosis: 'Other' }]);
-            if (method === 'getPatients') return Promise.resolve([{ id: 1, name: 'John' }]);
+            if (method === 'getPatientById') return Promise.resolve({ id: 1, name: 'John' });
             if (method === 'getVitals') return Promise.resolve({});
             return Promise.resolve(null);
         });
@@ -809,7 +810,8 @@ describe('VisitComponent', () => {
             active_medications: [{ id: 1, medicine_name: 'Salbutamol' }]
         };
         mockDataService.invoke.mockImplementation((method: string) => {
-            if (method === 'getVisits' || method === 'getPatients') return Promise.resolve([]);
+            if (method === 'getVisits') return Promise.resolve([]);
+            if (method === 'getPatientById') return Promise.resolve(undefined);
             if (method === 'getPatientSafetyContext') return Promise.resolve(mockSafetyContext);
             return Promise.resolve(null);
         });

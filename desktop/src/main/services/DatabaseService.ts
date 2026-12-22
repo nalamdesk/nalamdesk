@@ -243,6 +243,7 @@ export class DatabaseService {
             }
         }
         this.repairMissingMrns();
+        this.repairStrandedMergeRows();
     }
 
     /**
@@ -259,6 +260,66 @@ export class DatabaseService {
         } catch (e) {
             console.error('[DB] MRN repair failed:', e);
         }
+    }
+
+    /**
+     * Charts merged before every patient table was covered still have
+     * prescriptions, bills, lab work and the ABHA number on the absorbed
+     * chart, where no screen shows them. Moves them to the survivor and
+     * records them in the merge ledger, so unmerge returns them. Idempotent.
+     */
+    private repairStrandedMergeRows(): void {
+        try {
+            const repair = this.db.transaction(() => {
+                const merges = this.db.prepare(`SELECT id, survivor_id, duplicate_id FROM patient_merges
+                    WHERE undone_at IS NULL ORDER BY id`).all() as any[];
+                if (!Array.isArray(merges)) return;
+                for (const merge of merges) {
+                    const moved = this.moveChartRows(
+                        DatabaseService.LATE_MERGE_TABLES, merge.duplicate_id, merge.survivor_id);
+                    const number = this.moveAbhaNumber(merge.duplicate_id, merge.survivor_id);
+                    if (number) moved.push(number);
+                    this.recordMergeItems(merge.id, moved);
+                }
+            });
+            repair();
+        } catch (e) {
+            console.error('[DB] Merged chart repair failed:', e);
+        }
+    }
+
+    private moveChartRows(tables: { table: string; idColumn: string; where?: string }[],
+        fromId: number, toId: number): { table: string; idColumn: string; rowId: number | string }[] {
+        const moved: { table: string; idColumn: string; rowId: number | string }[] = [];
+        // Table/column identifiers come from the static allowlists,
+        // never from caller input; only values are bound parameters.
+        for (const { table, idColumn, where } of tables) {
+            const rows = this.db.prepare(`SELECT ${idColumn} as rid FROM ${table}
+                WHERE patient_id = ?${where ? ` AND ${where}` : ''}`).all(fromId) as any[];
+            for (const row of rows) {
+                this.db.prepare(`UPDATE ${table} SET patient_id = ? WHERE ${idColumn} = ?`).run(toId, row.rid);
+                moved.push({ table, idColumn, rowId: row.rid });
+            }
+        }
+        return moved;
+    }
+
+    /** The ledger item keeps the number itself, which is all unmerge needs. */
+    private moveAbhaNumber(fromId: number, toId: number) {
+        const read = this.db.prepare('SELECT abha_number FROM patients WHERE id = ?');
+        const number = (read.get(fromId) as any)?.abha_number;
+        if (!number || (read.get(toId) as any)?.abha_number) return null;
+        // Clear first: the unique index forbids two rows holding it mid-move.
+        this.db.prepare('UPDATE patients SET abha_number = NULL WHERE id = ?').run(fromId);
+        this.db.prepare('UPDATE patients SET abha_number = ? WHERE id = ?').run(number, toId);
+        return { table: 'patients_abha_number', idColumn: '', rowId: number as string };
+    }
+
+    private recordMergeItems(mergeId: number,
+        items: { table: string; idColumn: string; rowId: number | string }[]) {
+        const addItem = this.db.prepare(`INSERT INTO patient_merge_items
+            (merge_id, table_name, id_column, row_id) VALUES (?, ?, ?, ?)`);
+        for (const item of items) addItem.run(mergeId, item.table, item.idColumn, String(item.rowId));
     }
 
     async backupDatabase(destPath: string) {
@@ -1208,7 +1269,20 @@ export class DatabaseService {
     /** Tables whose patient_id rows move on merge (queue history follows queue rows). */
     // patient_queue moves first: visit triggers validate queue-entry
     // ownership, so queue rows must already point at the survivor.
-    private static readonly MERGE_TABLES: { table: string; idColumn: string }[] = [
+    // Tables that merges once left behind on the absorbed chart; see
+    // repairStrandedMergeRows.
+    private static readonly LATE_MERGE_TABLES: { table: string; idColumn: string; where?: string }[] = [
+        { table: 'prescriptions', idColumn: 'id' },
+        { table: 'lab_orders', idColumn: 'id' },
+        { table: 'lab_results', idColumn: 'id' },
+        { table: 'invoices', idColumn: 'id' },
+        { table: 'follow_ups', idColumn: 'id' },
+        { table: 'abdm_hip_links', idColumn: 'care_context_ref' },
+        // The clinic MRN is the absorbed chart's own identity and stays on it.
+        { table: 'patient_identifiers', idColumn: 'id', where: "system != 'mrn'" }
+    ];
+
+    private static readonly MERGE_TABLES: { table: string; idColumn: string; where?: string }[] = [
         { table: 'patient_queue', idColumn: 'id' },
         { table: 'visits', idColumn: 'id' },
         { table: 'vitals', idColumn: 'id' },
@@ -1218,11 +1292,13 @@ export class DatabaseService {
         { table: 'patient_conditions', idColumn: 'id' },
         { table: 'patient_medications', idColumn: 'id' },
         { table: 'abdm_consents', idColumn: 'id' },
-        { table: 'abdm_fetched_records', idColumn: 'id' }
+        { table: 'abdm_fetched_records', idColumn: 'id' },
+        ...DatabaseService.LATE_MERGE_TABLES
     ];
 
     private mergeableChart(id: number) {
-        const row = this.db.prepare(`SELECT id, name, mrn, mobile, gender, dob, abha_address, abha_name, merged_into
+        const row = this.db.prepare(`SELECT id, name, mrn, mobile, gender, dob, abha_address, abha_name,
+            abha_number, merged_into
             FROM patients WHERE id = ?`).get(Number(id)) as any;
         if (!row) throw new Error(`Patient #${id} not found.`);
         if (row.merged_into != null) throw new Error(`${row.name || `Patient #${id}`} is already merged and cannot be merged again.`);
@@ -1256,6 +1332,9 @@ export class DatabaseService {
             && String(duplicate.abha_address) !== String(survivor.abha_address)) {
             warnings.push('Both charts hold different health IDs: unlink one before merging.');
         }
+        if (duplicate.abha_number && survivor.abha_number) {
+            warnings.push('Both charts hold different ABHA numbers: they may be different people.');
+        }
         return { survivor, duplicate, counts, warnings };
     }
 
@@ -1285,17 +1364,13 @@ export class DatabaseService {
                 && String(duplicate.abha_address) !== String(survivor.abha_address)) {
                 throw new Error('Both charts hold different health IDs: unlink one before merging.');
             }
-            const moved: { table: string; idColumn: string; rowId: number | string }[] = [];
-            // Table/column identifiers come from the static allowlist above,
-            // never from caller input; only values are bound parameters.
-            for (const { table, idColumn } of DatabaseService.MERGE_TABLES) {
-                const rows = this.db.prepare(
-                    `SELECT ${idColumn} as rid FROM ${table} WHERE patient_id = ?`).all(duplicate.id) as any[];
-                for (const row of rows) {
-                    this.db.prepare(`UPDATE ${table} SET patient_id = ? WHERE ${idColumn} = ?`).run(survivor.id, row.rid);
-                    moved.push({ table, idColumn, rowId: row.rid });
-                }
+            // Numbers are unique per chart, so two of them are two different ones.
+            if (duplicate.abha_number && survivor.abha_number) {
+                throw new Error('Both charts hold different ABHA numbers: they may be different people.');
             }
+            const moved = this.moveChartRows(DatabaseService.MERGE_TABLES, duplicate.id, survivor.id);
+            const movedNumber = this.moveAbhaNumber(duplicate.id, survivor.id);
+            if (movedNumber) moved.push(movedNumber);
             let movedAbhaAddress: string | null = null;
             let movedAbhaName: string | null = null;
             if (duplicate.abha_address && !survivor.abha_address) {
@@ -1315,9 +1390,7 @@ export class DatabaseService {
                 VALUES (?, ?, ?, ?, ?, ?)`)
                 .run(survivor.id, duplicate.id, reason, actingUserId ?? null, movedAbhaAddress, movedAbhaName) as any;
             const mergeId = Number(record.lastInsertRowid);
-            const addItem = this.db.prepare(`INSERT INTO patient_merge_items
-                (merge_id, table_name, id_column, row_id) VALUES (?, ?, ?, ?)`);
-            for (const item of moved) addItem.run(mergeId, item.table, item.idColumn, String(item.rowId));
+            this.recordMergeItems(mergeId, moved);
             return { mergeId, moved: moved.length };
         });
         const result = merge();
@@ -1356,6 +1429,13 @@ export class DatabaseService {
                     }
                     this.db.prepare('UPDATE patients SET abha_address = ?, abha_name = ? WHERE id = ?')
                         .run(open.moved_abha_address, open.moved_abha_name, open.duplicate_id);
+                    continue;
+                }
+                if (item.table_name === 'patients_abha_number') {
+                    this.db.prepare('UPDATE patients SET abha_number = NULL WHERE id = ? AND abha_number = ?')
+                        .run(open.survivor_id, item.row_id);
+                    this.db.prepare('UPDATE patients SET abha_number = ? WHERE id = ?')
+                        .run(item.row_id, open.duplicate_id);
                     continue;
                 }
                 const idColumn = allowed.get(item.table_name);
@@ -2120,7 +2200,11 @@ export class DatabaseService {
                 this.db.prepare(`UPDATE abdm_share_tokens SET status = 'expired' WHERE id = ?`).run(token.id);
                 throw new Error('Token has expired. Ask the patient to scan again.');
             }
-            let patient = token.abha_address ? this.findPatientByAbhaAddress(token.abha_address) : null;
+            const abhaNumber = this.sharedAbhaNumber(token.raw_payload);
+            const byNumber = abhaNumber ? this.db.prepare(
+                'SELECT * FROM patients WHERE abha_number = ? AND merged_into IS NULL').get(abhaNumber) as any : null;
+            let patient = (token.abha_address ? this.findPatientByAbhaAddress(token.abha_address) : null)
+                || byNumber;
             if (!patient) {
                 const created = this.savePatient({
                     name: token.patient_name,
@@ -2136,6 +2220,7 @@ export class DatabaseService {
                 if (!patient.id) throw new Error('Could not create the patient record.');
                 patient = this.getPatientById(patient.id);
             }
+            if (abhaNumber) this.fillAbhaNumber(Number(patient.id), abhaNumber, actingUserId);
             const complete = !!String(patient.name || '').trim()
                 && !!String(patient.mobile || '').trim()
                 && !!String(patient.gender || '').trim()
@@ -2158,6 +2243,28 @@ export class DatabaseService {
             return { outcome: 'checked-in', patientId: patient.id, queueEntryId: entry?.id ?? null, tokenId: token.id };
         });
         return accept.immediate();
+    }
+
+    /** The ABHA number in a shared profile; a malformed one never blocks check-in. */
+    private sharedAbhaNumber(rawPayload: string | null): string | null {
+        try {
+            const value = JSON.parse(rawPayload || '{}')?.abhaNumber;
+            return value ? validateAbhaNumber(value) : null;
+        } catch {
+            return null;
+        }
+    }
+
+    /** Records a shared number on a chart that has none, unless another chart holds it. */
+    private fillAbhaNumber(patientId: number, abhaNumber: string, actingUserId?: number) {
+        const chart = this.db.prepare('SELECT abha_number FROM patients WHERE id = ?').get(patientId) as any;
+        const taken = this.db.prepare('SELECT id FROM patients WHERE abha_number = ? AND id != ?')
+            .get(abhaNumber, patientId);
+        const registered = this.db.prepare(`SELECT patient_id FROM patient_identifiers
+            WHERE system = 'abha-number' AND value = ? AND patient_id != ?`).get(abhaNumber, patientId);
+        if (taken || registered || (chart?.abha_number && chart.abha_number !== abhaNumber)) return;
+        this.db.prepare('UPDATE patients SET abha_number = ? WHERE id = ?').run(abhaNumber, patientId);
+        this.saveIdentifier(patientId, { system: 'abha-number', value: abhaNumber }, actingUserId);
     }
 
     static readonly PATIENT_GENDERS = ['Male', 'Female', 'Other', 'Unknown'];

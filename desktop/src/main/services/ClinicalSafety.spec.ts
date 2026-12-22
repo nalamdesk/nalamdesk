@@ -567,6 +567,14 @@ describe('Clinical Safety, Practitioner Provenance & Actionable Triage', () => {
             expect(r.collections.collected).toBe(0);
         });
 
+        it('leaves voided invoices out of the billed total', () => {
+            const visit = finish(1, 'Asthma', 'rp-void');
+            const kept: any = service.createInvoice({ visitId: visit.id, items: [{ description: 'Visit', rate: 100 }] }, 99);
+            const voided: any = service.createInvoice({ visitId: visit.id, items: [{ description: 'Twice', rate: 250 }] }, 99);
+            service.voidInvoice(voided.id, 'entered twice', 99);
+            expect(service.getPracticeReport(today(), today()).collections).toMatchObject({ billed: kept.total, invoices: 1 });
+        });
+
         it('rejects bad or oversized ranges', () => {
             expect(() => service.getPracticeReport('2026-02-30', '2026-03-01')).toThrow('real date');
             expect(() => service.getPracticeReport('2026-03-02', '2026-03-01')).toThrow('before');
@@ -663,6 +671,16 @@ describe('Clinical Safety, Practitioner Provenance & Actionable Triage', () => {
             expect(() => service.saveLabResults({ orderId: order.id, values: [] }, 20)).toThrow('at least one');
         });
 
+        it('withdraws a value that is blanked in a correction', () => {
+            consult(1, [{ code: 'CBC', name: 'Complete blood count' }], 'lab-blank');
+            const id = service.getLabOrders(1)[0].id;
+            const value = (code: string, v: string) => ({ analyte_code: code, analyte_name: code, value: v });
+            service.saveLabResults({ orderId: id, values: [value('HB', '12'), value('WBC', '7000')] }, 10);
+            const order: any = service.saveLabResults(
+                { orderId: id, values: [value('HB', '13'), value('WBC', '')] }, 10);
+            expect(order.results.map((r: any) => [r.analyte_code, r.value_num])).toEqual([['HB', 13]]);
+        });
+
         it('cancels only unresulted tests, with a reason', () => {
             consult(2, [{ code: 'CBC', name: 'Complete blood count' }], 'lab-3');
             const [order] = service.getLabOrders(2);
@@ -697,6 +715,23 @@ describe('Clinical Safety, Practitioner Provenance & Actionable Triage', () => {
             expect(item).toMatchObject({ on_hand: 30, expired_qty: 5, nearest_expiry: isoIn(30), low: true, expiring_soon: true });
             expect(() => service.receiveStock({ medicine_name: 'X', batch_no: 'Z', expiry_date: '2026-13-01', qty: 1 }, 30)).toThrow('Expiry');
             expect(() => service.receiveStock({ medicine_name: 'X', batch_no: 'Z', expiry_date: isoIn(10), qty: 0 }, 30)).toThrow('Quantity');
+        });
+
+        it('finds stock received as a catalog medicine for a typed prescription line', () => {
+            const id = Number((db.prepare('SELECT id FROM medicine_catalog LIMIT 1').get() as any).id);
+            service.receiveStock({ medicine_id: id, medicine_name: 'Paracetamol 650', batch_no: 'C1', expiry_date: isoIn(90), qty: 12 }, 30);
+            const visit = finishWithRx(1, 'rx-typed');
+            expect(service.getDispensePlan(visit.id).lines[0]).toMatchObject({ in_stock: 12, dispensed_qty: 0 });
+            service.dispenseVisit({ visitId: visit.id, lines: [{ medicine: 'Paracetamol 650', qty: 3 }] }, 30);
+            expect(service.getDispensePlan(visit.id).lines[0]).toMatchObject({ in_stock: 9, dispensed_qty: 3 });
+        });
+
+        it('keeps the allergy override reason when a finished visit is corrected', () => {
+            const visit = finishWithRx(1, 'rx-override');
+            db.prepare(`UPDATE visits SET allergy_override_reason = 'benefit outweighs risk' WHERE id = ?`).run(visit.id);
+            service.saveVisit({ id: visit.id, diagnosis: 'Viral fever', allergy_override_reason: '' }, 10);
+            expect((db.prepare('SELECT allergy_override_reason AS r FROM visits WHERE id = ?').get(visit.id) as any).r)
+                .toBe('benefit outweighs risk');
         });
 
         it('dispenses first-expiring unexpired stock first and refuses short stock whole', () => {

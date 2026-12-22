@@ -2559,7 +2559,7 @@ export class DatabaseService {
             GROUP BY method, kind`).all(params) as any[];
         const billed = this.db.prepare(`SELECT COALESCE(SUM(total), 0) AS total, COUNT(*) AS count
             FROM invoices WHERE date(created_at, 'localtime') BETWEEN @from AND @to AND facility_id = @facilityId
-              AND status != 'void'`).get(params) as any;
+              AND status != 'voided'`).get(params) as any;
 
         const round = (n: number) => Math.round(n * 100) / 100;
         const nets: Record<string, number> = {};
@@ -3012,7 +3012,7 @@ export class DatabaseService {
                 symptoms: visit.symptoms ?? '',
                 examination_notes: visit.examination_notes ?? '',
                 diagnosis_type: visit.diagnosis_type ?? '',
-                allergy_override_reason: visit.allergy_override_reason ?? null
+                allergy_override_reason: visit.allergy_override_reason || null
             };
             return this.db.prepare(`
                 UPDATE visits SET
@@ -3307,7 +3307,7 @@ export class DatabaseService {
             symptoms: visit.symptoms ?? '',
             examination_notes: visit.examination_notes ?? '',
             diagnosis_type: visit.diagnosis_type ?? '',
-            allergy_override_reason: visit.allergy_override_reason ?? null
+            allergy_override_reason: visit.allergy_override_reason || null
         };
         this.db.prepare(`
             UPDATE visits SET diagnosis = @diagnosis, prescription_json = @prescription_json,
@@ -3470,6 +3470,20 @@ export class DatabaseService {
     }
 
     /**
+     * The batches that can fill a prescription line. A catalog medicine also
+     * takes stock received under its name alone, and a typed line takes stock
+     * of that name even where the delivery was matched to the catalog.
+     */
+    private static stockMatch(medicineId: unknown, name: unknown, prefix = '') {
+        const byName = `LOWER(TRIM(${prefix}medicine_name)) = ?`;
+        const arg = String(name || '').trim().toLowerCase();
+        const id = Number(medicineId);
+        return Number.isInteger(id) && id > 0
+            ? { sql: `(${prefix}medicine_id = ? OR (${prefix}medicine_id IS NULL AND ${byName}))`, args: [id, arg] }
+            : { sql: byName, args: [arg] };
+    }
+
+    /**
      * What to hand over for a finished visit: each active prescription line
      * with its prescribed quantity, what is in stock (unexpired), and what
      * was already dispensed for this visit.
@@ -3483,14 +3497,12 @@ export class DatabaseService {
         const items = rx ? this.prescriptionItems(rx.id) : [];
         const facilityId = this.facilityId();
         const lines = items.map((item: any) => {
-            const key = DatabaseService.stockKey(item.medicine_id, item.medicine);
-            const match = key.startsWith('id:')
-                ? { sql: 'medicine_id = ?', arg: Number(key.slice(3)) }
-                : { sql: 'medicine_id IS NULL AND LOWER(TRIM(medicine_name)) = ?', arg: key.slice(5) };
+            const match = DatabaseService.stockMatch(item.medicine_id, item.medicine);
+            const moved = DatabaseService.stockMatch(item.medicine_id, item.medicine, 'b.');
             const stock = this.db.prepare(`SELECT COALESCE(SUM(qty_on_hand), 0) AS qty, MIN(mrp) AS mrp FROM stock_batches
-                WHERE facility_id = ? AND ${match.sql} AND qty_on_hand > 0 AND expiry_date >= date('now', 'localtime')`).get(facilityId, match.arg) as any;
+                WHERE facility_id = ? AND ${match.sql} AND qty_on_hand > 0 AND expiry_date >= date('now', 'localtime')`).get(facilityId, ...match.args) as any;
             const dispensed = this.db.prepare(`SELECT COALESCE(-SUM(m.qty), 0) AS qty FROM stock_moves m JOIN stock_batches b ON b.id = m.batch_id
-                WHERE m.visit_id = ? AND m.kind = 'dispense' AND ${match.sql.replace(/medicine_/g, 'b.medicine_')}`).get(id, match.arg) as any;
+                WHERE m.visit_id = ? AND m.kind = 'dispense' AND ${moved.sql}`).get(id, ...moved.args) as any;
             const prescribed = item.quantity != null && Number.isFinite(Number(item.quantity)) ? Math.ceil(Number(item.quantity)) : null;
             return {
                 medicine: item.medicine, medicine_id: item.medicine_id ?? null, form: item.form,
@@ -3521,11 +3533,9 @@ export class DatabaseService {
             let total = 0;
             for (const line of wanted) {
                 if (!Number.isInteger(line.qty) || line.qty < 0 || line.qty > 10000) throw new Error(`Quantity for ${line.medicine} must be a whole number`);
-                const key = DatabaseService.stockKey(line.medicine_id, line.medicine);
-                const where = key.startsWith('id:') ? 'medicine_id = ?' : 'medicine_id IS NULL AND LOWER(TRIM(medicine_name)) = ?';
-                const arg = key.startsWith('id:') ? Number(key.slice(3)) : key.slice(5);
-                const batches = this.db.prepare(`SELECT * FROM stock_batches WHERE facility_id = ? AND ${where}
-                    AND qty_on_hand > 0 AND expiry_date >= date('now', 'localtime') ORDER BY expiry_date, id`).all(facilityId, arg) as any[];
+                const match = DatabaseService.stockMatch(line.medicine_id, line.medicine);
+                const batches = this.db.prepare(`SELECT * FROM stock_batches WHERE facility_id = ? AND ${match.sql}
+                    AND qty_on_hand > 0 AND expiry_date >= date('now', 'localtime') ORDER BY expiry_date, id`).all(facilityId, ...match.args) as any[];
                 const available = batches.reduce((sum, b) => sum + b.qty_on_hand, 0);
                 if (available < line.qty) throw new Error(`Only ${available} of ${line.medicine} in stock (unexpired)`);
                 let left = line.qty;
@@ -3584,12 +3594,14 @@ export class DatabaseService {
         this.assertSameFacility(order, 'Lab order');
         if (order.status === 'cancelled') throw new Error('This test was cancelled');
         const rows: any[] = [];
+        const cleared: string[] = [];
         for (const v of values) {
             const code = String(v?.analyte_code ?? '').trim();
             const name = String(v?.analyte_name ?? '').trim();
             if (!code || !name) continue;
             const rawText = v?.value == null ? '' : String(v.value).trim();
-            if (!rawText) continue;
+            // A value blanked in a correction is withdrawn, not kept.
+            if (!rawText) { cleared.push(code); continue; }
             const num = Number(rawText);
             const isNum = !v?.text && rawText !== '' && Number.isFinite(num);
             const low = v?.ref_low == null || v.ref_low === '' ? null : Number(v.ref_low);
@@ -3610,6 +3622,8 @@ export class DatabaseService {
                     ref_low = excluded.ref_low, ref_high = excluded.ref_high, flag = excluded.flag,
                     recorded_by = excluded.recorded_by, recorded_at = CURRENT_TIMESTAMP
             `);
+            const withdraw = this.db.prepare('DELETE FROM lab_results WHERE order_id = ? AND analyte_code = ?');
+            for (const code of cleared) withdraw.run(orderId, code);
             for (const r of rows) {
                 upsert.run(orderId, order.patient_id, r.code, r.name, r.num, r.text, r.unit,
                     Number.isFinite(r.low) ? r.low : null, Number.isFinite(r.high) ? r.high : null, r.flag, actingUserId ?? null);
@@ -3617,7 +3631,8 @@ export class DatabaseService {
             this.db.prepare(`UPDATE lab_orders SET status = 'resulted', resulted_by = ?, resulted_at = CURRENT_TIMESTAMP,
                 result_note = ? WHERE id = ?`).run(actingUserId ?? null, input?.note ? String(input.note).slice(0, 1000) : null, orderId);
             this.logAudit(order.status === 'resulted' ? 'UPDATE' : 'INSERT', 'lab_results', orderId, actingUserId,
-                `${order.status === 'resulted' ? 'Corrected' : 'Recorded'} ${rows.length} result(s) for ${order.test_name}`);
+                `${order.status === 'resulted' ? 'Corrected' : 'Recorded'} ${rows.length} result(s) for ${order.test_name}`
+                + (order.status === 'resulted' && cleared.length ? ` (blank: ${cleared.join(', ')})` : ''));
         });
         save();
         return this.getLabOrders(order.patient_id).find((o: any) => o.id === orderId);

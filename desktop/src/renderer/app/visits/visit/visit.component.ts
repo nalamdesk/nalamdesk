@@ -879,6 +879,8 @@ export class VisitComponent implements OnInit {
       return;
     }
     if (this.isConsulting || this.encounterId || this.activeEncounterReadOnly) return;
+    // Charges typed for one visit must never be billed on another.
+    if (this.editingVisitId !== visit.id) this.newChargeItems = [];
     this.editingVisitId = visit.id;
     this.editingOriginalPrescription = visit.prescription || [];
     void this.loadVisitOrders(visit.id);
@@ -906,6 +908,7 @@ export class VisitComponent implements OnInit {
 
   resetForm() {
     this.editingVisitId = null;
+    this.newChargeItems = [];
     this.editingOriginalPrescription = [];
     this.visitOrders = [];
     this.visitForm.reset({ amount_paid: 0, prescription: [] });
@@ -956,6 +959,14 @@ export class VisitComponent implements OnInit {
       .filter((l) => l.description.trim())
       .map((l) => ({ description: l.description.trim(), quantity: Number(l.quantity) || 1, rate: Number(l.rate) || 0 }));
     if (items.length === 0) return;
+    if (this.newChargeItems.some((l) => !l.description.trim() && Number(l.rate) > 0)) {
+      await this.dialogService?.open({
+        title: 'Invoice not created',
+        message: 'A charge line has a rate but no description. Describe it or remove it.',
+        type: 'error'
+      });
+      return;
+    }
     try {
       await this.dataService.invoke('createInvoice', {
         visitId: this.billingVisitId,

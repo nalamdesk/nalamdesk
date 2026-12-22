@@ -97,6 +97,15 @@ jobs:
           if [ $code -ne 124 ]; then echo "app exited early (code=$code)"; exit 1; fi
           grep -q "BrowserWindow created" /tmp/preflight.log || { echo "no window created within 25s"; exit 1; }
 
+      - name: DIAGNOSTIC who holds port 3002 (temporary)
+        run: |
+          for i in 0 1 2 3 4 5 6 7 8; do
+            echo "=== t+$((i*15))s $(date -u +%T)"
+            sudo ss -ltnp | grep -E ':3002' || echo "3002 free"
+            ps -eo pid,ppid,pgid,stat,etime,wchan:20,args | grep -E '[e]lectron|[a]pport|[X]vfb|[x]vfb-run' | cut -c1-170 || true
+            sleep 15
+          done
+
       - name: Run regression suite
         # Headed Electron under a virtual display; the renderer is served
         # locally by the Playwright webServer entry (ng serve) and each

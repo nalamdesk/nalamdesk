@@ -24,6 +24,10 @@ vi.mock('../runtime/clinicMethods', () => ({
     createBackupMethods: () => ({}),
     createCloudMethods: () => ({})
 }));
+vi.mock('../runtime/serverVersion', () => ({
+    createVersionMethods: () => ({}),
+    ServerVersionService: class { start() { order.push('checking for releases'); } stop() { } }
+}));
 vi.mock('../network', () => ({ buildNetworkOptions: () => ({ behindProxy: true }), issueJoinCode: () => ({}) }));
 vi.mock('./serving-state', () => ({
     describeServingState: () => '',
@@ -54,9 +58,9 @@ describe('startServer', () => {
         listenError = null;
     });
 
-    it('collects cloud messages only once it is answering', async () => {
+    it('collects cloud messages and looks for releases only once it is answering', async () => {
         await (await start()).close();
-        expect(order).toEqual(['answering', 'collecting messages']);
+        expect(order).toEqual(['answering', 'collecting messages', 'checking for releases']);
     });
 
     it('takes no message when it cannot start answering', async () => {

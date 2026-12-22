@@ -14,6 +14,7 @@ import { DatePickerComponent } from '../shared/components/date-picker/date-picke
 import { CloudLinkComponent } from './cloud-link.component';
 import { CatalogSettingsComponent } from './catalog-settings.component';
 import { JoinedComputersComponent } from './joined-computers.component';
+import { ServerVersionComponent } from './server-version.component';
 import { FacilitiesAdminComponent } from './facilities-admin.component';
 import { DialogService } from '../shared/services/dialog.service';
 import { ToastService } from '../shared/services/toast.service';
@@ -33,7 +34,7 @@ export interface ServerBackup {
 @Component({
   selector: 'app-settings',
   standalone: true,
-  imports: [CommonModule, FormsModule, SharedTableComponent, ActionRendererComponent, DatePickerComponent, CatalogSettingsComponent, CloudLinkComponent, JoinedComputersComponent, FacilitiesAdminComponent],
+  imports: [CommonModule, FormsModule, SharedTableComponent, ActionRendererComponent, DatePickerComponent, CatalogSettingsComponent, CloudLinkComponent, JoinedComputersComponent, FacilitiesAdminComponent, ServerVersionComponent],
   templateUrl: './settings.component.html',
   styles: [`
     :host { display: block; height: 100%; }
@@ -159,6 +160,11 @@ export class SettingsComponent implements OnInit, OnDestroy {
    * Admin screens backed by the server (#196): in the desktop app they use
    * IPC, in a browser signed in as admin they call the server API.
    */
+  /** The server's own version: not for the single-PC app, nor the public demo. */
+  get canSeeServerVersion(): boolean {
+    return !this.isElectron && this.currentUser?.role === 'admin' && !this.server?.demo?.();
+  }
+
   get canManageBackups(): boolean {
     return this.isElectron || this.currentUser?.role === 'admin';
   }

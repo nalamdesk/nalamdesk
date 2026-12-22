@@ -144,6 +144,24 @@ Alerts go to the stack's SNS topic. Give a host an address with
 A test host moves its clinics to the commit it was deployed from, so every test
 deploy also tries an upgrade.
 
+## What a clinic's admin chooses
+
+**Settings → Server version** shows the release the clinic runs, what is offered
+to it, the deadline and how the last change ended. The admin picks **Upgrade
+now** or a day and time before the deadline. The clinic server has no access to
+Docker, the host or AWS:
+
+- it writes the choice (a release and a time) to `upgrade-request.json` in the
+  clinic's own data folder, and to its audit log;
+- every minute `nalamdesk-requests.timer` reads those files. A file is ignored
+  and removed if it is a link, large, anything but those two fields, or asks for
+  a release that is not offered to that clinic or is older than what it runs;
+- the host writes what is offered and the last result to
+  `/run/nalamdesk/version.json`, which the clinic can only read.
+
+The most a compromised clinic can do is upgrade itself to a release already
+offered to it.
+
 ## Offering releases and deadlines
 
 A clinic moves only to a release listed in

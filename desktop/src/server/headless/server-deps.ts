@@ -12,6 +12,8 @@ import { getCloudServiceUrl } from '../../shared/runtime-config';
 import { ApiServer } from '../app';
 import { CLINIC_EVENT_TOPICS, createClinicServices } from '../runtime/clinicServices';
 import { backupScheduleFollower, createBackupMethods, createCloudMethods } from '../runtime/clinicMethods';
+import { createVersionMethods, ServerVersionService } from '../runtime/serverVersion';
+import { serverReleaseVersion } from '../release-version';
 import { ServerAuthStore } from '../auth-store';
 import { buildNetworkOptions, issueJoinCode } from '../network';
 import { describeServingState, pinOptions, readServingState, servingStateFrom, writeServingState } from './serving-state';
@@ -69,10 +71,15 @@ export const deps: CliDeps = {
         }
         const server = new ApiServer(db, config.staticPath, undefined, services, network);
         api = server;
+        const version = new ServerVersionService({
+            current: serverReleaseVersion(),
+            dataDir: config.dataDir,
+            audit: (action, userId, details) => db.logAudit(action, 'server', 0, userId, details)
+        });
         // The demo keeps to itself: no cloud pairing, mailbox, ABDM or backups.
         if (!network.publicDemo) {
             server.registerServiceMethods(
-                { ...createCloudMethods(db, services), ...createBackupMethods(backups) },
+                { ...createCloudMethods(db, services), ...createBackupMethods(backups), ...createVersionMethods(version) },
                 backupScheduleFollower(backups)
             );
             backups.initAutomatedBackup();
@@ -80,7 +87,10 @@ export const deps: CliDeps = {
         await server.start(config.port, config.host);
         // Only once it answers: collecting messages deletes them from the cloud,
         // so a version that cannot start must never take one.
-        if (!network.publicDemo) services.start();
+        if (!network.publicDemo) {
+            services.start();
+            version.start();
+        }
         // join-code reads this, so codes pin what clients will actually see.
         writeServingState(config.dataDir, servingStateFrom(network));
         if (network.behindProxy) {
@@ -93,6 +103,7 @@ export const deps: CliDeps = {
         return {
             close: async () => {
                 services.stop();
+                version.stop();
                 backups.stopSchedules();
                 await server.close();
             }

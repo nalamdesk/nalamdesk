@@ -417,7 +417,9 @@ there, start it and sign in.
 
 ## Upgrades
 
-The server never updates itself. To upgrade:
+The server never updates itself. **Settings → Server version** (admins) shows
+what it runs and whether a newer release is out, with these steps. To upgrade,
+back up, then:
 
 - **Docker:** `docker compose pull && docker compose up -d`, or `docker
   pull` the new tag and recreate the container with the same volume.
@@ -432,6 +434,11 @@ own version and the one before, so upgrade the server first. Each joined
 computer then offers the server's version, not the latest one: a computer that
 is ahead is offered the older release. Windows and Linux AppImage install it;
 macOS and .deb download its installer.
+
+To know about new releases, the server asks nalamdesk.com once a day for the
+latest version number and the list of releases that fix a security problem.
+Nothing about your clinic is sent. Turn it off on that card, or with
+`NALAMDESK_UPDATE_CHECK=off`.
 
 ## Monitoring
 

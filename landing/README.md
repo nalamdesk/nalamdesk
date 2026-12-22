@@ -39,6 +39,12 @@ Docusaurus site (`cloud/documentation`, deployed at
 https://docs.nalamdesk.com/), which the header Docs link
 points at. The docs navbar links back to https://nalamdesk.com.
 
+## Security releases
+
+`public/updates/security-releases.json` lists the releases that fix a security
+problem (`{"versions": ["0.0.17"]}`). Self-hosted servers read it to mark an
+available update. Add a version there when you publish such a fix.
+
 ## Deploy pipeline
 
 `.github/workflows/deploy-landing.yml` builds on every PR with a

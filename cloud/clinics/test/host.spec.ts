@@ -727,6 +727,135 @@ describe('offered releases', () => {
     });
 });
 
+describe('what a clinic admin asks for', () => {
+    const srv = (...parts: string[]) => path.join(dir, 'srv', ...parts);
+    const requestFile = () => srv('clinics', 'sunrise', 'upgrade-request.json');
+    const ask = (body: unknown) => fs.writeFileSync(requestFile(), typeof body === 'string' ? body : JSON.stringify(body));
+    const at = (msFromNow = 0) => new Date(Date.now() + msFromNow).toISOString().replace(/\.\d{3}Z$/, 'Z');
+    const version = (id: string) => fs.readFileSync(versionFile(id), 'utf8').match(/CLINIC_VERSION=(.*)/)![1];
+    const shown = (id: string) => JSON.parse(fs.readFileSync(path.join(dir, 'run', id, 'version.json'), 'utf8'));
+    const stub = (name: string, value = '') => fs.writeFileSync(path.join(dir, 'stubs', name), value);
+    const requests = () => {
+        const result = run('requests');
+        expect(result.status, result.stderr).toBe(0);
+        return result;
+    };
+
+    beforeEach(() => {
+        fs.appendFileSync(path.join(dir, 'host.env'), `CLINIC_DISK=1M\nFSTAB=${dir}/fstab\nALERT_TOPIC_ARN=arn:aws:sns:ap-south-1:1:alerts\nBUSY_WAIT=0\nRELEASES_MINUTES=0\n`);
+        fs.writeFileSync(path.join(dir, 'fstab'), '');
+        for (const id of ['lotus', 'sunrise']) expect(run('add', id, id).status).toBe(0);
+        fs.mkdirSync(srv('clinics', 'sunrise', 'backups'), { recursive: true });
+        offer({ version: 'v0.0.16', offeredDaysAgo: 1 });
+        fs.writeFileSync(path.join(dir, 'log'), '');
+    });
+
+    it('tells each clinic what is offered to it, and by when', () => {
+        offer({ version: 'v0.0.16', security: true, deadlineDays: 5 }, { version: 'v0.0.17' }, { version: 'v0.0.18', audience: 'test' });
+        requests();
+        const today = new Date().toISOString().slice(0, 10);
+        const due = new Date(Date.parse(`${today}T00:00:00Z`) + 5 * 86_400_000).toISOString().replace('.000Z', 'Z');
+        expect(shown('sunrise')).toEqual({
+            current: '0.0.15', last: null,
+            available: { version: '0.0.17', notes: 'Fixes', security: true, deadline: due }
+        });
+        expect(fs.statSync(path.join(dir, 'run', 'sunrise', 'version.json')).mode & 0o777).toBe(0o444);
+    });
+
+    it('reads the offered releases every ten minutes, not every minute', () => {
+        hostSetting('RELEASES_MINUTES', '10');
+        fs.rmSync(path.join(dir, 'run', 'releases.json'), { force: true });
+        requests();
+        requests();
+        expect(log().match(/releases\/releases\.json/g)).toHaveLength(1);
+    });
+
+    it('says there is nothing when the clinic is up to date', () => {
+        offer({ version: 'v0.0.15' });
+        requests();
+        expect(shown('sunrise').available).toBeNull();
+    });
+
+    it('upgrades only the clinic that asked, once, and says how it ended', () => {
+        ask({ version: 'v0.0.16', at: at() });
+        requests();
+        expect(version('sunrise')).toBe('0.0.16');
+        expect(version('lotus')).toBe('0.0.15');
+        expect(log()).not.toContain('systemctl stop nalamdesk-clinic@lotus');
+        expect(fs.existsSync(requestFile())).toBe(false);
+        expect(shown('sunrise')).toMatchObject({ current: '0.0.16', available: null, last: { version: '0.0.16', outcome: 'changed' } });
+    });
+
+    it('waits for the chosen time', () => {
+        ask({ version: 'v0.0.16', at: at(3_600_000) });
+        requests();
+        expect(version('sunrise')).toBe('0.0.15');
+        expect(fs.existsSync(requestFile())).toBe(true);
+        expect(log()).not.toContain('systemctl stop');
+    });
+
+    it('reports a version that would not start, with the clinic left as it was', () => {
+        stub('broken-check', digest(`${IMAGES}:v0.0.16`));
+        ask({ version: 'v0.0.16', at: at() });
+        requests();
+        expect(version('sunrise')).toBe('0.0.15');
+        expect(shown('sunrise').last).toMatchObject({ version: '0.0.16', outcome: 'returned' });
+        expect(fs.existsSync(requestFile())).toBe(false);
+        expect(log()).toContain('aws sns publish');
+    });
+
+    it('reports one that stopped before anything changed', () => {
+        stub('no-backup');
+        ask({ version: 'v0.0.16', at: at() });
+        requests();
+        expect(shown('sunrise').last).toMatchObject({ version: '0.0.16', outcome: 'failed' });
+        expect(log()).not.toContain('systemctl stop');
+        expect(log()).toContain('aws sns publish');
+    });
+
+    it.each([
+        ['a release that is not offered', { version: 'v0.0.17', at: '2026-01-01T00:00:00Z' }],
+        ['an image of its own choosing', { version: `${IMAGES}:evil`, at: '2026-01-01T00:00:00Z' }],
+        ['a shell command', { version: 'v0.0.16; touch /tmp/x', at: '2026-01-01T00:00:00Z' }],
+        ['another clinic', { version: 'v0.0.16', at: '2026-01-01T00:00:00Z', clinic: 'lotus' }],
+        ['a time that is not one', { version: 'v0.0.16', at: 'now' }],
+        ['not JSON', 'upgrade please'],
+        ['two requests', '{"version":"v0.0.16","at":"2026-01-01T00:00:00Z"} {}'],
+        ['a very large file', JSON.stringify({ version: 'v0.0.16', at: '2026-01-01T00:00:00Z' }) + ' '.repeat(2000)]
+    ])('ignores and removes %s', (_name, body) => {
+        ask(body);
+        requests();
+        expect(version('sunrise')).toBe('0.0.15');
+        expect(version('lotus')).toBe('0.0.15');
+        expect(fs.existsSync(requestFile())).toBe(false);
+        expect(log()).not.toContain('systemctl stop');
+    });
+
+    it('does not follow a link the container left in place of its request', () => {
+        const target = path.join(dir, 'elsewhere.json');
+        fs.writeFileSync(target, JSON.stringify({ version: 'v0.0.16', at: at() }));
+        fs.symlinkSync(target, requestFile());
+        requests();
+        expect(version('sunrise')).toBe('0.0.15');
+        expect(fs.existsSync(target)).toBe(true);
+        expect(() => fs.lstatSync(requestFile())).toThrow();
+    });
+
+    it('does not hang on a pipe left in place of its request', () => {
+        execFileSync('mkfifo', [requestFile()]);
+        requests();
+        expect(version('sunrise')).toBe('0.0.15');
+    });
+
+    it('does not take a clinic back to an older release', () => {
+        offer({ version: 'v0.0.14', offeredDaysAgo: 1 });
+        ask({ version: 'v0.0.14', at: at() });
+        requests();
+        expect(version('sunrise')).toBe('0.0.15');
+        expect(log()).not.toContain('systemctl stop');
+    });
+});
+
 describe('the public demo', () => {
     const secretFile = () => path.join(dir, 'demo-secret');
     const caddyfile = () => fs.readFileSync(path.join(dir, 'caddy', 'Caddyfile'), 'utf8');

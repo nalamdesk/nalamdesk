@@ -10,6 +10,7 @@ world; the surface brief with the direction contract lives at
 
 - `npm run dev` (local preview)
 - `npm run build` (Astro build to `dist/`)
+- `npm test` (the desktop update feed's addresses)
 - `npm run preview` (serve `dist/`)
 - `npm run deploy:dry-run` (validate worker config, no credentials)
 - `npm run deploy` (build output live via Wrangler, needs Cloudflare auth)

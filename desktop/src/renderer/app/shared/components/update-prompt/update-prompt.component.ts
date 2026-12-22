@@ -82,7 +82,7 @@ export class UpdatePromptComponent implements OnInit, OnDestroy, AfterViewChecke
         if (this.status.state === 'skipped') return 'Updates';
         if (this.status.state === 'downloading') return 'Downloading update';
         if (this.status.state === 'downloaded') return 'Update downloaded';
-        return 'Update available';
+        return this.status.serverVersion ? 'Match the clinic server' : 'Update available';
     }
 
     get body(): string {
@@ -90,13 +90,21 @@ export class UpdatePromptComponent implements OnInit, OnDestroy, AfterViewChecke
             return this.status.error || 'Update failed.';
         }
         if (this.status.state === 'up-to-date') {
-            return `This app is ${this.status.currentVersion || 'current'}.`;
+            const same = this.status.serverVersion ? ', the same as the clinic server' : '';
+            return `This app is ${this.status.currentVersion || 'current'}${same}.`;
         }
         if (this.status.state === 'skipped') {
             if (this.status.reason === 'unpackaged') return 'In-app updates run only in a packaged desktop build.';
+            if (this.status.reason === 'server-version-unknown') {
+                return 'This computer follows the clinic server, and the server\'s version could not be read. '
+                    + 'Try again when the server is reachable, or ask whoever runs it to update it.';
+            }
             return 'No update feed is configured on this device.';
         }
         const notes = this.status.releaseNotes ? `\n\n${this.status.releaseNotes}` : '';
+        if (this.status.serverVersion) {
+            return `The clinic server runs ${this.status.serverVersion}; this computer runs ${this.status.currentVersion || 'another version'}.${notes}`;
+        }
         return `Current version: ${this.status.currentVersion || 'unknown'}\nNew version: ${this.status.availableVersion || 'unknown'}${notes}`;
     }
 

@@ -25,15 +25,26 @@ export function isTooOld(serverVersion: unknown): boolean {
     return false;
 }
 
-/** The server's version when it is too old, else null (also when it can't be asked). */
-export async function olderServerVersion(transport: ServerTransport): Promise<string | null> {
+/** What the server calls its release; a server that no longer speaks this computer's protocol still says it. */
+async function helloVersion(transport: ServerTransport): Promise<unknown> {
     try {
         const res = await transport.request({ method: 'GET', path: '/api/server/hello', headers: { [PROTOCOL_HEADER]: String(PROTOCOL_VERSION) } });
-        const version = JSON.parse(res.body)?.serverVersion;
-        return isTooOld(version) ? String(version) : null;
+        return JSON.parse(res.body)?.serverVersion;
     } catch {
         return null;
     }
+}
+
+/** The server's release, for updates to follow, or null when it can't be told. */
+export async function serverRelease(transport: ServerTransport): Promise<string | null> {
+    const version = await helloVersion(transport);
+    return typeof version === 'string' && /^\d+\.\d+\.\d+$/.test(version) ? version : null;
+}
+
+/** The server's version when it is too old, else null (also when it can't be asked). */
+export async function olderServerVersion(transport: ServerTransport): Promise<string | null> {
+    const version = await helloVersion(transport);
+    return isTooOld(version) ? String(version) : null;
 }
 
 function carriesVisitPlan(req: TransportRequest): boolean {

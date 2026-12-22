@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { isTooOld, sendUnlessPlanWouldBeLost, VISIT_PLAN_REFUSED } from './server-age';
+import { isTooOld, sendUnlessPlanWouldBeLost, serverRelease, VISIT_PLAN_REFUSED } from './server-age';
 
 const transportFor = (serverVersion: string) => {
     const request = vi.fn(async (req: any) => ({
@@ -12,6 +12,17 @@ const transportFor = (serverVersion: string) => {
 const rpc = (method: string, input: unknown) =>
     ({ method: 'POST' as const, path: `/api/ipc/${method}`, headers: {}, body: JSON.stringify([input]) });
 const sent = (transport: any) => transport.request.mock.calls.map(([req]: any) => req.path);
+
+describe('the release a server runs', () => {
+    it('is its x.y.z, and nothing when it cannot say', async () => {
+        expect(await serverRelease(transportFor('0.0.16'))).toBe('0.0.16');
+        for (const unreadable of ['unknown', '', '0.0.16/../x', 'v0.0.16']) {
+            expect(await serverRelease(transportFor(unreadable)), unreadable).toBeNull();
+        }
+        const down = { request: vi.fn(async () => { throw new Error('ECONNREFUSED'); }) } as any;
+        expect(await serverRelease(down)).toBeNull();
+    });
+});
 
 describe('a joined computer newer than its server', () => {
     it('reads versions, and leaves an unreadable one alone', () => {

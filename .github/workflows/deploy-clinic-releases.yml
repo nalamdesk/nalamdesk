@@ -1,0 +1,119 @@
+name: Deploy clinic releases and hosts
+
+# Hosted clinics that stay (cloud/clinics, docs/architecture/clinic-hosting.md).
+# Merging a change to releases.json offers or withdraws releases: it writes one
+# file to the hosts' bucket and touches no server.
+# Creating or updating a server that stays is asked for by hand (it costs money);
+# the short-lived test host has its own workflow, deploy-clinics.yml.
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - 'cloud/clinics/releases.json'
+      - '.github/workflows/deploy-clinic-releases.yml'
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: What to deploy
+        type: choice
+        options: [releases, host]
+        default: releases
+      stage:
+        type: choice
+        options: [sandbox, production]
+        default: sandbox
+      host:
+        description: Host letter (a is the first)
+        default: a
+      instanceType:
+        description: Server size for a new host, or a change (empty keeps what it has)
+        default: ''
+
+concurrency:
+  group: deploy-clinics
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment:
+      name: ${{ inputs.stage || 'sandbox' }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      STAGE: ${{ inputs.stage || 'sandbox' }}
+      HOST: ${{ inputs.host || 'a' }}
+      WHAT: ${{ inputs.deploy || 'releases' }}
+      ZONE_NAME: ${{ vars.NALAMDESK_ZONE_NAME }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: cloud/clinics/package-lock.json
+
+      - name: Install and test
+        working-directory: ./cloud/clinics
+        run: |
+          npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
+          npm run typecheck
+          npm test
+
+      - name: Get temporary AWS credentials
+        # Pinned by commit: this step holds the AWS session.
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          role-session-name: nalamdesk-clinic-releases-${{ github.run_id }}
+          aws-region: ap-south-1
+          mask-aws-account-id: true
+
+      - name: Offer the releases
+        if: env.WHAT == 'releases'
+        working-directory: ./cloud/clinics
+        run: |
+          [[ "$HOST" =~ ^[a-z][a-z0-9]{0,9}$ ]] || { echo "::error::not a host letter"; exit 1; }
+          suffix=$([ "$HOST" = a ] || echo "-$HOST")
+          npx cdk deploy "NalamdeskClinicReleases-$STAGE$suffix" --require-approval never --progress events \
+            -c "stage=$STAGE" -c "host=$HOST" -c "zoneName=$ZONE_NAME"
+
+      - name: Create or update a host that stays
+        if: env.WHAT == 'host'
+        working-directory: ./cloud/clinics
+        shell: bash
+        env:
+          WANTED_TYPE: ${{ inputs.instanceType }}
+          ALERT_EMAIL: ${{ vars.NALAMDESK_ALERT_EMAIL }}
+          TEST_CLINICS: ${{ vars.NALAMDESK_TEST_CLINICS }}
+        run: |
+          [[ "$HOST" =~ ^[a-z][a-z0-9]{0,9}$ ]] || { echo "::error::not a host letter"; exit 1; }
+          suffix=$([ "$HOST" = a ] || echo "-$HOST")
+          stack="NalamdeskClinics-$STAGE$suffix"
+          args=(-c "stage=$STAGE" -c "host=$HOST" -c "zoneName=$ZONE_NAME" -c "alertEmail=$ALERT_EMAIL" -c "testClinics=$TEST_CLINICS")
+          aws_read() { ../../.github/scripts/as-lookup-role.sh aws "$@"; }
+          instance=$(aws_read cloudformation describe-stacks --stack-name "$stack" \
+            --query "Stacks[0].Outputs[?OutputKey=='InstanceId'].OutputValue | [0]" --output text 2>/dev/null || true)
+          if [ -n "$instance" ] && [ "$instance" != None ]; then
+            volumes=$(aws_read cloudformation list-stack-resources --stack-name "$stack" \
+              --query "length(StackResourceSummaries[?ResourceType=='AWS::EC2::Volume'])" --output text)
+            [ "$volumes" != 0 ] || { echo "::error::$stack is a test host; take it down with its own workflow first"; exit 1; }
+            # Keep the server it has: a newer Amazon Linux image would replace it.
+            read -r ami type zone <<< "$(aws_read ec2 describe-instances --instance-ids "$instance" \
+              --query 'Reservations[0].Instances[0].[ImageId,InstanceType,Placement.AvailabilityZone]' --output text)"
+            args+=(-c "amiId=$ami" -c "availabilityZone=$zone" -c "instanceType=${WANTED_TYPE:-$type}")
+          elif [ -n "$WANTED_TYPE" ]; then
+            args+=(-c "instanceType=$WANTED_TYPE")
+          fi
+          npx cdk deploy "$stack" --require-approval never --progress events "${args[@]}"
+          echo "Apply changed host scripts with: npm run clinic -- update-host --stage $STAGE --host $HOST" >> "$GITHUB_STEP_SUMMARY"

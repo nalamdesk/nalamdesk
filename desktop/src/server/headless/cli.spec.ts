@@ -368,15 +368,20 @@ describe('nalamdesk-server CLI', () => {
         expect(FakeVault.state.slots[0].provider).toBe('tpm');
     });
 
-    it('key add refuses DPAPI off Windows and a KMS slot without a command', async () => {
+    it('key add takes DPAPI on Windows only, and refuses a KMS slot without a command', async () => {
         await runCli(['init'], makeIo({ ...env, NALAMDESK_ADMIN_PASSWORD: 'a-strong-admin-password' }).io, deps);
         const dpapi = makeIo(env);
-        expect(await runCli(['key', 'add', '--provider', 'dpapi', '--dpapi-blob', path.join(directory, 'k.dpapi')], dpapi.io, deps)).toBe(1);
-        expect(dpapi.err.join()).toMatch(process.platform === 'win32' ? /DPAPI/ : /only available on Windows/);
+        const blob = path.join(directory, 'k.dpapi');
+        const windows = process.platform === 'win32';
+        // On Windows this wraps a key with the real DPAPI.
+        expect(await runCli(['key', 'add', '--provider', 'dpapi', '--dpapi-blob', blob], dpapi.io, deps)).toBe(windows ? 0 : 1);
+        expect(dpapi.err.join()).toMatch(windows ? /^$/ : /only available on Windows/);
+        expect(fs.existsSync(blob)).toBe(windows);
+        const slots = windows ? 2 : 1;
         const kms = makeIo(env);
         expect(await runCli(['key', 'add', '--provider', 'kms'], kms.io, deps)).toBe(1);
         expect(kms.err.join()).toMatch(/--key-command/);
-        expect(FakeVault.state.slots).toHaveLength(1);
+        expect(FakeVault.state.slots).toHaveLength(slots);
     });
 
     it('join-code issues a one-time code for a named computer and audits it', async () => {

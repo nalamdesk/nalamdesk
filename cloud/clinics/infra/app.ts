@@ -1,11 +1,14 @@
 import { App, Tags } from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
+import { ClinicBackupsStack } from './backups-stack.js';
 import { ClinicsStack } from './clinics-stack.js';
-import { parseStage, stackName } from './contract.js';
+import { backupsStackName, parseStage, stackName } from './contract.js';
 
 // Deploy cloud/core first (it owns the DNS zone). Then:
 //   npx cdk deploy -c zoneName=example.in [-c stage=production] [-c host=b]
 //     [-c instanceType=t4g.small] [-c serverVersion=v0.0.20] [-c acmeEmail=ops@example.in]
+//     [-c stopAt=2026-12-30T18:00:00Z [-c demoClinic=demo-clinic]]   a short-lived test host
+//     [-c sourceRef=<commit>]   build the server image on the host from this commit
 //     [-c amiId=ami-...]   pins the AMI; otherwise the latest Amazon Linux 2023 arm64, kept in cdk.context.json
 const app = new App();
 const context = (name: string): string | undefined => {
@@ -19,8 +22,15 @@ const host = context('host') ?? 'a';
 const dataVolume = context('dataVolumeGiB');
 const amiId = context('amiId');
 
+const env = { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'ap-south-1' };
+const stopAt = context('stopAt');
+const backups = new ClinicBackupsStack(app, backupsStackName(stage, host), { env });
+
 new ClinicsStack(app, stackName(stage, host), {
-    env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'ap-south-1' },
+    env,
+    backups: backups.bucket,
+    test: stopAt ? { stopAt, demoClinic: context('demoClinic') } : undefined,
+    sourceRef: context('sourceRef'),
     stage,
     zoneName,
     host,

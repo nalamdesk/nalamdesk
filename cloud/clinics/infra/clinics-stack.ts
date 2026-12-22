@@ -4,8 +4,9 @@ import { CfnOutput, Duration, RemovalPolicy, Size, Stack, Tags, type StackProps 
 import * as dlm from 'aws-cdk-lib/aws-dlm';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as iam from 'aws-cdk-lib/aws-iam';
+import * as logs from 'aws-cdk-lib/aws-logs';
 import { ARecord, HostedZone, RecordTarget } from 'aws-cdk-lib/aws-route53';
-import * as s3 from 'aws-cdk-lib/aws-s3';
+import type * as s3 from 'aws-cdk-lib/aws-s3';
 import { BucketDeployment, Source } from 'aws-cdk-lib/aws-s3-deployment';
 import { StringParameter } from 'aws-cdk-lib/aws-ssm';
 import type { Construct } from 'constructs';
@@ -16,6 +17,9 @@ import { clinicDomain, clinicParameters, coreParam, type Stage } from './contrac
  * EC2 server in ap-south-1 running a nalamdesk-server container per clinic
  * behind Caddy. Clinic data sits on its own EBS volume with daily snapshots;
  * vault keys sit in Parameter Store; backups are copied to S3 hourly.
+ *
+ * `test` makes a short-lived host: no Elastic IP, data volume or snapshots,
+ * and it backs up and terminates itself at `test.stopAt`.
  *
  * Cheap by construction: no NAT, no load balancer, no customer-managed KMS
  * key. One host is a cell of clinics; add another host (`-c host=b`) for more.
@@ -35,6 +39,17 @@ export interface ClinicsStackProps extends StackProps {
     availabilityZone?: string;
     /** Let's Encrypt account email (optional). */
     acmeEmail?: string;
+    /** Where backups and the host scripts go (ClinicBackupsStack). */
+    backups: s3.IBucket;
+    /** A short-lived test host. */
+    test?: {
+        /** UTC, e.g. 2026-12-30T18:00:00Z: final backup, then the machine terminates. */
+        stopAt: string;
+        /** A clinic the host creates (or restores) by itself. */
+        demoClinic?: string;
+    };
+    /** Commit the host builds the server image from, instead of pulling serverVersion. */
+    sourceRef?: string;
     /** Pin an AMI; defaults to the latest Amazon Linux 2023 arm64, looked up once and kept in cdk.context.json. */
     machineImage?: ec2.IMachineImage;
 }
@@ -52,7 +67,8 @@ export class ClinicsStack extends Stack {
         const host = props.host ?? 'a';
         if (!HOST_ID.test(host)) throw new Error(`host must be lowercase letters and digits, starting with a letter: "${host}"`);
         const domain = clinicDomain(stage, props.zoneName);
-        const keep = RemovalPolicy.RETAIN;
+        const { test } = props;
+        if (test && Number.isNaN(Date.parse(test.stopAt))) throw new Error(`stopAt must be a UTC time: "${test.stopAt}"`);
 
         // One public subnet, no NAT gateway.
         const vpc = new ec2.Vpc(this, 'Vpc', {
@@ -70,28 +86,19 @@ export class ClinicsStack extends Stack {
         securityGroup.addIngressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(443), 'HTTPS');
         securityGroup.addIngressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(80), 'ACME and redirect to HTTPS');
 
-        // Hourly copies of each clinic's encrypted .ndbackup files, plus the host scripts under host/.
-        const bucket = new s3.Bucket(this, 'Backups', {
-            encryption: s3.BucketEncryption.S3_MANAGED,
-            blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
-            enforceSSL: true,
-            versioned: true,
-            removalPolicy: keep,
-            lifecycleRules: [
-                { prefix: 'clinics/', expiration: Duration.days(35), noncurrentVersionExpiration: Duration.days(7) },
-                { prefix: 'host/', noncurrentVersionExpiration: Duration.days(7) }
-            ]
-        });
+        const bucket = props.backups;
 
-        const dataVolume = new ec2.Volume(this, 'Data', {
+        // A test host keeps everything on its root disk, which goes with the machine;
+        // what must survive is in the backups bucket and Parameter Store.
+        const snapshotTag = `nalamdesk-clinics-${stage}-${host}`;
+        const dataVolume = test ? undefined : new ec2.Volume(this, 'Data', {
             availabilityZone: az,
             size: Size.gibibytes(props.dataVolumeGiB ?? 20),
             volumeType: ec2.EbsDeviceVolumeType.GP3,
             encrypted: true,
             removalPolicy: RemovalPolicy.SNAPSHOT
         });
-        const snapshotTag = `nalamdesk-clinics-${stage}-${host}`;
-        Tags.of(dataVolume).add('nalamdesk:snapshot', snapshotTag);
+        if (dataVolume) Tags.of(dataVolume).add('nalamdesk:snapshot', snapshotTag);
 
         const role = new iam.Role(this, 'HostRole', {
             assumedBy: new iam.ServicePrincipal('ec2.amazonaws.com'),
@@ -107,16 +114,24 @@ export class ClinicsStack extends Stack {
             conditions: { StringEquals: { 'kms:ViaService': `ssm.${this.region}.amazonaws.com` } }
         }));
         bucket.grantPut(role, 'clinics/*');
+        bucket.grantRead(role, 'clinics/*');
         bucket.grantRead(role, 'host/*');
         role.addToPolicy(new iam.PolicyStatement({ actions: ['s3:ListBucket'], resources: [bucket.bucketArn] }));
 
-        const serverImage = `ghcr.io/nalamdesk/nalamdesk-server:${props.serverVersion ?? 'latest'}`;
+        if (props.sourceRef && !/^[0-9a-f]{40}$/.test(props.sourceRef)) throw new Error('sourceRef must be a full commit id.');
+        const serverImage = props.sourceRef
+            ? `nalamdesk-server:${props.sourceRef}`
+            : `ghcr.io/nalamdesk/nalamdesk-server:${props.serverVersion ?? 'latest'}`;
         const hostEnv = [
             `STAGE=${stage}`,
             `HOST_NAME=${host}`,
             `CLINIC_DOMAIN=${domain}`,
             `BACKUP_BUCKET=${bucket.bucketName}`,
-            `DATA_VOLUME_ID=${dataVolume.volumeId}`,
+            `DATA_VOLUME_ID=${dataVolume?.volumeId ?? ''}`,
+            `SOURCE_REF=${props.sourceRef ?? ''}`,
+            // As systemd reads it: 2026-12-30 18:00:00 UTC.
+            `STOP_AT="${test ? new Date(test.stopAt).toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' UTC') : ''}"`,
+            `DEMO_CLINIC=${test?.demoClinic ?? ''}`,
             `SERVER_IMAGE=${serverImage}`,
             'CADDY_IMAGE=caddy:2',
             'DATA_ROOT=/srv/nalamdesk',
@@ -130,7 +145,9 @@ export class ClinicsStack extends Stack {
             sources: [Source.asset(HOST_DIR), Source.data('host.env', hostEnv)],
             destinationBucket: bucket,
             destinationKeyPrefix: 'host/',
-            retainOnDelete: true
+            retainOnDelete: !test,
+            // So deleting a test host leaves no log group behind.
+            logGroup: test ? new logs.LogGroup(this, 'HostFilesLog', { retention: logs.RetentionDays.ONE_WEEK, removalPolicy: RemovalPolicy.DESTROY }) : undefined
         });
 
         const userData = ec2.UserData.forLinux();
@@ -146,25 +163,57 @@ export class ClinicsStack extends Stack {
             vpcSubnets: { subnetType: ec2.SubnetType.PUBLIC },
             availabilityZone: az,
             instanceType: new ec2.InstanceType(props.instanceType ?? 't4g.micro'),
-            machineImage: props.machineImage ?? ec2.MachineImage.latestAmazonLinux2023({ cpuType: ec2.AmazonLinuxCpuType.ARM_64, cachedInContext: true }),
+            machineImage: props.machineImage ?? ec2.MachineImage.latestAmazonLinux2023({ cpuType: ec2.AmazonLinuxCpuType.ARM_64, cachedInContext: !test }),
+            // Never pay for surplus CPU credits.
+            creditSpecification: ec2.CpuCredits.STANDARD,
+            instanceInitiatedShutdownBehavior: test ? ec2.InstanceInitiatedShutdownBehavior.TERMINATE : undefined,
             securityGroup,
             role,
             userData,
             userDataCausesReplacement: false,
             requireImdsv2: true,
-            blockDevices: [{ deviceName: '/dev/xvda', volume: ec2.BlockDeviceVolume.ebs(16, { volumeType: ec2.EbsDeviceVolumeType.GP3, encrypted: true }) }]
+            blockDevices: [{ deviceName: '/dev/xvda', volume: ec2.BlockDeviceVolume.ebs(test ? 30 : 16, { volumeType: ec2.EbsDeviceVolumeType.GP3, encrypted: true }) }]
         });
-        instance.node.addDependency(hostFiles);
-        new ec2.CfnVolumeAttachment(this, 'DataAttachment', {
-            instanceId: instance.instanceId,
-            volumeId: dataVolume.volumeId,
-            device: '/dev/sdf'
-        });
+        // On delete the instance goes first, while its network and the scripts are
+        // still there for the final backup.
+        instance.node.addDependency(hostFiles, vpc);
+        let publicIp = instance.instancePublicIp;
+        if (dataVolume) {
+            new ec2.CfnVolumeAttachment(this, 'DataAttachment', {
+                instanceId: instance.instanceId,
+                volumeId: dataVolume.volumeId,
+                device: '/dev/sdf'
+            });
+            const address = new ec2.CfnEIP(this, 'Address', { domain: 'vpc' });
+            new ec2.CfnEIPAssociation(this, 'AddressAssociation', { allocationId: address.attrAllocationId, instanceId: instance.instanceId });
+            publicIp = address.attrPublicIp;
+        }
 
-        const address = new ec2.CfnEIP(this, 'Address', { domain: 'vpc' });
-        new ec2.CfnEIPAssociation(this, 'AddressAssociation', { allocationId: address.attrAllocationId, instanceId: instance.instanceId });
+        if (!test) this.snapshotDaily(stage, host, snapshotTag);
 
-        // Daily snapshots of the data volume, kept 7 days.
+        // *.<domain> points at the first host. Clinics on any other host get their
+        // own record from `npm run clinic -- add`, which wins over the wildcard.
+        if (host === 'a') {
+            const zone = HostedZone.fromHostedZoneAttributes(this, 'Zone', {
+                hostedZoneId: StringParameter.valueForStringParameter(this, coreParam(stage, 'hosted-zone-id')),
+                zoneName: props.zoneName
+            });
+            new ARecord(this, 'ClinicsA', {
+                zone,
+                recordName: `*.${domain}`,
+                target: RecordTarget.fromIpAddresses(publicIp),
+                ttl: Duration.minutes(5)
+            });
+        }
+
+        new CfnOutput(this, 'InstanceId', { value: instance.instanceId });
+        new CfnOutput(this, 'PublicIp', { value: publicIp });
+        new CfnOutput(this, 'ClinicDomain', { value: domain, description: 'A clinic is https://<clinic>.<this>' });
+        new CfnOutput(this, 'BackupBucket', { value: bucket.bucketName });
+    }
+
+    /** Daily snapshots of the data volume, kept 7 days. */
+    private snapshotDaily(stage: Stage, host: string, snapshotTag: string): void {
         const dlmRole = new iam.Role(this, 'SnapshotRole', {
             assumedBy: new iam.ServicePrincipal('dlm.amazonaws.com'),
             managedPolicies: [iam.ManagedPolicy.fromAwsManagedPolicyName('service-role/AWSDataLifecycleManagerServiceRole')]
@@ -184,26 +233,6 @@ export class ClinicsStack extends Stack {
                 }]
             }
         });
-
-        // *.<domain> points at the first host. Clinics on any other host get their
-        // own record from `npm run clinic -- add`, which wins over the wildcard.
-        if (host === 'a') {
-            const zone = HostedZone.fromHostedZoneAttributes(this, 'Zone', {
-                hostedZoneId: StringParameter.valueForStringParameter(this, coreParam(stage, 'hosted-zone-id')),
-                zoneName: props.zoneName
-            });
-            new ARecord(this, 'ClinicsA', {
-                zone,
-                recordName: `*.${domain}`,
-                target: RecordTarget.fromIpAddresses(address.attrPublicIp),
-                ttl: Duration.minutes(5)
-            });
-        }
-
-        new CfnOutput(this, 'InstanceId', { value: instance.instanceId });
-        new CfnOutput(this, 'PublicIp', { value: address.attrPublicIp });
-        new CfnOutput(this, 'ClinicDomain', { value: domain, description: 'A clinic is https://<clinic>.<this>' });
-        new CfnOutput(this, 'BackupBucket', { value: bucket.bucketName });
     }
 
     /** The one zone this host uses, so synth needs no AWS lookup. */

@@ -27,7 +27,7 @@ agent, a front door and handovers to survive VMs that stop.
 | HTTPS | Caddy container `nd-caddy`, one site per clinic, certificates from Let's Encrypt. |
 | Clinic data | `/srv/nalamdesk/clinics/<clinic>` on its own encrypted gp3 volume. Data Lifecycle Manager snapshots it daily at 02:00 IST and keeps 7. Deleting the stack leaves a final snapshot. |
 | Vault key | `/nalamdesk/<stage>/clinics/<clinic>/vault-key` (SecureString). The unit copies it to `/run/nalamdesk/<clinic>/vault.key` (tmpfs, mode 0400) before each start. The host may add a key but never overwrite or delete one. |
-| Off-site backups | The server writes an encrypted `.ndbackup` every day; `nalamdesk-offsite.timer` copies new ones hourly to `s3://<bucket>/clinics/<clinic>/`, kept 35 days. A backup opens only with the clinic's recovery code. |
+| Off-site backups | The server writes an encrypted `.ndbackup` every day; `nalamdesk-offsite.timer` copies new ones hourly to `s3://<bucket>/clinics/<clinic>/`, kept until deleted. The bucket is its own stack (`NalamdeskClinicBackups-<stage>`), so deleting a host leaves it. A backup opens only with the clinic's recovery code. |
 | Host scripts | `cloud/clinics/host`, put in `s3://<bucket>/host/` by each deploy. The user data never changes, so a deploy never restarts the server. |
 | Operator access | Session Manager only. No SSH key, no port 22. Containers cannot reach the instance metadata service, so they cannot use the host's role. |
 
@@ -43,11 +43,12 @@ host (below) rather than a bigger one.
 ## Deploy
 
 Needs `cloud/core` deployed (it owns the DNS zone) and an AWS session in the
-account. Deploys are by hand; there is no workflow.
+account. Hosts that stay are deployed by hand; the short-lived test host
+below has a workflow.
 
 ```
 cd cloud/clinics && npm ci
-npx cdk deploy -c zoneName=<zone> [-c stage=production] [-c instanceType=t4g.small] \
+npx cdk deploy --all -c zoneName=<zone> [-c stage=production] [-c instanceType=t4g.small] \
     [-c serverVersion=v0.0.20] [-c acmeEmail=ops@<zone>]
 ```
 
@@ -75,7 +76,9 @@ npm run clinic -- list --stage sandbox
 the clinic, adds its Caddy site and issues a first join code (24 hours). The
 admin password, recovery code and join code go to
 `/nalamdesk/<stage>/clinics/<clinic>/handoff`, never to command output. Send
-them to the clinic's registered contact only, then delete the parameter. The
+them to the clinic's registered contact only, then delete the parameter.
+`nalamdesk-host restore` reads the recovery code from it, so keep it for a
+clinic you want to restore that way. The
 clinic is at `https://<clinic>.clinics-sandbox.<zone>`.
 
 Support, the hosted form of `nalamdesk-server join-code` and `devices`:
@@ -90,12 +93,32 @@ the reason (the command comment); the clinic's audit log records the command.
 Nothing here reads patient data. Command output, including a join code, stays
 in Session Manager's command history, so keep join codes short-lived.
 
+## Short-lived test host
+
+`.github/workflows/deploy-clinics.yml` creates or removes one, as
+`cloud/clinics/test-run.json` says: merging a change to that file deploys it.
+
+- **up:** one server with no Elastic IP, data volume or snapshots. It builds the
+  server image from the deployed commit (no published release is needed), which
+  takes up to an hour on a small machine, then creates `demoClinic` or restores
+  it from S3. CPU credits are `standard`, so it never bills for extra CPU.
+- **stopAt:** the server backs up every clinic to S3 and terminates itself. Its
+  disk and public IP go with it. The workflow refuses `up` after this time, and
+  removes the rest of the stack on 30 and 31 December.
+- **down:** removes the host now. The backups bucket and the clinics' keys in
+  Parameter Store stay, and the next `up` restores from them.
+
+Use made-up patient data only. To sign in, read
+`/nalamdesk/sandbox/clinics/demo-clinic/handoff` in Parameter Store. For a new
+join code, open a Session Manager shell and run
+`sudo /opt/nalamdesk-host/nalamdesk-host join-code demo-clinic`.
+
 ## More clinics: more hosts
 
 A host is a cell of clinics. For another one:
 
 ```
-npx cdk deploy -c zoneName=<zone> -c host=b
+npx cdk deploy --all -c zoneName=<zone> -c host=b
 npm run clinic -- add --stage sandbox --host b --clinic lotus --name "Lotus Clinic"
 ```
 
@@ -113,6 +136,9 @@ with the same key, and point its DNS record at the new host.
 - **A clinic container crashes:** systemd restarts it within 5 seconds.
 - **The server dies:** deploy again (or replace the instance); the data volume
   is kept. If the volume is lost, create one from the latest snapshot.
+- **A new host, no data volume:** `sudo /opt/nalamdesk-host/nalamdesk-host
+  restore <clinic>` takes the latest backup from S3 and the key and recovery
+  code from Parameter Store. Changes made after that backup are not in it.
 - **A clinic needs an older copy:** restore its `.ndbackup` from S3 with
   `nalamdesk-server restore` and the clinic's recovery code.
 

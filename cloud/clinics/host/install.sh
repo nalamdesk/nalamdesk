@@ -15,8 +15,8 @@ install -m 755 "$HERE/nalamdesk-host" /opt/nalamdesk-host/nalamdesk-host
 dnf install -y -q docker xfsprogs >/dev/null
 systemctl enable --now docker >/dev/null 2>&1
 
-# 1 GB of swap on small instances, so a burst of sign-ins cannot run a clinic out of memory.
-if [ ! -f /swapfile ] && [ "$(awk '/MemTotal/ {print $2}' /proc/meminfo)" -lt 3000000 ]; then
+# 1 GB of swap on small instances, so a sign-in burst or an image build cannot run out of memory.
+if [ ! -f /swapfile ] && [ "$(awk '/MemTotal/ {print $2}' /proc/meminfo)" -lt 6000000 ]; then
     dd if=/dev/zero of=/swapfile bs=1M count=1024 status=none
     chmod 600 /swapfile
     mkswap /swapfile >/dev/null
@@ -25,7 +25,8 @@ fi
 swapon -a
 
 # Clinic data lives on its own EBS volume (daily snapshots), mounted at DATA_ROOT.
-if ! mountpoint -q "$DATA_ROOT"; then
+# A test host has no data volume: everything is on the root disk.
+if [ -n "$DATA_VOLUME_ID" ] && ! mountpoint -q "$DATA_ROOT"; then
     device="/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_${DATA_VOLUME_ID//-/}"
     for _ in $(seq 1 60); do [ -e "$device" ] && break; sleep 5; done
     [ -e "$device" ] || { echo "data volume $DATA_VOLUME_ID is not attached" >&2; exit 1; }
@@ -39,11 +40,30 @@ install -d -m 755 "$DATA_ROOT/clinics"
 
 install -m 644 "$HERE"/nalamdesk-clinic@.service "$HERE"/nalamdesk-caddy.service \
     "$HERE"/nalamdesk-imds-block.service "$HERE"/nalamdesk-offsite.service "$HERE"/nalamdesk-offsite.timer \
+    "$HERE"/nalamdesk-final-backup.service "$HERE"/nalamdesk-stop.service \
     /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now nalamdesk-imds-block.service nalamdesk-offsite.timer >/dev/null 2>&1
 
-docker pull -q "$SERVER_IMAGE" >/dev/null
+# The hard stop comes first, so it holds even if something below fails.
+if [ -n "$STOP_AT" ]; then
+    printf '[Unit]\nDescription=Hard stop for this NalamDesk test host\n\n[Timer]\nOnCalendar=%s\nPersistent=true\nAccuracySec=1min\n\n[Install]\nWantedBy=timers.target\n' \
+        "$STOP_AT" > /etc/systemd/system/nalamdesk-stop.timer
+    systemctl daemon-reload
+    systemctl enable nalamdesk-stop.timer >/dev/null 2>&1
+    systemctl restart nalamdesk-stop.timer
+fi
+
+# Build the server from a commit, or pull a published release.
+if [ -n "$SOURCE_REF" ] && ! docker image inspect "$SERVER_IMAGE" >/dev/null 2>&1; then
+    src=$(mktemp -d /var/tmp/nalamdesk-src.XXXXXX)
+    curl -fsSL "https://github.com/nalamdesk/nalamdesk/archive/$SOURCE_REF.tar.gz" | tar -xz -C "$src" --strip-components=1
+    docker build -q -f "$src/desktop/packaging/server/Dockerfile" -t "$SERVER_IMAGE" \
+        --build-arg "NALAMDESK_BUILD_COMMIT=$SOURCE_REF" "$src/desktop" >/dev/null
+    rm -rf "$src"
+elif [ -z "$SOURCE_REF" ]; then
+    docker pull -q "$SERVER_IMAGE" >/dev/null
+fi
 docker pull -q "$CADDY_IMAGE" >/dev/null
 
 systemctl enable nalamdesk-caddy.service >/dev/null 2>&1
@@ -55,4 +75,13 @@ for env in "$DATA_ROOT"/clinics/*/clinic.env; do
     systemctl enable "nalamdesk-clinic@$id.service" >/dev/null 2>&1
     systemctl restart "nalamdesk-clinic@$id.service"
 done
+systemctl enable --now nalamdesk-final-backup.service >/dev/null 2>&1
+
+# Bring back any clinic S3 holds, then make sure the demo clinic exists.
+if [ -n "$STOP_AT" ]; then
+    /opt/nalamdesk-host/nalamdesk-host restore-all || echo "some clinics could not be restored" >&2
+fi
+if [ -n "$DEMO_CLINIC" ]; then
+    /opt/nalamdesk-host/nalamdesk-host ensure "$DEMO_CLINIC" "Demo Clinic"
+fi
 echo "NalamDesk host ready."

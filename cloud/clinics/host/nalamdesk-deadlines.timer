@@ -1,0 +1,9 @@
+[Unit]
+Description=Apply upgrade deadlines at night (02:00 IST)
+
+[Timer]
+OnCalendar=*-*-* 20:30:00 UTC
+RandomizedDelaySec=10m
+
+[Install]
+WantedBy=timers.target

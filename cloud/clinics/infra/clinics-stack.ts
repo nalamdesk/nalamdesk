@@ -45,6 +45,8 @@ export interface ClinicsStackProps extends StackProps {
     availabilityZone?: string;
     /** Let's Encrypt account email (optional). */
     acmeEmail?: string;
+    /** Clinics on this host that are offered a release before everyone (ours, for testing). */
+    testClinics?: string[];
     /** Told when a clinic's upgrade is undone. AWS asks it to confirm once. */
     alertEmail?: string;
     /** Where backups and the host scripts go (ClinicBackupsStack). */
@@ -126,6 +128,7 @@ export class ClinicsStack extends Stack {
         bucket.grantPut(role, 'clinics/*');
         bucket.grantRead(role, 'clinics/*');
         bucket.grantRead(role, 'host/*');
+        bucket.grantRead(role, 'releases/*');
         role.addToPolicy(new iam.PolicyStatement({ actions: ['s3:ListBucket'], resources: [bucket.bucketArn] }));
 
         // Upgrade failures. Encryption would need a key that costs money, and
@@ -138,6 +141,8 @@ export class ClinicsStack extends Stack {
         const serverImage = props.sourceRef
             ? `ghcr.io/nalamdesk/nalamdesk-server:commit-${props.sourceRef}`
             : `ghcr.io/nalamdesk/nalamdesk-server:${props.serverVersion ?? 'latest'}`;
+        const testClinics = props.testClinics ?? [];
+        if (testClinics.some((id) => !/^[a-z0-9][a-z0-9-]{1,40}$/.test(id))) throw new Error('testClinics are clinic ids.');
         const hostEnv = [
             `STAGE=${stage}`,
             `HOST_NAME=${host}`,
@@ -149,6 +154,7 @@ export class ClinicsStack extends Stack {
             `STOP_AT="${test ? new Date(test.stopAt).toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' UTC') : ''}"`,
             `DEMO_CLINICS="${(test?.demoClinics ?? []).join(' ')}"`,
             `PUBLIC_DEMO=${props.publicDemo ?? ''}`,
+            `TEST_CLINICS="${testClinics.join(' ')}"`,
             `SERVER_IMAGE=${serverImage}`,
             // From host/caddy.Dockerfile; deploy-clinics.yml publishes it under this tag.
             'CADDY_IMAGE=ghcr.io/nalamdesk/nalamdesk-caddy:2.11-ratelimit-0.1.0',

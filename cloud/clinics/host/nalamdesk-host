@@ -17,6 +17,7 @@
 #   nalamdesk-host go-back <clinic> [--lose-changes]
 #                                          return to the version before the last upgrade
 #   nalamdesk-host recover                 finish or undo an upgrade that was interrupted
+#   nalamdesk-host upgrade-overdue         upgrade clinics whose deadline has passed
 #
 # Every clinic has its own recorded version (release and exact image), in
 # Parameter Store and in <DATA_ROOT>/versions/<clinic>.env, which its unit
@@ -67,6 +68,11 @@ UPGRADES="$DATA_ROOT/upgrades"
 SAVED="$DATA_ROOT/saved"
 SAVED_DAYS=7
 SERVER_REPO=ghcr.io/nalamdesk/nalamdesk-server
+# A release that failed at a clinic's deadline, so it is not tried every night.
+FAILED="$DATA_ROOT/failed"
+TEST_CLINICS=${TEST_CLINICS:-}
+# Another version change holds the lock.
+BUSY=75
 # Releases up to this one answer "unknown" for their own version when packaged.
 LAST_UNNAMED=0.0.15
 # How long a version may take to answer, in seconds. A migration runs in it.
@@ -195,6 +201,60 @@ clinic_release() {
     sed -n 's/^CLINIC_VERSION=//p' "$VERSIONS/$1.env" 2>/dev/null || true
 }
 
+# ----- What is offered ---------------------------------------------------------
+#
+# cloud/clinics/releases.json, deployed to S3. A test host also takes commit
+# images; its clinics, and any named in TEST_CLINICS, see releases first.
+
+test_host() {
+    [ -n "${STOP_AT:-}" ]
+}
+
+load_releases() {
+    local err
+    mkdir -p "$RUN_ROOT"
+    err="$RUN_ROOT/.releases.err"
+    if ! "$AWS" s3 cp "s3://$BACKUP_BUCKET/releases/releases.json" "$RUN_ROOT/.releases.new" --only-show-errors 2>"$err"; then
+        grep -qE '\(404\)|NoSuchKey|does not exist' "$err" || die "cannot read the offered releases: $(cat "$err")"
+        echo '{"releases":[]}' > "$RUN_ROOT/.releases.new"
+    fi
+    jq -e '.releases | type == "array"' "$RUN_ROOT/.releases.new" >/dev/null || die "the offered releases are not readable"
+    mv -f "$RUN_ROOT/.releases.new" "$RUN_ROOT/releases.json"
+}
+
+# One line each: version, digest, deadline in seconds (0: none yet). $1 is "test" or "all".
+offered() {
+    jq -r --arg who "$1" '.releases[]
+        | select(.audience == "all" or $who == "test")
+        | [.version, .digest,
+           (if .audience == "all" then
+              (.offeredToAll + "T00:00:00Z" | fromdate) + 86400 * (if .security then (.deadlineDays // 7) else 30 end)
+            else 0 end)]
+        | join(" ")' "$RUN_ROOT/releases.json"
+}
+
+audience_of() {
+    if test_host || [[ " $TEST_CLINICS " == *" $1 "* ]]; then echo test; else echo all; fi
+}
+
+# What a new clinic starts on: the newest release offered to everyone, or else
+# the host's own image. A test host always starts on its own.
+newest_image() {
+    local digest=""
+    if ! test_host; then
+        load_releases
+        digest=$(offered all | sort -V | tail -n1 | cut -d' ' -f2)
+    fi
+    echo "${digest:+$SERVER_REPO@$digest}"
+}
+
+default_image() {
+    local newest
+    # A failure inside $(...) does not stop a script by itself here.
+    newest=$(newest_image) || return 1
+    echo "${newest:-$SERVER_IMAGE}"
+}
+
 write_caddyfile() {
     local id
     mkdir -p "$CADDY_DIR"
@@ -294,9 +354,10 @@ cmd_add() {
         die "a vault key for '$id' already exists in Parameter Store; restore that clinic instead of creating it again"
     fi
 
-    ensure_image "$SERVER_IMAGE"
-    local image
-    image=$(pinned_image "$SERVER_IMAGE")
+    local image ref
+    ref=$(default_image)
+    ensure_image "$ref"
+    image=$(pinned_image "$ref")
     clinic_volume "$id"
     "$CHOWN" "$SERVER_UID:$SERVER_UID" "$data"
     chmod 700 "$data"
@@ -387,8 +448,10 @@ cmd_restore() {
         image=${RECORD##*SERVER_IMAGE=}
         ensure_image "$image"
     else
-        ensure_image "$SERVER_IMAGE"
-        image=$(pinned_image "$SERVER_IMAGE")
+        local ref
+        ref=$(default_image)
+        ensure_image "$ref"
+        image=$(pinned_image "$ref")
     fi
 
     secrets="$RUN_ROOT/$id-init"
@@ -456,7 +519,7 @@ cmd_ensure() {
 version_lock() {
     mkdir -p "$RUN_ROOT"
     exec 8>"$RUN_ROOT/upgrade.lock"
-    flock -n 8 || die "another version change is running on this host"
+    flock -n 8 || { echo "nalamdesk-host: another version change is running on this host" >&2; exit "$BUSY"; }
 }
 
 clinic_lock() {
@@ -673,14 +736,21 @@ change_version() {
     echo "Clinic '$id' moved from $from to $release. It was away for $((SECONDS - started)) seconds."
 }
 
+# The image to run for a version asked for by name: an offered release, by the
+# digest in the file. Only a test host takes anything else.
 target_image() {
-    case "$1" in
-        v[0-9]* | commit-*)
-            [[ "$1" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+|commit-[0-9a-f]{40})$ ]] || die "not a version: '$1'"
-            echo "$SERVER_REPO:$1" ;;
-        "$SERVER_REPO"[:@]*) echo "$1" ;;
-        *) die "not a version: '$1'" ;;
-    esac
+    local id=$1 want=$2 digest
+    if [[ "$want" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        load_releases
+        digest=$(offered "$(audience_of "$id")" | awk -v version="$want" '$1 == version { print $2 }')
+        if [ -n "$digest" ]; then echo "$SERVER_REPO@$digest"; return 0; fi
+        test_host || die "$want is not offered to '$id' (cloud/clinics/releases.json)"
+        echo "$SERVER_REPO:$want"
+        return 0
+    fi
+    [[ "$want" =~ ^commit-[0-9a-f]{40}$ || "$want" == "$SERVER_REPO"[:@]* ]] || die "not a version: '$want'"
+    test_host || die "only a test host runs anything but an offered release: '$want'"
+    if [[ "$want" == commit-* ]]; then echo "$SERVER_REPO:$want"; else echo "$want"; fi
 }
 
 older_than() {
@@ -701,18 +771,58 @@ cmd_upgrade() {
     local id=${1:-} want=${2:-} ref image release current
     [ -n "$want" ] || die "usage: nalamdesk-host upgrade <clinic> <version>"
     ready_to_change "$id"
-    ref=$(target_image "$want")
+    ref=$(target_image "$id" "$want")
     ensure_image "$ref"
     image=$(pinned_image "$ref")
     if [ "$image" = "$(clinic_image "$id")" ]; then
+        rm -f "${FAILED:?}/${id:?}"
         echo "Clinic '$id' already runs $want."
         return 0
     fi
     release=$(image_release "$image")
+    [[ ! "$want" =~ ^v ]] || [ "$release" = "${want#v}" ] || die "the image offered as $want holds $release"
     current=$(clinic_release "$id")
     ! older_than "$release" "$current" || die "$release is older than the $current that '$id' runs; see: nalamdesk-host go-back"
     change_version "$id" "$image" "$release" current
+    rm -f "${FAILED:?}/${id:?}"
     cmd_clean_up
+}
+
+# The newest release whose deadline has passed for a clinic, as "version digest".
+overdue_release() {
+    local id=$1 current now version digest deadline
+    current=$(clinic_release "$id")
+    now=$(date +%s)
+    while read -r version digest deadline; do
+        if [ -n "$version" ] && [ "$deadline" -le "$now" ] && older_than "$current" "${version#v}"; then
+            echo "$version $digest"
+            break
+        fi
+    done < <(offered all | sort -rV)
+}
+
+# Clinics that waited past a deadline, one after another. One that fails is left
+# where it was and not tried again until the file offers something else or an
+# operator upgrades it.
+cmd_upgrade_overdue() {
+    local id due version digest status
+    load_releases
+    for id in $(clinic_ids); do
+        due=$(overdue_release "$id")
+        [ -n "$due" ] || continue
+        read -r version digest <<< "$due"
+        [ "$(cat "$FAILED/$id" 2>/dev/null || true)" != "$digest" ] || continue
+        status=0
+        # In its own process, so that one clinic's failure does not stop the rest.
+        "$0" upgrade "$id" "$version" || status=$?
+        case "$status" in
+            0) ;;
+            "$BUSY") return 0 ;;
+            *)  mkdir -p "$FAILED"
+                echo "$digest" > "$FAILED/$id"
+                alert "'$id' was not upgraded to $version at its deadline, and will not be tried again by itself." ;;
+        esac
+    done
 }
 
 cmd_go_back() {
@@ -932,6 +1042,7 @@ case "${1:-}" in
     upgrade) shift; cmd_upgrade "$@" ;;
     go-back) shift; cmd_go_back "$@" ;;
     recover) cmd_recover ;;
+    upgrade-overdue) cmd_upgrade_overdue ;;
     undo) shift; cmd_undo "$@" ;;
     clean-up) cmd_clean_up ;;
     final-backup) cmd_final_backup ;;
@@ -946,5 +1057,5 @@ case "${1:-}" in
     caddy-refresh) cmd_caddy_refresh ;;
     fetch-image) shift; ensure_image "$1" ;;
     record-versions) shift; cmd_record_versions "$@" ;;
-    *) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

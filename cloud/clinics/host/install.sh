@@ -14,7 +14,7 @@ install -m 600 "$HERE/host.env" /etc/nalamdesk/host.env
 . /etc/nalamdesk/host.env
 install -m 755 "$HERE/nalamdesk-host" /opt/nalamdesk-host/nalamdesk-host
 
-dnf install -y -q docker xfsprogs >/dev/null
+dnf install -y -q docker xfsprogs jq >/dev/null
 systemctl enable --now docker >/dev/null 2>&1
 
 # 1 GB of swap on small instances, so a sign-in burst or an image build cannot run out of memory.
@@ -47,10 +47,11 @@ install -m 644 "$HERE"/nalamdesk-clinic@.service "$HERE"/nalamdesk-caddy.service
     "$HERE"/nalamdesk-imds-block.service "$HERE"/nalamdesk-offsite.service "$HERE"/nalamdesk-offsite.timer \
     "$HERE"/nalamdesk-final-backup.service "$HERE"/nalamdesk-stop.service \
     "$HERE"/nalamdesk-recover.service "$HERE"/nalamdesk-recover.timer \
+    "$HERE"/nalamdesk-deadlines.service "$HERE"/nalamdesk-deadlines.timer \
     "$HERE"/nalamdesk-demo.service "$HERE"/nalamdesk-demo-reset.service "$HERE"/nalamdesk-demo-reset.timer \
     /etc/systemd/system/
 systemctl daemon-reload
-systemctl enable --now nalamdesk-imds-block.service nalamdesk-offsite.timer nalamdesk-recover.timer >/dev/null 2>&1
+systemctl enable --now nalamdesk-imds-block.service nalamdesk-offsite.timer nalamdesk-recover.timer nalamdesk-deadlines.timer >/dev/null 2>&1
 
 # The hard stop comes first, so it holds even if something below fails.
 if [ -n "$STOP_AT" ]; then

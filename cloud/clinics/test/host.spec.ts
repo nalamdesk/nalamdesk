@@ -91,7 +91,14 @@ if [ "$1 $2" = "s3api list-objects-v2" ]; then
   elif [ -f "$STUB_DIR/s3-clinic" ]; then echo "clinics/$(cat "$STUB_DIR/s3-clinic")/latest.ndbackup"; else echo None; fi
   exit 0
 fi
-if [ "$1 $2" = "s3 cp" ]; then echo bundle > "$4"; exit 0; fi
+if [ "$1 $2" = "s3 cp" ]; then
+  if [[ "$3" == */releases/releases.json ]]; then
+    [ -f "$STUB_DIR/releases-down" ] && { echo "Could not connect" >&2; exit 1; }
+    [ -f "$STUB_DIR/releases.json" ] || { echo "fatal error: An error occurred (404) when calling the HeadObject operation" >&2; exit 1; }
+    cp "$STUB_DIR/releases.json" "$4"; exit 0
+  fi
+  echo bundle > "$4"; exit 0
+fi
 if [ "$1 $2" = "ssm put-parameter" ]; then
   name=$4; file=$8; file=\${file#file://}
   [ -f "$STUB_DIR/param\${name//\\//_}" ] && [[ "$*" != *--overwrite ]] && exit 254
@@ -127,6 +134,18 @@ const hostSetting = (key: string, value: string) => {
     fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(new RegExp(`^${key}=.*$`, 'm'), `${key}=${value}`));
 };
 const release = (value: string) => fs.writeFileSync(path.join(dir, 'stubs', 'release'), value);
+const sha = (ref: string) => createHash('sha256').update(ref).digest('hex');
+/** Offers releases, the way releases.json does; each image holds the version it is listed as. */
+function offer(...releases: Array<{ version: string; audience?: 'test' | 'all'; offeredDaysAgo?: number; security?: boolean; deadlineDays?: number; holds?: string }>) {
+    fs.mkdirSync(path.join(dir, 'stubs', 'releases'), { recursive: true });
+    const entries = releases.map(({ version, audience = 'all', offeredDaysAgo = 0, security = false, deadlineDays, holds }) => {
+        const digestOf = sha(`${IMAGES}:${version}`);
+        fs.writeFileSync(path.join(dir, 'stubs', 'releases', digestOf), `${holds ?? version.slice(1)}\n`);
+        const day = new Date(Date.now() - offeredDaysAgo * 86_400_000).toISOString().slice(0, 10);
+        return { version, digest: `sha256:${digestOf}`, notes: 'Fixes', security, audience, ...(audience === 'all' ? { offeredToAll: day } : {}), ...(deadlineDays ? { deadlineDays } : {}) };
+    });
+    fs.writeFileSync(path.join(dir, 'stubs', 'releases.json'), JSON.stringify({ releases: entries }));
+}
 const param = (name: string) => path.join(dir, 'stubs', `param${name.replace(/\//g, '_')}`);
 
 beforeEach(() => {
@@ -439,6 +458,7 @@ describe('upgrading one clinic', () => {
         expect(run('add', 'sunrise', 'Sunrise Clinic').status).toBe(0);
         expect(run('add', 'lotus', 'Lotus Clinic').status).toBe(0);
         fs.writeFileSync(srv('disks', 'sunrise.img'), 'patients\n');
+        offer({ version: 'v0.0.14' }, { version: 'v0.0.16' });
         before = record();
         fs.mkdirSync(srv('clinics', 'sunrise', 'backups'), { recursive: true });
         fs.writeFileSync(path.join(dir, 'log'), '');
@@ -610,6 +630,100 @@ describe('upgrading one clinic', () => {
         run('offsite');
         expect(fs.readdirSync(srv('saved'))).toEqual([]);
         expect(run('go-back', 'sunrise').stderr).toContain('no earlier version');
+    });
+});
+
+describe('offered releases', () => {
+    const NOW = '0.0.15';
+    const version = (id: string) => fs.readFileSync(versionFile(id), 'utf8').match(/CLINIC_VERSION=(.*)/)![1];
+    const srv = (...parts: string[]) => path.join(dir, 'srv', ...parts);
+
+    beforeEach(() => {
+        fs.appendFileSync(path.join(dir, 'host.env'), `CLINIC_DISK=1M\nFSTAB=${dir}/fstab\nALERT_TOPIC_ARN=arn:aws:sns:ap-south-1:1:alerts\nTEST_CLINICS="ours"\n`);
+        fs.writeFileSync(path.join(dir, 'fstab'), '');
+        for (const id of ['lotus', 'ours', 'sunrise']) expect(run('add', id, id).status).toBe(0);
+        fs.writeFileSync(path.join(dir, 'log'), '');
+    });
+
+    it('offers a release to our test clinic first, then to everyone', () => {
+        offer({ version: 'v0.0.16', audience: 'test' });
+        expect(run('upgrade', 'sunrise', 'v0.0.16').stderr).toContain("not offered to 'sunrise'");
+        expect(run('upgrade', 'ours', 'v0.0.16').status).toBe(0);
+        offer({ version: 'v0.0.16' });
+        expect(run('upgrade', 'sunrise', 'v0.0.16').status).toBe(0);
+        // By the digest in the file, not by whatever the tag says today.
+        expect(fs.readFileSync(versionFile('sunrise'), 'utf8')).toContain(`SERVER_IMAGE=${IMAGES}@sha256:${sha(`${IMAGES}:v0.0.16`)}`);
+    });
+
+    it('runs nothing unlisted on a host that stays', () => {
+        offer({ version: 'v0.0.16' });
+        for (const [want, why] of [['v0.0.17', 'not offered'], [`commit-${'a'.repeat(40)}`, 'only a test host'], [`${IMAGES}:latest`, 'only a test host']]) {
+            expect(run('upgrade', 'sunrise', want!).stderr).toContain(why);
+        }
+        expect(log()).not.toContain('systemctl stop');
+    });
+
+    it('refuses an image that is not the release it is listed as', () => {
+        offer({ version: 'v0.0.16', holds: '0.0.19' });
+        expect(run('upgrade', 'sunrise', 'v0.0.16').stderr).toContain('holds 0.0.19');
+        expect(log()).not.toContain('systemctl stop');
+    });
+
+    it('starts a new clinic on the newest release offered to everyone', () => {
+        offer({ version: 'v0.0.16' }, { version: 'v0.0.17', audience: 'test' });
+        expect(run('add', 'rose', 'Rose').status).toBe(0);
+        expect(version('rose')).toBe('0.0.16');
+    });
+
+    it('does not guess when the offered releases cannot be read', () => {
+        fs.writeFileSync(path.join(dir, 'stubs', 'releases-down'), '');
+        for (const args of [['add', 'rose', 'Rose'], ['upgrade', 'sunrise', 'v0.0.16'], ['upgrade-overdue']]) {
+            const result = run(...args);
+            expect(result.status, args[0]).not.toBe(0);
+            expect(result.stderr).toContain('cannot read the offered releases');
+        }
+    });
+
+    it.each([
+        ['a normal release after 30 days', { offeredDaysAgo: 31 }, true],
+        ['not before that', { offeredDaysAgo: 29 }, false],
+        ['a security fix after 7', { security: true, offeredDaysAgo: 8 }, true],
+        ['not before that either', { security: true, offeredDaysAgo: 6 }, false],
+        ['sooner when the fix says so', { security: true, deadlineDays: 2, offeredDaysAgo: 3 }, true]
+    ])('upgrades at its deadline: %s', (_case, release, due) => {
+        offer({ version: 'v0.0.16', ...release });
+        expect(run('upgrade-overdue').status).toBe(0);
+        for (const id of ['lotus', 'ours', 'sunrise']) expect(version(id)).toBe(due ? '0.0.16' : NOW);
+    });
+
+    it('gives a newer release its own days', () => {
+        offer({ version: 'v0.0.16', security: true, offeredDaysAgo: 8 }, { version: 'v0.0.17', offeredDaysAgo: 1 });
+        expect(run('upgrade-overdue').status).toBe(0);
+        expect(version('sunrise')).toBe('0.0.16');
+    });
+
+    it('leaves a clinic alone after its deadline upgrade fails, until something changes', () => {
+        offer({ version: 'v0.0.16', offeredDaysAgo: 31 });
+        fs.writeFileSync(path.join(dir, 'stubs', 'broken-check'), `${IMAGES}@sha256:${sha(`${IMAGES}:v0.0.16`)}`);
+        expect(run('upgrade-overdue').status).toBe(0);
+        expect(version('sunrise')).toBe(NOW);
+        expect(log()).toContain('will not be tried again');
+
+        fs.writeFileSync(path.join(dir, 'log'), '');
+        run('upgrade-overdue');
+        expect(log()).not.toContain('systemctl stop');
+
+        fs.rmSync(path.join(dir, 'stubs', 'broken-check'));
+        expect(run('upgrade', 'sunrise', 'v0.0.16').status).toBe(0);
+        expect(fs.existsSync(srv('failed', 'sunrise'))).toBe(false);
+    });
+
+    it('stops upgrading to a release that is withdrawn', () => {
+        offer({ version: 'v0.0.16', offeredDaysAgo: 31 });
+        offer();
+        run('upgrade-overdue');
+        expect(run('upgrade', 'sunrise', 'v0.0.16').stderr).toContain('not offered');
+        expect(version('sunrise')).toBe(NOW);
     });
 });
 

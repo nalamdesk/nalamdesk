@@ -1,9 +1,12 @@
+import * as fs from 'node:fs';
 import { App, Tags } from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import { ClinicBackupsStack } from './backups-stack.js';
 import { ClinicsStack } from './clinics-stack.js';
 import { DemoEdgeStack } from './demo-edge-stack.js';
-import { backupsStackName, clinicDomain, clinicParameters, demoEdgeStackName, parseStage, stackName } from './contract.js';
+import { backupsStackName, clinicDomain, clinicParameters, demoEdgeStackName, parseStage, releasesStackName, stackName } from './contract.js';
+import { ClinicReleasesStack } from './releases-stack.js';
+import { parseReleases } from './releases.js';
 
 // Deploy cloud/core first (it owns the DNS zone). Then:
 //   npx cdk deploy -c zoneName=example.in [-c stage=production] [-c host=b]
@@ -12,6 +15,7 @@ import { backupsStackName, clinicDomain, clinicParameters, demoEdgeStackName, pa
 //     [-c availabilityZone=ap-south-1b]   when the default zone has no capacity
 //     [-c publicDemo=demo]      a clinic anyone may try, at demo.<zone> behind CloudFront
 //     [-c alertEmail=ops@example.in]   emailed when a clinic's upgrade is undone
+//     [-c testClinics=our-clinic]   clinics here that are offered releases first
 //     [-c sourceRef=<commit>]   run the server image built from this commit
 //     [-c amiId=ami-...]   pins the AMI; otherwise the latest Amazon Linux 2023 arm64, kept in cdk.context.json
 const app = new App();
@@ -33,7 +37,13 @@ const backups = new ClinicBackupsStack(app, backupsStackName(stage, host), { env
 const publicDemo = context('publicDemo');
 if (publicDemo && !/^[a-z][a-z0-9-]{1,40}$/.test(publicDemo)) throw new Error(`publicDemo must be a clinic id: "${publicDemo}"`);
 
-new ClinicsStack(app, stackName(stage, host), {
+const releases = new ClinicReleasesStack(app, releasesStackName(stage, host), {
+    env,
+    bucket: backups.bucket,
+    releases: parseReleases(fs.readFileSync(new URL('../releases.json', import.meta.url), 'utf8'))
+});
+
+const clinics = new ClinicsStack(app, stackName(stage, host), {
     env,
     backups: backups.bucket,
     test: stopAt ? { stopAt, demoClinics: context('demoClinics')?.split(',') } : undefined,
@@ -50,8 +60,12 @@ new ClinicsStack(app, stackName(stage, host), {
     clinicMemory: context('clinicMemory'),
     acmeEmail: context('acmeEmail'),
     alertEmail: context('alertEmail'),
+    testClinics: context('testClinics')?.split(','),
     machineImage: amiId ? ec2.MachineImage.genericLinux({ 'ap-south-1': amiId }) : undefined
 });
+
+// A new host finds the offered releases already there.
+clinics.addDependency(releases);
 
 // Deploy it after the host has started the demo: it reads the secret the host made.
 // The demo is the first host's, where the wildcard record points.

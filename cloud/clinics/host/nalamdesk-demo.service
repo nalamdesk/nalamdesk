@@ -1,0 +1,28 @@
+[Unit]
+Description=NalamDesk public demo clinic
+After=docker.service nalamdesk-imds-block.service
+Requires=docker.service
+Wants=nalamdesk-imds-block.service
+
+[Service]
+EnvironmentFile=/etc/nalamdesk/host.env
+ExecStartPre=/opt/nalamdesk-host/nalamdesk-host demo-prepare
+# Anyone on the internet uses it, so it keeps nothing: its data is in memory
+# (counted in its memory cap) and every start builds a fresh made-up clinic.
+# Its network has no way out.
+ExecStart=/usr/bin/docker run --rm --name nd-${PUBLIC_DEMO} --network nd-${PUBLIC_DEMO} \
+    --memory ${CLINIC_MEMORY} --memory-swap ${CLINIC_MEMORY} --cpus ${CLINIC_CPUS} --pids-limit 256 \
+    --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:size=64m \
+    --tmpfs /var/lib/nalamdesk:size=128m,uid=10001,gid=10001,mode=0700 \
+    --log-opt max-size=10m --log-opt max-file=3 \
+    -e NALAMDESK_DEMO=1 \
+    -e NALAMDESK_TLS=proxy \
+    -e TZ=Asia/Kolkata \
+    ${SERVER_IMAGE}
+ExecStop=/usr/bin/docker stop -t 10 nd-${PUBLIC_DEMO}
+TimeoutStopSec=30
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

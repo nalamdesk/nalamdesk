@@ -10,6 +10,7 @@ import { DialogService } from '../shared/services/dialog.service';
 import { ToastService } from '../shared/services/toast.service';
 import { QueueCountService } from '../shared/services/queue-count.service';
 import { TourService } from '../shared/services/tour.service';
+import { ServerConnectionService } from '../services/server-connection.service';
 import { localDateISO } from '../../../shared/local-date';
 import { QueueBoardComponent } from './queue-board.component';
 import { TranslatePipe } from '../i18n/t.pipe';
@@ -84,8 +85,8 @@ export function greetingForLocalHour(hour: number): string {
             <div class="stat-desc text-gray-400">{{ 'Registered in system' | t }}</div>
           </div>
 
-          <!-- Online Booking Status -->
-          <div class="stat bg-white shadow-sm border border-gray-200 rounded-2xl group hover:border-sky-500/20 transition-all duration-300 relative overflow-hidden">
+          <!-- Online Booking Status; the public demo has no cloud. -->
+          <div *ngIf="!server?.demo()" class="stat bg-white shadow-sm border border-gray-200 rounded-2xl group hover:border-sky-500/20 transition-all duration-300 relative overflow-hidden">
              <!-- Pulse effect if syncing -->
              <div *ngIf="isSyncing" class="absolute inset-0 bg-sky-50 opacity-20 animate-pulse"></div>
 
@@ -343,7 +344,8 @@ export class DashboardComponent implements OnInit, OnDestroy {
     private dialogService?: DialogService,
     private toastService?: ToastService,
     private queueCountService?: QueueCountService,
-    private tourService?: TourService
+    private tourService?: TourService,
+    public server?: ServerConnectionService
   ) { }
 
   async refresh() {

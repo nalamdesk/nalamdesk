@@ -2,13 +2,15 @@ import { App, Tags } from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import { ClinicBackupsStack } from './backups-stack.js';
 import { ClinicsStack } from './clinics-stack.js';
-import { backupsStackName, parseStage, stackName } from './contract.js';
+import { DemoEdgeStack } from './demo-edge-stack.js';
+import { backupsStackName, clinicDomain, clinicParameters, demoEdgeStackName, parseStage, stackName } from './contract.js';
 
 // Deploy cloud/core first (it owns the DNS zone). Then:
 //   npx cdk deploy -c zoneName=example.in [-c stage=production] [-c host=b]
 //     [-c instanceType=t4g.small] [-c serverVersion=v0.0.20] [-c acmeEmail=ops@example.in]
 //     [-c stopAt=2026-12-30T18:00:00Z [-c demoClinics=demo-clinic,demo-two]]   a short-lived test host
 //     [-c availabilityZone=ap-south-1b]   when the default zone has no capacity
+//     [-c publicDemo=demo]      a clinic anyone may try, at demo.<zone> behind CloudFront
 //     [-c sourceRef=<commit>]   run the server image built from this commit
 //     [-c amiId=ami-...]   pins the AMI; otherwise the latest Amazon Linux 2023 arm64, kept in cdk.context.json
 const app = new App();
@@ -27,10 +29,14 @@ const env = { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'ap-south-1' };
 const stopAt = context('stopAt');
 const backups = new ClinicBackupsStack(app, backupsStackName(stage, host), { env });
 
+const publicDemo = context('publicDemo');
+if (publicDemo && !/^[a-z][a-z0-9-]{1,40}$/.test(publicDemo)) throw new Error(`publicDemo must be a clinic id: "${publicDemo}"`);
+
 new ClinicsStack(app, stackName(stage, host), {
     env,
     backups: backups.bucket,
     test: stopAt ? { stopAt, demoClinics: context('demoClinics')?.split(',') } : undefined,
+    publicDemo,
     sourceRef: context('sourceRef'),
     availabilityZone: context('availabilityZone'),
     clinicCpus: context('clinicCpus'),
@@ -44,6 +50,20 @@ new ClinicsStack(app, stackName(stage, host), {
     acmeEmail: context('acmeEmail'),
     machineImage: amiId ? ec2.MachineImage.genericLinux({ 'ap-south-1': amiId }) : undefined
 });
+
+// Deploy it after the host has started the demo: it reads the secret the host made.
+// The demo is the first host's, where the wildcard record points.
+if (publicDemo && host === 'a') {
+    new DemoEdgeStack(app, demoEdgeStackName(stage), {
+        env: { account: env.account, region: 'us-east-1' },
+        stage,
+        domainName: `${publicDemo}.${zoneName}`,
+        zoneName,
+        originDomain: `${publicDemo}.${clinicDomain(stage, zoneName)}`,
+        originSecretParameter: `${clinicParameters(stage)}/${publicDemo}/origin-secret`,
+        parameterRegion: env.region
+    });
+}
 
 Tags.of(app).add('project', 'nalamdesk');
 Tags.of(app).add('component', 'clinics');

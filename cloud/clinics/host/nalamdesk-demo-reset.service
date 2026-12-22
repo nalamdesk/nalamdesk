@@ -1,0 +1,6 @@
+[Unit]
+Description=Start the public demo clinic over with fresh made-up data
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl try-restart nalamdesk-demo.service

@@ -130,6 +130,23 @@ Use made-up patient data only. To sign in, read
 join code, open a Session Manager shell and run
 `sudo /opt/nalamdesk-host/nalamdesk-host join-code demo-clinic`.
 
+## Public demo
+
+`-c publicDemo=demo` (`publicDemo` in `test-run.json`) adds a clinic anyone may
+try at `https://demo.<zone>`, signed in as a doctor with one button.
+
+| Concern | How |
+| --- | --- |
+| Surprise data charges | CloudFront in front, on its Free flat-rate plan: no overage charges, and blocked requests do not count. The plan is in the same stack as the distribution (`NalamdeskClinicsDemo-<stage>`, us-east-1). Past 100 GB or 1 million requests a month, repeatedly, AWS may serve it more slowly. |
+| Going round CloudFront | Caddy answers 403 unless the request carries the secret CloudFront adds. The host makes it once and keeps it in `/nalamdesk/<stage>/clinics/demo/origin-secret`. |
+| Floods | WAF blocks an address past 1,000 requests in 5 minutes; Caddy refuses the demo past 300 in 10 seconds; the container has the same CPU and memory caps as a clinic. |
+| Visitors' changes | The data is in memory. The container restarts every hour and builds a fresh made-up clinic. No volume, vault key in Parameter Store or backups. |
+| What a visitor can reach | The doctor role only, with no password sign-in, device joining, ABDM gateway, cloud, booking or backups (`NALAMDESK_DEMO`). Its Docker network has no route out. |
+
+It shares the server with the other clinics, which are not behind CloudFront.
+Do not put it on a host with real clinics. An AWS account can have three Free
+plans.
+
 ## More clinics: more hosts
 
 A host is a cell of clinics. For another one:

@@ -11,8 +11,9 @@
 #   nalamdesk-host restore <clinic>        bring a clinic back from S3 onto this host
 #   nalamdesk-host restore-all             restore every clinic in S3 that is not here
 #   nalamdesk-host ensure <clinic> <name>  add the clinic unless it is here or in S3
+#   nalamdesk-host demo-setup              serve the public demo clinic named by PUBLIC_DEMO
 #
-# Internal, used by the systemd units: prepare <clinic>, caddy-prepare, caddy-connect.
+# Internal, used by the systemd units: prepare <clinic>, demo-prepare, caddy-prepare, caddy-connect.
 set -euo pipefail
 umask 077
 
@@ -41,6 +42,10 @@ CLINIC_DISK=${CLINIC_DISK:-}
 CLINIC_RATE=${CLINIC_RATE:-300}
 # The server image runs as this user (desktop/packaging/server/Dockerfile).
 SERVER_UID=10001
+# The public demo clinic (empty: none). It has no data here, only a name.
+PUBLIC_DEMO=${PUBLIC_DEMO:-}
+# Caddy serves the demo only to requests carrying this, which CloudFront adds.
+DEMO_SECRET_FILE=${DEMO_SECRET_FILE:-/etc/nalamdesk/demo-origin-secret}
 
 CLINICS="$DATA_ROOT/clinics"
 PARAMS="/nalamdesk/$STAGE/clinics"
@@ -85,6 +90,12 @@ write_caddyfile() {
             printf '\n%s.%s {\n\trate_limit {\n\t\tzone nd-%s {\n\t\t\tkey static\n\t\t\tevents %s\n\t\t\twindow 10s\n\t\t}\n\t}\n\treverse_proxy nd-%s:3000\n}\n' \
                 "$id" "$CLINIC_DOMAIN" "$id" "$CLINIC_RATE" "$id"
         done
+        # Behind CloudFront, so data sent out is covered by its flat price:
+        # anyone coming straight to this server gets an empty refusal.
+        if [ -n "$PUBLIC_DEMO" ] && [ -s "$DEMO_SECRET_FILE" ]; then
+            printf '\n%s.%s {\n\t@cloudfront header X-Origin-Verify %s\n\thandle @cloudfront {\n\t\trate_limit {\n\t\t\tzone nd-%s {\n\t\t\t\tkey static\n\t\t\t\tevents %s\n\t\t\t\twindow 10s\n\t\t\t}\n\t\t}\n\t\treverse_proxy nd-%s:3000\n\t}\n\thandle {\n\t\trespond 403\n\t}\n}\n' \
+                "$PUBLIC_DEMO" "$CLINIC_DOMAIN" "$(cat "$DEMO_SECRET_FILE")" "$PUBLIC_DEMO" "$CLINIC_RATE" "$PUBLIC_DEMO"
+        fi
     } > "$tmp"
     chmod 644 "$tmp"
     mv "$tmp" "$CADDY_DIR/Caddyfile"
@@ -156,6 +167,7 @@ cmd_add() {
     local id=${1:-} name=${2:-}
     [ -n "$name" ] || die "usage: nalamdesk-host add <clinic> <clinic name>"
     valid_id "$id"
+    [ "$id" != "$PUBLIC_DEMO" ] || die "'$id' is the public demo clinic"
     local data="$CLINICS/$id"
     [ -e "$data" ] && die "clinic '$id' already exists on this host"
     if "$AWS" ssm get-parameter --name "$PARAMS/$id/vault-key" >/dev/null 2>&1; then
@@ -319,7 +331,39 @@ cmd_prepare() {
     fetch_key "$id"
 }
 
+# No route out: the demo only ever answers Caddy.
+ensure_demo_network() {
+    "$DOCKER" network inspect "nd-$PUBLIC_DEMO" >/dev/null 2>&1 || "$DOCKER" network create --internal "nd-$PUBLIC_DEMO" >/dev/null
+}
+
+cmd_demo_prepare() {
+    [ -n "$PUBLIC_DEMO" ] || die "PUBLIC_DEMO is not set"
+    ensure_demo_network
+    "$DOCKER" rm -f "nd-$PUBLIC_DEMO" >/dev/null 2>&1 || true
+}
+
+cmd_demo_setup() {
+    [ -n "$PUBLIC_DEMO" ] || die "PUBLIC_DEMO is not set"
+    valid_id "$PUBLIC_DEMO"
+    [ -e "$CLINICS/$PUBLIC_DEMO" ] && die "'$PUBLIC_DEMO' is a real clinic on this host"
+    # The same secret on every host, so CloudFront keeps working after a rebuild.
+    local param="$PARAMS/$PUBLIC_DEMO/origin-secret"
+    if ! ssm_get "$param" > "$DEMO_SECRET_FILE" 2>/dev/null; then
+        openssl rand -hex 32 | tr -d '\n' > "$DEMO_SECRET_FILE"
+        "$AWS" ssm put-parameter --name "$param" --type String --value "file://$DEMO_SECRET_FILE" --no-overwrite >/dev/null
+    fi
+    ensure_demo_network
+    write_caddyfile
+    systemctl enable nalamdesk-demo.service >/dev/null 2>&1
+    systemctl restart nalamdesk-demo.service
+    systemctl enable --now nalamdesk-demo-reset.timer >/dev/null 2>&1
+    connect_caddy "$PUBLIC_DEMO"
+    reload_caddy
+    echo "Public demo '$PUBLIC_DEMO' started."
+}
+
 cmd_caddy_prepare() {
+    [ -z "$PUBLIC_DEMO" ] || ensure_demo_network
     write_caddyfile
     for id in $(clinic_ids); do ensure_network "$id"; done
     mkdir -p "$DATA_ROOT/caddy/data" "$DATA_ROOT/caddy/config"
@@ -328,7 +372,7 @@ cmd_caddy_prepare() {
 
 cmd_caddy_connect() {
     for _ in $(seq 1 30); do caddy_running && break; sleep 1; done
-    for id in $(clinic_ids); do connect_caddy "$id"; done
+    for id in $(clinic_ids) $PUBLIC_DEMO; do connect_caddy "$id"; done
 }
 
 cmd_join_code() {
@@ -376,7 +420,9 @@ case "${1:-}" in
     restore-all) cmd_restore_all ;;
     ensure) shift; cmd_ensure "$@" ;;
     prepare) shift; cmd_prepare "$@" ;;
+    demo-setup) cmd_demo_setup ;;
+    demo-prepare) cmd_demo_prepare ;;
     caddy-prepare) cmd_caddy_prepare ;;
     caddy-connect) cmd_caddy_connect ;;
-    *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

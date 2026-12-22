@@ -5,6 +5,8 @@ name: Deploy test clinic host
 # cloud/clinics/test-run.json: merging a change to that file deploys it.
 #   action "up"    one EC2 server that stops itself at stopAt
 #   action "down"  remove the server; the backups bucket and clinic keys stay
+#   publicDemo     a clinic anyone may try, at demo.<zone> behind CloudFront's
+#                  Free plan (no overage charges); removed with the server
 # The schedule removes the host after its stop date even if nobody does.
 on:
   push:
@@ -127,6 +129,7 @@ jobs:
             echo "stop_at=$stop_at"
             echo "instance_type=$(jq -r .instanceType test-run.json)"
             echo "demo_clinics=$(jq -r '.demoClinics | join(",")' test-run.json)"
+            echo "public_demo=$(jq -r '.publicDemo // ""' test-run.json)"
             echo "zones=$(jq -r '.availabilityZones | join(" ")' test-run.json)"
           } >> "$GITHUB_OUTPUT"
 
@@ -161,11 +164,16 @@ jobs:
           STOP_AT: ${{ steps.request.outputs.stop_at }}
           INSTANCE_TYPE: ${{ steps.request.outputs.instance_type }}
           DEMO_CLINICS: ${{ steps.request.outputs.demo_clinics }}
+          PUBLIC_DEMO: ${{ steps.request.outputs.public_demo }}
           ZONES: ${{ steps.request.outputs.zones }}
         run: |
           args=(-c "stage=$STAGE" -c "zoneName=$ZONE_NAME" -c "stopAt=$STOP_AT" -c "instanceType=$INSTANCE_TYPE" \
-            -c "demoClinics=$DEMO_CLINICS" -c "sourceRef=$GITHUB_SHA")
+            -c "demoClinics=$DEMO_CLINICS" -c "publicDemo=$PUBLIC_DEMO" -c "sourceRef=$GITHUB_SHA")
           if [ "$ACTION" != up ]; then
+            # The demo's front door goes first; without a server it has nothing to show.
+            if [ -n "$PUBLIC_DEMO" ]; then
+              npx cdk destroy "NalamdeskClinicsDemo-$STAGE" --exclusively --force --progress events "${args[@]}"
+            fi
             # Only the host: the backups stack is left alone.
             npx cdk destroy "NalamdeskClinics-$STAGE" --exclusively --force --progress events "${args[@]}"
             exit 0
@@ -177,7 +185,8 @@ jobs:
           case "$status" in CREATE_COMPLETE | UPDATE_COMPLETE | UPDATE_ROLLBACK_COMPLETE) ZONES=$zone ;; esac
           # A zone can be out of a server size for a while, so try the next one.
           for az in $ZONES; do
-            if npx cdk deploy --all --require-approval never --progress events --outputs-file "$RUNNER_TEMP/outputs.json" \
+            # With it, its backups stack. The demo's front door waits for the host.
+            if npx cdk deploy "NalamdeskClinics-$STAGE" --require-approval never --progress events --outputs-file "$RUNNER_TEMP/outputs.json" \
               "${args[@]}" -c "availabilityZone=$az" 2>&1 | tee "$RUNNER_TEMP/deploy.log"; then exit 0; fi
             grep -q "sufficient $INSTANCE_TYPE capacity" "$RUNNER_TEMP/deploy.log" || exit 1
             echo "::warning::No $INSTANCE_TYPE capacity in $az"
@@ -231,6 +240,54 @@ jobs:
           role-session-name: nalamdesk-clinics-log-${{ github.run_id }}
           aws-region: ap-south-1
           mask-aws-account-id: true
+
+      - name: Put the public demo behind CloudFront
+        id: demo
+        if: steps.wait.outcome == 'success' && steps.request.outputs.public_demo != ''
+        working-directory: ./cloud/clinics
+        shell: bash
+        env:
+          STOP_AT: ${{ steps.request.outputs.stop_at }}
+          INSTANCE_TYPE: ${{ steps.request.outputs.instance_type }}
+          DEMO_CLINICS: ${{ steps.request.outputs.demo_clinics }}
+          PUBLIC_DEMO: ${{ steps.request.outputs.public_demo }}
+          DOMAIN: ${{ steps.wait.outputs.domain }}
+        run: |
+          origin="https://$PUBLIC_DEMO.$DOMAIN/api/server/hello"
+          # 403 with a good certificate: the host has started the demo and made its secret.
+          for attempt in $(seq 1 30); do
+            code=$(curl -s -o /dev/null --max-time 15 -w '%{http_code}' "$origin" || true)
+            [ "$code" = 403 ] && break
+            if [ "$attempt" = 30 ]; then
+              echo "::error::$origin answered $code, not 403. A host that was already running does not take up a new demo: take it down and up."
+              exit 1
+            fi
+            sleep 20
+          done
+          npx cdk deploy "NalamdeskClinicsDemo-$STAGE" --exclusively --require-approval never --progress events \
+            --outputs-file "$RUNNER_TEMP/demo.json" -c "stage=$STAGE" -c "zoneName=$ZONE_NAME" -c "stopAt=$STOP_AT" \
+            -c "instanceType=$INSTANCE_TYPE" -c "demoClinics=$DEMO_CLINICS" -c "publicDemo=$PUBLIC_DEMO" -c "sourceRef=$GITHUB_SHA"
+
+      # The protection is only real if the plan is on and nothing gets round it.
+      - name: Check the demo and its cost protection
+        if: steps.demo.outcome == 'success'
+        shell: bash
+        env:
+          PUBLIC_DEMO: ${{ steps.request.outputs.public_demo }}
+          DOMAIN: ${{ steps.wait.outputs.domain }}
+        run: |
+          stack="NalamdeskClinicsDemo-$STAGE"
+          url=$(jq -r --arg stack "$stack" '.[$stack].DemoUrl' "$RUNNER_TEMP/demo.json")
+          tier=$(jq -r --arg stack "$stack" '.[$stack].PlanTier' "$RUNNER_TEMP/demo.json")
+          status=$(jq -r --arg stack "$stack" '.[$stack].PlanStatus' "$RUNNER_TEMP/demo.json")
+          [ "$tier" = FREE ] || { echo "::error::The demo is on plan '$tier', not FREE"; exit 1; }
+          hello=$(curl -fsS --retry 20 --retry-delay 30 --retry-all-errors --max-time 15 -H 'x-nalamdesk-protocol: 1' "$url/api/server/hello")
+          [ "$(jq -r .demo <<< "$hello")" = true ] || { echo "::error::$url does not answer as the demo"; exit 1; }
+          curl -fsS --max-time 15 -H 'content-type: application/json' -H 'x-nalamdesk-protocol: 1' -d '{}' "$url/api/demo/session" \
+            | jq -e '.user.role == "doctor"' > /dev/null
+          direct=$(curl -s -o /dev/null --max-time 15 -w '%{http_code}' "https://$PUBLIC_DEMO.$DOMAIN/")
+          [ "$direct" = 403 ] || { echo "::error::The server answered a direct visit with $direct"; exit 1; }
+          echo "### Public demo: $url (CloudFront plan $tier, $status; direct visits refused)" >> "$GITHUB_STEP_SUMMARY"
 
       # What the load cost in CPU credits. Basic monitoring reports every 5 minutes.
       - name: Show CPU use and credits

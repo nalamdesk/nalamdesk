@@ -21,5 +21,8 @@ export const clinicParameters = (stage: Stage) => `/nalamdesk/${stage}/clinics`;
 /** Kept when a host is deleted. */
 export const backupsStackName = (stage: Stage, host = 'a') => (host === 'a' ? `NalamdeskClinicBackups-${stage}` : `NalamdeskClinicBackups-${stage}-${host}`);
 
+/** The public demo's CloudFront distribution, in us-east-1. */
+export const demoEdgeStackName = (stage: Stage) => `NalamdeskClinicsDemo-${stage}`;
+
 /** The first host keeps the plain name. */
 export const stackName = (stage: Stage, host = 'a') => (host === 'a' ? `NalamdeskClinics-${stage}` : `NalamdeskClinics-${stage}-${host}`);

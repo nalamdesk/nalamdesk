@@ -41,6 +41,7 @@ install -d -m 755 "$DATA_ROOT/clinics"
 install -m 644 "$HERE"/nalamdesk-clinic@.service "$HERE"/nalamdesk-caddy.service \
     "$HERE"/nalamdesk-imds-block.service "$HERE"/nalamdesk-offsite.service "$HERE"/nalamdesk-offsite.timer \
     "$HERE"/nalamdesk-final-backup.service "$HERE"/nalamdesk-stop.service \
+    "$HERE"/nalamdesk-demo.service "$HERE"/nalamdesk-demo-reset.service "$HERE"/nalamdesk-demo-reset.timer \
     /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now nalamdesk-imds-block.service nalamdesk-offsite.timer >/dev/null 2>&1
@@ -82,6 +83,12 @@ for env in "$DATA_ROOT"/clinics/*/clinic.env; do
     systemctl restart "nalamdesk-clinic@$id.service"
 done
 systemctl enable --now nalamdesk-final-backup.service >/dev/null 2>&1
+
+if [ -n "${PUBLIC_DEMO:-}" ]; then
+    /opt/nalamdesk-host/nalamdesk-host demo-setup || echo "the public demo did not start" >&2
+else
+    systemctl disable --now nalamdesk-demo-reset.timer nalamdesk-demo.service >/dev/null 2>&1 || true
+fi
 
 # Bring back any clinic S3 holds, then make sure the demo clinic exists.
 if [ -n "$STOP_AT" ]; then

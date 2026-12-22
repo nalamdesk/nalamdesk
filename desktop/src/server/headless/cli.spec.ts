@@ -75,9 +75,12 @@ describe('nalamdesk-server CLI', () => {
     let audits: string[];
     let started: { port: number; closed: boolean } | null;
     let deps: CliDeps;
+    // Real SQLite locking. The server's own SQLite is built for another ABI here.
+    const openLock = (file: string) => new (process.getBuiltinModule('node:sqlite').DatabaseSync)(file);
     let backupCalls: { created: string[]; restored: Array<[string, string]>; restoreError: Error | null };
     let devices: CliJoinedDevice[];
     let joinCodes: { deviceName?: string | null; ttlMs: number }[];
+    let demoDoctors: { username: string; password: string }[];
 
     beforeEach(() => {
         directory = fs.mkdtempSync(path.join(os.tmpdir(), 'nalamdesk-cli-'));
@@ -88,12 +91,15 @@ describe('nalamdesk-server CLI', () => {
         backupCalls = { created: [], restored: [], restoreError: null };
         devices = [];
         joinCodes = [];
+        demoDoctors = [];
         const database = (): CliDatabase => ({
             setDb: () => { },
             migrate: async () => { },
-            logAudit: (action, _t, _r, _u, details) => { audits.push(`${action}: ${details}`); }
+            logAudit: (action, _t, _r, _u, details) => { audits.push(`${action}: ${details}`); },
+            seedPublicDemo: async (doctor) => { demoDoctors.push(doctor); }
         });
         deps = {
+            openLockDatabase: openLock,
             createVault: (store) => new FakeVault(store),
             createDatabase: database,
             provision: async (vault) => {
@@ -118,7 +124,7 @@ describe('nalamdesk-server CLI', () => {
                 },
                 restoreLocalBackup: async (bundle, code) => {
                     // The run lock is held for the whole restore.
-                    expect(fs.readFileSync(path.join(directory, 'data', 'server.pid'), 'utf8')).toBe(String(process.pid));
+                    expect(fs.readFileSync(path.join(directory, 'data', 'server.pid'), 'utf8')).toBe(`${process.pid}\nos-lock\n`);
                     if (backupCalls.restoreError) throw backupCalls.restoreError;
                     backupCalls.restored.push([bundle, code]);
                     return { preRestoreSnapshot: '/snap.ndbackup' };
@@ -145,6 +151,20 @@ describe('nalamdesk-server CLI', () => {
         const args = parseArgs(['key', 'add', '--provider', 'key-file', '--label=Rack 2', '--force']);
         expect(args.positional).toEqual(['key', 'add']);
         expect(Object.fromEntries(args.flags)).toEqual({ provider: 'key-file', label: 'Rack 2', force: true });
+    });
+
+    it('start makes the public demo clinic once, with passwords nobody is told', async () => {
+        const { io, out } = makeIo({ ...env, NALAMDESK_DEMO: '1' });
+        const provision = vi.spyOn(deps, 'provision');
+        expect(await runCli(['start'], io, deps)).toBe(0);
+        expect(demoDoctors).toEqual([{ username: 'doctor', password: expect.stringMatching(/^.{32}$/) }]);
+        expect(FakeVault.state.pending).toBeNull();
+        expect(out.join('\n')).not.toContain('AAAA-BBBB');
+        expect(out.join('\n')).not.toContain(demoDoctors[0].password);
+        expect(out.join('\n')).not.toContain(provision.mock.calls[0][2]);
+
+        expect(await runCli(['start'], io, deps)).toBe(0);
+        expect(provision).toHaveBeenCalledTimes(1);
     });
 
     it('init creates a key file, provisions, prints the recovery code and audits', async () => {
@@ -495,11 +515,80 @@ describe('nalamdesk-server CLI', () => {
         expect(running.err.join()).toMatch(/Stop the server/);
     });
 
+    describe('run lock after a crash', () => {
+        const lockFile = () => path.join(directory, 'data', 'server.pid');
+        // What a killed server leaves behind: its pid file, and no lock held.
+        const leftBehind = (pid: number) => fs.writeFileSync(lockFile(), `${pid}\nos-lock\n`);
+        const otherServer = () => {
+            const db = openLock(path.join(directory, 'data', 'server.lock'));
+            db.exec('BEGIN EXCLUSIVE');
+            return db;
+        };
+
+        it('starts again when the dead server had the same pid, as every container does', async () => {
+            await initVault();
+            leftBehind(process.pid);
+            expect(await runCli(['start'], makeIo(env).io, deps)).toBe(0);
+            expect(fs.existsSync(lockFile())).toBe(false);
+        });
+
+        it('starts again when the pid now belongs to another program, as after a reboot', async () => {
+            await initVault();
+            leftBehind(process.ppid);
+            expect(await runCli(['start'], makeIo(env).io, deps)).toBe(0);
+        });
+
+        it('restores after a crash too', async () => {
+            await initVault();
+            leftBehind(process.ppid);
+            const bundle = path.join(directory, 'clinic.ndbackup');
+            fs.writeFileSync(bundle, 'bundle');
+            expect(await runCli(['restore', bundle], makeIo({ ...env, NALAMDESK_RECOVERY_CODE: 'x' }).io, deps)).toBe(0);
+        });
+
+        it('still refuses while another container really holds the data folder', async () => {
+            await initVault();
+            const held = otherServer();
+            const bundle = path.join(directory, 'clinic.ndbackup');
+            fs.writeFileSync(bundle, 'bundle');
+            // Both containers call themselves the same pid.
+            fs.writeFileSync(lockFile(), `${process.pid}\nos-lock\n`);
+            try {
+                const start = makeIo(env);
+                expect(await runCli(['start'], start.io, deps)).toBe(1);
+                expect(start.err.join()).toMatch(/already running/);
+                const restore = makeIo({ ...env, NALAMDESK_RECOVERY_CODE: 'x' });
+                expect(await runCli(['restore', bundle], restore.io, deps)).toBe(1);
+                expect(restore.err.join()).toMatch(/Stop the server/);
+                expect(backupCalls.restored).toEqual([]);
+                expect(fs.readFileSync(lockFile(), 'utf8')).toBe(`${process.pid}\nos-lock\n`);
+            } finally {
+                held.close();
+            }
+        });
+
+        it('lets go of the data folder when it stops', async () => {
+            await initVault();
+            expect(await runCli(['start'], makeIo(env).io, deps)).toBe(0);
+            otherServer().close();
+        });
+
+        it('does not guess about a lock an older version wrote, and says how to clear it', async () => {
+            await initVault();
+            fs.writeFileSync(lockFile(), String(process.pid));
+            const start = makeIo(env);
+            expect(await runCli(['start'], start.io, deps)).toBe(1);
+            expect(start.err.join()).toContain(`delete ${lockFile()}`);
+            // Refusing must not leave the folder held.
+            otherServer().close();
+        });
+    });
+
     it('start holds a run lock while serving and refuses a second server', async () => {
         await initVault();
         const lock = path.join(directory, 'data', 'server.pid');
         deps.waitForShutdown = async () => {
-            expect(fs.readFileSync(lock, 'utf8')).toBe(String(process.pid));
+            expect(fs.readFileSync(lock, 'utf8')).toBe(`${process.pid}\nos-lock\n`);
         };
         expect(await runCli(['start'], makeIo(env).io, deps)).toBe(0);
         expect(fs.existsSync(lock)).toBe(false);

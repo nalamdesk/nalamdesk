@@ -628,6 +628,9 @@ check_offline() {
     fi
     # Kept for the operator, not printed: command output is stored in Session Manager.
     "$DOCKER" logs "nd-$id-check" > "$UPGRADES/$id.check.log" 2>&1 || true
+    # A server can stop without writing why, so how it ended is kept too.
+    [ "$ok" = 1 ] || "$DOCKER" inspect -f 'check failed: running={{.State.Running}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} started={{.State.StartedAt}} finished={{.State.FinishedAt}}' \
+        "nd-$id-check" >> "$UPGRADES/$id.check.log" 2>&1 || true
     "$DOCKER" stop -t 30 "nd-$id-check" >/dev/null 2>&1 || true
     "$DOCKER" rm -f "nd-$id-check" >/dev/null 2>&1 || true
     rm -f "${CLINICS:?}/${id:?}/server.pid"

@@ -5,7 +5,8 @@ Anyone can run a relay; anything that follows this page is compatible. The
 relay carries sealed bytes: TLS runs from the app to the NalamDesk Server, and
 the relay never holds a key that could open it.
 
-Not built yet. This page is what the relay and connector are written against.
+The relay is in [`remote-relay/`](../../remote-relay/); the connector is not
+built yet. This page is what both are written against.
 
 ## Parts
 
@@ -20,7 +21,7 @@ Not built yet. This page is what the relay and connector are written against.
 A clinic sets one value:
 
 ```
-<domain>[:<port>]#<host key>
+<domain>[:<port>]#<host key>[,<next host key>]
 ```
 
 `<domain>` is where the connector connects, and the parent of every clinic's
@@ -29,7 +30,12 @@ wire-format blob), base64url without padding (43 characters). The port is 443
 when left out. Example: `relay.example.org#<43 characters>`.
 
 The relay needs DNS records for `<domain>` and `*.<domain>`. The connector
-refuses a relay whose host key does not match. Host keys are `ssh-ed25519`.
+refuses a relay whose host key matches neither. Host keys are `ssh-ed25519`.
+
+The second key is for changing the relay's host key without cutting clinics
+off: clinics add the new key to their address first, the relay then switches to
+it, and the old one is dropped from addresses afterwards. The relay uses one
+key at a time.
 
 ## Clinic names
 
@@ -86,7 +92,12 @@ A backup restored on another computer holds the same key. So that a test
 restore cannot take over a working clinic:
 
 - The relay remembers, for each label, the installation ID that last forwarded
-  it, across restarts.
+  it, across restarts. It forgets a label unused for 180 days, and keeps at
+  most 10,000, dropping the least recently seen. A label is remembered only
+  once it may forward, so on an approved list only approved ones are. On a
+  relay open to any key, enough new keys can push a clinic's name out, after
+  which another computer holding the same clinic key could take it without
+  confirming.
 - The same ID may connect again; its new connection replaces the old one.
 - Another ID is refused while the remembered one is connected, and after it
   leaves.
@@ -121,8 +132,11 @@ otherwise answer the handshake.
 - The name must be exactly `label.domain` of a connected clinic.
 - No server name, another name, or a clinic that is not connected: the
   connection is closed without a reply.
-- The ClientHello must arrive within 10 seconds and be at most 16 KiB. It may
-  span several TLS records.
+- The ClientHello must arrive within 10 seconds, be at most 16 KiB and span at
+  most 16 TLS records.
+- The clinic's server closes a visitor that has not finished TLS, with its key,
+  within 10 seconds of the channel opening, so that strangers cannot hold a
+  clinic's places.
 
 Then bytes are copied both ways until either side closes. A side that reads
 slowly makes the other wait: the relay holds at most about 4 MiB for each
@@ -139,20 +153,23 @@ Defaults; a relay operator may change them.
 | Visitor connections from one address at once | 64 |
 | Connector connections from one address at once | 32 |
 | All connections at once | 4096 |
-| Connections that have not finished SSH authentication | 64, and 8 from one address |
+| Connections that have not finished SSH authentication or sent their ClientHello | 64, and 8 from one address |
 | Time to finish SSH authentication | 10 seconds |
 | Visitor connection with no bytes either way | closed after 10 minutes |
 | Visitor connection holding bytes that nobody takes | closed after 60 seconds |
 | Bytes waiting in all connections together | 128 MiB |
 
-One address means one IPv4 address or one IPv6 /64.
+One address means one IPv4 address or one IPv6 /64. When the places for
+connections that have not said who they are fill up, the oldest is closed to
+make room. A connection the relay has ended is cut if it stays open with
+nothing left to deliver.
 
 ## Approving clinics
 
 A relay either serves any key or a list of approved labels. NalamDesk's own
 relay starts with an approved list. A clinic that replaces its keys gets a new label: the
 operator takes the old one off the list, or whoever holds the old key can still
-connect under it. A clinic taken off the list is disconnected
+connect under it. A list that cannot be read leaves the last one in force. A clinic taken off the list is disconnected
 within seconds.
 
 ## What the relay keeps
@@ -167,4 +184,5 @@ of those travel inside the visitor's TLS.
 The relay chooses where bytes go and reports visitor addresses, so neither is
 proof of anything. The app checks the server's key, and the server checks the
 computer's key, inside TLS 1.3 between the two of them. A dishonest relay can
-cut connections and see who connects when, and no more.
+cut connections and see who connects when and how much data moves, and no
+more.

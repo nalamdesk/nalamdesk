@@ -10,15 +10,22 @@ export interface Approval {
 
 export const openToAll: Approval = { approved: () => true };
 
-/** One label per line; `#` starts a comment. Read each time, so edits apply at once. */
-export function approvedFromFile(file: string): Approval {
+/**
+ * One label per line; `#` starts a comment. Read each time, so edits apply at
+ * once. A file that cannot be read, such as one being replaced, leaves the last
+ * list in force; to serve nobody, empty it.
+ */
+export function approvedFromFile(file: string, unreadable: (message: string) => void = () => undefined): Approval {
+    let text = '';
+    let failing = false;
     return {
         approved(label) {
-            let text: string;
             try {
                 text = fs.readFileSync(file, 'utf8');
-            } catch {
-                return false;
+                failing = false;
+            } catch (error) {
+                if (!failing) unreadable((error as Error).message);
+                failing = true;
             }
             return text.split('\n').some((line) => line.split('#')[0]!.trim().toLowerCase() === label);
         }

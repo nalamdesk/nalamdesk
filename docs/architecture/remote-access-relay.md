@@ -94,7 +94,10 @@ restore cannot take over a working clinic:
 - The relay remembers, for each label, the installation ID that last forwarded
   it, across restarts. It forgets a label unused for 180 days, and keeps at
   most 10,000, dropping the least recently seen. A label is remembered only
-  once it may forward, so on an approved list only approved ones are.
+  once it may forward, so on an approved list only approved ones are. On a
+  relay open to any key, enough new keys can push a clinic's name out, after
+  which another computer holding the same clinic key could take it without
+  confirming.
 - The same ID may connect again; its new connection replaces the old one.
 - Another ID is refused while the remembered one is connected, and after it
   leaves.
@@ -156,14 +159,17 @@ Defaults; a relay operator may change them.
 | Visitor connection holding bytes that nobody takes | closed after 60 seconds |
 | Bytes waiting in all connections together | 128 MiB |
 
-One address means one IPv4 address or one IPv6 /64.
+One address means one IPv4 address or one IPv6 /64. When the places for
+connections that have not said who they are fill up, the oldest is closed to
+make room. A connection the relay has ended is cut if it stays open with
+nothing left to deliver.
 
 ## Approving clinics
 
 A relay either serves any key or a list of approved labels. NalamDesk's own
 relay starts with an approved list. A clinic that replaces its keys gets a new label: the
 operator takes the old one off the list, or whoever holds the old key can still
-connect under it. A clinic taken off the list is disconnected
+connect under it. A list that cannot be read leaves the last one in force. A clinic taken off the list is disconnected
 within seconds.
 
 ## What the relay keeps

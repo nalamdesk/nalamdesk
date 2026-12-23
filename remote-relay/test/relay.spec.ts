@@ -162,6 +162,22 @@ async function until(what: () => boolean, ms = 5000): Promise<void> {
     }
 }
 
+function clientHello(servername: string): Promise<Buffer> {
+    return new Promise((resolve) => {
+        const server = net.createServer((socket) => {
+            socket.once('data', (data) => {
+                socket.destroy();
+                server.close();
+                resolve(data);
+            });
+        });
+        server.listen(0, '127.0.0.1', () => {
+            const client = tls.connect({ host: '127.0.0.1', port: (server.address() as net.AddressInfo).port, servername });
+            client.on('error', () => undefined);
+        });
+    });
+}
+
 const closed = (socket: net.Socket): Promise<unknown> => (socket.closed ? Promise.resolve() : once(socket, 'close'));
 
 describe('names', () => {
@@ -385,6 +401,60 @@ describe('limits', () => {
         expect(idle.every((socket) => !socket.destroyed)).toBe(true);
     });
 
+    it('make room for a newcomer by closing the longest silent connection', async () => {
+        const { port } = await startRelay({ limits: { unauthenticated: 2 } });
+        const open = async () => {
+            const socket = net.connect(port, '127.0.0.1');
+            cleanups.push(() => socket.destroy());
+            socket.on('error', () => undefined);
+            await once(socket, 'connect');
+            return socket;
+        };
+        const first = await open();
+        const second = await open();
+        const firstClosed = closed(first);
+        const keys = newKeys();
+        await connectClinic(port, keys);
+        await firstClosed;
+        expect(second.destroyed).toBe(false);
+    });
+
+    it('cut a visitor that keeps its side open after the clinic closed', async () => {
+        const { relay, port } = await startRelay({ limits: { lingerMs: 100 } });
+        const keys = newKeys();
+        await connectClinic(port, keys, ID_A, (channel) => channel.once('data', () => channel.close()));
+        const socket = net.connect({ port, host: '127.0.0.1', allowHalfOpen: true });
+        cleanups.push(() => socket.destroy());
+        socket.on('error', () => undefined);
+        const ended = once(socket, 'end');
+        socket.resume();
+        socket.write(await clientHello(`${keys.label}.${DOMAIN}`));
+        await ended;
+        // The relay's own side is gone once this side's writes start failing.
+        // Not `closed`: the error that precedes the close is what is expected.
+        const gone = new Promise((resolve) => socket.once('close', resolve));
+        const poke = setInterval(() => socket.write('x'), 100);
+        cleanups.push(() => clearInterval(poke));
+        await gone;
+        clearInterval(poke);
+        expect(relay.stats().visitors).toBe(0);
+    });
+
+    it('keep the last approved list while the file cannot be read', async () => {
+        const file = path.join(dir, `approved-${randomBytes(4).toString('hex')}`);
+        const failures: string[] = [];
+        const approval = approvedFromFile(file, (message) => failures.push(message));
+        expect(approval.approved('town')).toBe(false);
+        fs.writeFileSync(file, 'town\n');
+        expect(approval.approved('town')).toBe(true);
+        fs.renameSync(file, `${file}.old`);
+        expect(approval.approved('town')).toBe(true);
+        expect(approval.approved('town')).toBe(true);
+        expect(failures).toHaveLength(2);
+        fs.writeFileSync(file, '');
+        expect(approval.approved('town')).toBe(false);
+    });
+
     it('count connectors from one address', async () => {
         const { port } = await startRelay({ limits: { connectorsPerAddress: 1 } });
         const first = await login(port, newKeys());
@@ -478,21 +548,6 @@ describe('a side that stops reading', () => {
         return socket;
     }
 
-    function clientHello(servername: string): Promise<Buffer> {
-        return new Promise((resolve) => {
-            const server = net.createServer((socket) => {
-                socket.once('data', (data) => {
-                    socket.destroy();
-                    server.close();
-                    resolve(data);
-                });
-            });
-            server.listen(0, '127.0.0.1', () => {
-                const client = tls.connect({ host: '127.0.0.1', port: (server.address() as net.AddressInfo).port, servername });
-                client.on('error', () => undefined);
-            });
-        });
-    }
 
     it('makes the relay hold only a few MiB for a visitor, then closes it', async () => {
         const { relay, port } = await startRelay({ limits: { stallMs: 1500 } });

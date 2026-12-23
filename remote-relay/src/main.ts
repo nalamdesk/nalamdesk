@@ -39,13 +39,15 @@ const nextKey = fs.existsSync(nextFile) ? readHostKey(nextFile) : null;
 const memory = Number(env['NALAMDESK_RELAY_MEMORY_MB'] || 0);
 const open = env['NALAMDESK_RELAY_OPEN'] === '1';
 const approvedFile = path.join(data, 'approved');
+const log = (event: string, detail: Record<string, unknown>) =>
+    console.log(JSON.stringify({ time: new Date().toISOString(), event, ...detail }));
 const relay = createRelay({
     domain,
     hostKey: hostKey.pem,
-    approval: open ? openToAll : approvedFromFile(approvedFile),
+    approval: open ? openToAll : approvedFromFile(approvedFile, (message) => log('approved-list-unreadable', { message })),
     bindings: new Bindings(path.join(data, 'bindings.json')),
     limits: { bufferedBytes: memory > 0 ? memory * 1024 * 1024 : DEFAULT_LIMITS.bufferedBytes },
-    log: (event, detail) => console.log(JSON.stringify({ time: new Date().toISOString(), event, ...detail }))
+    log
 });
 
 const port = Number(env['NALAMDESK_RELAY_PORT'] || 443);

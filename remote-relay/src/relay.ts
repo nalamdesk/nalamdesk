@@ -29,6 +29,8 @@ export interface Limits {
     keepaliveMs: number;
     /** How often a connected clinic is checked against the approved list. */
     approvalCheckMs: number;
+    /** How long a connection the relay has ended may go without progress before it is cut. */
+    lingerMs: number;
 }
 
 export const DEFAULT_LIMITS: Limits = {
@@ -43,7 +45,8 @@ export const DEFAULT_LIMITS: Limits = {
     stallMs: 60_000,
     bufferedBytes: 128 * 1024 * 1024,
     keepaliveMs: 30_000,
-    approvalCheckMs: 10_000
+    approvalCheckMs: 10_000,
+    lingerMs: 5_000
 };
 
 export interface RelayOptions {
@@ -108,7 +111,8 @@ export function createRelay(options: RelayOptions): Relay {
     const pending = new Counter();
     const visitorAddresses = new Counter();
     const connectorAddresses = new Counter();
-    let unauthenticated = 0;
+    /** Connections that have not yet said who they are, oldest first. */
+    const waiting = new Map<net.Socket, () => void>();
     let approvalCheckedAt = Date.now();
 
     // Connectors reach ssh2 through this map, which carries what the accepting socket knew.
@@ -156,7 +160,7 @@ export function createRelay(options: RelayOptions): Relay {
         client.on('ready', () => {
             authenticated();
             // A refused clinic may ask why, then has no reason to stay.
-            linger = setTimeout(() => client.end(), REFUSED_LINGER_MS);
+            linger = setTimeout(() => hangUp(client, socket), REFUSED_LINGER_MS);
 
             client.on('request', (accept, reject, name, info) => {
                 const forward = info as { bindAddr?: string; bindPort?: number };
@@ -170,7 +174,7 @@ export function createRelay(options: RelayOptions): Relay {
                 const previous = active.get(label);
                 if (previous && previous.client !== client) {
                     drop(previous);
-                    previous.client.end();
+                    hangUp(previous.client, previous.socket);
                 }
                 if (!remember(label, installationId)) return reject?.();
                 clinic ??= { label, installationId, move, client, socket, streams: new Set(), bytes: 0, since: Date.now() };
@@ -213,6 +217,26 @@ export function createRelay(options: RelayOptions): Relay {
         }
     }
 
+    /**
+     * For a connection already ended: lets what is waiting arrive, then cuts
+     * it, because the other side may never close its own half.
+     */
+    function cutAfterEnd(socket: net.Socket): void {
+        let sent = -1;
+        const timer = setInterval(() => {
+            const now = socket.bytesWritten - socket.writableLength;
+            if (now === sent) socket.destroy();
+            sent = now;
+        }, limits.lingerMs);
+        socket.once('close', () => clearInterval(timer));
+    }
+
+    /** Ends an SSH connection, and cuts it if the other side keeps it open. */
+    function hangUp(client: Connection, socket: net.Socket): void {
+        client.end();
+        if (!socket.destroyed) cutAfterEnd(socket);
+    }
+
     function remember(label: string, installationId: string): boolean {
         try {
             options.bindings.hold(label, installationId);
@@ -239,21 +263,25 @@ export function createRelay(options: RelayOptions): Relay {
         socket.on('close', () => sockets.delete(socket));
         socket.setNoDelay(true);
 
-        if (unauthenticated >= limits.unauthenticated || !pending.take(address, limits.unauthenticatedPerAddress)) {
+        if (!pending.take(address, limits.unauthenticatedPerAddress)) {
             socket.destroy();
             return;
         }
-        unauthenticated++;
-        let waiting = true;
         const done = () => {
-            if (!waiting) return;
-            waiting = false;
-            unauthenticated--;
+            if (!waiting.delete(socket)) return;
             pending.release(address);
             clearTimeout(deadline);
         };
         const deadline = setTimeout(() => socket.destroy(), limits.handshakeMs);
         socket.once('close', done);
+        // When the places are full the longest silent one makes room, so that
+        // holding them all does not shut out whoever comes next.
+        if (waiting.size >= limits.unauthenticated) {
+            const [oldest, forgetOldest] = waiting.entries().next().value!;
+            forgetOldest();
+            oldest.destroy();
+        }
+        waiting.set(socket, done);
 
         // Grown by doubling: joining every chunk again would cost a stranger
         // who sends one byte at a time very little and the relay a lot.
@@ -330,7 +358,10 @@ export function createRelay(options: RelayOptions): Relay {
             channel.on('error', () => closeStream(stream));
             // The clinic closed: deliver what is still waiting, then end.
             channel.on('close', () => {
-                socket.end();
+                if (!socket.destroyed) {
+                    socket.end();
+                    cutAfterEnd(socket);
+                }
                 forget(stream);
             });
             if (stream.closed) {

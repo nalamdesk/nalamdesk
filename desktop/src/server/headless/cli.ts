@@ -934,7 +934,10 @@ async function cmdJoinCode(args: ParsedArgs, config: ServerConfig, io: CliIO, de
 }
 
 function cmdRemoteAccess(args: ParsedArgs, config: ServerConfig, io: CliIO, deps: CliDeps): number {
-    const [, action, address] = args.positional;
+    const [, action] = args.positional;
+    // `--move <address>` reads as the flag having the address for a value.
+    const move = args.flags.get('move');
+    const address = args.positional[2] ?? (typeof move === 'string' ? move : undefined);
     if (action === 'on' && address) {
         if (io.env['NALAMDESK_HOSTED'] === '1') throw new Error('A server we host has no remote access: it already has a public address.');
         turnOn(config.dataDir, address, consoleActor(io.env), args.flags.has('move'));

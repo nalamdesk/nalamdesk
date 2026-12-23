@@ -39,6 +39,16 @@ Admins list and revoke computers with `GET /api/admin/devices` and
 `DELETE /api/admin/devices/:id`. Revoking signs out every session on that
 computer and closes its event streams.
 
+## Relay connections
+
+Connections that arrive through the remote-access relay are marked on the
+socket with `markRelayConnection` (`src/server/client-origin.ts`). Read the
+visitor through `clientOrigin(request)`, never `request.ip`: forwarded headers
+are ignored on marked sockets, they never count as local for
+`STRICT_ADMIN_IP`, and the address appears as `relay:<address>` because only
+the relay vouches for it. Failed sign-ins through the relay are limited per
+joined computer. Nothing marks connections yet; the connector will.
+
 ## Sessions
 
 - `POST /api/auth/login { username, password }` (with the device header)

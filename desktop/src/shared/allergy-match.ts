@@ -2,9 +2,10 @@
  * Whether a medicine touches a recorded allergy. The consultation screen and
  * the server both use this, so they stop on the same lines.
  *
- * It only holds what needs no clinical judgement: the same ingredient under
- * another name, and the members of a class that the allergy itself names.
- * Cross-reactivity between classes is not guessed here.
+ * It holds the same ingredient under another name, the members of a class
+ * that the allergy itself names, and two related families the clinic chose to
+ * be warned about (penicillin to cephalosporins, aspirin to other NSAIDs).
+ * A doctor can still prescribe with a written reason.
  */
 export interface AllergyMedicine {
     medicine?: string | null;
@@ -20,30 +21,23 @@ const SAME_INGREDIENT: string[][] = [
     ['amoxicillin', 'amoxycillin'],
 ];
 
-/** A class written in the allergy, and the medicines that belong to it. */
-const CLASSES: { named: RegExp; members: string[] }[] = [
-    {
-        named: /\bpenicillins?\b/,
-        members: ['penicillin', 'amoxicillin', 'amoxycillin', 'ampicillin', 'cloxacillin',
-            'flucloxacillin', 'oxacillin', 'piperacillin', 'co-amoxiclav'],
-    },
-    {
-        named: /\bcephalosporins?\b/,
-        members: ['cefaclor', 'cefadroxil', 'cefalexin', 'cephalexin', 'cefazolin', 'cefdinir', 'cefepime',
-            'cefixime', 'cefoperazone', 'cefotaxime', 'cefpodoxime', 'cefprozil', 'ceftazidime',
-            'ceftriaxone', 'cefuroxime'],
-    },
-    {
-        named: /\b(sulfa|sulpha)\b|\bsul(f|ph)onamides?\b/,
-        members: ['sulfamethoxazole', 'sulphamethoxazole', 'sulfadiazine', 'sulphadiazine', 'sulfadoxine',
-            'sulphadoxine', 'co-trimoxazole', 'cotrimoxazole', 'sulfasalazine', 'sulphasalazine'],
-    },
-    {
-        named: /\bnsaids?\b/,
-        members: ['aspirin', 'acetylsalicylic acid', 'ibuprofen', 'diclofenac', 'aceclofenac', 'naproxen',
-            'ketoprofen', 'ketorolac', 'mefenamic acid', 'piroxicam', 'indomethacin', 'etoricoxib',
-            'celecoxib', 'nimesulide'],
-    },
+const PENICILLINS = ['penicillin', 'amoxicillin', 'amoxycillin', 'ampicillin', 'cloxacillin',
+    'flucloxacillin', 'oxacillin', 'piperacillin', 'co-amoxiclav'];
+const CEPHALOSPORINS = ['cefaclor', 'cefadroxil', 'cefalexin', 'cephalexin', 'cefazolin', 'cefdinir', 'cefepime',
+    'cefixime', 'cefoperazone', 'cefotaxime', 'cefpodoxime', 'cefprozil', 'ceftazidime',
+    'ceftriaxone', 'cefuroxime'];
+const SULFAS = ['sulfamethoxazole', 'sulphamethoxazole', 'sulfadiazine', 'sulphadiazine', 'sulfadoxine',
+    'sulphadoxine', 'co-trimoxazole', 'cotrimoxazole', 'sulfasalazine', 'sulphasalazine'];
+const NSAIDS = ['aspirin', 'acetylsalicylic acid', 'ibuprofen', 'diclofenac', 'aceclofenac', 'naproxen',
+    'ketoprofen', 'ketorolac', 'mefenamic acid', 'piroxicam', 'indomethacin', 'etoricoxib',
+    'celecoxib', 'nimesulide'];
+
+/** What is written in the allergy, and the medicines it warns about. */
+const FAMILIES: { named: RegExp; members: string[] }[] = [
+    { named: /\bpenicillins?\b/, members: [...PENICILLINS, ...CEPHALOSPORINS] },
+    { named: /\bcephalosporins?\b/, members: CEPHALOSPORINS },
+    { named: /\b(sulfa|sulpha)\b|\bsul(f|ph)onamides?\b/, members: SULFAS },
+    { named: /\b(nsaids?|aspirin|acetylsalicylic acid)\b/, members: NSAIDS },
 ];
 
 /** Seeded brands whose ingredient matters above, for names typed by hand. */
@@ -82,6 +76,6 @@ export function medicineMatchesAllergy(line: AllergyMedicine, substance: unknown
     if (SAME_INGREDIENT.some((names) => names.some((n) => hasWord(allergy, n))
         && names.some((n) => everything.includes(n)))) return true;
 
-    return CLASSES.some((group) => group.named.test(allergy)
+    return FAMILIES.some((group) => group.named.test(allergy)
         && group.members.some((member) => everything.includes(member)));
 }

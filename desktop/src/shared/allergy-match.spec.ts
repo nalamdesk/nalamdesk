@@ -20,6 +20,11 @@ describe('medicineMatchesAllergy', () => {
         ['Sulfa drugs', { medicine: 'Septran', generic_name: 'Sulphamethoxazole + Trimethoprim' }],
         ['Cephalosporins', { medicine: 'Zifi 200', generic_name: 'Cefixime' }],
         ['NSAIDs', { medicine: 'Brufen 400', generic_name: 'Ibuprofen' }],
+        // Related families.
+        ['Penicillin', { medicine: 'Zifi 200', generic_name: 'Cefixime' }],
+        ['penicillin', { medicine: 'Ceftriaxone' }],
+        ['Aspirin', { medicine: 'Brufen 400', generic_name: 'Ibuprofen' }],
+        ['Acetylsalicylic acid', { medicine: 'Diclofenac' }],
     ])('stops %s for a line picked from the list', (substance, line) => {
         expect(medicineMatchesAllergy(line, substance)).toBe(true);
     });
@@ -38,9 +43,10 @@ describe('medicineMatchesAllergy', () => {
         ['Penicillin', { medicine: 'Azithral 500', generic_name: 'Azithromycin' }],
         ['Penicillin', { medicine: 'D-Penicillamine' }],
         ['Aspirin', { medicine: 'Crocin 500', generic_name: 'Paracetamol' }],
-        // Across classes is a clinical choice, not made here.
-        ['Penicillin', { medicine: 'Zifi 200', generic_name: 'Cefixime' }],
-        ['Aspirin', { medicine: 'Brufen 400', generic_name: 'Ibuprofen' }],
+        // Related families warn in the chosen direction only.
+        ['Cephalosporins', { medicine: 'Moxikind 500', generic_name: 'Amoxicillin' }],
+        ['Ibuprofen', ecosprin],
+        ['Amoxicillin', { medicine: 'Zifi 200', generic_name: 'Cefixime' }],
         ['Sulfa', { medicine: 'Autrin', generic_name: 'Ferrous sulfate + Folic acid' }],
         ['Peanuts', augmentin],
         ['', augmentin],

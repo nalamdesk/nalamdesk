@@ -94,7 +94,7 @@ jobs:
         shell: bash
         env:
           WANTED_TYPE: ${{ inputs.instanceType }}
-          ALERT_EMAIL: ${{ vars.NALAMDESK_ALERT_EMAIL }}
+          ALERT_EMAIL: ${{ secrets.NALAMDESK_ALERT_EMAIL }}
           TEST_CLINICS: ${{ vars.NALAMDESK_TEST_CLINICS }}
         run: |
           [[ "$HOST" =~ ^[a-z][a-z0-9]{0,9}$ ]] || { echo "::error::not a host letter"; exit 1; }

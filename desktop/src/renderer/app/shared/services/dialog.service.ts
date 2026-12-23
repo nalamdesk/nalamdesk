@@ -7,6 +7,8 @@ export interface DialogOptions {
     confirmText?: string;
     cancelText?: string;
     icon?: boolean;
+    /** Label of a password field; `askPassword` returns what is typed in it. */
+    passwordLabel?: string;
 }
 
 @Injectable({
@@ -21,6 +23,7 @@ export class DialogService {
     options = this._options.asReadonly();
 
     private resolveRef: ((result: boolean) => void) | null = null;
+    private password = '';
 
     /**
      * Opens the universal dialog and returns a promise that resolves 
@@ -39,6 +42,19 @@ export class DialogService {
         return new Promise<boolean>((resolve) => {
             this.resolveRef = resolve;
         });
+    }
+
+    /** Asks for a password; null if the person cancels or types nothing. */
+    async askPassword(opts: DialogOptions & { passwordLabel: string }): Promise<string | null> {
+        this.password = '';
+        const confirmed = await this.open({ confirmText: 'Continue', ...opts, type: 'confirm' });
+        const typed = this.password;
+        this.password = '';
+        return confirmed && typed ? typed : null;
+    }
+
+    typePassword(value: string): void {
+        this.password = value;
     }
 
     confirm() {

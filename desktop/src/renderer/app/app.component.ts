@@ -31,6 +31,14 @@ import { ConnectionBannerComponent } from './shared/components/connection-banner
       (cancelDialog)="dialogService.close()"
       (isOpenChange)="!$event ? dialogService.close() : null">
 
+      <input *ngIf="dialogService.isOpen() && dialogService.options().passwordLabel" #dialogPassword
+             type="password" autocomplete="current-password" data-testid="dialog-password" data-dialog-initial
+             class="input input-bordered w-full mt-3"
+             [attr.aria-label]="dialogService.options().passwordLabel"
+             [placeholder]="dialogService.options().passwordLabel"
+             (input)="dialogService.typePassword(dialogPassword.value)"
+             (keydown.enter)="dialogService.confirm()">
+
       <div actions #actions class="flex gap-2 w-full justify-end">
          <button *ngIf="dialogService.options().type === 'confirm'"
                  class="px-4 py-2 rounded text-blue-600 border border-blue-200 hover:bg-blue-50 transition" (click)="dialogService.close()" data-dialog-initial>

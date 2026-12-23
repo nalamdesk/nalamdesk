@@ -230,7 +230,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
       flex: 1,
       minWidth: 150,
       cellRenderer: (params: any) => {
-        return params.value ? `<span class="font-medium text-gray-700">${params.value}</span>` : '<span class="text-gray-400 italic">Unknown</span>';
+        return params.value ? `<span class="font-medium text-gray-700">${params.value}</span>` : '<span class="text-gray-500 italic">Unknown</span>';
       }
     },
     {
@@ -242,7 +242,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
         const action = params.value || '';
         let colorClass = 'text-gray-600';
         if (action.includes('UPDATE')) colorClass = 'text-blue-600';
-        if (action.includes('INSERT') || action.includes('CREATE')) colorClass = 'text-green-600';
+        if (action.includes('INSERT') || action.includes('CREATE')) colorClass = 'text-green-700';
         if (action.includes('DELETE')) colorClass = 'text-red-600';
         return `<span class="font-medium ${colorClass}">${action}</span>`;
       }
@@ -264,7 +264,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
         if (!u) return '';
         const initial = u.name ? u.name.charAt(0).toUpperCase() : '?';
         const colorClass = u.role === 'admin' ? 'bg-purple-100 text-purple-600' : 'bg-blue-100 text-blue-600';
-        const isMe = params.data.id === this.currentUser?.id ? '<span class="px-1.5 py-0.5 rounded text-[10px] bg-green-100 text-green-700 font-medium ml-1">YOU</span>' : '';
+        const isMe = params.data.id === this.currentUser?.id ? '<span class="px-1.5 py-0.5 rounded text-[10px] max-md:text-xs bg-green-100 text-green-700 font-medium ml-1">YOU</span>' : '';
 
         return `
           <div class="flex items-center gap-3">
@@ -273,7 +273,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
              </div>
              <div class="flex flex-col">
                  <span class="font-semibold text-gray-900 leading-tight">${u.name}</span>
-                 <div class="text-[10px] text-gray-400 leading-tight">@${u.username} ${isMe}</div>
+                 <div class="text-[10px] max-md:text-xs text-gray-500 leading-tight">@${u.username} ${isMe}</div>
              </div>
           </div>
         `;
@@ -294,7 +294,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
         if (role === 'NURSE') badgeClass = 'bg-yellow-100 text-yellow-800';
         if (role === 'RECEPTIONIST') badgeClass = 'bg-blue-100 text-blue-800';
 
-        const designation = params.data.designation ? `<span class="text-[10px] text-gray-400 ml-2">${params.data.designation}</span>` : '';
+        const designation = params.data.designation ? `<span class="text-[10px] max-md:text-xs text-gray-500 ml-2">${params.data.designation}</span>` : '';
         const noLicense = role === 'DOCTOR' && params.data.active !== 0 && !String(params.data.license_number || '').trim()
             ? '<span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-red-100 text-red-700 ml-2">NO LICENSE</span>'
             : '';
@@ -325,7 +325,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
         let html = '<div class="flex flex-col justify-center h-full text-xs text-gray-600">';
         if (u.mobile) html += `<div>📱 ${u.mobile}</div>`;
         if (u.email) html += `<div>✉️ ${u.email}</div>`;
-        if (!u.mobile && !u.email) html += `<div class="text-gray-400 italic">No contact info</div>`;
+        if (!u.mobile && !u.email) html += `<div class="text-gray-500 italic">No contact info</div>`;
         html += '</div>';
         return html;
       }

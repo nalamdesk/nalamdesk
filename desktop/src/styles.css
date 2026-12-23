@@ -8085,7 +8085,7 @@ html,
   -o-tab-size: 4;
      tab-size: 4;
   /* 3 */
-  font-family: "Inter", sans-serif;
+  font-family: "Inter Variable", "Inter", sans-serif;
   /* 4 */
   font-feature-settings: normal;
   /* 5 */
@@ -11029,6 +11029,19 @@ details.collapse summary::-webkit-details-marker {
   isolation: isolate;
 }
 
+.link-primary {
+  --tw-text-opacity: 1;
+  color: var(--fallback-p,oklch(var(--p)/var(--tw-text-opacity)));
+}
+
+@supports (color:color-mix(in oklab,black,black)) {
+  @media (hover:hover) {
+    .link-primary:hover {
+      color: color-mix(in oklab,var(--fallback-p,oklch(var(--p)/1)) 80%,black);
+    }
+  }
+}
+
 .link:focus {
   outline: 2px solid transparent;
   outline-offset: 2px;
@@ -12160,6 +12173,11 @@ details.collapse summary::-webkit-details-marker {
   width: 1rem;
 }
 
+[type="checkbox"].checkbox-sm {
+  height: 1.25rem;
+  width: 1.25rem;
+}
+
 .drawer-open > .drawer-toggle {
   display: none;
 }
@@ -12860,6 +12878,11 @@ html:has(.drawer-toggle:checked) {
 .mx-auto {
   margin-left: auto;
   margin-right: auto;
+}
+
+.my-2 {
+  margin-top: 0.5rem;
+  margin-bottom: 0.5rem;
 }
 
 .mb-1 {
@@ -14250,6 +14273,11 @@ html:has(.drawer-toggle:checked) {
   background-color: rgb(22 163 74 / var(--tw-bg-opacity, 1));
 }
 
+.bg-green-700 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(21 128 61 / var(--tw-bg-opacity, 1));
+}
+
 .bg-info {
   --tw-bg-opacity: 1;
   background-color: var(--fallback-in,oklch(var(--in)/var(--tw-bg-opacity, 1)));
@@ -14626,7 +14654,7 @@ html:has(.drawer-toggle:checked) {
 }
 
 .font-display {
-  font-family: "Plus Jakarta Sans", sans-serif;
+  font-family: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", sans-serif;
 }
 
 .font-mono {
@@ -14634,7 +14662,7 @@ html:has(.drawer-toggle:checked) {
 }
 
 .font-sans {
-  font-family: "Inter", sans-serif;
+  font-family: "Inter Variable", "Inter", sans-serif;
 }
 
 .font-serif {
@@ -14783,6 +14811,11 @@ html:has(.drawer-toggle:checked) {
   color: rgb(254 243 199 / var(--tw-text-opacity, 1));
 }
 
+.text-amber-200 {
+  --tw-text-opacity: 1;
+  color: rgb(253 230 138 / var(--tw-text-opacity, 1));
+}
+
 .text-amber-300 {
   --tw-text-opacity: 1;
   color: rgb(252 211 77 / var(--tw-text-opacity, 1));
@@ -14791,11 +14824,6 @@ html:has(.drawer-toggle:checked) {
 .text-amber-400 {
   --tw-text-opacity: 1;
   color: rgb(251 191 36 / var(--tw-text-opacity, 1));
-}
-
-.text-amber-600 {
-  --tw-text-opacity: 1;
-  color: rgb(217 119 6 / var(--tw-text-opacity, 1));
 }
 
 .text-amber-700 {
@@ -14811,6 +14839,11 @@ html:has(.drawer-toggle:checked) {
 .text-amber-900 {
   --tw-text-opacity: 1;
   color: rgb(120 53 15 / var(--tw-text-opacity, 1));
+}
+
+.text-amber-950 {
+  --tw-text-opacity: 1;
+  color: rgb(69 26 3 / var(--tw-text-opacity, 1));
 }
 
 .text-base-content {
@@ -14860,16 +14893,6 @@ html:has(.drawer-toggle:checked) {
 .text-blue-900 {
   --tw-text-opacity: 1;
   color: rgb(30 58 138 / var(--tw-text-opacity, 1));
-}
-
-.text-emerald-500 {
-  --tw-text-opacity: 1;
-  color: rgb(16 185 129 / var(--tw-text-opacity, 1));
-}
-
-.text-emerald-600 {
-  --tw-text-opacity: 1;
-  color: rgb(5 150 105 / var(--tw-text-opacity, 1));
 }
 
 .text-emerald-700 {
@@ -14997,11 +15020,6 @@ html:has(.drawer-toggle:checked) {
   color: rgb(248 113 113 / var(--tw-text-opacity, 1));
 }
 
-.text-red-500 {
-  --tw-text-opacity: 1;
-  color: rgb(239 68 68 / var(--tw-text-opacity, 1));
-}
-
 .text-red-600 {
   --tw-text-opacity: 1;
   color: rgb(220 38 38 / var(--tw-text-opacity, 1));
@@ -15063,6 +15081,10 @@ html:has(.drawer-toggle:checked) {
   color: rgb(255 255 255 / 0.9);
 }
 
+.text-white\/95 {
+  color: rgb(255 255 255 / 0.95);
+}
+
 .text-yellow-200 {
   --tw-text-opacity: 1;
   color: rgb(254 240 138 / var(--tw-text-opacity, 1));
@@ -15081,14 +15103,14 @@ html:has(.drawer-toggle:checked) {
   text-underline-offset: 2px;
 }
 
-.placeholder-gray-400::-moz-placeholder {
+.placeholder-gray-500::-moz-placeholder {
   --tw-placeholder-opacity: 1;
-  color: rgb(156 163 175 / var(--tw-placeholder-opacity, 1));
+  color: rgb(107 114 128 / var(--tw-placeholder-opacity, 1));
 }
 
-.placeholder-gray-400::placeholder {
+.placeholder-gray-500::placeholder {
   --tw-placeholder-opacity: 1;
-  color: rgb(156 163 175 / var(--tw-placeholder-opacity, 1));
+  color: rgb(107 114 128 / var(--tw-placeholder-opacity, 1));
 }
 
 .opacity-0 {
@@ -15133,6 +15155,10 @@ html:has(.drawer-toggle:checked) {
 
 .opacity-90 {
   opacity: 0.9;
+}
+
+.opacity-95 {
+  opacity: 0.95;
 }
 
 .shadow {
@@ -15314,7 +15340,7 @@ html,
 body {
   height: 100%;
   margin: 0;
-  font-family: 'Inter', sans-serif;
+  font-family: 'Inter Variable', 'Inter', sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   background-color: var(--fallback-b2,oklch(var(--b2)/1));
@@ -15327,7 +15353,7 @@ h3,
 h4,
 h5,
 h6 {
-  font-family: 'Plus Jakarta Sans', sans-serif;
+  font-family: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', sans-serif;
 }
 
 /* Tamil and Hindi (per-computer language setting): Inter has no Tamil or
@@ -15336,12 +15362,12 @@ h6 {
 
 html:lang(ta) body,
 html:lang(ta) h1, html:lang(ta) h2, html:lang(ta) h3, html:lang(ta) h4, html:lang(ta) h5, html:lang(ta) h6 {
-  font-family: 'Inter', 'Nirmala UI', 'Tamil Sangam MN', 'Noto Sans Tamil', 'Latha', sans-serif;
+  font-family: 'Inter Variable', 'Inter', 'Nirmala UI', 'Tamil Sangam MN', 'Noto Sans Tamil', 'Latha', sans-serif;
 }
 
 html:lang(hi) body,
 html:lang(hi) h1, html:lang(hi) h2, html:lang(hi) h3, html:lang(hi) h4, html:lang(hi) h5, html:lang(hi) h6 {
-  font-family: 'Inter', 'Nirmala UI', 'Kohinoor Devanagari', 'Noto Sans Devanagari', 'Mangal', sans-serif;
+  font-family: 'Inter Variable', 'Inter', 'Nirmala UI', 'Kohinoor Devanagari', 'Noto Sans Devanagari', 'Mangal', sans-serif;
 }
 
 /* Custom Scrollbar */
@@ -15370,6 +15396,31 @@ html:lang(hi) h1, html:lang(hi) h2, html:lang(hi) h3, html:lang(hi) h4, html:lan
 
 /* Custom Scrollbar */
 
+/* Readable small text: at least 4.5:1 on white. Tailwind's default
+   placeholder grey (2.5:1) and daisyUI's status colours as text (1.9 to 3.8:1)
+   are too faint; borders and fills keep the theme colours. */
+
+input::-moz-placeholder, textarea::-moz-placeholder {
+  color: #6b7280;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: #6b7280;
+}
+
+.badge-outline.badge-success {
+  color: #15803d;
+}
+
+.badge-outline.badge-error {
+  color: #b91c1c;
+}
+
+.btn-outline.btn-error:not(:hover) {
+  color: #b91c1c;
+}
+
 @keyframes fade-in-up {
   from {
     opacity: 0;
@@ -15393,7 +15444,7 @@ html:lang(hi) h1, html:lang(hi) h2, html:lang(hi) h3, html:lang(hi) h4, html:lan
   /* blue-50 */
   --ag-odd-row-background-color: #ffffff;
   --ag-background-color: #ffffff;
-  --ag-font-family: 'Inter', sans-serif;
+  --ag-font-family: 'Inter Variable', 'Inter', sans-serif;
   --ag-font-size: 14px;
   /* Increased from 13px */
   --ag-header-foreground-color: #374151;
@@ -15682,6 +15733,11 @@ html:lang(hi) h1, html:lang(hi) h2, html:lang(hi) h3, html:lang(hi) h4, html:lan
   background-color: rgb(21 128 61 / var(--tw-bg-opacity, 1));
 }
 
+.hover\:bg-green-800:hover {
+  --tw-bg-opacity: 1;
+  background-color: rgb(22 101 52 / var(--tw-bg-opacity, 1));
+}
+
 .hover\:bg-indigo-50:hover {
   --tw-bg-opacity: 1;
   background-color: rgb(238 242 255 / var(--tw-bg-opacity, 1));
@@ -15918,6 +15974,13 @@ html:lang(hi) h1, html:lang(hi) h2, html:lang(hi) h3, html:lang(hi) h4, html:lan
 .group:active .group-active\:text-white {
   --tw-text-opacity: 1;
   color: rgb(255 255 255 / var(--tw-text-opacity, 1));
+}
+
+@media not all and (min-width: 768px) {
+  .max-md\:text-xs {
+    font-size: 0.75rem;
+    line-height: 1rem;
+  }
 }
 
 @media (min-width: 640px) {
@@ -16264,5 +16327,11 @@ html:lang(hi) h1, html:lang(hi) h2, html:lang(hi) h3, html:lang(hi) h4, html:lan
   .lg\:px-8 {
     padding-left: 2rem;
     padding-right: 2rem;
+  }
+}
+
+@media print {
+  .print\:hidden {
+    display: none;
   }
 }

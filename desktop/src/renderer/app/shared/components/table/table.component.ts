@@ -44,7 +44,7 @@ import { ColDef, GridOptions } from 'ag-grid-community';
                   <div *ngIf="toolsState.showCols" 
                        class="absolute right-0 mt-2 w-56 bg-white rounded-lg shadow-xl border border-gray-100 z-50 animate-in fade-in zoom-in-95 duration-100 origin-top-right">
                       <div class="p-2 border-b border-gray-50 bg-gray-50/50 rounded-t-lg">
-                          <span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider px-1">Visible Columns</span>
+                          <span class="text-[10px] max-md:text-xs font-bold text-gray-500 uppercase tracking-wider px-1">Visible Columns</span>
                       </div>
                       <div class="max-h-60 overflow-y-auto p-1">
                           <label *ngFor="let col of toggleableColumns" class="flex items-center gap-3 px-2 py-2 hover:bg-gray-50 rounded cursor-pointer select-none">
@@ -141,7 +141,7 @@ export class SharedTableComponent implements OnInit, OnDestroy, OnChanges {
 
   get noRowsTemplate(): string {
     const hint = this.emptyHint
-      ? `<span class="text-xs text-gray-400 mt-1">${escapeHtml(this.emptyHint)}</span>`
+      ? `<span class="text-xs text-gray-500 mt-1">${escapeHtml(this.emptyHint)}</span>`
       : '';
     return `
     <div class="flex flex-col items-center justify-center p-8 text-gray-500">

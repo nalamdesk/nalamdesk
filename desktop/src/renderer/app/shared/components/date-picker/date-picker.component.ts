@@ -25,7 +25,7 @@ import { ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
       </div>
 
       <!-- Helper Text -->
-      <p class="text-[10px] text-gray-500 mt-1" *ngIf="helperText">{{ helperText }}</p>
+      <p class="text-[10px] max-md:text-xs text-gray-500 mt-1" *ngIf="helperText">{{ helperText }}</p>
 
       <!-- Picker Dropdown (FIXED POSITION to avoid overflow clipping) -->
       <div *ngIf="isOpen" 
@@ -80,7 +80,7 @@ import { ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
             <p class="text-xs text-gray-500 mb-2">Select Date ({{ getMonthName() }} {{ selectedYear }})</p>
             
             <!-- Weekdays -->
-            <div class="grid grid-cols-7 mb-2 text-xs font-bold text-gray-400">
+            <div class="grid grid-cols-7 mb-2 text-xs font-bold text-gray-500">
                 <span *ngFor="let d of weekDays">{{ d }}</span>
             </div>
 

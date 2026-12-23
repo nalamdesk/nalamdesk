@@ -188,7 +188,7 @@ describe('UniversalDialog severity tint', () => {
         expect(dialog.iconTextClass).toBe('text-red-600');
         dialog.type = 'warning';
         expect(dialog.iconBgClass).toBe('bg-amber-50');
-        expect(dialog.iconTextClass).toBe('text-amber-600');
+        expect(dialog.iconTextClass).toBe('text-amber-700');
         dialog.type = 'success';
         expect(dialog.iconBgClass).toBe('bg-green-50');
         expect(dialog.iconTextClass).toBe('text-green-700');

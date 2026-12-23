@@ -171,7 +171,7 @@ function defaultBrowserName(): string {
                       <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
                       <span class="relative inline-flex rounded-full h-1.5 w-1.5 bg-green-500"></span>
                     </span>
-                    <span class="font-mono text-[10px] text-gray-400">{{ runtime.lanAccessUrl }}</span>
+                    <span class="font-mono text-[10px] max-md:text-xs text-gray-400">{{ runtime.lanAccessUrl }}</span>
                  </div>
             </div>
         </div>

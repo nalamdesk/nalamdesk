@@ -32,9 +32,9 @@ export interface CatalogPick {
         <button type="button" *ngIf="canAdd"
                 class="block w-full text-left px-3 py-2 text-sm text-blue-700 hover:bg-blue-50 font-medium"
                 (click)="addNew()">+ Add new “{{ value.trim() }}”</button>
-        <div *ngIf="hits.length === 0 && !canAdd" class="px-3 py-2 text-xs text-gray-400">No matching catalog entries</div>
+        <div *ngIf="hits.length === 0 && !canAdd" class="px-3 py-2 text-xs text-gray-500">No matching catalog entries</div>
       </div>
-      <p *ngIf="error" class="text-xs text-red-500 mt-1">{{ error }}</p>
+      <p *ngIf="error" class="text-xs text-red-600 mt-1">{{ error }}</p>
     </div>
   `
 })

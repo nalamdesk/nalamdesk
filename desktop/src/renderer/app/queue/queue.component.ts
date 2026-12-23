@@ -31,7 +31,7 @@ import { I18nService } from '../i18n/i18n.service';
         <div class="flex flex-wrap items-end justify-between gap-2 mb-4">
           <div>
             <h1 class="text-2xl font-bold text-gray-800">{{ 'Patient Queue' | t }}</h1>
-            <p class="text-sm text-gray-500">{{ '{waiting} waiting · {consult} in consultation' | t:{ waiting: waitingCount(), consult: inConsultCount() } }}</p>
+            <p class="text-sm text-gray-600">{{ '{waiting} waiting · {consult} in consultation' | t:{ waiting: waitingCount(), consult: inConsultCount() } }}</p>
           </div>
           <div class="flex items-center gap-2 w-full sm:w-auto">
             <button type="button" (click)="openDisplay()" class="btn btn-sm btn-outline whitespace-nowrap"
@@ -81,7 +81,7 @@ import { I18nService } from '../i18n/i18n.service';
              actions, no horizontal grid scroll. -->
         <div class="max-h-[calc(100vh-16rem)] overflow-y-auto space-y-2 pb-4"
              [ngClass]="mobileView === 'cards' ? 'block md:hidden' : 'hidden'">
-          <div *ngIf="visibleQueue().length === 0" class="text-center text-sm text-gray-500 py-8">{{ 'No patients match' | t }}</div>
+          <div *ngIf="visibleQueue().length === 0" class="text-center text-sm text-gray-600 py-8">{{ 'No patients match' | t }}</div>
           <div *ngFor="let item of visibleQueue()" class="bg-white rounded-lg border border-gray-200 p-3 shadow-sm">
             <div class="flex items-center justify-between gap-2">
               <span class="badge badge-sm font-bold uppercase tracking-wider {{ urgencyBadgeClass(getItemUrgency(item)) }}">{{ getItemUrgency(item) }}</span>
@@ -260,7 +260,7 @@ export class QueueComponent implements OnInit, OnDestroy {
       valueGetter: (params: any) => params.data?.token_no ?? null,
       comparator: (a: any, b: any) => (a ?? Number.MAX_SAFE_INTEGER) - (b ?? Number.MAX_SAFE_INTEGER),
       cellRenderer: (params: any) => params.value == null
-        ? '<span class="text-gray-400">-</span>'
+        ? '<span class="text-gray-500">-</span>'
         : `<span class="font-display font-bold text-lg text-blue-700" data-testid="queue-token">#${this.escHtml(params.value)}</span>`
     },
     {

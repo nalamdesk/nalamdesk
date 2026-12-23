@@ -18,7 +18,7 @@ import { finalizeRxLines, isBlankRxLine, MAX_REFILLS, suggestedQuantity } from '
         
         <!-- Header (Desktop Only) -->
         <!-- Column labels aligned to the row grid below so doctors can scan at a glance -->
-        <div *ngIf="items().length > 0" class="hidden md:grid grid-cols-12 gap-2 px-1 pb-1 text-[11px] font-bold uppercase tracking-wider text-gray-500" aria-hidden="true">
+        <div *ngIf="items().length > 0" class="hidden md:grid grid-cols-12 gap-2 px-1 pb-1 text-[11px] max-md:text-xs font-bold uppercase tracking-wider text-gray-500" aria-hidden="true">
           <div class="md:col-span-3">Medicine</div>
           <div class="md:col-span-1">Form</div>
           <div class="md:col-span-1">Dose</div>

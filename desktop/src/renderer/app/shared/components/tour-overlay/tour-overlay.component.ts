@@ -21,13 +21,13 @@ import { TourService } from '../../services/tour.service';
                         boxShadow: '0 0 0 4px rgba(37, 99, 235, 0.35)' }"></div>
       <div class="absolute w-[320px] max-w-[calc(100vw-2rem)] bg-white rounded-xl shadow-2xl border border-gray-200 p-5"
            [ngStyle]="cardStyle">
-        <div class="text-[11px] font-bold uppercase tracking-wider text-blue-600 mb-1">
+        <div class="text-[11px] max-md:text-xs font-bold uppercase tracking-wider text-blue-600 mb-1">
           Step {{ position + 1 }} of {{ total }} · {{ step.route }}
         </div>
         <h3 class="text-lg font-bold text-gray-800 mb-1">{{ step.title }}</h3>
         <p class="text-sm text-gray-600 mb-4">{{ step.body }}</p>
         <div class="flex items-center justify-between">
-          <button (click)="skip()" class="text-xs text-gray-400 hover:text-gray-600 underline underline-offset-2">Skip tour</button>
+          <button (click)="skip()" class="text-xs text-gray-500 hover:text-gray-600 underline underline-offset-2">Skip tour</button>
           <div class="flex items-center gap-2">
             <button *ngIf="position > 0" (click)="back()"
                     class="px-3 py-1.5 text-sm rounded border border-gray-300 text-gray-700 hover:bg-gray-50">Back</button>

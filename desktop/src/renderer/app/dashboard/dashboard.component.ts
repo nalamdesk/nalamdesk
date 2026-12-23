@@ -83,7 +83,7 @@ export function greetingForLocalHour(hour: number): string {
                     class="px-4 py-2 text-sm font-medium rounded border border-gray-300 text-gray-700 hover:bg-gray-100 disabled:opacity-50 transition-colors">
               {{ demoSeedLoading ? 'Working...' : 'Remove demo data' }}
             </button>
-            <button *ngIf="!demoSeeded" (click)="dismissWelcomeBanner()" class="text-xs text-gray-400 hover:text-gray-600 underline underline-offset-2 px-1">
+            <button *ngIf="!demoSeeded" (click)="dismissWelcomeBanner()" class="text-xs text-gray-500 hover:text-gray-600 underline underline-offset-2 px-1">
               {{ 'Dismiss' | t }}
             </button>
           </div>
@@ -101,7 +101,7 @@ export function greetingForLocalHour(hour: number): string {
             </div>
             <div class="stat-title text-gray-500 font-medium tracking-wide text-xs uppercase">{{ 'Total Patients' | t }}</div>
             <div class="stat-value text-blue-600 font-display">{{ stats.totalPatients }}</div>
-            <div class="stat-desc text-gray-400">{{ 'Registered in system' | t }}</div>
+            <div class="stat-desc text-gray-500">{{ 'Registered in system' | t }}</div>
           </div>
 
           <!-- Online Booking Status; the public demo has no cloud. -->
@@ -115,13 +115,13 @@ export function greetingForLocalHour(hour: number): string {
              </div>
              <div class="stat-title text-gray-500 font-medium tracking-wide text-xs uppercase">Online Booking</div>
              <div class="stat-value text-sky-600 font-display text-2xl mt-1">
-                 <span *ngIf="cloudPaired === false" class="text-gray-400 text-xl font-normal" data-testid="booking-not-connected">Not connected</span>
+                 <span *ngIf="cloudPaired === false" class="text-gray-500 text-xl font-normal" data-testid="booking-not-connected">Not connected</span>
                  <ng-container *ngIf="cloudPaired !== false">
                    <span *ngIf="requests.length > 0">{{ requests.length }} New</span>
-                   <span *ngIf="requests.length === 0" class="text-gray-400 text-xl font-normal">All Caught Up</span>
+                   <span *ngIf="requests.length === 0" class="text-gray-500 text-xl font-normal">All Caught Up</span>
                  </ng-container>
              </div>
-             <div *ngIf="cloudPaired === false" class="text-xs text-gray-400 mt-2 whitespace-normal">
+             <div *ngIf="cloudPaired === false" class="text-xs text-gray-500 mt-2 whitespace-normal">
                  Pair with NalamDesk Cloud in Settings to take bookings.
              </div>
              <div *ngIf="cloudPaired !== false" class="stat-actions mt-2">
@@ -144,7 +144,7 @@ export function greetingForLocalHour(hour: number): string {
                 </div>
                 
                 <div class="relative z-10">
-                     <div class="font-medium tracking-wide text-xs uppercase opacity-80 mb-1">{{ 'Quick Action' | t }}</div>
+                     <div class="font-medium tracking-wide text-xs uppercase opacity-95 mb-1">{{ 'Quick Action' | t }}</div>
                      <h3 class="text-2xl font-bold mb-4">{{ 'New Visit' | t }}</h3>
                      <button class="btn btn-sm btn-circle bg-white/20 hover:bg-white/30 text-white border-0">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3" /></svg>
@@ -186,7 +186,7 @@ export function greetingForLocalHour(hour: number): string {
                 <h2 class="card-title text-lg font-bold">Today's Appointments
                     <span *ngIf="todayAppointments.length > 0" class="badge badge-primary badge-sm ml-1">{{ todayAppointments.length }}</span>
                 </h2>
-                <div *ngIf="todayAppointments.length === 0" class="text-gray-400 text-sm py-2">{{ 'No confirmed appointments for today.' | t }}</div>
+                <div *ngIf="todayAppointments.length === 0" class="text-gray-500 text-sm py-2">{{ 'No confirmed appointments for today.' | t }}</div>
                 <div *ngFor="let appt of todayAppointments" class="flex items-center justify-between gap-3 border-b border-base-200 py-2.5 last:border-0">
                     <div class="min-w-0">
                         <div class="font-bold truncate">{{ appt.patient_name }}</div>
@@ -219,7 +219,7 @@ export function greetingForLocalHour(hour: number): string {
                                 <td><span class="badge badge-success badge-outline">Completed</span></td>
                             </tr>
                             <tr *ngIf="visits.length === 0">
-                                <td colspan="4" class="text-center text-gray-400 py-4">{{ 'No recent visits' | t }}</td>
+                                <td colspan="4" class="text-center text-gray-500 py-4">{{ 'No recent visits' | t }}</td>
                             </tr>
                         </tbody>
                     </table>
@@ -296,10 +296,10 @@ export function greetingForLocalHour(hour: number): string {
               <div>
                 <div class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">By method</div>
                 <div *ngFor="let entry of dailyClose.byMethod" class="flex justify-between text-sm py-1 border-b border-dashed border-gray-100">
-                  <span class="text-gray-600">{{ entry.method }} <span class="text-gray-400">({{ entry.kind }} × {{ entry.count }})</span></span>
+                  <span class="text-gray-600">{{ entry.method }} <span class="text-gray-500">({{ entry.kind }} × {{ entry.count }})</span></span>
                   <span class="font-mono">{{ entry.kind === 'reversal' ? '−' : '' }}₹{{ entry.total }}</span>
                 </div>
-                <div *ngIf="!dailyClose.byMethod?.length" class="text-sm text-gray-400">No payments recorded today.</div>
+                <div *ngIf="!dailyClose.byMethod?.length" class="text-sm text-gray-500">No payments recorded today.</div>
               </div>
               <div>
                 <div class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Invoices created</div>
@@ -307,15 +307,15 @@ export function greetingForLocalHour(hour: number): string {
                   <span class="text-gray-600">{{ row.status }} × {{ row.count }}</span>
                   <span class="font-mono">₹{{ row.total }}</span>
                 </div>
-                <div *ngIf="!dailyClose.invoices?.length" class="text-sm text-gray-400">None today.</div>
+                <div *ngIf="!dailyClose.invoices?.length" class="text-sm text-gray-500">None today.</div>
               </div>
               <div>
                 <div class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Needs review ({{ dailyClose.review?.length || 0 }})</div>
                 <div *ngFor="let r of dailyClose.review" class="text-xs py-1.5 border-b border-dashed border-gray-100 flex justify-between gap-2">
-                  <span class="text-gray-700">{{ r.receipt_no || '#' + r.id }} · {{ r.kind }} ₹{{ r.amount }} ({{ r.method }}) → {{ r.invoice_number || '#' + r.invoice_id }}<span *ngIf="r.reason" class="text-gray-400"> — {{ r.reason }}</span></span>
-                  <span *ngIf="!r.reference && r.method !== 'cash'" class="text-amber-600 font-bold shrink-0">missing ref</span>
+                  <span class="text-gray-700">{{ r.receipt_no || '#' + r.id }} · {{ r.kind }} ₹{{ r.amount }} ({{ r.method }}) → {{ r.invoice_number || '#' + r.invoice_id }}<span *ngIf="r.reason" class="text-gray-500"> — {{ r.reason }}</span></span>
+                  <span *ngIf="!r.reference && r.method !== 'cash'" class="text-amber-700 font-bold shrink-0">missing ref</span>
                 </div>
-                <div *ngIf="!dailyClose.review?.length" class="text-sm text-green-600">Clean — nothing to review.</div>
+                <div *ngIf="!dailyClose.review?.length" class="text-sm text-green-700">Clean — nothing to review.</div>
               </div>
             </div>
           </div>

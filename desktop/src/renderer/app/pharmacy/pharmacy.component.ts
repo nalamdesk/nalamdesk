@@ -43,7 +43,7 @@ export function visitsToDispense(visits: any[], today: string): any[] {
       <section *ngIf="view === 'dispense'" class="grid grid-cols-1 lg:grid-cols-3 gap-6" data-testid="dispense">
         <div class="bg-white rounded-xl border border-gray-200 p-4 lg:col-span-1">
           <h2 class="font-semibold text-gray-800 mb-2">Today's prescriptions</h2>
-          <p *ngIf="!todayVisits.length" class="text-sm text-gray-400">No finished visits with a prescription today.</p>
+          <p *ngIf="!todayVisits.length" class="text-sm text-gray-500">No finished visits with a prescription today.</p>
           <button *ngFor="let v of todayVisits" type="button" class="w-full text-left px-3 py-2 rounded-lg hover:bg-gray-50 border mb-2"
                   [class.border-blue-400]="plan?.visit_id === v.id" [class.border-transparent]="plan?.visit_id !== v.id"
                   (click)="openPlan(v)">
@@ -52,7 +52,7 @@ export function visitsToDispense(visits: any[], today: string): any[] {
           </button>
         </div>
         <div class="bg-white rounded-xl border border-gray-200 p-4 lg:col-span-2">
-          <p *ngIf="!plan" class="text-sm text-gray-400">Pick a patient to see their medicines.</p>
+          <p *ngIf="!plan" class="text-sm text-gray-500">Pick a patient to see their medicines.</p>
           <div *ngIf="plan">
             <h2 class="font-semibold text-gray-800 mb-3">{{ planPatient }}</h2>
             <table class="table table-sm">
@@ -72,7 +72,7 @@ export function visitsToDispense(visits: any[], today: string): any[] {
               <button type="button" class="btn btn-sm btn-primary" [disabled]="!canDispense || busy" (click)="dispense()">Dispense</button>
               <span *ngIf="lastTotal != null" class="text-sm text-gray-600">Dispensed. MRP total {{ lastTotal | number:'1.2-2' }}</span>
             </div>
-            <p class="text-xs text-gray-400 mt-2">Takes the batch expiring first. Expired batches are never dispensed.</p>
+            <p class="text-xs text-gray-500 mt-2">Takes the batch expiring first. Expired batches are never dispensed.</p>
           </div>
         </div>
       </section>
@@ -94,7 +94,7 @@ export function visitsToDispense(visits: any[], today: string): any[] {
           <table class="table table-sm">
             <thead><tr><th>Medicine</th><th>On hand</th><th>Nearest expiry</th><th>Status</th><th>Reorder at</th><th>Batches</th></tr></thead>
             <tbody>
-              <tr *ngIf="!stock.length"><td colspan="6" class="text-center text-gray-400 py-6">No stock yet. Receive your first delivery above.</td></tr>
+              <tr *ngIf="!stock.length"><td colspan="6" class="text-center text-gray-500 py-6">No stock yet. Receive your first delivery above.</td></tr>
               <tr *ngFor="let s of stock">
                 <td class="font-medium">{{ s.medicine_name }}</td>
                 <td class="tabular-nums">{{ s.on_hand }} <span *ngIf="s.expired_qty" class="text-xs text-red-600">(+{{ s.expired_qty }} expired)</span></td>

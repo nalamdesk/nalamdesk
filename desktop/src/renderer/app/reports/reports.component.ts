@@ -95,7 +95,7 @@ export function reportToCsv(r: any): string {
       <div *ngIf="report" class="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <section class="bg-white rounded-xl border border-gray-200 p-5">
           <h2 class="font-semibold text-gray-800 mb-3">Visits per day</h2>
-          <p *ngIf="!report.byDay.length" class="text-sm text-gray-400">No finished visits in this range.</p>
+          <p *ngIf="!report.byDay.length" class="text-sm text-gray-500">No finished visits in this range.</p>
           <div *ngFor="let d of report.byDay" class="flex items-center gap-3 py-0.5 text-sm">
             <span class="w-24 text-gray-500 tabular-nums">{{ d.day | date:'EEE d MMM' }}</span>
             <div class="flex-1 h-3 bg-gray-100 rounded">
@@ -108,7 +108,7 @@ export function reportToCsv(r: any): string {
         <section class="bg-white rounded-xl border border-gray-200 p-5 space-y-5">
           <div>
             <h2 class="font-semibold text-gray-800 mb-2">Collections by method</h2>
-            <p *ngIf="!methods().length" class="text-sm text-gray-400">No payments recorded.</p>
+            <p *ngIf="!methods().length" class="text-sm text-gray-500">No payments recorded.</p>
             <div *ngFor="let m of methods()" class="flex justify-between text-sm py-0.5">
               <span class="capitalize text-gray-600">{{ m[0] }}</span><span class="tabular-nums">{{ m[1] | number:'1.2-2' }}</span>
             </div>
@@ -121,7 +121,7 @@ export function reportToCsv(r: any): string {
           </div>
           <div>
             <h2 class="font-semibold text-gray-800 mb-2">Top diagnoses</h2>
-            <p *ngIf="!report.topDiagnoses.length" class="text-sm text-gray-400">None recorded.</p>
+            <p *ngIf="!report.topDiagnoses.length" class="text-sm text-gray-500">None recorded.</p>
             <div *ngFor="let d of report.topDiagnoses" class="flex justify-between text-sm py-0.5">
               <span class="text-gray-600">{{ d.diagnosis }}</span><span class="tabular-nums">{{ d.visits }}</span>
             </div>

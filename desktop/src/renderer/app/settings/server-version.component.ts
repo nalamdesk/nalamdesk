@@ -73,7 +73,7 @@ export function localInputValue(date: Date): string {
             </div>
             <button type="button" class="btn btn-outline btn-sm" [disabled]="busy || !at" (click)="schedule()" data-testid="schedule-upgrade">Schedule</button>
           </div>
-          <p class="text-xs text-gray-400 mt-4">
+          <p class="text-xs text-gray-500 mt-4">
             The clinic is unavailable for a few minutes during an upgrade. A version that does not start is undone by itself.
             To go back later, ask us: the earlier version is kept for 7 days.
           </p>
@@ -85,14 +85,14 @@ export function localInputValue(date: Date): string {
             <button type="button" class="btn btn-outline btn-sm" [disabled]="busy" (click)="backUpNow()" data-testid="back-up-first">1. Back up now</button>
             <p class="text-sm text-gray-700 mt-3">2. {{ steps }}</p>
             <a class="link link-primary text-sm" [href]="guideUrl" target="_blank" rel="noopener">Full upgrade guide</a>
-            <p class="text-xs text-gray-400 mt-2">To go back, install the earlier version and restore that backup.</p>
+            <p class="text-xs text-gray-500 mt-2">To go back, install the earlier version and restore that backup.</p>
           </div>
           <label class="flex items-center gap-2 mt-4 text-sm text-gray-700">
             <input type="checkbox" class="checkbox checkbox-sm" data-testid="update-check"
                    [checked]="status.checkEnabled" [disabled]="busy || status.checkLocked" (change)="setCheck($event)">
             Ask nalamdesk.com once a day for a newer version. Nothing about your clinic is sent.
           </label>
-          <p *ngIf="status.checkLocked" class="text-xs text-gray-400 mt-1">Turned off where the server is installed (NALAMDESK_UPDATE_CHECK).</p>
+          <p *ngIf="status.checkLocked" class="text-xs text-gray-500 mt-1">Turned off where the server is installed (NALAMDESK_UPDATE_CHECK).</p>
         </ng-container>
       </ng-container>
     </div>

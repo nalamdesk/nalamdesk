@@ -13,17 +13,17 @@ import { CommonModule } from '@angular/common';
         (click)="onQueue($event)" 
         [disabled]="params.data.inQueue"
         [class.text-gray-400]="params.data.inQueue"
-        [class.text-green-600]="!params.data.inQueue"
+        [class.text-green-700]="!params.data.inQueue"
         class="btn btn-xs btn-ghost hover:bg-green-50 font-medium disabled:bg-transparent">
         {{ params.data.inQueue ? 'In Queue' : 'Queue' }}
       </button>
       <button (click)="onEdit($event)" class="btn btn-xs btn-ghost text-indigo-600 hover:bg-indigo-50">
         Edit
       </button>
-      <button *ngIf="params.data?.active !== 0" (click)="onArchive($event)" class="btn btn-xs btn-ghost text-amber-600 hover:bg-amber-50">
+      <button *ngIf="params.data?.active !== 0" (click)="onArchive($event)" class="btn btn-xs btn-ghost text-amber-700 hover:bg-amber-50">
         Archive
       </button>
-      <button *ngIf="params.data?.active === 0" (click)="onUnarchive($event)" class="btn btn-xs btn-ghost text-emerald-600 hover:bg-emerald-50">
+      <button *ngIf="params.data?.active === 0" (click)="onUnarchive($event)" class="btn btn-xs btn-ghost text-emerald-700 hover:bg-emerald-50">
         Restore
       </button>
     </div>

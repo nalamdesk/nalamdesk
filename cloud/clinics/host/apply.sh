@@ -14,7 +14,7 @@ check_logs() {
     local log
     for log in /srv/nalamdesk/upgrades/*.check.log; do
         [ -f "$log" ] || continue
-        grep -qiE 'error|exception|fatal|denied|cannot|refus' "$log" || continue
+        grep -qiE 'error|exception|fatal|denied|cannot|refus|check failed' "$log" || continue
         echo "--- $(basename "$log") ($(date -u -r "$log" +%FT%TZ))"
         grep -viE 'password|recovery|join code|token' "$log" | tail -n 25 | cut -c1-240
     done

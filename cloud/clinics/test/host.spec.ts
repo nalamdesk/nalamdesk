@@ -645,6 +645,20 @@ describe('upgrading one clinic', () => {
     });
 });
 
+describe('a check that fails without saying why', () => {
+    it('keeps how the server ended beside its log', () => {
+        fs.appendFileSync(path.join(dir, 'host.env'), `CLINIC_DISK=1M\nFSTAB=${dir}/fstab\n`);
+        fs.writeFileSync(path.join(dir, 'fstab'), '');
+        expect(run('add', 'sunrise', 'Sunrise Clinic').status).toBe(0);
+        offer({ version: 'v0.0.16' });
+        fs.mkdirSync(path.join(dir, 'srv', 'clinics', 'sunrise', 'backups'), { recursive: true });
+        fs.writeFileSync(path.join(dir, 'stubs', 'broken-check'), digest(`${IMAGES}:v0.0.16`));
+        fs.writeFileSync(path.join(dir, 'log'), '');
+        expect(run('upgrade', 'sunrise', 'v0.0.16').status).toBe(1);
+        expect(log()).toMatch(/docker inspect -f check failed: .*exit=.*oom=.* nd-sunrise-check/);
+    });
+});
+
 describe('offered releases', () => {
     const NOW = '0.0.15';
     const version = (id: string) => fs.readFileSync(versionFile(id), 'utf8').match(/CLINIC_VERSION=(.*)/)![1];

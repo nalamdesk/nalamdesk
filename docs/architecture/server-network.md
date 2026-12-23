@@ -67,9 +67,9 @@ connection that redeems it. The server stores the one-time key's hash
 (`issueJoinLink` in `src/server/network.ts`). Through the relay, the client
 calls `POST /api/devices/join { link: true, publicKey }` with a new key of its
 own, which the server records for that computer. Short codes are refused
-through the relay; they keep working on the clinic network. No screen or
-command issues links yet: that comes with the app's support for joining
-through the relay.
+through the relay; they keep working on the clinic network.
+`nalamdesk-server join-link [--name <computer>]` issues one; there is no screen
+for it yet.
 
 ## Remote access
 
@@ -85,8 +85,7 @@ nalamdesk-server remote-access off
 
 A running server applies each within a few seconds. `status` shows the name the
 relay gives the clinic, which a relay with an approved list needs from you.
-There is no screen for it yet, and the app cannot yet connect through a relay.
-NalamDesk runs no public relay yet.
+There is no screen for it yet. NalamDesk runs no public relay yet.
 
 - The settings are in `remote-access.json` in the data directory, not in the
   database, so a backup restored elsewhere starts with remote access off.

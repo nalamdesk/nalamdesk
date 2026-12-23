@@ -6,6 +6,7 @@ import { AuthService } from '../services/auth.service';
 import { DialogService } from '../shared/services/dialog.service';
 import { ToastService } from '../shared/services/toast.service';
 import { jsPDF } from 'jspdf';
+import { parseJoinLink } from '../../../shared/join-link';
 
 const CONNECT_ERRORS: Record<string, string> = {
   INVALID_ADDRESS: 'Enter the server address, for example nalamdesk.myclinic.in or 192.168.1.20:3443.',
@@ -20,14 +21,20 @@ const CONNECT_ERRORS: Record<string, string> = {
   ALREADY_SET_UP: 'This computer already holds a clinic vault, so it cannot also join a server.'
 };
 
+/** The clinic's server cuts an expired link off without a word, so that reads as not reachable. */
+const LINK_ERRORS: Record<string, string> = {
+  INVALID_CODE: 'That join link is not valid or has expired. Ask an admin for a new one.',
+  UNREACHABLE: 'Could not join with that link. It may have expired or been used already. Also check your internet connection, and that the clinic computer is on.'
+};
+
 /** A recovery code in the app's own form: four groups of eight, in capitals. */
 function asWritten(code: string): string {
   const hex = code.replace(/[\s-]/g, '').toUpperCase();
   return /^[0-9A-F]{32}$/.test(hex) ? hex.match(/.{8}/g)!.join('-') : code;
 }
 
-export function connectErrorMessage(error?: string): string {
-  return (error && CONNECT_ERRORS[error]) || 'Could not connect. Try again or ask your admin for a new code.';
+export function connectErrorMessage(error?: string, byLink = false): string {
+  return (error && ((byLink && LINK_ERRORS[error]) || CONNECT_ERRORS[error])) || 'Could not connect. Try again or ask your admin for a new code.';
 }
 
 @Component({
@@ -177,19 +184,24 @@ export function connectErrorMessage(error?: string): string {
           <form *ngIf="step === CONNECT_STEP" (ngSubmit)="connectToServer()" data-testid="connect-server-form">
             <h3 class="text-xl font-semibold mb-2 text-white">Connect to a NalamDesk Server</h3>
             <p class="text-gray-300 mb-6 text-sm">
-              Patient records stay on the server; this computer keeps none. Ask an admin for a join code
-              (it works once, for 15 minutes).
+              Patient records stay on the server; this computer keeps none. Ask an admin for a join code,
+              or for a join link if you are away from the clinic (each works once, for 15 minutes).
             </p>
             <div class="space-y-4">
-              <div>
+              <div *ngIf="!joinLinkHost">
                 <label for="server-url" class="block text-gray-400 text-sm mb-1">Server address</label>
                 <input id="server-url" name="serverUrl" [(ngModel)]="serverUrl" placeholder="nalamdesk.myclinic.in or 192.168.1.20:3443"
                   autocomplete="off" spellcheck="false" class="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2 text-white">
               </div>
               <div>
-                <label for="server-join-code" class="block text-gray-400 text-sm mb-1">Join code</label>
+                <label for="server-join-code" class="block text-gray-400 text-sm mb-1">Join code or link</label>
                 <input id="server-join-code" name="joinCode" [(ngModel)]="joinCode" placeholder="XXXXX-XXXXX-XXXXX-XXXXX"
-                  autocomplete="off" spellcheck="false" class="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2 text-white font-mono uppercase tracking-wider">
+                  autocomplete="off" spellcheck="false" class="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2 text-white font-mono tracking-wider"
+                  [class.uppercase]="!joinLinkHost">
+                <p *ngIf="joinLinkHost" class="mt-2 text-sm text-yellow-200 break-all" data-testid="join-link-host">
+                  This link connects this computer to <span class="font-mono">{{ joinLinkHost }}</span>.
+                  Continue only if your clinic sent it to you.
+                </p>
               </div>
               <div>
                 <label for="server-device-name" class="block text-gray-400 text-sm mb-1">Name for this computer</label>
@@ -201,7 +213,7 @@ export function connectErrorMessage(error?: string): string {
             </div>
             <div class="mt-8 flex justify-between">
               <button type="button" (click)="step = 1" class="text-gray-400 hover:text-white" [disabled]="isConnecting">Back</button>
-              <button type="submit" [disabled]="isConnecting || !serverUrl || !joinCode || !!connectedTo"
+              <button type="submit" [disabled]="isConnecting || (!serverUrl && !joinLinkHost) || !joinCode || !!connectedTo"
                 class="px-6 py-2 bg-blue-600 hover:bg-blue-700 rounded text-white font-medium disabled:opacity-50 disabled:cursor-not-allowed">
                 {{ isConnecting ? 'Connecting…' : 'Connect' }}
               </button>
@@ -417,6 +429,11 @@ export class SetupComponent implements OnInit {
     }
   }
 
+  /** The server a pasted join link leads to, shown before it is used. */
+  get joinLinkHost(): string | null {
+    return parseJoinLink(this.joinCode)?.host ?? null;
+  }
+
   async connectToServer() {
     this.isConnecting = true;
     this.connectError = '';
@@ -428,7 +445,7 @@ export class SetupComponent implements OnInit {
       });
       this.ngZone.run(() => {
         if (result?.ok) this.connectedTo = result.serverUrl;
-        else this.connectError = connectErrorMessage(result?.error);
+        else this.connectError = connectErrorMessage(result?.error, !!this.joinLinkHost);
       });
     } catch {
       this.ngZone.run(() => { this.connectError = connectErrorMessage('JOIN_FAILED'); });

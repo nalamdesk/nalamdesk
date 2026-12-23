@@ -5,7 +5,7 @@ import '@angular/compiler';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import { SetupComponent } from './setup.component';
+import { connectErrorMessage, SetupComponent } from './setup.component';
 import { AuthService } from '../services/auth.service';
 import { DialogService } from '../shared/services/dialog.service';
 import { ToastService } from '../shared/services/toast.service';
@@ -320,5 +320,21 @@ describe('SetupComponent setup failures and recovery PDF', () => {
         value.recoveryCode = 'AAAA-BBBB-CCCC-DDDD';
         await value.goToDashboard();
         expect(dialog.open).toHaveBeenCalledWith(expect.objectContaining({ title: 'Confirmation failed' }));
+    });
+});
+
+describe('SetupComponent joining a server', () => {
+    const build = () => new SetupComponent({} as any, {} as any, { run: (fn: () => void) => fn() } as any);
+
+    it('shows where a join link leads before it is used', () => {
+        const component = build();
+        for (const notALink of ['', 'ABCDE-FGHJK-MNPQR-STVWX', 'nalamdesk://join/1/clinic.relay.example/short/short']) {
+            component.joinCode = notALink;
+            expect(component.joinLinkHost, notALink).toBeNull();
+        }
+        component.joinCode = `nalamdesk://join/1/clinic.relay.example/${'a'.repeat(43)}/${'b'.repeat(43)}`;
+        expect(component.joinLinkHost).toBe('clinic.relay.example');
+        expect(connectErrorMessage('UNREACHABLE', true)).toContain('expired');
+        expect(connectErrorMessage('UNREACHABLE')).toContain('clinic network');
     });
 });

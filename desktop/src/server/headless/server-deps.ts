@@ -19,8 +19,9 @@ import { CloudBackupService } from '../../main/cloud/CloudBackupService';
 import { createVersionMethods, ServerVersionService } from '../runtime/serverVersion';
 import { serverReleaseVersion } from '../release-version';
 import { ServerAuthStore, TLS_SECRET } from '../auth-store';
-import { forgetKeysForHosting, replaceServerKeys } from '../relay-keys';
-import { buildNetworkOptions, issueJoinCode } from '../network';
+import { ensureRelayKeys, forgetKeysForHosting, replaceServerKeys } from '../relay-keys';
+import { buildNetworkOptions, issueJoinCode, issueJoinLink } from '../network';
+import { readSettings } from '../remote/settings';
 import {
     describeServingState, pinOptions, readServingState, SERVING_STATE_FILE, servingStateFrom, writeServingState
 } from './serving-state';
@@ -28,7 +29,7 @@ import type { CliDeps } from './cli';
 import { CLINIC_KEY_PROVIDER, type ServerConfig } from './config';
 import { ServerLock } from '../server-lock';
 import { createOffsiteTarget } from './offsite';
-import { RemoteAccess } from '../remote/remote-access';
+import { RemoteAccess, remoteEndpoint } from '../remote/remote-access';
 
 // dist/server/server/headless → the package root, where releases stamp build-identity.json.
 const packageRoot = path.join(__dirname, '..', '..', '..', '..');
@@ -154,6 +155,7 @@ export const deps: CliDeps = {
         const server = new ApiServer(db, config.staticPath, undefined, services,
             { ...network, ...(lock ? { lock } : {}), ...(accounts ? { accounts } : {}) });
         api = server;
+        if (!network.publicDemo) server.remoteEndpoint = () => remoteEndpoint(config.dataDir, secrets);
         // Off until `remote-access on`; the demo keeps to itself.
         if (!network.publicDemo) {
             remoteAccess = new RemoteAccess({
@@ -220,6 +222,15 @@ export const deps: CliDeps = {
                     throw new Error('Start the server once with `nalamdesk-server start`, so the join code can pin the certificate it serves.');
                 }
                 return { ...issueJoinCode(store, pinOptions(serving), { createdBy: null, ...input }), pin: describeServingState(serving) };
+            },
+            issueJoinLink: (input) => {
+                if (!readSettings(config.dataDir)?.on) {
+                    throw new Error('Remote access is off. Turn it on with `nalamdesk-server remote-access on <relay address>`.');
+                }
+                if (process.env['NALAMDESK_HOSTED'] === '1') throw new Error('A server we host has no remote access.');
+                // Made now if the server has not yet: the link names this clinic by them.
+                ensureRelayKeys(store, { hosted: false });
+                return issueJoinLink(store, remoteEndpoint(config.dataDir, store)!, { createdBy: null, ...input });
             },
             listDevices: () => store.listDevices(),
             revokeDevice: (id) => store.revokeDevice(id, null)

@@ -11,9 +11,11 @@ import * as https from 'node:https';
 import * as tls from 'node:tls';
 import * as net from 'node:net';
 import * as crypto from 'node:crypto';
+import * as os from 'node:os';
 import type { Duplex } from 'node:stream';
 import { DEVICE_HEADER } from '../../shared/protocol';
 import type { ServerTransport, TransportRequest, TransportResponse } from '../../shared/server-client';
+import { generateSelfSignedCertificate } from '../../server/tls';
 
 export interface PinnedTransportOptions {
     /** https://host[:port] */
@@ -23,7 +25,23 @@ export interface PinnedTransportOptions {
     /** The computer's device credential, added to every request. */
     deviceToken?: string | null;
     timeoutMs?: number;
+    /** The second way to the same server, from outside the clinic's network. */
+    relay?: RelayRoute | null;
+    /** This computer's private key (PEM), which it proves over the relay. */
+    deviceKey?: string | null;
 }
+
+export interface RelayRoute {
+    /** The clinic's name at the relay, with the port when it is not 443. */
+    host: string;
+    /** SHA-256 of the key the server uses through the relay, lower-case hex. */
+    serverKey: string;
+}
+
+/** How long the clinic address may take to answer before the relay is tried. */
+const LAN_TIMEOUT_MS = 2500;
+/** While using the relay, how often the clinic address is tried again first. */
+const LAN_RETRY_MS = 30_000;
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 const MAX_BODY_BYTES = 20 * 1024 * 1024;
@@ -101,6 +119,119 @@ class KeyPinnedAgent extends https.Agent {
     }
 }
 
+/** A change means another network, where the clinic address may work again. */
+function networkSignature(): string {
+    return Object.values(os.networkInterfaces()).flat()
+        .flatMap((net) => (net && !net.internal ? [`${net.address}/${net.netmask}`] : [])).sort().join();
+}
+
+interface Route {
+    via: 'lan' | 'relay';
+    options: tls.ConnectionOptions & { host: string; port: number };
+    /** The pinned key; null verifies the certificate against system CAs. */
+    key: string | null;
+    timeoutMs: number;
+}
+
+/** Resolves with a connection only once the server at its far end passed the check. */
+function connectRoute(route: Route): Promise<tls.TLSSocket> {
+    return new Promise((resolve, reject) => {
+        const socket = tls.connect({
+            ...route.options,
+            // Reviewed (Sonar S4830, S5527): a pinned key is checked below,
+            // before anything is sent; without one, TLS verifies as usual.
+            rejectUnauthorized: route.key === null // NOSONAR
+        });
+        const timer = setTimeout(() => socket.destroy(new Error('TIMEOUT')), route.timeoutMs);
+        const failed = (error: Error) => {
+            clearTimeout(timer);
+            socket.destroy();
+            reject(error);
+        };
+        socket.once('error', failed);
+        socket.once('secureConnect', () => {
+            const peer = socket.getPeerCertificate(true);
+            if (route.key !== null && !(peer?.raw && publicKeyHash(peer.raw) === route.key)) {
+                return failed(new Error('CERTIFICATE_PIN_MISMATCH'));
+            }
+            clearTimeout(timer);
+            socket.removeListener('error', failed);
+            resolve(socket);
+        });
+    });
+}
+
+/**
+ * The clinic's own network first, the relay when that fails. A request is
+ * given a connection only after the server proved its key, so nothing is ever
+ * sent twice or to anyone else.
+ */
+class RoutedAgent extends https.Agent {
+    private relayUntil = 0;
+    private network = '';
+
+    constructor(private readonly lan: Route | null, private readonly relay: Route) {
+        super({ keepAlive: false, maxCachedSessions: 0 });
+    }
+
+    override createConnection(
+        _options: http.ClientRequestArgs,
+        callback?: (error: Error | null, socket: Duplex) => void
+    ): undefined {
+        this.connect().then(
+            (socket) => callback!(null, socket),
+            (error: Error) => callback!(error, undefined as unknown as Duplex));
+        return undefined;
+    }
+
+    private async connect(): Promise<tls.TLSSocket> {
+        if (!this.lan) return connectRoute(this.relay);
+        const network = networkSignature();
+        const relayFirst = network === this.network && Date.now() < this.relayUntil;
+        const routes = relayFirst ? [this.relay, this.lan] : [this.lan, this.relay];
+        let first: unknown;
+        for (const route of routes) {
+            try {
+                const socket = await connectRoute(route);
+                if (route.via === 'lan') this.relayUntil = 0;
+                else if (!relayFirst) this.relayUntil = Date.now() + LAN_RETRY_MS;
+                this.network = network;
+                return socket;
+            } catch (error) {
+                first ??= error;
+            }
+        }
+        throw first;
+    }
+}
+
+function routedAgent(options: PinnedTransportOptions, relay: RelayRoute, deviceKey: string, timeoutMs: number): RoutedAgent {
+    const target = new URL(`https://${relay.host}`);
+    const relayRoute: Route = {
+        via: 'relay',
+        options: {
+            host: target.hostname,
+            port: Number(target.port || 443),
+            servername: target.hostname,
+            minVersion: 'TLSv1.3',
+            key: deviceKey,
+            cert: generateSelfSignedCertificate({ hostnames: ['nalamdesk-computer'], key: deviceKey }).cert
+        },
+        key: relay.serverKey,
+        timeoutMs
+    };
+    const base = new URL(options.serverUrl);
+    // A computer that joined from outside knows no clinic address.
+    if (base.host === target.host) return new RoutedAgent(null, relayRoute);
+    const host = base.hostname.replace(/^\[|\]$/g, '');
+    return new RoutedAgent({
+        via: 'lan',
+        options: { host, port: Number(base.port || 443), ...(net.isIP(host) ? {} : { servername: host }) },
+        key: options.pinnedCert ? publicKeyHash(options.pinnedCert) : null,
+        timeoutMs: LAN_TIMEOUT_MS
+    }, relayRoute);
+}
+
 function flattenHeaders(headers: Record<string, string | string[] | undefined>): Record<string, string> {
     const out: Record<string, string> = {};
     for (const [key, value] of Object.entries(headers)) {
@@ -112,6 +243,13 @@ function flattenHeaders(headers: Record<string, string | string[] | undefined>):
 export function createPinnedTransport(options: PinnedTransportOptions): ServerTransport {
     const base = new URL(options.serverUrl);
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    let routed: RoutedAgent | null = null;
+    const agentFor = () => {
+        if (options.relay && options.deviceKey) {
+            return routed ??= routedAgent(options, options.relay, options.deviceKey, timeoutMs);
+        }
+        return options.pinnedCert ? new KeyPinnedAgent(publicKeyHash(options.pinnedCert), timeoutMs) : false;
+    };
 
     const open = (req: TransportRequest, onResponse: (res: import('node:http').IncomingMessage) => void, onError: (e: Error) => void) => {
         const headers: Record<string, string> = { ...req.headers };
@@ -126,7 +264,7 @@ export function createPinnedTransport(options: PinnedTransportOptions): ServerTr
             headers,
             // A connection of its own per request. Read the pin here, so a
             // damaged one fails the request rather than the app's start.
-            agent: options.pinnedCert ? new KeyPinnedAgent(publicKeyHash(options.pinnedCert), timeoutMs) : false
+            agent: agentFor()
         }, onResponse);
         request.on('error', onError);
         return request;

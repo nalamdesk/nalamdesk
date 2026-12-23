@@ -19,11 +19,12 @@ import { ReasonDialogComponent } from '../../shared/components/reason-dialog/rea
 import { IDENTIFIER_SYSTEMS, validateIdentifier } from '../../../../shared/patient-identifiers';
 import { localDateISO } from '../../../../shared/local-date';
 import { LabResultsPanelComponent } from '../lab-results/lab-results-panel.component';
+import { TranslatePipe } from '../../i18n/t.pipe';
 
 @Component({
     selector: 'app-patient-details',
     standalone: true,
-    imports: [CommonModule, FormsModule, ReactiveFormsModule, DatePickerComponent, SharedTableComponent, AbhaModalComponent, ReasonDialogComponent, LabResultsPanelComponent],
+    imports: [TranslatePipe, CommonModule, FormsModule, ReactiveFormsModule, DatePickerComponent, SharedTableComponent, AbhaModalComponent, ReasonDialogComponent, LabResultsPanelComponent],
     styles: [`
         @media print {
             /* Hide everything by default */
@@ -219,8 +220,8 @@ import { LabResultsPanelComponent } from '../lab-results/lab-results-panel.compo
                     <span *ngIf="safetyContext?.has_active_allergies" class="text-xs font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-700">
                         {{ safetyContext.active_allergies.length }} Allergy Alert
                     </span>
-                    <span *ngIf="safetyContext && !safetyContext.has_active_allergies" class="text-xs font-semibold px-2 py-0.5 rounded-full bg-green-100 text-green-700 flex items-center gap-1">
-                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor" class="w-3.5 h-3.5"><path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5" /></svg><span>No Known Allergies</span>
+                    <span *ngIf="safetyContext && !safetyContext.has_active_allergies" class="text-xs font-semibold px-2 py-0.5 rounded-full bg-gray-100 text-gray-700" data-testid="allergy-none">
+                        {{ 'No allergies recorded' | t }}
                     </span>
                 </div>
 

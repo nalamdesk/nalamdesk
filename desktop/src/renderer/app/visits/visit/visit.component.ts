@@ -196,9 +196,9 @@ interface Visit {
                                  <span>{{ patientSafetyContext.active_allergies.length }} Active {{ patientSafetyContext.active_allergies.length === 1 ? 'Allergy' : 'Allergies' }}</span>
                                  <span *ngIf="patientSafetyContext.has_life_threatening_allergies" class="ml-1 uppercase text-[10px] max-md:text-xs bg-red-900 text-red-100 px-1 rounded">High Risk</span>
                              </span>
-                             <span *ngIf="patientSafetyContext && !patientSafetyContext.has_active_allergies" 
-                                   class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-green-100 text-green-800 flex items-center gap-1">
-                                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor" class="w-3.5 h-3.5"><path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5" /></svg><span>No Known Allergies</span>
+                             <span *ngIf="patientSafetyContext && !patientSafetyContext.has_active_allergies"
+                                   class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-700" data-testid="allergy-none">
+                                 {{ 'No allergies recorded' | t }}
                              </span>
                          </div>
                      </div>

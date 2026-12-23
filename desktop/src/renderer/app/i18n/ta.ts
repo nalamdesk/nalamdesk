@@ -131,5 +131,11 @@ export const TA: Record<string, string> = {
   'Your session has ended. The notes on this screen are not saved, and leaving will clear them.': 'உங்கள் அமர்வு முடிந்துவிட்டது. இந்தத் திரையில் உள்ள குறிப்புகள் சேமிக்கப்படவில்லை, வெளியேறினால் அவை அழிந்துவிடும்.',
   'Stay': 'இங்கேயே இரு',
   'Save and leave': 'சேமித்து வெளியேறு',
-  'Leave without saving': 'சேமிக்காமல் வெளியேறு'
+  'Leave without saving': 'சேமிக்காமல் வெளியேறு',
+  'Immediate': 'உடனடி',
+  'Urgent': 'அவசரம்',
+  'Priority': 'முன்னுரிமை',
+  'Routine': 'வழக்கமானது',
+  'Cannot start consultation': 'ஆலோசனையைத் தொடங்க முடியாது',
+  'Only a doctor or an admin can start a consultation.': 'மருத்துவர் அல்லது நிர்வாகி மட்டுமே ஆலோசனையைத் தொடங்க முடியும்.'
 };

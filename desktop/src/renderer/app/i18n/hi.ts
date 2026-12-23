@@ -131,5 +131,11 @@ export const HI: Record<string, string> = {
   'Your session has ended. The notes on this screen are not saved, and leaving will clear them.': 'आपका सत्र समाप्त हो गया है। इस स्क्रीन के नोट्स सहेजे नहीं गए हैं, और बाहर जाने पर वे मिट जाएँगे।',
   'Stay': 'यहीं रहें',
   'Save and leave': 'सहेजकर जाएँ',
-  'Leave without saving': 'बिना सहेजे जाएँ'
+  'Leave without saving': 'बिना सहेजे जाएँ',
+  'Immediate': 'तत्काल',
+  'Urgent': 'अत्यावश्यक',
+  'Priority': 'प्राथमिकता',
+  'Routine': 'सामान्य',
+  'Cannot start consultation': 'परामर्श शुरू नहीं हो सकता',
+  'Only a doctor or an admin can start a consultation.': 'केवल डॉक्टर या एडमिन ही परामर्श शुरू कर सकते हैं।'
 };

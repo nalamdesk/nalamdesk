@@ -208,7 +208,7 @@ export function fetchPeerCertificate(serverUrl: string, timeoutMs = DEFAULT_TIME
             ...(net.isIP(host) ? {} : { servername: host }),
             // Read-only probe: nothing is sent on this socket. The certificate
             // is checked by fingerprint against the join code before any
-            // request; later connections pin it with full verification.
+            // request; later connections pin its public key.
             // Reviewed (Sonar S4830): an unknown self-signed certificate
             // cannot be read any other way.
             rejectUnauthorized: false // NOSONAR

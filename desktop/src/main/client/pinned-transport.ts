@@ -208,7 +208,8 @@ class RoutedAgent extends https.Agent {
         }
     }
 
-    private closeIdle(): void {
+    /** Drops the kept connections: after a change of route, or when one of them failed. */
+    closeIdle(): void {
         for (const socket of Object.values(this.freeSockets).flatMap((sockets) => [...(sockets ?? [])])) socket.destroy();
     }
 
@@ -313,7 +314,12 @@ export function createPinnedTransport(options: PinnedTransportOptions): ServerTr
             // damaged one fails the request rather than the app's start.
             agent: agentFor()
         }, onResponse);
-        request.on('error', onError);
+        request.on('error', (error) => {
+            // A kept connection can die without a word (sleep, a lost mobile
+            // link), and the others with it. Nothing is sent again.
+            if (request.reusedSocket) routed?.closeIdle();
+            onError(error);
+        });
         return request;
     };
 

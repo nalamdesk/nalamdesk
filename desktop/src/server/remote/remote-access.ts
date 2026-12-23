@@ -90,6 +90,8 @@ export class RemoteAccess {
 
     private applySettings(): void {
         const { dataDir, store, hosted } = this.options;
+        // Before the settings are read, so they no longer ask for a saved move.
+        if (this.moveTaken) this.finishMove();
         const settings = readSettings(dataDir);
         const address = settings?.on ? parseRelayAddress(settings.address) : null;
         const before = readState(dataDir);
@@ -109,7 +111,6 @@ export class RemoteAccess {
         const label = clinicLabel(pair.publicKey);
         const name = `${label}.${address.domain}`;
         this.material = keys.tls;
-        if (this.moveTaken) this.finishMove();
         const wanted = JSON.stringify([settings.address, settings.installationId, keys.sshKey]);
         // A move asked for while connected, or refused, needs a new connection.
         if (wanted === this.connectorFor && !(settings.move && !this.moving)) return;

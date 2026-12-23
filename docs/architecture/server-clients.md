@@ -53,7 +53,8 @@ to the same server. Browsers have only the clinic's own address.
   used only after the server proved its key, so a request is never sent twice
   or to anyone else.
 - A relay connection is kept for the next request and closed after 30 seconds
-  unused. The server checks the computer's key on every request, kept
+  unused. When a request on a kept connection fails, the other idle ones are
+  dropped, and no request is sent again. The server checks the computer's key on every request, kept
   connection or not.
 - Over the relay the app speaks TLS 1.3 and proves its own key.
 - A computer joined by link knows no clinic address and always uses the relay.

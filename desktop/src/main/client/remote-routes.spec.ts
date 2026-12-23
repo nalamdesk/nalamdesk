@@ -77,7 +77,8 @@ describe('a computer and its two ways to the server', () => {
     /** The relay is reached at 127.0.0.1 here, whatever the clinic's name. */
     const viaFakeRelay = (host: string) => host.replace(/^[^:]+(:\d+)?$/, `127.0.0.1:${relay.visitorPort}`);
 
-    const transportFor = (connection: ServerConnection) => createPinnedTransport({
+    const transportFor = (connection: ServerConnection, timeoutMs?: number) => createPinnedTransport({
+        timeoutMs,
         serverUrl: connection.serverUrl,
         pinnedCert: connection.pinnedCert,
         deviceToken: connection.deviceToken,
@@ -215,6 +216,19 @@ describe('a computer and its two ways to the server', () => {
             clinic.close();
         }
     }, 30_000);
+
+    it('drops the other kept connections once one of them has gone dead', async () => {
+        await turnItOn();
+        const connection = await register(await joinOnTheClinicNetwork());
+        const away = transportFor({ ...connection, serverUrl: `https://127.0.0.1:${await closedPort()}` }, 2000);
+        await Promise.all([reach(away), reach(away)]);
+        expect(relay.seen.visitors).toBe(2);
+
+        relay.swallow();
+        await expect(reach(away)).rejects.toThrow('TIMEOUT');
+        expect(await reach(away)).toBe('relay:198.51.100.7');
+        expect(relay.seen.visitors).toBe(3);
+    }, 20_000);
 
     /** A link as the admin would send it, with the fake relay's address. */
     function newLink() {

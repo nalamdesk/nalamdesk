@@ -325,6 +325,7 @@ describe('remote access', () => {
 
         fs.rmdirSync(inTheWay);
         await until(() => !readSettings(dataDir)!.move, 'saved');
+        await new Promise((resolve) => setTimeout(resolve, 500));
         expect(audits.filter((action) => action === 'REMOTE_ACCESS_MOVED')).toHaveLength(1);
         expect(relay.seen.users).toHaveLength(2);
     });

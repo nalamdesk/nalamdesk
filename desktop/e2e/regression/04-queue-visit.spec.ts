@@ -157,6 +157,9 @@ test.describe.serial('Queue + consultation lifecycle', () => {
             const heading = page.getByTestId('consult-patient-name');
             await expect(heading).toHaveText(names[0], { timeout: 15000 });
             await page.locator('[data-testid="diagnosis-input"]').fill('Handover check');
+            const medicine = page.locator('[data-testid="rx-medicine-0"]');
+            await medicine.fill('Paracetamol');
+            await page.locator('app-prescription input[aria-label="Dosage"]').first().fill('500mg');
             await page.getByTestId('consult-scroll').evaluate((el: HTMLElement) => el.scrollTo({ top: el.scrollHeight }));
             await expect(heading).toBeInViewport();
 
@@ -168,6 +171,8 @@ test.describe.serial('Queue + consultation lifecycle', () => {
             await expect(page.getByTestId('consult-announcement')).toHaveText(`Now consulting ${names[1]}`);
             expect(await page.getByTestId('consult-scroll').evaluate((el: HTMLElement) => el.scrollTop)).toBe(0);
             await expect(page.locator('app-visit')).not.toContainText(names[0]);
+            // The next patient must not inherit the previous prescription.
+            await expect(medicine).toHaveValue('');
         } finally {
             await page.setViewportSize({ width: 1440, height: 900 });
         }

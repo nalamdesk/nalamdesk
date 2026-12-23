@@ -1332,6 +1332,8 @@ export class VisitComponent implements OnInit {
 
   updatePrescription(items: any[]) {
     if (!this.canEditChart) return;
+    // The allergy check reads these lines, so they follow every edit.
+    this.currentPrescription = items;
     this.visitForm.patchValue({ prescription: items });
     this.invalidateStaleOverride(items);
   }

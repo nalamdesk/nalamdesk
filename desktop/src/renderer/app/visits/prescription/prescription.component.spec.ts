@@ -129,6 +129,14 @@ describe('PrescriptionComponent', () => {
         expect(component.items()[0].frequency).toBe('');
     });
 
+    it('clears the previous rows when the next visit has no prescription', () => {
+        component.initialData = [{ medicine: 'Paracetamol' }];
+        component.initialData = [];
+
+        expect(component.items()).toHaveLength(1);
+        expect(component.items()[0].medicine).toBe('');
+    });
+
     describe('order fields (#20)', () => {
         it('links a picked medicine to its catalog row and unlinks it when the name is typed over', () => {
             component.onMedicinePicked(0, { id: 4, name: 'Crocin 500', generic_name: 'Paracetamol', brand_name: 'Crocin', form: 'Tab', dosage: '500mg' });

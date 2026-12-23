@@ -81,8 +81,7 @@ export async function joinServer(input: JoinInput, deps: JoinDeps = {}): Promise
 
     const transport = (deps.createTransport ?? createPinnedTransport)({
         serverUrl,
-        pinnedCert: pinned?.pem ?? null,
-        fingerprint256: pinned?.fingerprint256 ?? null
+        pinnedCert: pinned?.pem ?? null
     });
     const hello = await sayHello(transport);
     if (typeof hello === 'string') return { ok: false, error: hello };

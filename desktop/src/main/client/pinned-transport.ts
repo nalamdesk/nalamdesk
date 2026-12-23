@@ -2,13 +2,16 @@
 // the main process so the renderer never holds the computer's device
 // credential, and so a self-signed server certificate can be pinned: the
 // join code carries the start of its fingerprint, the join stores the whole
-// certificate, and every later connection must present exactly that one.
-// Servers with an operator certificate are verified against the system CAs.
+// certificate, and every later connection must present its public key, so the
+// server can renew the certificate. Servers with an operator certificate are
+// verified against the system CAs.
 
+import type * as http from 'node:http';
 import * as https from 'node:https';
 import * as tls from 'node:tls';
 import * as net from 'node:net';
 import * as crypto from 'node:crypto';
+import type { Duplex } from 'node:stream';
 import { DEVICE_HEADER } from '../../shared/protocol';
 import type { ServerTransport, TransportRequest, TransportResponse } from '../../shared/server-client';
 
@@ -17,8 +20,6 @@ export interface PinnedTransportOptions {
     serverUrl: string;
     /** PEM of a pinned self-signed certificate; absent means system CAs. */
     pinnedCert?: string | null;
-    /** Lower-case hex SHA-256 fingerprint of the pinned certificate. */
-    fingerprint256?: string | null;
     /** The computer's device credential, added to every request. */
     deviceToken?: string | null;
     timeoutMs?: number;
@@ -48,22 +49,56 @@ export function normalizeServerUrl(input: string): string | null {
     return `https://${url.host}`;
 }
 
-function tlsOptions(options: PinnedTransportOptions): https.RequestOptions & Pick<tls.SecureContextOptions, 'allowPartialTrustChain'> {
-    if (!options.pinnedCert) return {};
-    const expected = normalizeFingerprint(options.fingerprint256);
-    return {
-        // Trust only the pinned certificate, and only by its fingerprint: a
-        // self-signed certificate often lacks the IP or name being dialled.
-        ca: options.pinnedCert,
-        // The pinned certificate is the server's own, not an authority's. Let
-        // it anchor the chain: Electron's TLS (BoringSSL) otherwise rejects it
-        // with UNABLE_TO_VERIFY_LEAF_SIGNATURE, though Node accepts it.
-        allowPartialTrustChain: true,
-        // Reviewed (Sonar S5527): the identity check is the pinned
-        // fingerprint, which is stricter than a hostname match.
-        checkServerIdentity: (_host: string, cert: tls.PeerCertificate) => // NOSONAR
-            normalizeFingerprint(cert.fingerprint256) === expected ? undefined : new Error('CERTIFICATE_PIN_MISMATCH')
-    };
+/** SHA-256 of a certificate's public key (its DER SubjectPublicKeyInfo), lower-case hex. */
+export function publicKeyHash(certificate: string | Buffer): string {
+    const spki = new crypto.X509Certificate(certificate).publicKey.export({ type: 'spki', format: 'der' });
+    return crypto.createHash('sha256').update(spki).digest('hex');
+}
+
+/**
+ * Opens TLS to a pinned server and hands the connection to the request only
+ * after the server's key matched, so no part of a request can reach another
+ * server. Neither the name nor the validity dates are checked: the key is the
+ * server's identity, and the handshake proves the server holds it.
+ */
+class KeyPinnedAgent extends https.Agent {
+    constructor(private readonly expected: string, private readonly timeoutMs: number) {
+        super({ keepAlive: false, maxCachedSessions: 0 });
+    }
+
+    override createConnection(
+        options: http.ClientRequestArgs,
+        callback?: (error: Error | null, socket: Duplex) => void
+    ): undefined {
+        const host = String(options.host ?? options.hostname);
+        const done = (error: Error | null, socket: tls.TLSSocket) => {
+            socket.setTimeout(0);
+            socket.removeAllListeners('timeout');
+            socket.removeListener('error', failed);
+            callback!(error, socket);
+        };
+        const socket = tls.connect({
+            host,
+            port: Number(options.port || 443),
+            ...(net.isIP(host) ? {} : { servername: host }),
+            // Reviewed (Sonar S4830, S5527): the check is the pinned key
+            // below, made before anything is sent.
+            rejectUnauthorized: false // NOSONAR
+        });
+        const failed = (error: Error) => done(error, socket);
+        socket.once('error', failed);
+        socket.setTimeout(this.timeoutMs, () => socket.destroy(new Error('TIMEOUT')));
+        socket.once('secureConnect', () => {
+            const peer = socket.getPeerCertificate(true);
+            if (peer?.raw && publicKeyHash(peer.raw) === this.expected) {
+                done(null, socket);
+                return;
+            }
+            socket.destroy();
+            done(new Error('CERTIFICATE_PIN_MISMATCH'), socket);
+        });
+        return undefined;
+    }
 }
 
 function flattenHeaders(headers: Record<string, string | string[] | undefined>): Record<string, string> {
@@ -77,7 +112,6 @@ function flattenHeaders(headers: Record<string, string | string[] | undefined>):
 export function createPinnedTransport(options: PinnedTransportOptions): ServerTransport {
     const base = new URL(options.serverUrl);
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-    const pin = tlsOptions(options);
 
     const open = (req: TransportRequest, onResponse: (res: import('node:http').IncomingMessage) => void, onError: (e: Error) => void) => {
         const headers: Record<string, string> = { ...req.headers };
@@ -90,8 +124,9 @@ export function createPinnedTransport(options: PinnedTransportOptions): ServerTr
             method: req.method,
             path: req.path,
             headers,
-            agent: false,
-            ...pin
+            // A connection of its own per request. Read the pin here, so a
+            // damaged one fails the request rather than the app's start.
+            agent: options.pinnedCert ? new KeyPinnedAgent(publicKeyHash(options.pinnedCert), timeoutMs) : false
         }, onResponse);
         request.on('error', onError);
         return request;

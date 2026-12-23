@@ -13,8 +13,10 @@ How the app and browsers use a NalamDesk Server (milestone 4 of
 - The join (`src/main/client/join.ts`) reads the server's certificate before
   sending anything. When the code is pinned, the certificate's fingerprint
   must match the code, or the join stops with `WRONG_SERVER`. The whole
-  certificate is then pinned for every later connection; operator
-  certificates are checked against the system CAs instead.
+  certificate is then saved, and every later connection must present its
+  public key before anything is sent, so a certificate renewed with the same
+  key is still trusted. Operator certificates are checked against the system
+  CAs instead.
 - The app stores `server-connection.json` in its data folder: address,
   pinned certificate and the device credential sealed with the OS keychain
   (`safeStorage`). Nothing else: no vault, keys, Cloud identity or patient

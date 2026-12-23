@@ -44,7 +44,6 @@ function openConnection(): void {
     transport = createPinnedTransport({
         serverUrl: connection?.serverUrl ?? 'https://invalid.localhost',
         pinnedCert: connection?.pinnedCert ?? null,
-        fingerprint256: connection?.fingerprint256 ?? null,
         deviceToken: connection?.deviceToken ?? null
     });
 }

@@ -17,11 +17,12 @@ import { TranslatePipe } from '../../i18n/t.pipe';
 import { LanguagePickerComponent } from '../../i18n/language-picker.component';
 import { InstallService } from '../../shared/services/install.service';
 import { InstallHelpComponent } from '../../shared/components/install-help/install-help.component';
+import { DialogDirective } from '../../shared/directives/dialog.directive';
 
 @Component({
   selector: 'app-main-layout',
   standalone: true,
-  imports: [CommonModule, RouterOutlet, RouterModule, TourOverlayComponent, FacilitySwitcherComponent, TranslatePipe, LanguagePickerComponent, InstallHelpComponent],
+  imports: [CommonModule, RouterOutlet, RouterModule, TourOverlayComponent, FacilitySwitcherComponent, TranslatePipe, LanguagePickerComponent, InstallHelpComponent, DialogDirective],
   template: `
     <div class="drawer lg:drawer-open font-sans">
       <input #drawerCheckbox id="main-drawer" type="checkbox" class="drawer-toggle" />
@@ -197,7 +198,7 @@ import { InstallHelpComponent } from '../../shared/components/install-help/insta
     </div>
     
     <!-- Keyboard shortcuts help (press ?) -->
-    <div *ngIf="showShortcuts" class="fixed inset-0 z-[110] flex items-center justify-center p-4"
+    <div *ngIf="showShortcuts" appDialog (appDialogClose)="showShortcuts = false" class="fixed inset-0 z-[110] flex items-center justify-center p-4"
          role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" data-testid="shortcuts-help">
       <div class="fixed inset-0 bg-black/50" (click)="showShortcuts = false"></div>
       <div class="relative bg-white rounded-xl shadow-xl w-full max-w-sm p-6">
@@ -208,14 +209,14 @@ import { InstallHelpComponent } from '../../shared/components/install-help/insta
             <dd><kbd class="kbd kbd-sm">{{ s.keys }}</kbd></dd>
           </div>
         </dl>
-        <button type="button" class="btn btn-sm mt-6 w-full" (click)="showShortcuts = false">Close</button>
+        <button type="button" data-dialog-initial class="btn btn-sm mt-6 w-full" (click)="showShortcuts = false">Close</button>
       </div>
     </div>
 
     <app-install-help *ngIf="showInstallHelp" (closed)="showInstallHelp = false"></app-install-help>
 
     <!-- Attending-doctor picker for admin-initiated consultations -->
-    <div *ngIf="doctorPick?.open()" class="fixed inset-0 z-[100] flex items-center justify-center p-4"
+    <div *ngIf="doctorPick?.open()" appDialog (appDialogClose)="doctorPick?.choose(null)" class="fixed inset-0 z-[100] flex items-center justify-center p-4"
          role="dialog" aria-modal="true" aria-label="Select responsible doctor">
       <div class="fixed inset-0 bg-black/50" (click)="doctorPick?.choose(null)"></div>
       <div class="relative w-full max-w-md rounded-lg bg-white p-6 shadow-lg border border-gray-200">
@@ -227,7 +228,7 @@ import { InstallHelpComponent } from '../../shared/components/install-help/insta
               [value]="doctorPick?.reasonInput() ?? ''"
               (input)="onAttendingReasonInput($event)"
               class="w-full border rounded-lg p-2 text-sm outline-none focus:ring-2 focus:ring-blue-500"></textarea>
-          <p *ngIf="doctorPick?.reasonError()" class="text-xs text-red-600 mt-1">A short reason is required — it is written to the audit trail.</p>
+          <p *ngIf="doctorPick?.reasonError()" role="alert" class="text-xs text-red-600 mt-1">A short reason is required — it is written to the audit trail.</p>
         </div>
         <div class="mt-4 space-y-2 max-h-64 overflow-y-auto">
           <button *ngFor="let d of doctorPick?.doctors() ?? []" (click)="doctorPick?.choose(d.id)"
@@ -300,6 +301,8 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
   @HostListener('document:keydown', ['$event'])
   onShortcut(event: KeyboardEvent): void {
     if (event.key === 'Escape' && this.showShortcuts) {
+      // Claimed, so a dialog underneath stays open.
+      event.preventDefault?.();
       this.showShortcuts = false;
       return;
     }

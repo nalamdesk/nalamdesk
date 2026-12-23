@@ -1,15 +1,17 @@
-import { AfterViewInit, Component, ElementRef, EventEmitter, HostListener, Output, ViewChild } from '@angular/core';
+import { Component, EventEmitter, Output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { TranslatePipe } from '../../../i18n/t.pipe';
 import { InstallService } from '../../services/install.service';
+import { DialogDirective } from '../../directives/dialog.directive';
 
 /** Steps for adding NalamDesk to a phone's home screen. */
 @Component({
   selector: 'app-install-help',
   standalone: true,
-  imports: [CommonModule, TranslatePipe],
+  imports: [CommonModule, TranslatePipe, DialogDirective],
   template: `
     <div class="fixed inset-0 z-[100] flex items-center justify-center p-4"
+         appDialog (appDialogClose)="closed.emit()"
          role="dialog" aria-modal="true" aria-labelledby="install-title" data-testid="install-help">
       <div class="fixed inset-0 bg-black/50" (click)="closed.emit()"></div>
       <div class="relative bg-white rounded-lg border border-gray-200 shadow-lg w-full max-w-sm max-h-[90dvh] flex flex-col">
@@ -43,7 +45,7 @@ import { InstallService } from '../../services/install.service';
         </div>
 
         <div class="px-5 pb-5 pt-2 flex justify-end">
-          <button #closeButton type="button" (click)="closed.emit()"
+          <button type="button" data-dialog-initial (click)="closed.emit()"
                   class="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-md border border-gray-200 bg-white transition-colors">
             {{ 'Close' | t }}
           </button>
@@ -52,23 +54,13 @@ import { InstallService } from '../../services/install.service';
     </div>
   `
 })
-export class InstallHelpComponent implements AfterViewInit {
+export class InstallHelpComponent {
   @Output() closed = new EventEmitter<void>();
-  @ViewChild('closeButton') private closeButton?: ElementRef<HTMLButtonElement>;
 
   readonly platform;
 
   constructor(public readonly install: InstallService) {
     this.platform = install.platform();
-  }
-
-  ngAfterViewInit(): void {
-    this.closeButton?.nativeElement.focus();
-  }
-
-  @HostListener('document:keydown.escape')
-  onEscape(): void {
-    this.closed.emit();
   }
 
   async installNow(): Promise<void> {

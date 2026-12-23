@@ -20,11 +20,12 @@ import { IDENTIFIER_SYSTEMS, validateIdentifier } from '../../../../shared/patie
 import { localDateISO } from '../../../../shared/local-date';
 import { LabResultsPanelComponent } from '../lab-results/lab-results-panel.component';
 import { TranslatePipe } from '../../i18n/t.pipe';
+import { DialogDirective } from '../../shared/directives/dialog.directive';
 
 @Component({
     selector: 'app-patient-details',
     standalone: true,
-    imports: [TranslatePipe, CommonModule, FormsModule, ReactiveFormsModule, DatePickerComponent, SharedTableComponent, AbhaModalComponent, ReasonDialogComponent, LabResultsPanelComponent],
+    imports: [TranslatePipe, CommonModule, FormsModule, ReactiveFormsModule, DatePickerComponent, SharedTableComponent, AbhaModalComponent, ReasonDialogComponent, LabResultsPanelComponent, DialogDirective],
     styles: [`
         @media print {
             /* Hide everything by default */
@@ -511,13 +512,13 @@ import { TranslatePipe } from '../../i18n/t.pipe';
 
 
       <!-- Edit Patient Modal (Synced with Patient List) -->
-      <div *ngIf="showEditModal" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+      <div *ngIf="showEditModal" appDialog #dlg="appDialog" (appDialogClose)="showEditModal = false" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
           <div class="bg-white rounded-lg w-[800px] max-h-[90vh] shadow-xl flex flex-col overflow-hidden">
             
             <!-- Fixed Header -->
             <div class="px-6 py-4 border-b bg-gray-50 flex justify-between items-center">
                 <h2 class="text-xl font-bold text-gray-800">Edit Patient Details</h2>
-                <button (click)="showEditModal = false" class="text-gray-500 hover:text-gray-600" aria-label="Close"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg></button>
+                <button type="button" (click)="dlg.requestClose()" class="dialog-close text-gray-500 hover:text-gray-600" aria-label="Close"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg></button>
             </div>
 
             <!-- Scrollable Body -->
@@ -531,28 +532,28 @@ import { TranslatePipe } from '../../i18n/t.pipe';
                             
                             <!-- Name -->
                             <div class="col-span-1">
-                                <label class="block text-sm font-medium text-gray-700">Full Name <span class="text-red-600">*</span></label>
-                                <input formControlName="name" placeholder="John Doe" 
+                                <label for="ep-name" class="block text-sm font-medium text-gray-700">Full Name <span class="text-red-600">*</span></label>
+                                <input [attr.aria-invalid]="isFieldInvalid('name') || null" [attr.aria-describedby]="isFieldInvalid('name') ? 'ep-name-error' : null" id="ep-name" formControlName="name" placeholder="John Doe" 
                                     class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none" 
                                     [class.border-red-500]="isFieldInvalid('name')" [class.bg-red-50]="isFieldInvalid('name')">
-                                <p *ngIf="isFieldInvalid('name')" class="text-xs text-red-600 mt-1">Name is required (min 3 chars, letters only).</p>
+                                <p *ngIf="isFieldInvalid('name')" id="ep-name-error" role="alert" class="text-xs text-red-600 mt-1">Name is required (min 3 chars, letters only).</p>
                             </div>
 
                             <!-- Mobile -->
                             <div class="col-span-1">
-                                <label class="block text-sm font-medium text-gray-700">Mobile Number <span class="text-red-600">*</span></label>
-                                <input formControlName="mobile" type="tel" inputmode="numeric" maxlength="10" placeholder="9876543210"
+                                <label for="ep-mobile" class="block text-sm font-medium text-gray-700">Mobile Number <span class="text-red-600">*</span></label>
+                                <input [attr.aria-invalid]="isFieldInvalid('mobile') || null" [attr.aria-describedby]="isFieldInvalid('mobile') ? 'ep-mobile-error' : null" id="ep-mobile" formControlName="mobile" type="tel" inputmode="numeric" maxlength="10" placeholder="9876543210"
                                     class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none"
                                     [class.border-red-500]="isFieldInvalid('mobile')" [class.bg-red-50]="isFieldInvalid('mobile')">
-                                <p *ngIf="isFieldInvalid('mobile')" class="text-xs text-red-600 mt-1">Valid 10-digit mobile number required.</p>
+                                <p *ngIf="isFieldInvalid('mobile')" id="ep-mobile-error" role="alert" class="text-xs text-red-600 mt-1">Valid 10-digit mobile number required.</p>
                             </div>
 
                             <!-- DOB & Age Row -->
                             <div class="flex gap-4 col-span-2 items-start">
                                 <!-- DOB (First) -->
                                 <div class="w-1/3 relative">
-                                    <label class="block text-sm font-medium text-gray-700">Date of Birth</label>
-                                    <app-date-picker 
+                                    <label for="ep-dob" class="block text-sm font-medium text-gray-700">Date of Birth</label>
+                                    <app-date-picker inputId="ep-dob" 
                                         formControlName="dob" 
                                         [maxDate]="today"
                                         [minDate]="minDate"
@@ -567,17 +568,17 @@ import { TranslatePipe } from '../../i18n/t.pipe';
 
                                 <!-- Age -->
                                 <div class="w-1/4">
-                                    <label class="block text-sm font-medium text-gray-700">Age <span class="text-red-600">*</span></label>
-                                    <input type="number" formControlName="age" min="0" max="110" placeholder="30"
+                                    <label for="ep-age" class="block text-sm font-medium text-gray-700">Age <span class="text-red-600">*</span></label>
+                                    <input [attr.aria-invalid]="isFieldInvalid('age') || null" [attr.aria-describedby]="isFieldInvalid('age') ? 'ep-age-error' : null" id="ep-age" type="number" formControlName="age" min="0" max="110" placeholder="30"
                                         class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none bg-gray-50"
                                         [class.border-red-500]="isFieldInvalid('age')">
-                                    <p *ngIf="isFieldInvalid('age')" class="text-xs text-red-600 mt-1">Required</p>
+                                    <p *ngIf="isFieldInvalid('age')" id="ep-age-error" role="alert" class="text-xs text-red-600 mt-1">Required</p>
                                 </div>
 
                                 <!-- Gender -->
                                 <div class="w-1/4">
-                                    <label class="block text-sm font-medium text-gray-700">Gender <span class="text-red-600">*</span></label>
-                                    <select formControlName="gender" class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none"
+                                    <label for="ep-gender" class="block text-sm font-medium text-gray-700">Gender <span class="text-red-600">*</span></label>
+                                    <select [attr.aria-invalid]="isFieldInvalid('gender') || null" [attr.aria-describedby]="isFieldInvalid('gender') ? 'ep-gender-error' : null" id="ep-gender" formControlName="gender" class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none"
                                             [class.border-red-500]="isFieldInvalid('gender')">
                                         <option value="" disabled>Select</option>
                                         <option value="Male">Male</option>
@@ -585,13 +586,13 @@ import { TranslatePipe } from '../../i18n/t.pipe';
                                         <option value="Other">Other</option>
                                         <option value="Unknown">Unknown / not stated</option>
                                     </select>
-                                    <p *ngIf="isFieldInvalid('gender')" class="text-xs text-red-600 mt-1">Required</p>
+                                    <p *ngIf="isFieldInvalid('gender')" id="ep-gender-error" role="alert" class="text-xs text-red-600 mt-1">Required</p>
                                 </div>
 
                                 <!-- Blood Group -->
                                 <div class="w-1/6">
-                                    <label class="block text-sm font-medium text-gray-700">Blood</label>
-                                    <select formControlName="blood_group" class="w-full border p-2 rounded">
+                                    <label for="ep-blood_group" class="block text-sm font-medium text-gray-700">Blood</label>
+                                    <select id="ep-blood_group" formControlName="blood_group" class="w-full border p-2 rounded">
                                         <option value="">-</option>
                                         <option value="A+">A+</option> <option value="A-">A-</option>
                                         <option value="B+">B+</option> <option value="B-">B-</option>
@@ -602,9 +603,9 @@ import { TranslatePipe } from '../../i18n/t.pipe';
                             </div>
 
                             <div class="col-span-2">
-                                <label class="block text-sm font-medium text-gray-700">Email (Optional)</label>
-                                <input type="email" formControlName="email" placeholder="patient@example.com" class="w-full border p-2 rounded">
-                                <p *ngIf="isFieldInvalid('email')" class="text-xs text-red-600 mt-1">Invalid email format.</p>
+                                <label for="ep-email" class="block text-sm font-medium text-gray-700">Email (Optional)</label>
+                                <input [attr.aria-invalid]="isFieldInvalid('email') || null" [attr.aria-describedby]="isFieldInvalid('email') ? 'ep-email-error' : null" id="ep-email" type="email" formControlName="email" placeholder="patient@example.com" class="w-full border p-2 rounded">
+                                <p *ngIf="isFieldInvalid('email')" id="ep-email-error" role="alert" class="text-xs text-red-600 mt-1">Invalid email format.</p>
                             </div>
                         </div>
                     </div>
@@ -614,29 +615,29 @@ import { TranslatePipe } from '../../i18n/t.pipe';
                         <h3 class="font-bold text-gray-700 border-b pb-1 mb-3">Address Details</h3>
                         <div class="grid grid-cols-2 gap-4">
                             <div class="col-span-2">
-                                <label class="block text-sm font-medium text-gray-700">Full Address <span class="text-red-600">*</span></label>
-                                <textarea formControlName="address" rows="3" placeholder="House No, Street Name, Area"
+                                <label for="ep-address" class="block text-sm font-medium text-gray-700">Full Address <span class="text-red-600">*</span></label>
+                                <textarea [attr.aria-invalid]="isFieldInvalid('address') || null" [attr.aria-describedby]="isFieldInvalid('address') ? 'ep-address-error' : null" id="ep-address" formControlName="address" rows="3" placeholder="House No, Street Name, Area"
                                         class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none"
                                         [class.border-red-500]="isFieldInvalid('address')"></textarea>
-                                <p *ngIf="isFieldInvalid('address')" class="text-xs text-red-600 mt-1">Address is required.</p>
+                                <p *ngIf="isFieldInvalid('address')" id="ep-address-error" role="alert" class="text-xs text-red-600 mt-1">Address is required.</p>
                             </div>
                             
                             <div>
-                                <label class="block text-sm font-medium text-gray-700">City</label>
-                                <input formControlName="city" placeholder="City" class="w-full border p-2 rounded">
+                                <label for="ep-city" class="block text-sm font-medium text-gray-700">City</label>
+                                <input id="ep-city" formControlName="city" placeholder="City" class="w-full border p-2 rounded">
                             </div>
                             
                             <div class="flex gap-2">
                                 <div class="w-1/2">
-                                    <label class="block text-sm font-medium text-gray-700">State</label>
-                                    <input formControlName="state" class="w-full border p-2 rounded">
+                                    <label for="ep-state" class="block text-sm font-medium text-gray-700">State</label>
+                                    <input id="ep-state" formControlName="state" class="w-full border p-2 rounded">
                                 </div>
                                 <div class="w-1/2">
-                                    <label class="block text-sm font-medium text-gray-700">Pincode</label>
-                                    <input formControlName="zip_code" maxlength="6" inputmode="numeric" placeholder="600000"
+                                    <label for="ep-zip_code" class="block text-sm font-medium text-gray-700">Pincode</label>
+                                    <input [attr.aria-invalid]="isFieldInvalid('zip_code') || null" [attr.aria-describedby]="isFieldInvalid('zip_code') ? 'ep-zip_code-error' : null" id="ep-zip_code" formControlName="zip_code" maxlength="6" inputmode="numeric" placeholder="600000"
                                             class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none"
                                             [class.border-red-500]="isFieldInvalid('zip_code')">
-                                    <p *ngIf="isFieldInvalid('zip_code')" class="text-xs text-red-600 mt-1">Invalid Pincode (6 digits)</p>
+                                    <p *ngIf="isFieldInvalid('zip_code')" id="ep-zip_code-error" role="alert" class="text-xs text-red-600 mt-1">Invalid Pincode (6 digits)</p>
                                 </div>
                             </div>
                         </div>
@@ -647,16 +648,16 @@ import { TranslatePipe } from '../../i18n/t.pipe';
                         <h3 class="font-bold text-gray-700 border-b pb-1 mb-3">Emergency Contact</h3>
                         <div class="grid grid-cols-2 gap-4">
                             <div>
-                                <label class="block text-sm font-medium text-gray-700">Contact Name</label>
-                                <input formControlName="emergency_contact_name" placeholder="Relative Name" class="w-full border p-2 rounded">
+                                <label for="ep-emergency_contact_name" class="block text-sm font-medium text-gray-700">Contact Name</label>
+                                <input id="ep-emergency_contact_name" formControlName="emergency_contact_name" placeholder="Relative Name" class="w-full border p-2 rounded">
                             </div>
 
                             <div>
-                                <label class="block text-sm font-medium text-gray-700">Emergency Mobile</label>
-                                <input formControlName="emergency_contact_mobile" type="tel" maxlength="10" placeholder="Mobile Number"
+                                <label for="ep-emergency_contact_mobile" class="block text-sm font-medium text-gray-700">Emergency Mobile</label>
+                                <input [attr.aria-invalid]="isFieldInvalid('emergency_contact_mobile') || null" [attr.aria-describedby]="isFieldInvalid('emergency_contact_mobile') ? 'ep-emergency_contact_mobile-error' : null" id="ep-emergency_contact_mobile" formControlName="emergency_contact_mobile" type="tel" maxlength="10" placeholder="Mobile Number"
                                     class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none"
                                     [class.border-red-500]="isFieldInvalid('emergency_contact_mobile')">
-                                <p *ngIf="isFieldInvalid('emergency_contact_mobile')" class="text-xs text-red-600 mt-1">Invalid Mobile Number</p>
+                                <p *ngIf="isFieldInvalid('emergency_contact_mobile')" id="ep-emergency_contact_mobile-error" role="alert" class="text-xs text-red-600 mt-1">Invalid Mobile Number</p>
                             </div>
                         </div>
                     </div>
@@ -682,22 +683,22 @@ import { TranslatePipe } from '../../i18n/t.pipe';
       </div>
 
       <!-- Merge Charts Modal -->
-      <div *ngIf="showMergeModal" class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+      <div *ngIf="showMergeModal" appDialog #dlg="appDialog" (appDialogClose)="closeMergeModal()" class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
         <div class="bg-white rounded-lg shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
             <div class="px-6 py-4 border-b bg-gray-50 flex justify-between items-center">
                 <div>
                     <h2 class="text-lg font-bold text-gray-800">Merge duplicate charts</h2>
                     <p class="text-xs text-gray-500">History moves to the survivor. Reversible from the absorbed chart.</p>
                 </div>
-                <button (click)="closeMergeModal()" class="text-gray-500 hover:text-gray-600" aria-label="Close">
+                <button type="button" (click)="dlg.requestClose()" class="dialog-close text-gray-500 hover:text-gray-600" aria-label="Close">
                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>
                 </button>
             </div>
             <div class="flex-1 overflow-y-auto p-6 space-y-4">
                 <div>
-                    <label class="block text-xs font-bold text-gray-500 uppercase mb-1">Find the other chart</label>
+                    <label for="merge-query" class="block text-xs font-bold text-gray-500 uppercase mb-1">Find the other chart</label>
                     <div class="flex gap-2">
-                        <input [(ngModel)]="mergeQuery" (ngModelChange)="searchMergeCandidates()"
+                        <input id="merge-query" [(ngModel)]="mergeQuery" (ngModelChange)="searchMergeCandidates()"
                                placeholder="Name, mobile, or MRN" class="flex-1 border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-blue-500" />
                     </div>
                     <div *ngIf="mergeCandidates.length > 0" class="mt-2 border border-gray-200 rounded divide-y max-h-44 overflow-y-auto">
@@ -731,8 +732,8 @@ import { TranslatePipe } from '../../i18n/t.pipe';
                     <div *ngIf="mergePreview.warnings.length > 0" class="rounded border border-red-200 bg-red-50 p-2.5 text-xs text-red-700 space-y-1">
                         <div *ngFor="let w of mergePreview.warnings">{{ w }}</div>
                     </div>
-                    <div *ngIf="mergePreviewError" class="rounded border border-red-200 bg-red-50 p-2.5 text-xs text-red-700">{{ mergePreviewError }}</div>
-                    <input [(ngModel)]="mergeReason" placeholder="Reason (required, audited)"
+                    <div *ngIf="mergePreviewError" role="alert" class="rounded border border-red-200 bg-red-50 p-2.5 text-xs text-red-700">{{ mergePreviewError }}</div>
+                    <input [attr.aria-label]="'Reason (required, audited)' | t" [(ngModel)]="mergeReason" placeholder="Reason (required, audited)"
                            class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-blue-500" />
                     <div class="flex justify-end gap-2">
                         <button (click)="closeMergeModal()" class="px-4 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded border bg-white">Cancel</button>
@@ -747,7 +748,7 @@ import { TranslatePipe } from '../../i18n/t.pipe';
       </div>
 
       <!-- Visit Detail Modal (Receipt View) -->
-      <div *ngIf="showVisitModal" class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 print-scope-receipt" (click)="closeModal()">
+      <div *ngIf="showVisitModal" appDialog #dlg="appDialog" (appDialogClose)="closeModal()" class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 print-scope-receipt" (click)="closeModal()">
         <div class="bg-white rounded-lg shadow-lg w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh]" (click)="$event.stopPropagation()">
             <!-- Modal Header -->
             <div class="bg-gray-50 border-b px-6 py-4 flex justify-between items-center">
@@ -755,7 +756,7 @@ import { TranslatePipe } from '../../i18n/t.pipe';
                     <h2 class="text-xl font-bold text-gray-800">Medical Record</h2>
                     <p class="text-sm text-gray-500">{{ selectedVisit?.date | date:'mediumDate' }} • {{ selectedVisit?.doctor_name || 'Dr. ' + (currentUser?.name || '') }}<ng-container *ngIf="selectedVisit?.facility_name"> • {{ selectedVisit?.facility_name }}</ng-container></p>
                 </div>
-                <button (click)="closeModal()" class="text-gray-500 hover:text-gray-600 rounded-full hover:bg-gray-200 w-8 h-8 flex items-center justify-center" aria-label="Close"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg></button>
+                <button (click)="closeModal()" class="dialog-close text-gray-500 hover:text-gray-600 rounded-full hover:bg-gray-200 w-8 h-8 flex items-center justify-center" aria-label="Close"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg></button>
             </div>
 
             <!-- Modal Body (Scrollable) -->
@@ -864,29 +865,29 @@ import { TranslatePipe } from '../../i18n/t.pipe';
       </div>
 
       <!-- Add Allergy Modal -->
-      <div *ngIf="showAllergyModal" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+      <div *ngIf="showAllergyModal" appDialog #dlg="appDialog" (appDialogClose)="showAllergyModal = false" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <div class="bg-white rounded-lg w-[500px] max-h-[90vh] shadow-xl flex flex-col overflow-hidden">
               <div class="px-6 py-4 border-b bg-red-50 flex justify-between items-center">
                   <h3 class="font-bold text-red-900">Add Patient Allergy / Intolerance</h3>
-                  <button (click)="showAllergyModal = false" class="text-gray-500 hover:text-gray-600" aria-label="Close"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg></button>
+                  <button type="button" (click)="dlg.requestClose()" class="dialog-close text-gray-500 hover:text-gray-600" aria-label="Close"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg></button>
               </div>
               <form [formGroup]="allergyForm" (ngSubmit)="saveAllergy()" class="p-6 space-y-4 overflow-y-auto">
                   <div>
-                      <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Substance / Drug <span class="text-red-600">*</span></label>
-                      <input formControlName="substance" placeholder="e.g. Penicillin, Peanuts, Aspirin" class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-red-500">
+                      <label for="al-substance" class="block text-xs font-bold text-gray-700 uppercase mb-1">Substance / Drug <span class="text-red-600">*</span></label>
+                      <input id="al-substance" formControlName="substance" placeholder="e.g. Penicillin, Peanuts, Aspirin" class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-red-500">
                   </div>
                   <div class="grid grid-cols-2 gap-3">
                       <div>
-                          <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Criticality</label>
-                          <select formControlName="criticality" class="w-full border p-2 rounded text-sm">
+                          <label for="al-criticality" class="block text-xs font-bold text-gray-700 uppercase mb-1">Criticality</label>
+                          <select id="al-criticality" formControlName="criticality" class="w-full border p-2 rounded text-sm">
                               <option value="low">Low Risk</option>
                               <option value="high">High Risk / Life Threatening</option>
                               <option value="unable-to-assess">Unable to Assess</option>
                           </select>
                       </div>
                       <div>
-                          <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Severity</label>
-                          <select formControlName="severity" class="w-full border p-2 rounded text-sm">
+                          <label for="al-severity" class="block text-xs font-bold text-gray-700 uppercase mb-1">Severity</label>
+                          <select id="al-severity" formControlName="severity" class="w-full border p-2 rounded text-sm">
                               <option value="mild">Mild</option>
                               <option value="moderate">Moderate</option>
                               <option value="severe">Severe</option>
@@ -894,12 +895,12 @@ import { TranslatePipe } from '../../i18n/t.pipe';
                       </div>
                   </div>
                   <div>
-                      <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Reaction Manifestation</label>
-                      <input formControlName="reaction" placeholder="e.g. Hives, Anaphylaxis, Rash" class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-red-500">
+                      <label for="al-reaction" class="block text-xs font-bold text-gray-700 uppercase mb-1">Reaction Manifestation</label>
+                      <input id="al-reaction" formControlName="reaction" placeholder="e.g. Hives, Anaphylaxis, Rash" class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-red-500">
                   </div>
                   <div>
-                      <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Clinical Notes</label>
-                      <textarea formControlName="notes" rows="2" placeholder="Clinical context, previous episodes..." class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-red-500"></textarea>
+                      <label for="al-notes" class="block text-xs font-bold text-gray-700 uppercase mb-1">Clinical Notes</label>
+                      <textarea id="al-notes" formControlName="notes" rows="2" placeholder="Clinical context, previous episodes..." class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-red-500"></textarea>
                   </div>
                   <div class="flex justify-end gap-2 pt-2 border-t">
                       <button type="button" (click)="showAllergyModal = false" class="px-4 py-2 border rounded text-gray-600 hover:bg-gray-100 text-sm">Cancel</button>
@@ -910,25 +911,25 @@ import { TranslatePipe } from '../../i18n/t.pipe';
       </div>
 
       <!-- Add Condition / Problem Modal -->
-      <div *ngIf="showConditionModal" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+      <div *ngIf="showConditionModal" appDialog #dlg="appDialog" (appDialogClose)="showConditionModal = false" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <div class="bg-white rounded-lg w-[500px] max-h-[90vh] shadow-xl flex flex-col overflow-hidden">
               <div class="px-6 py-4 border-b bg-amber-50 flex justify-between items-center">
                   <h3 class="font-bold text-amber-900">Add Problem / Condition</h3>
-                  <button (click)="showConditionModal = false" class="text-gray-500 hover:text-gray-600" aria-label="Close"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg></button>
+                  <button type="button" (click)="dlg.requestClose()" class="dialog-close text-gray-500 hover:text-gray-600" aria-label="Close"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg></button>
               </div>
               <form [formGroup]="conditionForm" (ngSubmit)="saveCondition()" class="p-6 space-y-4 overflow-y-auto">
                   <div>
-                      <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Problem / Condition Name <span class="text-red-600">*</span></label>
-                      <input formControlName="condition_name" placeholder="e.g. Type 2 Diabetes, Essential Hypertension" class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-amber-500">
+                      <label for="pr-condition_name" class="block text-xs font-bold text-gray-700 uppercase mb-1">Problem / Condition Name <span class="text-red-600">*</span></label>
+                      <input id="pr-condition_name" formControlName="condition_name" placeholder="e.g. Type 2 Diabetes, Essential Hypertension" class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-amber-500">
                   </div>
                   <div class="grid grid-cols-2 gap-3">
                       <div>
-                          <label class="block text-xs font-bold text-gray-700 uppercase mb-1">ICD-10 Code (Optional)</label>
-                          <input formControlName="code" placeholder="e.g. E11.9, I10" class="w-full border p-2 rounded text-sm font-mono uppercase">
+                          <label for="pr-code" class="block text-xs font-bold text-gray-700 uppercase mb-1">ICD-10 Code (Optional)</label>
+                          <input id="pr-code" formControlName="code" placeholder="e.g. E11.9, I10" class="w-full border p-2 rounded text-sm font-mono uppercase">
                       </div>
                       <div>
-                          <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Clinical Status</label>
-                          <select formControlName="clinical_status" class="w-full border p-2 rounded text-sm">
+                          <label for="pr-clinical_status" class="block text-xs font-bold text-gray-700 uppercase mb-1">Clinical Status</label>
+                          <select id="pr-clinical_status" formControlName="clinical_status" class="w-full border p-2 rounded text-sm">
                               <option value="active">Active</option>
                               <option value="recurrence">Recurrence</option>
                               <option value="relapse">Relapse</option>
@@ -939,12 +940,12 @@ import { TranslatePipe } from '../../i18n/t.pipe';
                       </div>
                   </div>
                   <div>
-                      <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Onset Date</label>
-                      <input type="date" formControlName="onset_date" class="w-full border p-2 rounded text-sm">
+                      <label for="pr-onset_date" class="block text-xs font-bold text-gray-700 uppercase mb-1">Onset Date</label>
+                      <input id="pr-onset_date" type="date" formControlName="onset_date" class="w-full border p-2 rounded text-sm">
                   </div>
                   <div>
-                      <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Clinical Notes</label>
-                      <textarea formControlName="notes" rows="2" placeholder="Onset context, severity, notes..." class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-amber-500"></textarea>
+                      <label for="pr-notes" class="block text-xs font-bold text-gray-700 uppercase mb-1">Clinical Notes</label>
+                      <textarea id="pr-notes" formControlName="notes" rows="2" placeholder="Onset context, severity, notes..." class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-amber-500"></textarea>
                   </div>
                   <div class="flex justify-end gap-2 pt-2 border-t">
                       <button type="button" (click)="showConditionModal = false" class="px-4 py-2 border rounded text-gray-600 hover:bg-gray-100 text-sm">Cancel</button>
@@ -955,35 +956,35 @@ import { TranslatePipe } from '../../i18n/t.pipe';
       </div>
 
       <!-- Add Medication Modal -->
-      <div *ngIf="showMedicationModal" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+      <div *ngIf="showMedicationModal" appDialog #dlg="appDialog" (appDialogClose)="showMedicationModal = false" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <div class="bg-white rounded-lg w-[500px] max-h-[90vh] shadow-xl flex flex-col overflow-hidden">
               <div class="px-6 py-4 border-b bg-green-50 flex justify-between items-center">
                   <h3 class="font-bold text-green-900">Add Active Medication</h3>
-                  <button (click)="showMedicationModal = false" class="text-gray-500 hover:text-gray-600" aria-label="Close"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg></button>
+                  <button type="button" (click)="dlg.requestClose()" class="dialog-close text-gray-500 hover:text-gray-600" aria-label="Close"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg></button>
               </div>
               <form [formGroup]="medicationForm" (ngSubmit)="saveMedication()" class="p-6 space-y-4 overflow-y-auto">
                   <div>
-                      <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Medicine Name <span class="text-red-600">*</span></label>
-                      <input formControlName="medicine_name" placeholder="e.g. Metformin 500mg, Atorvastatin 20mg" class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-green-500">
+                      <label for="md-medicine_name" class="block text-xs font-bold text-gray-700 uppercase mb-1">Medicine Name <span class="text-red-600">*</span></label>
+                      <input id="md-medicine_name" formControlName="medicine_name" placeholder="e.g. Metformin 500mg, Atorvastatin 20mg" class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-green-500">
                   </div>
                   <div class="grid grid-cols-2 gap-3">
                       <div>
-                          <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Dosage</label>
-                          <input formControlName="dosage" placeholder="e.g. 500mg, 1 tablet" class="w-full border p-2 rounded text-sm">
+                          <label for="md-dosage" class="block text-xs font-bold text-gray-700 uppercase mb-1">Dosage</label>
+                          <input id="md-dosage" formControlName="dosage" placeholder="e.g. 500mg, 1 tablet" class="w-full border p-2 rounded text-sm">
                       </div>
                       <div>
-                          <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Frequency</label>
-                          <input formControlName="frequency" placeholder="e.g. 1-0-1 After Food, Daily" class="w-full border p-2 rounded text-sm">
+                          <label for="md-frequency" class="block text-xs font-bold text-gray-700 uppercase mb-1">Frequency</label>
+                          <input id="md-frequency" formControlName="frequency" placeholder="e.g. 1-0-1 After Food, Daily" class="w-full border p-2 rounded text-sm">
                       </div>
                   </div>
                   <div class="grid grid-cols-2 gap-3">
                       <div>
-                          <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Start Date</label>
-                          <input type="date" formControlName="start_date" class="w-full border p-2 rounded text-sm">
+                          <label for="md-start_date" class="block text-xs font-bold text-gray-700 uppercase mb-1">Start Date</label>
+                          <input id="md-start_date" type="date" formControlName="start_date" class="w-full border p-2 rounded text-sm">
                       </div>
                       <div>
-                          <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Status</label>
-                          <select formControlName="status" class="w-full border p-2 rounded text-sm">
+                          <label for="md-status" class="block text-xs font-bold text-gray-700 uppercase mb-1">Status</label>
+                          <select id="md-status" formControlName="status" class="w-full border p-2 rounded text-sm">
                               <option value="active">Active</option>
                               <option value="completed">Completed</option>
                               <option value="stopped">Stopped</option>
@@ -992,8 +993,8 @@ import { TranslatePipe } from '../../i18n/t.pipe';
                       </div>
                   </div>
                   <div>
-                      <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Clinical Notes</label>
-                      <textarea formControlName="notes" rows="2" placeholder="Prescribing indication, compliance..." class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-green-500"></textarea>
+                      <label for="md-notes" class="block text-xs font-bold text-gray-700 uppercase mb-1">Clinical Notes</label>
+                      <textarea id="md-notes" formControlName="notes" rows="2" placeholder="Prescribing indication, compliance..." class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-green-500"></textarea>
                   </div>
                   <div class="flex justify-end gap-2 pt-2 border-t">
                       <button type="button" (click)="showMedicationModal = false" class="px-4 py-2 border rounded text-gray-600 hover:bg-gray-100 text-sm">Cancel</button>

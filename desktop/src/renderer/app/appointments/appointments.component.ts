@@ -9,6 +9,8 @@ import { canCheckIn } from '../shared/services/appointment-rules';
 import { queuedMessage } from '../shared/services/queue-messages';
 import { I18nService } from '../i18n/i18n.service';
 import { ReasonDialogComponent } from '../shared/components/reason-dialog/reason-dialog.component';
+import { TranslatePipe } from '../i18n/t.pipe';
+import { DialogDirective } from '../shared/directives/dialog.directive';
 
 interface DayRow {
     id: number;
@@ -30,7 +32,7 @@ interface DayRow {
 @Component({
     selector: 'app-appointments',
     standalone: true,
-    imports: [CommonModule, FormsModule, ReasonDialogComponent],
+    imports: [CommonModule, FormsModule, ReasonDialogComponent, DialogDirective, TranslatePipe],
     template: `
     <div class="h-full bg-gray-100 p-4 md:p-6 flex flex-col overflow-hidden">
       <div class="flex flex-wrap items-end justify-between gap-2 mb-4">
@@ -93,13 +95,13 @@ interface DayRow {
         </div>
       </div>
 
-      <div *ngIf="showCreate" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+      <div *ngIf="showCreate" appDialog (appDialogClose)="closeCreate()" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
         <div class="bg-white rounded-lg w-full max-w-md shadow-xl overflow-hidden">
           <div class="px-6 py-4 border-b bg-gray-50">
             <h2 class="text-lg font-bold text-gray-800">{{ rescheduling ? 'Reschedule booking' : 'Book appointment' }}</h2>
           </div>
           <div class="p-6 space-y-3" *ngIf="!rescheduling">
-            <input [(ngModel)]="form.patientQuery" (ngModelChange)="searchPatients()" placeholder="Search patient by name or mobile"
+            <input [attr.aria-label]="'Search patient by name or mobile' | t" [(ngModel)]="form.patientQuery" (ngModelChange)="searchPatients()" placeholder="Search patient by name or mobile"
                    class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-blue-500" />
             <div *ngIf="patientHits.length > 0" class="border rounded max-h-32 overflow-y-auto text-sm">
               <button *ngFor="let p of patientHits" (click)="pickPatient(p)" class="block w-full text-left px-3 py-1.5 hover:bg-blue-50">
@@ -110,10 +112,10 @@ interface DayRow {
           </div>
           <div class="p-6 space-y-3">
             <div class="grid grid-cols-2 gap-2">
-              <input type="date" [(ngModel)]="form.date" (ngModelChange)="checkConflicts()" class="border p-2 rounded text-sm" />
-              <input type="time" [(ngModel)]="form.time" (ngModelChange)="checkConflicts()" class="border p-2 rounded text-sm" />
+              <input type="date" [attr.aria-label]="'Appointment date' | t" [(ngModel)]="form.date" (ngModelChange)="checkConflicts()" class="border p-2 rounded text-sm" />
+              <input type="time" [attr.aria-label]="'Appointment time' | t" [(ngModel)]="form.time" (ngModelChange)="checkConflicts()" class="border p-2 rounded text-sm" />
             </div>
-            <input [(ngModel)]="form.reason" placeholder="Reason for visit (optional)" class="w-full border p-2 rounded text-sm" />
+            <input [attr.aria-label]="'Reason for visit (optional)' | t" [(ngModel)]="form.reason" placeholder="Reason for visit (optional)" class="w-full border p-2 rounded text-sm" />
             <div *ngIf="conflicts.length > 0" class="rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
               {{ conflicts.length }} overlapping booking(s). Saving proceeds as an explicit override.
             </div>

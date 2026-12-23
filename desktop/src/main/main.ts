@@ -522,8 +522,8 @@ registerJoinIpc(ipcMain, {
     }
 });
 
-ipcMain.handle('clipboard:writeText', (event, text) => {
-    clipboard.writeText(text);
+ipcMain.handle('clipboard:writeText', async (event, text) => {
+    await clipboard.writeText(text);
     return true;
 });
 

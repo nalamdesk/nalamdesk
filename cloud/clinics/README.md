@@ -8,6 +8,8 @@ issues join codes through Session Manager.
 - `test-run.json`: the short-lived test host the `Deploy test clinic host` workflow creates.
 - `host/`: what runs on the server: `install.sh`, `nalamdesk-host` and the systemd units.
 - `scripts/`: `npm run clinic -- <command>`.
+- `scale-test/`: many busy clinics at once on the test host, with made-up records, run by hand with the
+  `Test host with many clinics` workflow.
 
 Design, deploy and day-to-day commands:
 [docs/architecture/clinic-hosting.md](../../docs/architecture/clinic-hosting.md).

@@ -20,6 +20,7 @@ import { I18nService } from '../../i18n/i18n.service';
 import { VitalsFormComponent } from '../vitals/vitals-form.component';
 import { ReasonDialogComponent } from '../../shared/components/reason-dialog/reason-dialog.component';
 import { finalizeRxLines, formatRxIssues, rxLinesKey, sameRxOrder, isBlankRxLine } from '../../../../shared/prescription-order';
+import { medicineMatchesAllergy } from '../../../../shared/allergy-match';
 import { localDateISO } from '../../../../shared/local-date';
 import { LAB_TESTS } from '../../../../shared/lab-catalog';
 
@@ -1588,11 +1589,8 @@ export class VisitComponent implements OnInit, OnDestroy {
 
     const conflicts: Array<{ medicine: string; substance: string; criticality: string; reaction?: string }> = [];
     for (const item of rxItems) {
-      const medName = String(item.medicine || '').toLowerCase().trim();
-      if (!medName) continue;
       for (const allergy of this.patientSafetyContext.active_allergies) {
-        const substance = String(allergy.substance || '').toLowerCase().trim();
-        if (substance && (medName.includes(substance) || substance.includes(medName))) {
+        if (medicineMatchesAllergy(item, allergy.substance)) {
           conflicts.push({
             medicine: item.medicine,
             substance: allergy.substance,

@@ -1,0 +1,20 @@
+{
+  "name": "@nalamdesk/remote-relay",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The remote-access relay (docs/architecture/remote-access-relay.md). It carries sealed bytes to clinics behind a router.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "typescript": "^5.9.3",
+    "vitest": "^4.0.18"
+  }
+}

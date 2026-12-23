@@ -23,7 +23,7 @@ describe('client origin', () => {
         const socket = {};
         markRelayConnection(socket, '127.0.0.1');
         expect(clientOrigin(request(socket, '127.0.0.1')))
-            .toEqual({ address: 'relay:127.0.0.1', limitKey: 'relay:127.0.0.1', viaRelay: true, local: false });
+            .toEqual({ address: 'relay:127.0.0.1', limitKey: 'relay:127.0.0.1', viaRelay: true, local: false, clientKey: null });
     });
 
     it('keeps only address characters from what the relay reports', () => {
@@ -82,16 +82,16 @@ describe('relay visitors on a server that trusts a proxy', () => {
     const relayPort = () => (relay.address() as AddressInfo).port;
     const directPort = () => ((server as any).fastify.server.address() as AddressInfo).port;
 
+    // Short codes work only on the clinic network; join links are in join-link.spec.
     async function join() {
         const { code } = server.issueJoinCode({ createdBy: null });
-        const joined = await post(relayPort(), '/api/devices/join', { code, name: 'Laptop' });
+        const joined = await post(directPort(), '/api/devices/join', { code, name: 'Laptop' });
         expect(joined.status).toBe(200);
         return { [DEVICE_HEADER]: joined.body.deviceToken as string };
     }
 
     it('ignores a forged local address, and records the reported one as such', async () => {
         const device = await join();
-        expect(raw.prepare('SELECT join_ip FROM joined_devices').get()).toEqual({ join_ip: 'relay:203.0.113.9' });
 
         process.env['STRICT_ADMIN_IP'] = 'true';
         const credentials = { username: 'admin', password: PASSWORD };

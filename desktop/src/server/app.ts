@@ -903,13 +903,14 @@ export class ApiServer {
 
     // Join: a computer trades a one-time code from an admin for a device credential.
     private async handleJoin(request: FastifyRequest, reply: FastifyReply) {
-        const { address: ip, limitKey } = clientOrigin(request);
+        const origin = clientOrigin(request);
+        const { address: ip, limitKey } = origin;
         const limited = this.joinIpLimiter.check(limitKey);
         if (!limited.allowed) {
             return reply.code(429).header('retry-after', String(limited.retryAfterSec)).send({ error: 'TOO_MANY_ATTEMPTS' });
         }
         const store = this.requireStore();
-        const body = (request.body ?? {}) as { code?: unknown; name?: unknown; publicKey?: unknown };
+        const body = (request.body ?? {}) as { code?: unknown; name?: unknown; publicKey?: unknown; link?: unknown };
         const parsed = typeof body.code === 'string' ? parseJoinCode(body.code) : null;
         const deviceName = typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 100) : 'Unnamed computer';
         const fail = (status: number, error: string) => {
@@ -929,14 +930,25 @@ export class ApiServer {
             }
             return reply.code(status).send({ error });
         };
-        if (!parsed) return fail(400, 'INVALID_CODE');
-        if (parsed.fingerprintPrefix !== fingerprintPrefix(joinFingerprint(this.options))) {
-            return fail(400, 'WRONG_SERVER');
+        // Through the relay only a join link works, proved by its one-time key:
+        // a short code is too weak to be tried from anywhere.
+        if (origin.viaRelay) {
+            if (body.link !== true || !origin.clientKey) return fail(403, 'JOIN_LINK_NEEDED');
+        } else {
+            if (!parsed) return fail(400, 'INVALID_CODE');
+            if (parsed.fingerprintPrefix !== fingerprintPrefix(joinFingerprint(this.options))) {
+                return fail(400, 'WRONG_SERVER');
+            }
         }
         // Older clients send no key and register one later.
         const publicKeySha256 = body.publicKey === undefined ? null : devicePublicKeyHash(body.publicKey);
         if (body.publicKey !== undefined && !publicKeySha256) return reply.code(400).send({ error: 'INVALID_KEY' });
-        const joined = store.redeemJoinCode(parsed.secret, { deviceName, ip, publicKeySha256 });
+        const computer = { deviceName, ip, publicKeySha256 };
+        // The computer's own key replaces the link's one-time key.
+        if (origin.viaRelay && (!publicKeySha256 || publicKeySha256 === origin.clientKey)) return fail(400, 'INVALID_KEY');
+        const joined = origin.viaRelay
+            ? store.redeemJoinLink(origin.clientKey!, computer)
+            : store.redeemJoinCode(parsed!.secret, computer);
         if (!joined) return fail(401, 'INVALID_CODE');
         this.audit('DEVICE_JOIN', null, `Computer "${joined.device.name}" joined from ${ip}`, joined.device.id);
         return {

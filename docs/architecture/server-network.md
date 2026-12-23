@@ -57,6 +57,20 @@ Admins list and revoke computers with `GET /api/admin/devices` and
 `DELETE /api/admin/devices/:id`. Revoking signs out every session on that
 computer and closes its event streams.
 
+## Join links, for a computer away from the clinic
+
+`nalamdesk://join/1/<host>/<server key>/<one-time key>`
+(`src/shared/join-link.ts`): the clinic's name on the relay, the whole SHA-256
+of the server's public key, and the private half of a key made for this link.
+It lasts 15 minutes, works once, and only its holder can complete the TLS
+connection that redeems it. The server stores the one-time key's hash
+(`issueJoinLink` in `src/server/network.ts`). Through the relay, the client
+calls `POST /api/devices/join { link: true, publicKey }` with a new key of its
+own, which the server records for that computer. Short codes are refused
+through the relay; they keep working on the clinic network. No screen or
+command issues links yet: that comes with the app's support for joining
+through the relay.
+
 ## Relay connections
 
 Connections that arrive through the remote-access relay are marked on the
@@ -65,7 +79,8 @@ visitor through `clientOrigin(request)`, never `request.ip`: forwarded headers
 are ignored on marked sockets, they never count as local for
 `STRICT_ADMIN_IP`, and the address appears as `relay:<address>` because only
 the relay vouches for it. Failed sign-ins through the relay are limited per
-joined computer. Nothing marks connections yet; the connector will.
+joined computer. The mark also carries the hash of the key the visitor proved
+in TLS. Nothing marks connections yet; the connector will.
 
 ## Sessions
 

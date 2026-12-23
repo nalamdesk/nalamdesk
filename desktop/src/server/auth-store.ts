@@ -79,6 +79,13 @@ function splitToken(token: unknown, prefix: string): { id: string; secret: strin
     return { id: body.slice(0, dot), secret: body.slice(dot + 1) };
 }
 
+/** What a computer says about itself when it joins. */
+export interface JoiningComputer {
+    deviceName: string;
+    ip: string | null;
+    publicKeySha256?: string | null;
+}
+
 export class ServerAuthStore {
     private readonly cachedSecrets = new Map<string, string>();
 
@@ -179,15 +186,46 @@ export class ServerAuthStore {
      * device credential (shown to the client once) or null when the code is
      * unknown, used, revoked or expired.
      */
-    redeemJoinCode(secret: string, input: { deviceName: string; ip: string | null; publicKeySha256?: string | null }):
+    redeemJoinCode(secret: string, input: JoiningComputer): { device: JoinedDevice; token: string } | null {
+        return this.redeem('code_hash', sha256(secret), input);
+    }
+
+    // --- Join links (through the relay) ------------------------------------
+
+    /** A join link's one-time key, by the SHA-256 of its public half. */
+    issueJoinLink(input: { clientKeySha256: string; createdBy: number | null; deviceName?: string | null; ttlMs: number }): { expiresAt: number } {
+        const now = this.now();
+        const expiresAt = now + input.ttlMs;
+        // No short code redeems it: `code_hash` is the hash of no code.
+        this.db().prepare(`
+            INSERT INTO join_codes (code_hash, client_key_sha256, device_name, created_by, created_at, expires_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+        `).run(`link:${input.clientKeySha256}`, input.clientKeySha256, input.deviceName ?? null, input.createdBy, now, expiresAt);
+        return { expiresAt };
+    }
+
+    /** True while a join link waits for the computer that holds this key. */
+    isWaitingJoinKey(clientKeySha256: string): boolean {
+        return !!this.db().prepare(`
+            SELECT 1 FROM join_codes
+            WHERE client_key_sha256 = ? AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?
+        `).get(clientKeySha256, this.now());
+    }
+
+    /** Joins the computer that proved a waiting link's one-time key, which then stops working. */
+    redeemJoinLink(clientKeySha256: string, input: JoiningComputer): { device: JoinedDevice; token: string } | null {
+        return this.redeem('client_key_sha256', clientKeySha256, input);
+    }
+
+    private redeem(column: 'code_hash' | 'client_key_sha256', value: string, input: JoiningComputer):
         { device: JoinedDevice; token: string } | null {
         const db = this.db();
         const now = this.now();
         return db.transaction(() => {
             const code = db.prepare(`
                 SELECT id, device_name FROM join_codes
-                WHERE code_hash = ? AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?
-            `).get(sha256(secret), now) as { id: number; device_name: string | null } | undefined;
+                WHERE ${column} = ? AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?
+            `).get(value, now) as { id: number; device_name: string | null } | undefined;
             if (!code) return null;
             const id = crypto.randomUUID();
             const credential = randomToken();

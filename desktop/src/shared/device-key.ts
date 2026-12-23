@@ -9,6 +9,26 @@ export function createDeviceKey(): string {
         .privateKey.export({ type: 'pkcs8', format: 'pem' }) as string;
 }
 
+/** The private scalar of a key, base64url: short enough to go in a join link. */
+export function deviceKeyScalar(privateKeyPem: string): string {
+    return crypto.createPrivateKey(privateKeyPem).export({ format: 'jwk' }).d!;
+}
+
+/** The private key, PEM, for a scalar made by `deviceKeyScalar`. */
+export function deviceKeyFromScalar(scalar: string): string {
+    const d = Buffer.from(scalar, 'base64url');
+    const curve = crypto.createECDH('prime256v1');
+    curve.setPrivateKey(d);
+    const point = curve.getPublicKey();
+    return crypto.createPrivateKey({
+        key: {
+            kty: 'EC', crv: 'P-256', d: d.toString('base64url'),
+            x: point.subarray(1, 33).toString('base64url'), y: point.subarray(33).toString('base64url')
+        },
+        format: 'jwk'
+    }).export({ type: 'pkcs8', format: 'pem' }) as string;
+}
+
 /** What a computer sends to register: the public half (DER SubjectPublicKeyInfo), base64. */
 export function devicePublicKey(privateKeyPem: string): string {
     return crypto.createPublicKey(privateKeyPem).export({ type: 'spki', format: 'der' }).toString('base64');

@@ -2249,6 +2249,18 @@ export const MIGRATIONS = [
                 if (!/duplicate column/i.test((e as Error).message)) throw e;
             }
         }
+    },
+    {
+        version: 68,
+        up: (db: any) => {
+            // A join link's one-time key: the computer proving it may join
+            // through the relay, where short codes are refused.
+            try {
+                db.exec(`ALTER TABLE join_codes ADD COLUMN client_key_sha256 TEXT`);
+            } catch (e) {
+                if (!/duplicate column/i.test((e as Error).message)) throw e;
+            }
+        }
     }
 ];
 

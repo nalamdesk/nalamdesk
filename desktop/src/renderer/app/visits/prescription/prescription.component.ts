@@ -7,6 +7,10 @@ import { PracticeProfileService } from '../../services/practice-profile.service'
 import { frequencyLatin, parseFrequency } from '../../../../shared/clinical-timing';
 import { finalizeRxLines, isBlankRxLine, MAX_REFILLS, suggestedQuantity } from '../../../../shared/prescription-order';
 
+function blankLine() {
+  return { medicine: '', form: 'Tab', dosage: '', route: 'Oral', frequency: '1-0-1', duration: '3 days', instruction: 'After Food' };
+}
+
 @Component({
   selector: 'app-prescription',
   standalone: true,
@@ -169,17 +173,20 @@ export class PrescriptionComponent {
     return canonical;
   }
 
+  /**
+   * The open visit's stored lines. An empty list clears the rows: without
+   * that, the next patient would inherit the previous patient's medicines.
+   */
   @Input() set initialData(value: any[]) {
-    if (value && value.length > 0) this.items.set(value);
+    if (!value) return;
+    this.items.set(value.length > 0 ? value : [blankLine()]);
   }
   @Input() disabled = false;
   @Output() changed = new EventEmitter<any[]>();
 
   readonly maxRefills = MAX_REFILLS;
 
-  items = signal<any[]>([
-    { medicine: '', form: 'Tab', dosage: '', route: 'Oral', frequency: '1-0-1', duration: '3 days', instruction: 'After Food' }
-  ]);
+  items = signal<any[]>([blankLine()]);
 
   searchMedicines = (query: string) => this.dataService
     ? this.dataService.invoke('searchMedicines', query)
@@ -198,7 +205,7 @@ export class PrescriptionComponent {
 
   add() {
     if (this.disabled) return;
-    this.items.update(list => [...list, { medicine: '', form: 'Tab', dosage: '', route: 'Oral', frequency: '1-0-1', duration: '3 days', instruction: 'After Food' }]);
+    this.items.update(list => [...list, blankLine()]);
     this.emitChange();
   }
 

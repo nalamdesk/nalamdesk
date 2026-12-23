@@ -984,6 +984,18 @@ describe('VisitComponent', () => {
         expect(component.visitForm.value.allergy_override_reason).toBe('');
     });
 
+    it('checks allergies against medicines added to a resumed prescription', () => {
+        component.chartWritable = true;
+        component.isConsulting = true;
+        component.encounterId = 7;
+        component.currentPrescription = [{ medicine: 'Paracetamol' }];
+        component.patientSafetyContext = { active_allergies: [{ substance: 'Penicillin', criticality: 'high' }] };
+
+        component.updatePrescription([{ medicine: 'Paracetamol' }, { medicine: 'Penicillin V' }]);
+
+        expect(component.checkForAllergyConflicts().map((c) => c.medicine)).toEqual(['Penicillin V']);
+    });
+
     describe('patient stays identified', () => {
         function screen() {
             const scrollTo = vi.fn();

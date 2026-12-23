@@ -16,6 +16,7 @@ import { ServerConnectionService } from '../services/server-connection.service';
 import type { Subscription } from 'rxjs';
 import { ColDef } from 'ag-grid-community';
 import { DoctorPickService, SOLE_PRACTITIONER_REASON } from '../shared/services/doctor-pick.service';
+import { URGENCY, URGENCY_LEVELS, urgencyOf } from '../shared/urgency';
 import { TranslatePipe } from '../i18n/t.pipe';
 import { I18nService } from '../i18n/i18n.service';
 
@@ -84,7 +85,7 @@ import { I18nService } from '../i18n/i18n.service';
           <div *ngIf="visibleQueue().length === 0" class="text-center text-sm text-gray-600 py-8">{{ 'No patients match' | t }}</div>
           <div *ngFor="let item of visibleQueue()" class="bg-white rounded-lg border border-gray-200 p-3 shadow-sm">
             <div class="flex items-center justify-between gap-2">
-              <span class="badge badge-sm font-bold uppercase tracking-wider {{ urgencyBadgeClass(getItemUrgency(item)) }}">{{ getItemUrgency(item) }}</span>
+              <span class="badge badge-sm font-bold uppercase tracking-wider {{ urgencyBadgeClass(getItemUrgency(item)) }}">{{ urgencyLabel(getItemUrgency(item)) | t }}</span>
               <span class="font-mono text-xs text-gray-500">{{ item.check_in_time ? (item.check_in_time | date:'shortTime') : '' }} · {{ getWaitTime(item.check_in_time) }} wait</span>
             </div>
             <div class="mt-1.5 font-bold text-gray-800"><span *ngIf="item.token_no != null" class="font-display text-blue-700 mr-1.5">#{{ item.token_no }}</span>{{ item.patient_name }}</div>
@@ -92,8 +93,9 @@ import { I18nService } from '../i18n/i18n.service';
             <div *ngIf="item.has_abnormal_vitals" class="badge badge-error badge-outline gap-1 text-xs mt-1 font-semibold">{{ 'Abnormal Vitals' | t }}</div>
             <div *ngIf="item.triage_notes" class="text-xs text-gray-500 italic mt-1">{{ item.triage_notes }}</div>
             <div class="mt-2.5 flex items-center gap-1.5">
-              <button (click)="startConsult(item)" class="btn btn-primary btn-sm flex-1">{{ item.active_encounter_id ? 'Resume Consult' : 'Start Consult' }}</button>
-              <button (click)="openRowMenu(item, $event)" class="btn btn-ghost btn-sm btn-square border border-gray-200" [attr.aria-label]="'More actions for ' + item.patient_name">
+              <button *ngIf="primaryAction() === 'consult'" (click)="startConsult(item)" class="btn btn-primary btn-sm flex-1">{{ item.active_encounter_id ? 'Resume Consult' : 'Start Consult' }}</button>
+              <button *ngIf="primaryAction() === 'vitals'" (click)="openVitals(item)" class="btn btn-primary btn-sm flex-1">{{ 'Record vitals' | t }}</button>
+              <button (click)="openRowMenu(item, $event)" class="btn btn-ghost btn-sm btn-square border border-gray-200 ml-auto" [attr.aria-label]="'More actions for ' + item.patient_name">
                 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
               </button>
             </div>
@@ -107,7 +109,7 @@ import { I18nService } from '../i18n/i18n.service';
            class="fixed z-50 w-56 bg-white rounded-lg border border-gray-200 py-1"
            [ngStyle]="{ left: rowMenu.x + 'px', top: rowMenu.y + 'px' }">
         <button role="menuitem" (click)="menuAction('triage')" class="w-full text-left px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50">{{ 'Triage reassessment' | t }}</button>
-        <button role="menuitem" (click)="menuAction('vitals')" class="w-full text-left px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50">{{ 'Record vitals' | t }}</button>
+        <button *ngIf="primaryAction() !== 'vitals'" role="menuitem" (click)="menuAction('vitals')" class="w-full text-left px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50">{{ 'Record vitals' | t }}</button>
         <button *ngIf="rowMenu.item.status !== 'in-consult' && canRemoveFromQueue()" role="menuitem" (click)="menuAction('remove')" class="w-full text-left px-4 py-2.5 text-sm text-red-600 hover:bg-red-50">{{ 'Remove from queue' | t }}</button>
       </div>
       
@@ -118,34 +120,16 @@ import { I18nService } from '../i18n/i18n.service';
             <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-warning" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
             Triage Reassessment: {{ selectedQueueItem?.patient_name }}
           </h3>
-          <p class="text-sm text-gray-500 mt-1">Current Urgency: <span class="font-bold uppercase text-gray-700">{{ selectedQueueItem?.urgency }}</span></p>
+          <p class="text-sm text-gray-500 mt-1">Current Urgency: <span class="font-bold uppercase text-gray-700">{{ urgencyLabel(selectedQueueItem?.urgency) | t }}</span></p>
 
           <div class="form-control mt-4">
             <label class="label"><span class="label-text font-semibold">Select New Urgency Tier</span></label>
             <div class="grid grid-cols-2 gap-2">
-              <button type="button" 
-                      (click)="selectedUrgency = 'immediate'" 
-                      class="btn btn-sm"
-                      [ngClass]="selectedUrgency === 'immediate' ? 'btn-error text-white' : 'btn-outline btn-error'">
-                Immediate (Red)
-              </button>
-              <button type="button" 
-                      (click)="selectedUrgency = 'urgent'" 
-                      class="btn btn-sm"
-                      [ngClass]="selectedUrgency === 'urgent' ? 'btn-warning' : 'btn-outline btn-warning'">
-                Urgent (Orange)
-              </button>
-              <button type="button" 
-                      (click)="selectedUrgency = 'priority'" 
-                      class="btn btn-sm"
-                      [ngClass]="selectedUrgency === 'priority' ? 'btn-info' : 'btn-outline btn-info'">
-                Priority (Yellow)
-              </button>
-              <button type="button" 
-                      (click)="selectedUrgency = 'routine'" 
-                      class="btn btn-sm"
-                      [ngClass]="selectedUrgency === 'routine' ? 'btn-neutral text-white' : 'btn-outline'">
-                Routine (Green)
+              <button type="button" *ngFor="let level of urgencyLevels" (click)="selectedUrgency = level"
+                      [attr.data-testid]="'triage-' + level" [attr.aria-pressed]="selectedUrgency === level"
+                      class="min-h-11 md:min-h-8 rounded-md border px-3 text-sm font-semibold"
+                      [ngClass]="selectedUrgency === level ? urgency[level].badge + ' ring-2 ring-offset-2 ring-gray-800' : urgency[level].choice">
+                {{ urgency[level].label | t }}
               </button>
             </div>
           </div>
@@ -274,7 +258,7 @@ export class QueueComponent implements OnInit, OnDestroy {
         const notes = params.data?.triage_notes
           ? `<div class="text-xs text-gray-500 italic" title="${this.escHtml(params.data.triage_notes)}">${this.escHtml(params.data.triage_notes)}</div>`
           : '';
-        return `<span class="badge badge-sm font-bold uppercase tracking-wider ${badge}">${this.escHtml(level)}</span>${notes}`;
+        return `<span class="badge badge-sm font-bold uppercase tracking-wider ${badge}">${this.escHtml(this.tr(this.urgencyLabel(level)))}</span>${notes}`;
       }
     },
     {
@@ -324,9 +308,10 @@ export class QueueComponent implements OnInit, OnDestroy {
       cellRenderer: (params: any) => {
         const item = params.data;
         if (!item) return '';
-        const consultLabel = this.escHtml(this.tr(item.active_encounter_id ? 'Resume Consult' : 'Start Consult'));
+        const action = this.primaryAction();
+        const label = action === 'vitals' ? 'Record vitals' : item.active_encounter_id ? 'Resume Consult' : 'Start Consult';
         return `<div class="flex items-center gap-1">` +
-          `<button data-action="consult" class="btn btn-primary btn-sm">${consultLabel}</button>` +
+          (action ? `<button data-action="${action}" class="btn btn-primary btn-sm">${this.escHtml(this.tr(label))}</button>` : '') +
           `<button data-action="menu" aria-label="More actions" class="btn btn-ghost btn-sm btn-square border border-gray-200">` +
           `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>` +
           `</button></div>`;
@@ -336,6 +321,7 @@ export class QueueComponent implements OnInit, OnDestroy {
         const item = params.data;
         if (!action || !item) return;
         if (action === 'consult') this.startConsult(item);
+        else if (action === 'vitals') this.openVitals(item);
         else if (action === 'menu') this.openRowMenu(item, params.event);
       }
     }
@@ -462,13 +448,27 @@ export class QueueComponent implements OnInit, OnDestroy {
     return this.queue().filter((q: any) => q?.status === 'in-consult').length;
   }
 
+  readonly urgency = URGENCY;
+  readonly urgencyLevels = URGENCY_LEVELS;
+
   urgencyBadgeClass(level: unknown): string {
-    switch (String(level || '').toLowerCase()) {
-      case 'immediate': return 'badge-error text-white animate-pulse';
-      case 'urgent': return 'badge-warning';
-      case 'priority': return 'badge-info';
-      default: return 'badge-ghost text-gray-700';
-    }
+    return URGENCY[urgencyOf(level)].badge;
+  }
+
+  urgencyLabel(level: unknown): string {
+    return URGENCY[urgencyOf(level)].label;
+  }
+
+  /**
+   * The main queue button by role. A nurse takes vitals and a receptionist
+   * cannot consult. Custom roles keep the consultation button: the screen is
+   * not told their permissions, and the server still checks.
+   */
+  primaryAction(): 'consult' | 'vitals' | null {
+    let role: string | undefined;
+    try { role = this.authService?.getUser()?.role; } catch { /* signed out */ }
+    if (role === 'nurse') return 'vitals';
+    return role === 'receptionist' ? null : 'consult';
   }
 
   // Row overflow menu (fixed overlay; grid rows clip inner dropdowns).
@@ -588,8 +588,19 @@ export class QueueComponent implements OnInit, OnDestroy {
       const raw = e instanceof Error ? e.message : '';
       // Another practitioner's in-progress encounter: denial by design
       // (clinical responsibility), so explain instead of dumping IPC framing.
-      const denied = /responsible practitioner|forbidden|unauthorized/i.test(raw);
+      const taken = /responsible practitioner/i.test(raw);
+      const refused = /forbidden|unauthorized/i.test(raw);
       const cause = raw ? String(raw.split('Error: ').pop()).trim() : '';
+      // Refused on a consultation nobody has begun: it is the role, not a colleague.
+      if (refused && !taken && !item.active_encounter_id) {
+        await this.dialogService.open({
+          title: this.tr('Cannot start consultation'),
+          message: this.tr('Only a doctor or an admin can start a consultation.'),
+          type: 'warning'
+        });
+        return;
+      }
+      const denied = taken || refused;
       await this.dialogService.open({
         title: denied ? 'Consultation in progress' : 'Error',
         message: denied

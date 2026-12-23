@@ -481,9 +481,9 @@ describe('QueueComponent', () => {
     it('renders urgency badges from the same triage levels', () => {
         const urgencyCol: any = component.queueColumnDefs[1];
         const immediate = urgencyCol.cellRenderer({ data: { urgency: 'immediate' }, value: 'immediate' });
-        expect(immediate).toContain('badge-error');
+        expect(immediate).toContain('bg-red-700');
         const routine = urgencyCol.cellRenderer({ data: { urgency: 'routine' }, value: 'routine' });
-        expect(routine).toContain('badge-ghost');
+        expect(routine).toContain('bg-green-100');
     });
 
     it('dispatches the primary consult action and opens the overflow menu', async () => {

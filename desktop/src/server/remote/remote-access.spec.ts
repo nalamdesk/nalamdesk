@@ -289,6 +289,26 @@ describe('remote access', () => {
         expect(readState(dataDir)!.name).toMatch(/^[a-z2-7]{26}\./);
     });
 
+    it('takes the name from another computer only when an admin says so, and asks only once', async () => {
+        relay.seen.refuse = 'other-installation';
+        turnOn(dataDir, relay.address);
+        await until(() => readState(dataDir)?.state === 'refused', 'refused');
+        expect(readState(dataDir)!.reason).toContain('--move');
+
+        turnOn(dataDir, relay.address, undefined, true);
+        await connected();
+
+        const id = readSettings(dataDir)!.installationId;
+        expect(relay.seen.users).toEqual([id, `${id}+move`]);
+        expect(readSettings(dataDir)!.move).toBe(false);
+        expect(audits).toContain('REMOTE_ACCESS_MOVED');
+
+        relay.seen.refuse = null;
+        relay.dropClinic();
+        await until(() => relay.seen.users.length === 3, 'reconnected');
+        expect(relay.seen.users[2]).toBe(id);
+    });
+
     it('does not talk to a relay with another host key', async () => {
         turnOn(dataDir, relay.address.replace(/#.*/, `#${'A'.repeat(43)}`));
         await until(() => readState(dataDir)?.state === 'unreachable', 'unreachable');

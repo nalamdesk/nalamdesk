@@ -21,7 +21,7 @@ import { serverReleaseVersion } from '../release-version';
 import { ServerAuthStore, TLS_SECRET } from '../auth-store';
 import { ensureRelayKeys, forgetKeysForHosting, replaceServerKeys } from '../relay-keys';
 import { buildNetworkOptions, issueJoinCode, issueJoinLink } from '../network';
-import { readSettings } from '../remote/settings';
+import { readSettings, turnOff } from '../remote/settings';
 import {
     describeServingState, pinOptions, readServingState, SERVING_STATE_FILE, servingStateFrom, writeServingState
 } from './serving-state';
@@ -43,7 +43,8 @@ export function createBackups(vault: SecurityService, database: DatabaseService,
         offsite: config.offsiteBackup ? createOffsiteTarget(config.offsiteBackup) : null,
         // Restore validation must not reconfigure or close the live vault.
         createIsolatedSecurityService: () => new SecurityService(store),
-        onRestoreCommitted: () => undefined
+        // A restored copy must not take the clinic's place at the relay until an admin says so.
+        onRestoreCommitted: () => turnOff(config.dataDir, 'a restored backup')
     });
 }
 

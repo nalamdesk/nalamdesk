@@ -8,7 +8,7 @@ import { ensureRelayKeys, readRelayKeys } from '../relay-keys';
 import { RelayConnector, type ConnectorState } from './connector';
 import { RelayGate } from './gate';
 import { clinicLabel, parseRelayAddress } from './relay-address';
-import { readSettings, readState, writeState, type RemoteAccessState } from './settings';
+import { moveDone, readSettings, readState, writeState, type RemoteAccessState } from './settings';
 import { sshKeyPair } from './ssh-key';
 
 export interface RemoteAccessOptions {
@@ -38,13 +38,15 @@ export function remoteEndpoint(dataDir: string, store: ServerAuthStore): { host:
 
 const REASONS: Record<string, string> = {
     'not-approved': 'The relay serves only clinics its operator approved. Send the operator this clinic\'s name.',
-    'other-installation': 'Another computer is using this clinic\'s name on the relay.',
+    'other-installation': 'Another computer is using this clinic\'s name on the relay. If this computer replaces it, run `remote-access on <address> --move` here.',
     unknown: 'The relay refused this clinic.'
 };
 
 export class RemoteAccess {
     private connector: RelayConnector | null = null;
     private connectorFor = '';
+    /** The connector was started to take the name over. */
+    private moving = false;
     private material: { cert: string; key: string } | null = null;
     private timer: NodeJS.Timeout | null = null;
     private failure = '';
@@ -106,18 +108,21 @@ export class RemoteAccess {
         const name = `${label}.${address.domain}`;
         this.material = keys.tls;
         const wanted = JSON.stringify([settings.address, settings.installationId, keys.sshKey]);
-        if (wanted === this.connectorFor) return;
+        // A move asked for while connected, or refused, needs a new connection.
+        if (wanted === this.connectorFor && !(settings.move && !this.moving)) return;
         this.disconnect();
         if (!before?.on || before.address !== settings.address) {
             this.options.audit('REMOTE_ACCESS_ON', `Remote access turned on through ${address.domain} as ${name}${by}`);
         }
         const base = { on: true, address: settings.address, name };
         this.connectorFor = wanted;
+        this.moving = settings.move;
         this.connector = new RelayConnector({
             address,
             privateKey: pair.privateKey,
             label,
             installationId: settings.installationId,
+            move: settings.move,
             onVisitor: (channel, originator) => this.gate.admit(channel, originator),
             onState: (state) => this.report(base, state),
             retryDelayMs: this.options.retryDelayMs
@@ -129,6 +134,11 @@ export class RemoteAccess {
         const reason = state.state === 'refused' ? REASONS[state.reason] : state.state === 'unreachable' ? state.reason : undefined;
         try {
             const before = readState(this.options.dataDir);
+            if (state.state === 'connected' && this.moving) {
+                this.moving = false;
+                moveDone(this.options.dataDir);
+                this.options.audit('REMOTE_ACCESS_MOVED', 'This computer took over the clinic\'s name at the relay');
+            }
             if (state.state === 'connected') this.log(`Connected. This clinic is ${base.name}`);
             else if (reason && before?.reason !== reason) this.log(`${reason} (${base.name})`);
             // Retries keep the last problem on show instead of flickering to "connecting".
@@ -143,6 +153,7 @@ export class RemoteAccess {
         this.connector?.stop();
         this.connector = null;
         this.connectorFor = '';
+        this.moving = false;
         this.gate.closeAll();
     }
 }

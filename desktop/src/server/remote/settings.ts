@@ -13,6 +13,8 @@ export interface RemoteAccessSettings {
     installationId: string;
     /** Who last turned it on or off, for the server's audit log. */
     changedBy?: string;
+    /** An admin said this computer replaces the one that holds the clinic's name. */
+    move: boolean;
 }
 
 /** What the running server last reported, for `remote-access status`. */
@@ -47,20 +49,26 @@ export function readSettings(dataDir: string): RemoteAccessSettings | null {
     const parsed = readJson(path.join(dataDir, SETTINGS_FILE));
     if (typeof parsed?.address !== 'string' || !/^[0-9a-f]{32}$/.test(parsed.installationId)) return null;
     const changedBy = typeof parsed.changedBy === 'string' ? parsed.changedBy.slice(0, 200) : undefined;
-    return { on: parsed.on === true, address: parsed.address, installationId: parsed.installationId, changedBy };
+    return { on: parsed.on === true, address: parsed.address, installationId: parsed.installationId, changedBy, move: parsed.move === true };
 }
 
-export function turnOn(dataDir: string, address: string, changedBy?: string): void {
+export function turnOn(dataDir: string, address: string, changedBy?: string, move = false): void {
     if (!parseRelayAddress(address)) {
         throw new Error('That is not a relay address. It looks like relay.example.org#<43 characters>.');
     }
     const installationId = readSettings(dataDir)?.installationId ?? crypto.randomBytes(16).toString('hex');
-    writeJson(path.join(dataDir, SETTINGS_FILE), { on: true, address: address.trim(), installationId, changedBy });
+    writeJson(path.join(dataDir, SETTINGS_FILE), { on: true, address: address.trim(), installationId, changedBy, move });
+}
+
+/** The relay took the move, so later connections no longer ask for it. */
+export function moveDone(dataDir: string): void {
+    const current = readSettings(dataDir);
+    if (current?.move) writeJson(path.join(dataDir, SETTINGS_FILE), { ...current, move: false });
 }
 
 export function turnOff(dataDir: string, changedBy?: string): void {
     const current = readSettings(dataDir);
-    if (current) writeJson(path.join(dataDir, SETTINGS_FILE), { ...current, on: false, changedBy });
+    if (current) writeJson(path.join(dataDir, SETTINGS_FILE), { ...current, on: false, changedBy, move: false });
 }
 
 export function readState(dataDir: string): RemoteAccessState | null {

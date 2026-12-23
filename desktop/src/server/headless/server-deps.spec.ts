@@ -1,4 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { readSettings, turnOn } from '../remote/settings';
 
 // The order the real server starts its parts in; everything behind them is a stand-in.
 const order: string[] = [];
@@ -45,7 +49,7 @@ vi.mock('./serving-state', () => ({
     writeServingState: () => { }
 }));
 vi.mock('../../main/services/BackupService', () => ({
-    BackupService: class { setCloudTarget() { } initAutomatedBackup() { order.push('scheduling backups'); } stopSchedules() { } }
+    BackupService: class { constructor(...args: unknown[]) { this.options = args[3]; } options: unknown; setCloudTarget() { } initAutomatedBackup() { order.push('scheduling backups'); } stopSchedules() { } }
 }));
 vi.mock('../../main/services/DatabaseService', () => ({ DatabaseService: class { } }));
 vi.mock('../../main/services/SecurityService', () => ({ SecurityService: class { } }));
@@ -57,7 +61,7 @@ vi.mock('../relay-keys', () => ({
     replaceServerKeys: () => { }
 }));
 
-const { deps } = await import('./server-deps');
+const { createBackups, deps } = await import('./server-deps');
 
 const start = (provider = 'key-file', vault: object = {}, database: object = {}) => deps.startServer(
     vault as never, database as never, {} as never,
@@ -130,5 +134,21 @@ describe('startServer', () => {
         listenError = new Error('EADDRINUSE');
         await expect(start()).rejects.toThrow('EADDRINUSE');
         expect(order).toEqual(['scheduling backups']);
+    });
+});
+
+describe('createBackups', () => {
+    it('turns remote access off once a backup is restored', () => {
+        const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'restore-remote-'));
+        try {
+            turnOn(dataDir, `relay.example#${'k'.repeat(43)}`, undefined, true);
+            const backups = createBackups({} as any, {} as any, {} as any, { dataDir } as any);
+
+            (backups as any).options.onRestoreCommitted();
+
+            expect(readSettings(dataDir)).toMatchObject({ on: false, move: false });
+        } finally {
+            fs.rmSync(dataDir, { recursive: true, force: true });
+        }
     });
 });

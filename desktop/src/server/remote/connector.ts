@@ -19,6 +19,8 @@ export interface ConnectorOptions {
     privateKey: string;
     label: string;
     installationId: string;
+    /** Take the name over from another installation, until the relay has once. */
+    move: boolean;
     /** A visitor's connection, and the address the relay says it came from. */
     onVisitor(channel: ClientChannel, originator: string): void;
     onState(state: ConnectorState): void;
@@ -38,8 +40,11 @@ export class RelayConnector {
     private retry: NodeJS.Timeout | null = null;
     private attempt = 0;
     private stopped = false;
+    private move: boolean;
 
-    constructor(private readonly options: ConnectorOptions) { }
+    constructor(private readonly options: ConnectorOptions) {
+        this.move = options.move;
+    }
 
     start(): void {
         this.connect();
@@ -72,6 +77,8 @@ export class RelayConnector {
             client.forwardIn(label, 443, (error) => {
                 if (!error) {
                     forwardedAt = Date.now();
+                    // Asking again could push out whoever took over after this computer.
+                    this.move = false;
                     return report({ state: 'connected' });
                 }
                 refused = true;
@@ -111,7 +118,7 @@ export class RelayConnector {
         client.connect({
             host: address.domain,
             port: address.port,
-            username: this.options.installationId,
+            username: this.move ? `${this.options.installationId}+move` : this.options.installationId,
             privateKey: this.options.privateKey,
             algorithms: { serverHostKey: ['ssh-ed25519'] },
             keepaliveInterval: 30_000,

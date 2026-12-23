@@ -24,7 +24,8 @@ export async function startFakeRelay() {
         });
         client.on('ready', () => {
             client.on('request', (accept, reject, name, info) => {
-                if (name !== 'tcpip-forward' || seen.refuse || (info as { bindAddr: string }).bindAddr !== label) return reject?.();
+                const moving = seen.refuse === 'other-installation' && seen.users[seen.users.length - 1]!.endsWith('+move');
+                if (name !== 'tcpip-forward' || (seen.refuse && !moving) || (info as { bindAddr: string }).bindAddr !== label) return reject?.();
                 clinic = client;
                 seen.label = label;
                 accept?.();

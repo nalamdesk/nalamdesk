@@ -103,6 +103,23 @@ test.describe('M1 ABHA on the ABDM sandbox (manual)', () => {
         await codeInput().fill('');
     }
 
+    /**
+     * Waits for the person to get a code sent. ABDM's Aadhaar gateway comes and
+     * goes (ABDM-1206), so an error is reported and the person may press Send
+     * Code again; only running out of time fails the row.
+     */
+    async function waitForCodeStep(step: string) {
+        let last = '';
+        for (const deadline = Date.now() + HUMAN_MS; Date.now() < deadline;) {
+            if (await codeInput().isVisible()) return;
+            const message = await failure().isVisible() ? await failure().innerText().catch(() => '') : '';
+            if (message && message !== last) say(`${step}: ${message} (press Send Code again when ready)`);
+            last = message || last;
+            await new Promise((r) => setTimeout(r, 500));
+        }
+        await failAfterInspect(step, last || 'no code was requested in time');
+    }
+
     /** After the enrolment code: the card, the mobile step (A6), the address step (A9) or an error. */
     async function afterEnrolCode() {
         const card = dialog().locator('text=Health ID Card');
@@ -252,10 +269,8 @@ test.describe('M1 ABHA on the ABDM sandbox (manual)', () => {
 
         // A3 part 1: the person types the Aadhaar and mobile and presses Send Code.
         say('WAITING: type the Aadhaar number and mobile in the dialog, then press Send Code.');
-        const otpInput = dialog().locator('input[placeholder="Enter the code sent to the patient"]');
         const error = dialog().locator('p.bg-red-100');
-        await expect(otpInput.or(error)).toBeVisible({ timeout: HUMAN_MS });
-        if (await error.isVisible()) await failAfterInspect('A3 Send Code', await error.innerText());
+        await waitForCodeStep('A3 Send Code');
         await expect(dialog().locator('text=Mock gateway')).toHaveCount(0);
         say('PASS A3 step 1: code requested from ABDM (OTP step shown, not the mock gateway)');
 
@@ -419,12 +434,14 @@ test.describe('M1 ABHA on the ABDM sandbox (manual)', () => {
             if (await boxes.nth(i).isEnabled()) await boxes.nth(i).check();
         }
         say('WAITING: type the Aadhaar number and mobile, press Send Code, and do not type the code yet.');
-        await expect(codeInput().or(failure())).toBeVisible({ timeout: HUMAN_MS });
-        if (await failure().isVisible()) await failAfterInspect('A4 Send Code', await failure().innerText());
+        await waitForCodeStep('A4 Send Code');
         await expectWrongCodeRefused('A4 enrolment', 'Verify & Create ID');
         say('PASS A4 (enrolment): a wrong code gives an error and no ABHA');
 
         say('WAITING: now type the real code and press Verify & Create ID.');
+        // The wrong code's error stays on screen until the next submit; reading
+        // it now would fail the row before the person has typed anything.
+        await expect(failure()).toHaveCount(0, { timeout: HUMAN_MS });
         await afterEnrolCode();
 
         // A10 then A9, on the same transaction: no further code is needed.

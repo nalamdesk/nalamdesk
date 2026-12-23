@@ -12,12 +12,13 @@
  *   ABDM_SANDBOX=1 NALAMDESK_RELAY_URL=https://abdm-sandbox.<zone> \
  *     npx playwright test e2e/sandbox/m1-abha.spec.ts --headed --reporter=list --trace off
  *
- * To run one row, keep the two setup tests: -g "sign-in|M1 setup|A12"
+ * Tests share one window and run in order. To run one row, keep the two setup tests: -g "sign-in|M1 setup|A12"
  *
  * ABHA_PATIENT names the test patient (default "ABHA Test One").
  */
 import { _electron as electron, expect, test } from '@playwright/test';
-import { readFileSync } from 'fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'fs';
+import { tmpdir } from 'os';
 import { join } from 'path';
 
 const SANDBOX = process.env['ABDM_SANDBOX'] === '1';
@@ -44,7 +45,7 @@ async function failAfterInspect(step: string, message: string): Promise<never> {
 
 const say = (line: string) => console.log(`[m1-abha ${new Date().toISOString().slice(11, 19)}] ${line}`);
 
-test.describe.serial('M1 ABHA on the ABDM sandbox (manual)', () => {
+test.describe('M1 ABHA on the ABDM sandbox (manual)', () => {
     test.skip(!SANDBOX, 'Set ABDM_SANDBOX=1 to run against the real ABDM sandbox.');
     test.setTimeout(HUMAN_MS * 3);
 
@@ -79,6 +80,51 @@ test.describe.serial('M1 ABHA on the ABDM sandbox (manual)', () => {
             await expect(w.locator('span.uppercase', { hasText: new RegExp(`^\\s*${system}\\s*$`) }).first(),
                 `${system} is listed under Identifiers`).toBeVisible({ timeout: 30_000 });
         }
+    }
+
+    /** The chart's value for one health ID system, or '' (never logged). */
+    async function identifier(system: 'abha-address' | 'abha-number'): Promise<string> {
+        const label = w.locator('span.uppercase', { hasText: new RegExp(`^\\s*${system}\\s*$`) }).first();
+        if (!await label.waitFor({ timeout: 5_000 }).then(() => true, () => false)) return '';
+        return (await label.locator('xpath=following-sibling::span[1]').innerText()).trim();
+    }
+
+    const codeInput = () => dialog().locator('input[placeholder="Enter the code sent to the patient"]');
+    const failure = () => dialog().locator('p.bg-red-100');
+
+    /** Enters a code that cannot be right and expects ABDM's refusal, no card. */
+    async function expectWrongCodeRefused(step: string, button: string) {
+        await codeInput().fill('000000');
+        await dialog().locator(`button:has-text("${button}")`).click();
+        await expect(failure(), 'an error is shown for a wrong code').toBeVisible({ timeout: 60_000 });
+        say(`${step}: refused with: ${await failure().innerText()}`);
+        await expect(dialog().locator('text=Health ID Card')).toHaveCount(0);
+        await expect(codeInput(), 'the code can be typed again').toBeVisible();
+        await codeInput().fill('');
+    }
+
+    async function signIn() {
+        // Logged in once the app leaves the login (and any password-change) screen.
+        const atLogin = () => w.evaluate(() => /^#\/(login|setup|change-password|recover)/.test(location.hash) || location.hash === '' || location.hash === '#/');
+        // The admin password of the local dev sandbox database only (the
+        // NalamDesk-Dev data folder on a developer's machine), never a real
+        // clinic's. NALAMDESK_SANDBOX_PASSWORD overrides it. Typed into the
+        // form, never logged.
+        const password = process.env['NALAMDESK_SANDBOX_PASSWORD'] || DEV_SANDBOX_PASSWORD;
+        if (password && await atLogin()) {
+            const form = w.locator('form:has(input[type="password"])');
+            await expect(form).toBeVisible({ timeout: 60_000 });
+            await form.locator('input[name="username"]').fill('admin');
+            await form.locator('input[type="password"]').fill(password);
+            await form.locator('button[type="submit"]').click();
+            await expect.poll(atLogin, { timeout: 60_000, intervals: [500] }).toBe(false)
+                .catch(() => say('automatic login did not get through; log in by hand.'));
+        }
+        if (await atLogin()) {
+            say('WAITING: log in to the NalamDesk window (admin and your password).');
+            await expect.poll(atLogin, { timeout: HUMAN_MS, intervals: [1000] }).toBe(false);
+        }
+        say('logged in');
     }
 
     test.beforeAll(async () => {
@@ -138,6 +184,9 @@ test.describe.serial('M1 ABHA on the ABDM sandbox (manual)', () => {
         }, sealed);
         keychain.userData = userData.split('/').pop();
         say(`keychain check: ${JSON.stringify(keychain)}`);
+        // Playwright starts a fresh window after a failed test, so every
+        // window signs in here and one failure does not take the rest down.
+        await signIn();
     });
 
     test.afterAll(async () => {
@@ -145,27 +194,7 @@ test.describe.serial('M1 ABHA on the ABDM sandbox (manual)', () => {
     });
 
     test('sign-in (automatic on the dev sandbox, else typed by the person)', async () => {
-        // Logged in once the app leaves the login (and any password-change) screen.
-        const atLogin = () => w.evaluate(() => /^#\/(login|setup|change-password|recover)/.test(location.hash) || location.hash === '' || location.hash === '#/');
-        // The admin password of the local dev sandbox database only (the
-        // NalamDesk-Dev data folder on a developer's machine), never a real
-        // clinic's. NALAMDESK_SANDBOX_PASSWORD overrides it. Typed into the
-        // form, never logged.
-        const password = process.env['NALAMDESK_SANDBOX_PASSWORD'] || DEV_SANDBOX_PASSWORD;
-        if (password && await atLogin()) {
-            const form = w.locator('form:has(input[type="password"])');
-            await expect(form).toBeVisible({ timeout: 60_000 });
-            await form.locator('input[name="username"]').fill('admin');
-            await form.locator('input[type="password"]').fill(password);
-            await form.locator('button[type="submit"]').click();
-            await expect.poll(atLogin, { timeout: 60_000, intervals: [500] }).toBe(false)
-                .catch(() => say('automatic login did not get through; log in by hand.'));
-        }
-        if (await atLogin()) {
-            say('WAITING: log in to the NalamDesk window (admin and your password).');
-            await expect.poll(atLogin, { timeout: HUMAN_MS, intervals: [1000] }).toBe(false);
-        }
-        say('logged in');
+        await signIn();
     });
 
     test('M1 setup: paired, mock gateway off, relay reaches ABDM', async () => {
@@ -247,7 +276,18 @@ test.describe.serial('M1 ABHA on the ABDM sandbox (manual)', () => {
         const error = dialog().locator('p.bg-red-100');
 
         // Step 1: the person types the ABHA address and presses Verify (search).
-        say('WAITING: type the ABHA address in the dialog and press Verify.');
+        const onChart = await (async () => {
+            await dialog().locator('button[aria-label="Close"]').click();
+            const value = await identifier('abha-address');
+            await openHealthId();
+            return value;
+        })();
+        if (onChart) {
+            await dialog().locator('input[placeholder^="name@abdm"]').fill(onChart);
+            await dialog().getByRole('button', { name: 'Verify', exact: true }).click();
+        } else {
+            say('WAITING: type the ABHA address in the dialog and press Verify.');
+        }
         const found = dialog().locator('div.bg-green-50');
         const miss = dialog().locator('p.bg-amber-50');
         await expect(found.or(miss).or(error)).toBeVisible({ timeout: HUMAN_MS });
@@ -283,5 +323,93 @@ test.describe.serial('M1 ABHA on the ABDM sandbox (manual)', () => {
         }
         await expectIdentifiers();
         say('PASS A12: health ID linked to the patient and listed under Identifiers');
+    });
+
+    test('A4 login: a wrong code is refused (nobody types anything)', async () => {
+        await openPatient();
+        const address = await identifier('abha-address');
+        test.skip(!address, 'Link an ABHA address to the test patient first (A12).');
+        await openHealthId();
+        await dialog().locator('input[placeholder^="name@abdm"]').fill(address);
+        await dialog().getByRole('button', { name: 'Verify', exact: true }).click();
+        await dialog().locator('button:has-text("Verify with login code instead")').click({ timeout: 60_000 });
+        await expect(codeInput().or(failure())).toBeVisible({ timeout: 60_000 });
+        if (await failure().isVisible()) await failAfterInspect('A4 login code', await failure().innerText());
+        await expectWrongCodeRefused('A4 login', 'Verify & Continue');
+        await dialog().locator('button[aria-label="Close"]').click();
+        say('PASS A4 (login): a wrong code gives an error and no card');
+    });
+
+    test('A16: the consent is recorded with time and staff user (nobody types anything)', async () => {
+        const rows: any[] = await w.evaluate(() => (window as any).electron.db.getAuditLogs(2000));
+        const consent = rows.find((r) => r.action === 'ABHA_CONSENT');
+        expect(consent, 'an ABHA_CONSENT audit entry exists (run A3 or A8 once)').toBeTruthy();
+        expect(consent.timestamp).toBeTruthy();
+        expect(consent.user_id).toBeTruthy();
+        expect(String(consent.details)).toMatch(/consent v.+terms agreed.+explained by .+ \(user \d+\)/);
+        say('PASS A16: consent recorded with time and staff user');
+    });
+
+    test('A11 and A15: verify by ABHA number, save the card (type one code)', async () => {
+        await openPatient();
+        const number = await identifier('abha-number');
+        test.skip(!number, 'The chart has no ABHA number yet: run A12 first.');
+        await openHealthId();
+        await dialog().locator('input[placeholder^="name@abdm"]').fill(number);
+        await dialog().getByRole('button', { name: 'Verify', exact: true }).click();
+        await expect(codeInput().or(failure())).toBeVisible({ timeout: 60_000 });
+        if (await failure().isVisible()) await failAfterInspect('A11 login code', await failure().innerText());
+        say('WAITING: type the code sent to your phone and press Verify & Continue.');
+        await expect(dialog().locator('text=Health ID Card').or(failure())).toBeVisible({ timeout: HUMAN_MS });
+        if (await failure().isVisible()) await failAfterInspect('A11 verify', await failure().innerText());
+        await expectCardImage('A11 card');
+        say('PASS A11: verified by ABHA number with a mobile code');
+
+        // The PDF holds personal details: written to a temp folder, checked, deleted.
+        const dir = mkdtempSync(join(tmpdir(), 'abha-card-'));
+        try {
+            const file = join(dir, 'card.pdf');
+            await app.evaluate(({ session }: any, target: string) => {
+                session.defaultSession.once('will-download', (_e: any, item: any) => item.setSavePath(target));
+            }, file);
+            await dialog().locator('button:has-text("Save PDF")').click();
+            await expect.poll(() => existsSync(file) ? statSync(file).size : 0, { timeout: 30_000 }).toBeGreaterThan(5_000);
+            const pdf = readFileSync(file);
+            expect(pdf.subarray(0, 4).toString()).toBe('%PDF');
+            expect(pdf.includes('/Subtype /Image'), 'the card image is in the PDF').toBe(true);
+            say('PASS A15: card saved as PDF with ABDM\'s card image');
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('A4 and A8: wrong enrolment code, then an Aadhaar that already has an ABHA', async () => {
+        const countPatients = () => w.evaluate(async (name: string) => (await (window as any).electron.db.getPatients(name)).length, PATIENT);
+        await openPatient();
+        const before = { patients: await countPatients(), number: await identifier('abha-number') };
+        await openHealthId();
+        await dialog().locator('button:has-text("New ID instead")').click();
+        const boxes = dialog().locator('[data-testid="abha-consent"] input[type="checkbox"]');
+        await expect(boxes.first()).toBeVisible();
+        for (let i = 0; i < await boxes.count(); i++) {
+            if (await boxes.nth(i).isEnabled()) await boxes.nth(i).check();
+        }
+        say('WAITING: type the Aadhaar number and mobile, press Send Code, and do not type the code yet.');
+        await expect(codeInput().or(failure())).toBeVisible({ timeout: HUMAN_MS });
+        if (await failure().isVisible()) await failAfterInspect('A4 Send Code', await failure().innerText());
+        await expectWrongCodeRefused('A4 enrolment', 'Verify & Create ID');
+        say('PASS A4 (enrolment): a wrong code gives an error and no ABHA');
+
+        say('WAITING: now type the real code and press Verify & Create ID.');
+        await expect(dialog().locator('text=Health ID Card')).toBeVisible({ timeout: HUMAN_MS });
+        await expectCardImage('A8 card');
+        await dialog().locator('button:has-text("Link to Patient")').click();
+        await expect(dialog()).toHaveCount(0, { timeout: 30_000 });
+        await expectIdentifiers();
+        expect(await countPatients(), 'no duplicate patient').toBe(before.patients);
+        if (before.number) {
+            expect((await identifier('abha-number')) === before.number, 'ABDM returned the existing ABHA').toBe(true);
+        }
+        say(`PASS A8: ${before.number ? 'the existing ABHA came back and ' : ''}no duplicate patient was made`);
     });
 });

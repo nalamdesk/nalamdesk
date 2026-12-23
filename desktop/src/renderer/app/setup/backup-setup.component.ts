@@ -4,13 +4,14 @@ import { FormsModule } from '@angular/forms';
 import { DataService } from '../services/api.service';
 import { AuthService } from '../services/auth.service';
 import { DialogService } from '../shared/services/dialog.service';
+import { DialogDirective } from '../shared/directives/dialog.directive';
 
 @Component({
   selector: 'app-backup-setup',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, DialogDirective],
   template: `
-    <div *ngIf="isVisible" class="fixed inset-0 bg-black/80 z-[100] flex items-center justify-center p-4">
+    <div *ngIf="isVisible" appDialog class="fixed inset-0 bg-black/80 z-[100] flex items-center justify-center p-4">
       <div class="bg-white rounded-lg shadow-xl w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]">
 
         <!-- Header -->
@@ -29,13 +30,13 @@ import { DialogService } from '../shared/services/dialog.service';
             </p>
           </div>
 
-          <label class="block text-sm font-medium text-gray-700 mb-2">Daily Backup Time</label>
-          <input type="time" [(ngModel)]="localBackupTime"
+          <label for="backup-time" class="block text-sm font-medium text-gray-700 mb-2">Daily Backup Time</label>
+          <input id="backup-time" type="time" [(ngModel)]="localBackupTime"
             class="border-gray-300 rounded-md shadow-sm border p-2 text-sm font-mono mb-6">
 
-          <label class="block text-sm font-medium text-gray-700 mb-2">Copy each backup to a folder (recommended)</label>
+          <label for="backup-folder" class="block text-sm font-medium text-gray-700 mb-2">Copy each backup to a folder (recommended)</label>
           <div class="flex gap-2">
-            <input [value]="localPath || 'None: backups stay on this computer only'" disabled
+            <input id="backup-folder" [value]="localPath || 'None: backups stay on this computer only'" disabled
               class="flex-1 bg-gray-100 border border-gray-300 rounded px-3 py-2 text-sm text-gray-600">
             <button (click)="selectPath()" class="btn btn-outline btn-sm">Choose</button>
           </div>

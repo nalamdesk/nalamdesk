@@ -1,12 +1,14 @@
 import { Component, EventEmitter, Input, Output, ElementRef, OnChanges, SimpleChanges, ContentChild, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { DialogDirective } from '../../directives/dialog.directive';
 
 @Component({
   selector: 'app-universal-dialog',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, DialogDirective],
   template: `
     <div *ngIf="isOpen" class="fixed inset-0 z-[300] flex items-center justify-center overflow-y-auto overflow-x-hidden p-4 sm:p-6"
+         appDialog #dlg="appDialog" [confirmDiscard]="false" (appDialogClose)="close()"
          role="dialog" aria-modal="true" aria-labelledby="modal-title">
       
       <!-- Backdrop -->
@@ -21,8 +23,8 @@ import { CommonModule } from '@angular/common';
            [class.opacity-100]="animateIn">
            
         <!-- Close Button (Absolute Top Right) -->
-        <button type="button" 
-                class="absolute right-4 top-4 rounded-full p-1 text-gray-500 hover:text-gray-600 hover:bg-gray-100 transition-colors focus:outline-none"
+        <button type="button" aria-label="Close"
+                class="dialog-close absolute right-4 top-4 rounded-full p-1 text-gray-500 hover:text-gray-600 hover:bg-gray-100 transition-colors focus:outline-none"
                 (click)="close()">
           <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true">
             <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
@@ -60,7 +62,7 @@ import { CommonModule } from '@angular/common';
            <!-- Default Close Action if enabled -->
            <button *ngIf="showDefaultActions && !hasActionsContent" type="button" 
                    class="bg-blue-600 text-white px-4 py-2 rounded font-medium hover:bg-blue-700 w-full sm:w-auto shadow-sm"
-                   data-testid="default-ok"
+                   data-testid="default-ok" data-dialog-initial
                    (click)="close()">
              OK
            </button>

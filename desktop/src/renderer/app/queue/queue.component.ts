@@ -19,11 +19,12 @@ import { DoctorPickService, SOLE_PRACTITIONER_REASON } from '../shared/services/
 import { URGENCY, URGENCY_LEVELS, urgencyOf } from '../shared/urgency';
 import { TranslatePipe } from '../i18n/t.pipe';
 import { I18nService } from '../i18n/i18n.service';
+import { DialogDirective } from '../shared/directives/dialog.directive';
 
 @Component({
   selector: 'app-queue',
   standalone: true,
-  imports: [CommonModule, DatePipe, FormsModule, VitalsFormComponent, SharedTableComponent, ViewToggleComponent, ReasonDialogComponent, TranslatePipe],
+  imports: [CommonModule, DatePipe, FormsModule, VitalsFormComponent, SharedTableComponent, ViewToggleComponent, ReasonDialogComponent, TranslatePipe, DialogDirective],
   template: `
     <div class="h-full bg-gray-100 p-4 md:p-8 font-sans flex flex-col overflow-hidden">
       <div class="w-full">
@@ -114,7 +115,7 @@ import { I18nService } from '../i18n/i18n.service';
       </div>
       
       <!-- Reassess Triage Modal -->
-      <div *ngIf="showTriageModal" class="modal modal-open">
+      <div *ngIf="showTriageModal" appDialog #dlg="appDialog" (appDialogClose)="closeTriageModal()" class="modal modal-open">
         <div class="modal-box max-w-lg">
           <h3 class="font-bold text-lg flex items-center gap-2 text-gray-800">
             <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-warning" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
@@ -123,8 +124,8 @@ import { I18nService } from '../i18n/i18n.service';
           <p class="text-sm text-gray-500 mt-1">Current Urgency: <span class="font-bold uppercase text-gray-700">{{ urgencyLabel(selectedQueueItem?.urgency) | t }}</span></p>
 
           <div class="form-control mt-4">
-            <label class="label"><span class="label-text font-semibold">Select New Urgency Tier</span></label>
-            <div class="grid grid-cols-2 gap-2">
+            <span class="label"><span id="triage-tier" class="label-text font-semibold">Select New Urgency Tier</span></span>
+            <div class="grid grid-cols-2 gap-2" role="group" aria-labelledby="triage-tier">
               <button type="button" *ngFor="let level of urgencyLevels" (click)="selectedUrgency = level"
                       [attr.data-testid]="'triage-' + level" [attr.aria-pressed]="selectedUrgency === level"
                       class="min-h-11 md:min-h-8 rounded-md border px-3 text-sm font-semibold"
@@ -135,8 +136,8 @@ import { I18nService } from '../i18n/i18n.service';
           </div>
 
           <div class="form-control mt-4">
-            <label class="label"><span class="label-text font-semibold">Clinical Reason for Reassessment *</span></label>
-            <textarea [(ngModel)]="triageReason" 
+            <label class="label" for="triage-reason"><span class="label-text font-semibold">Clinical Reason for Reassessment *</span></label>
+            <textarea id="triage-reason" required [(ngModel)]="triageReason" 
                       rows="2" 
                       placeholder="Enter clinical reason (e.g., patient condition worsening, chest pain onset...)" 
                       class="textarea textarea-bordered w-full"></textarea>

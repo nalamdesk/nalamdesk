@@ -391,3 +391,21 @@ app-visit .visit-chart {
     app-visit .visit-notes > :not([hidden]) ~ :not([hidden]) { margin-top: 0; }
   }
 }
+
+/* Dialogs: closing icons are big enough for a thumb, and focus shows in Trust Blue. */
+@media (max-width: 767px) {
+  .dialog-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    flex-shrink: 0;
+  }
+}
+
+[aria-modal="true"] :is(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid #1868db;
+  outline-offset: 1px;
+  --tw-ring-color: transparent;
+}

@@ -18,6 +18,7 @@ import { TranslatePipe } from '../i18n/t.pipe';
 import { I18nService } from '../i18n/i18n.service';
 import { canCheckIn } from '../shared/services/appointment-rules';
 import { queuedMessage } from '../shared/services/queue-messages';
+import { DialogDirective } from '../shared/directives/dialog.directive';
 
 /** Local wall-clock greeting. Morning < 12, afternoon < 17, else evening. */
 export function greetingForLocalHour(hour: number): string {
@@ -30,7 +31,7 @@ export function greetingForLocalHour(hour: number): string {
   // ... (template omitted, same as before) 
   selector: 'app-dashboard',
   standalone: true,
-  imports: [CommonModule, QueueBoardComponent, TranslatePipe],
+  imports: [CommonModule, QueueBoardComponent, TranslatePipe, DialogDirective],
   template: `
     <div class="h-full w-full overflow-y-auto p-4 md:p-8">
     <div class="w-full max-w-[1600px] mx-auto">
@@ -263,7 +264,8 @@ export function greetingForLocalHour(hour: number): string {
             </div>
           </div>
 
-          <div *ngIf="canSeeBilling" class="card bg-base-100 shadow-sm border border-base-200 hover:border-primary/30 transition-colors cursor-pointer" (click)="showCloseModal = true">
+          <div *ngIf="canSeeBilling" class="card bg-base-100 shadow-sm border border-base-200 hover:border-primary/30 transition-colors cursor-pointer" (click)="showCloseModal = true"
+               role="button" tabindex="0" (keydown.enter)="showCloseModal = true" (keydown.space)="$event.preventDefault(); showCloseModal = true">
             <div class="card-body flex-row items-center gap-4">
                 <div class="p-3 bg-green-500/10 rounded-xl text-green-600">
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2zM10 8.5h.01M15 12h.01" /></svg>
@@ -281,14 +283,14 @@ export function greetingForLocalHour(hour: number): string {
         </div>
 
         <!-- Daily close modal: ledger-derived reconciliation -->
-        <div *ngIf="showCloseModal && dailyClose" class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+        <div *ngIf="showCloseModal && dailyClose" appDialog (appDialogClose)="showCloseModal = false" class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <div class="bg-white rounded-lg shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
             <div class="px-6 py-4 border-b bg-gray-50 flex justify-between items-center">
               <div>
                 <h2 class="text-lg font-bold text-gray-800">Daily close — {{ dailyClose.date }}</h2>
                 <p class="text-xs text-gray-500">Derived from payment transactions, not stored totals.</p>
               </div>
-              <button (click)="showCloseModal = false" class="text-gray-500 hover:text-gray-600" aria-label="Close">
+              <button type="button" (click)="showCloseModal = false" class="dialog-close text-gray-500 hover:text-gray-600" aria-label="Close">
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>
               </button>
             </div>

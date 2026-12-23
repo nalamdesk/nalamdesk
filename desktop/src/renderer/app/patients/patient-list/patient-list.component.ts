@@ -20,11 +20,12 @@ import { TranslatePipe } from '../../i18n/t.pipe';
 import { I18nService } from '../../i18n/i18n.service';
 import { ToastService } from '../../shared/services/toast.service';
 import { queuedMessage } from '../../shared/services/queue-messages';
+import { DialogDirective } from '../../shared/directives/dialog.directive';
 
 @Component({
   selector: 'app-patient-list',
   standalone: true,
-  imports: [CommonModule, FormsModule, ReactiveFormsModule, DatePickerComponent, SharedTableComponent, ViewToggleComponent, ReasonDialogComponent, TranslatePipe],
+  imports: [CommonModule, FormsModule, ReactiveFormsModule, DatePickerComponent, SharedTableComponent, ViewToggleComponent, ReasonDialogComponent, TranslatePipe, DialogDirective],
   template: `
     <div class="h-full bg-gray-100 p-4 md:p-6 flex flex-col overflow-hidden">
       <div class="w-full">
@@ -140,7 +141,8 @@ import { queuedMessage } from '../../shared/services/queue-messages';
       </div>
 
       <!-- Add Patient Modal (Responsive) -->
-      <div *ngIf="showModal" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-0 sm:p-4"
+      <div *ngIf="showModal" appDialog #dlg="appDialog" (appDialogClose)="showModal = false"
+           class="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-0 sm:p-4"
            role="dialog" aria-modal="true" aria-label="Patient registration">
           <!-- Width fixed -> Max Width Responsive -->
           <div class="bg-white w-full max-w-3xl h-[100dvh] sm:h-auto sm:max-h-[90vh] sm:rounded-lg shadow-xl flex flex-col overflow-hidden">
@@ -148,7 +150,7 @@ import { queuedMessage } from '../../shared/services/queue-messages';
             <!-- Fixed Header -->
             <div class="px-4 sm:px-6 py-3 sm:py-4 border-b bg-gray-50 flex justify-between items-center gap-2">
                 <h2 class="text-xl font-bold text-gray-800">{{ (isEditMode ? 'Edit Patient Details' : 'New Patient Registration') | t }}</h2>
-                <button (click)="showModal = false" class="text-gray-500 hover:text-gray-600" aria-label="Close"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg></button>
+                <button type="button" (click)="dlg.requestClose()" class="dialog-close text-gray-500 hover:text-gray-600" aria-label="Close"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg></button>
             </div>
 
             <!-- Scrollable Body -->
@@ -180,19 +182,19 @@ import { queuedMessage } from '../../shared/services/queue-messages';
                             <!-- Name -->
                             <div class="col-span-1">
                                 <label for="pf-name" class="block text-sm font-medium text-gray-700">{{ 'Full Name' | t }} <span class="text-red-600">*</span></label>
-                                <input id="pf-name" #nameField formControlName="name" placeholder="John Doe" 
+                                <input [attr.aria-invalid]="isFieldInvalid('name') || null" [attr.aria-describedby]="isFieldInvalid('name') ? 'pf-name-error' : null" id="pf-name" #nameField formControlName="name" placeholder="John Doe" 
                                     class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none" 
                                     [class.border-red-500]="isFieldInvalid('name')" [class.bg-red-50]="isFieldInvalid('name')">
-                                <p *ngIf="isFieldInvalid('name')" class="text-xs text-red-600 mt-1">Name is required (min 3 chars, letters only).</p>
+                                <p *ngIf="isFieldInvalid('name')" id="pf-name-error" role="alert" class="text-xs text-red-600 mt-1">Name is required (min 3 chars, letters only).</p>
                             </div>
 
                             <!-- Mobile -->
                             <div class="col-span-1">
                                 <label for="pf-mobile" class="block text-sm font-medium text-gray-700">{{ 'Mobile Number' | t }} <span class="text-red-600">*</span></label>
-                                <input id="pf-mobile" formControlName="mobile" type="tel" inputmode="numeric" maxlength="10" placeholder="9876543210"
+                                <input [attr.aria-invalid]="isFieldInvalid('mobile') || null" [attr.aria-describedby]="isFieldInvalid('mobile') ? 'pf-mobile-error' : null" id="pf-mobile" formControlName="mobile" type="tel" inputmode="numeric" maxlength="10" placeholder="9876543210"
                                     class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none"
                                     [class.border-red-500]="isFieldInvalid('mobile')" [class.bg-red-50]="isFieldInvalid('mobile')">
-                                <p *ngIf="isFieldInvalid('mobile')" class="text-xs text-red-600 mt-1">{{ 'Valid 10-digit mobile number required.' | t }}</p>
+                                <p *ngIf="isFieldInvalid('mobile')" id="pf-mobile-error" role="alert" class="text-xs text-red-600 mt-1">{{ 'Valid 10-digit mobile number required.' | t }}</p>
                             </div>
 
                             <!-- DOB & Age Row (Stacked on Mobile) -->
@@ -200,17 +202,17 @@ import { queuedMessage } from '../../shared/services/queue-messages';
                                 <!-- Age -->
                                 <div class="w-full md:w-1/4">
                                     <label for="pf-age" class="block text-sm font-medium text-gray-700">{{ 'Age' | t }} <span class="text-red-600">*</span></label>
-                                    <input id="pf-age" type="number" inputmode="numeric" formControlName="age" min="0" max="110" [placeholder]="'Years' | t"
+                                    <input [attr.aria-invalid]="isFieldInvalid('age') || null" [attr.aria-describedby]="isFieldInvalid('age') ? 'pf-age-error' : null" id="pf-age" type="number" inputmode="numeric" formControlName="age" min="0" max="110" [placeholder]="'Years' | t"
                                         class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none bg-white"
                                         [class.border-red-500]="isFieldInvalid('age')">
-                                    <p *ngIf="isFieldInvalid('age')" class="text-xs text-red-600 mt-1">Required</p>
+                                    <p *ngIf="isFieldInvalid('age')" id="pf-age-error" role="alert" class="text-xs text-red-600 mt-1">Required</p>
                                     <p *ngIf="!isFieldInvalid('age')" class="text-xs text-gray-500 mt-1">{{ 'A DOB is optional.' | t }}</p>
                                 </div>
 
                                 <!-- DOB (optional, after Age: most walk-ins know their age, not their DOB) -->
                                 <div class="w-full md:w-1/3 relative">
-                                    <label class="block text-sm font-medium text-gray-700">{{ 'Date of Birth' | t }} <span class="text-gray-500 font-normal">{{ '(optional)' | t }}</span></label>
-                                    <app-date-picker 
+                                    <label for="pf-dob" class="block text-sm font-medium text-gray-700">{{ 'Date of Birth' | t }} <span class="text-gray-500 font-normal">{{ '(optional)' | t }}</span></label>
+                                    <app-date-picker inputId="pf-dob"
                                         formControlName="dob" 
                                         [maxDate]="today"
                                         [minDate]="minDate"
@@ -226,7 +228,7 @@ import { queuedMessage } from '../../shared/services/queue-messages';
                                 <!-- Gender -->
                                 <div class="w-full md:w-1/4">
                                     <label for="pf-gender" class="block text-sm font-medium text-gray-700">{{ 'Gender' | t }} <span class="text-red-600">*</span></label>
-                                    <select id="pf-gender" formControlName="gender" class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none"
+                                    <select [attr.aria-invalid]="isFieldInvalid('gender') || null" [attr.aria-describedby]="isFieldInvalid('gender') ? 'pf-gender-error' : null" id="pf-gender" formControlName="gender" class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none"
                                             [class.border-red-500]="isFieldInvalid('gender')">
                                         <option value="" disabled>{{ 'Select' | t }}</option>
                                         <option value="Male">{{ 'Male' | t }}</option>
@@ -234,7 +236,7 @@ import { queuedMessage } from '../../shared/services/queue-messages';
                                         <option value="Other">{{ 'Other' | t }}</option>
                                         <option value="Unknown">{{ 'Unknown / not stated' | t }}</option>
                                     </select>
-                                    <p *ngIf="isFieldInvalid('gender')" class="text-xs text-red-600 mt-1">Required</p>
+                                    <p *ngIf="isFieldInvalid('gender')" id="pf-gender-error" role="alert" class="text-xs text-red-600 mt-1">Required</p>
                                 </div>
 
                             </div>
@@ -266,16 +268,16 @@ import { queuedMessage } from '../../shared/services/queue-messages';
                                 </div>
                                 <div class="col-span-1">
                                     <label for="pf-email" class="block text-sm font-medium text-gray-700">Email (Optional)</label>
-                                    <input id="pf-email" type="email" formControlName="email" placeholder="patient@example.com" class="w-full border p-2 rounded">
-                                    <p *ngIf="isFieldInvalid('email')" class="text-xs text-red-600 mt-1">Invalid email format.</p>
+                                    <input [attr.aria-invalid]="isFieldInvalid('email') || null" [attr.aria-describedby]="isFieldInvalid('email') ? 'pf-email-error' : null" id="pf-email" type="email" formControlName="email" placeholder="patient@example.com" class="w-full border p-2 rounded">
+                                    <p *ngIf="isFieldInvalid('email')" id="pf-email-error" role="alert" class="text-xs text-red-600 mt-1">Invalid email format.</p>
                                 </div>
                                 <div class="col-span-1">
                                     <label for="pf-abha_number" class="block text-sm font-medium text-gray-700">ABHA Number (Optional)</label>
-                                    <input id="pf-abha_number" formControlName="abha_number" placeholder="XX-XXXX-XXXX-XXXX"
+                                    <input id="pf-abha_number" formControlName="abha_number" [attr.aria-invalid]="abhaNumberError ? true : null" [attr.aria-describedby]="abhaNumberError ? 'pf-abha_number-error' : null" placeholder="XX-XXXX-XXXX-XXXX"
                                            (ngModelChange)="validateAbhaNumberField()"
                                            class="w-full border p-2 rounded font-mono"
                                            [class.border-red-500]="abhaNumberError">
-                                    <p *ngIf="abhaNumberError" class="text-xs text-red-600 mt-1">{{ abhaNumberError }}</p>
+                                    <p *ngIf="abhaNumberError" id="pf-abha_number-error" role="alert" class="text-xs text-red-600 mt-1">{{ abhaNumberError }}</p>
                                 </div>
                             </div>
 
@@ -301,10 +303,10 @@ import { queuedMessage } from '../../shared/services/queue-messages';
                                 </div>
                                 <div class="w-1/2">
                                     <label for="pf-zip_code" class="block text-sm font-medium text-gray-700">Pincode</label>
-                                    <input id="pf-zip_code" formControlName="zip_code" maxlength="6" inputmode="numeric" placeholder="600000"
+                                    <input [attr.aria-invalid]="isFieldInvalid('zip_code') || null" [attr.aria-describedby]="isFieldInvalid('zip_code') ? 'pf-zip_code-error' : null" id="pf-zip_code" formControlName="zip_code" maxlength="6" inputmode="numeric" placeholder="600000"
                                             class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none"
                                             [class.border-red-500]="isFieldInvalid('zip_code')">
-                                    <p *ngIf="isFieldInvalid('zip_code')" class="text-xs text-red-600 mt-1">Invalid Pincode (6 digits)</p>
+                                    <p *ngIf="isFieldInvalid('zip_code')" id="pf-zip_code-error" role="alert" class="text-xs text-red-600 mt-1">Invalid Pincode (6 digits)</p>
                                 </div>
                             </div>
                         </div>
@@ -321,10 +323,10 @@ import { queuedMessage } from '../../shared/services/queue-messages';
 
                             <div>
                                 <label for="pf-emergency_contact_mobile" class="block text-sm font-medium text-gray-700">Emergency Mobile</label>
-                                <input id="pf-emergency_contact_mobile" formControlName="emergency_contact_mobile" type="tel" inputmode="numeric" maxlength="10" placeholder="Mobile Number"
+                                <input [attr.aria-invalid]="isFieldInvalid('emergency_contact_mobile') || null" [attr.aria-describedby]="isFieldInvalid('emergency_contact_mobile') ? 'pf-emergency_contact_mobile-error' : null" id="pf-emergency_contact_mobile" formControlName="emergency_contact_mobile" type="tel" inputmode="numeric" maxlength="10" placeholder="Mobile Number"
                                     class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none"
                                     [class.border-red-500]="isFieldInvalid('emergency_contact_mobile')">
-                                <p *ngIf="isFieldInvalid('emergency_contact_mobile')" class="text-xs text-red-600 mt-1">Invalid Mobile Number</p>
+                                <p *ngIf="isFieldInvalid('emergency_contact_mobile')" id="pf-emergency_contact_mobile-error" role="alert" class="text-xs text-red-600 mt-1">Invalid Mobile Number</p>
                             </div>
                         </div>
                     </div>

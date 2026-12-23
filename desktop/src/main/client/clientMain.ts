@@ -42,10 +42,16 @@ function openConnection(): void {
         log.warn(`[Client] Could not read the server connection: ${(e as Error).message}`);
         connectionError = 'DEVICE_CREDENTIAL_UNREADABLE';
     }
+    useConnection();
+}
+
+function useConnection(): void {
     transport = createPinnedTransport({
         serverUrl: connection?.serverUrl ?? 'https://invalid.localhost',
         pinnedCert: connection?.pinnedCert ?? null,
-        deviceToken: connection?.deviceToken ?? null
+        deviceToken: connection?.deviceToken ?? null,
+        relay: connection?.relay ?? null,
+        deviceKey: connection?.deviceKey ?? null
     });
 }
 
@@ -55,6 +61,7 @@ async function registerKey(): Promise<void> {
         const outcome = await registerDeviceKey(connection, transport, (next) => {
             saveServerConnection(userDataPath, next, safeStorageCipher);
             connection = next;
+            useConnection();
         });
         if (outcome === 'refused') log.warn('[Client] The server holds another key for this computer. Join again to use remote access.');
     } catch (e) {

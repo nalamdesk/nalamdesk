@@ -18,6 +18,8 @@ export interface ServerConnection {
     joinedAt: number;
     /** This computer's private key (PEM), sealed on disk like the device token. */
     deviceKey?: string;
+    /** How to reach the server from outside; absent while it offers no remote access. */
+    relay?: { host: string; serverKey: string };
 }
 
 export interface SecretCipher {

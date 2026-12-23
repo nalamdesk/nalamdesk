@@ -160,6 +160,7 @@ describe('nalamdesk-server CLI', () => {
             }),
             replaceKeys: () => { keysReplaced++; },
             createDeviceAdmin: () => ({
+                issueJoinLink: () => { throw new Error('Remote access is off.'); },
                 issueJoinCode: (input) => {
                     joinCodes.push(input);
                     return { code: 'ND1-ABCD-EFGH', expiresAt: Date.UTC(2026, 10, 1, 12, 0), deviceName: input.deviceName ?? null, pin: 'It pins the self-signed certificate (SHA-256 abc).' };

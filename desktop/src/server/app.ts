@@ -28,6 +28,7 @@ import { AuthStoreNotReady, DEFAULT_SESSION_POLICY, JoinedDevice, ServerAuthStor
 import { EventHub } from './events';
 import { ApiServerOptions, DEFAULT_JOIN_CODE_TTL_MS, issueJoinCode, joinFingerprint } from './network';
 import { clientOrigin } from './client-origin';
+import { certificateKeyHash } from './tls';
 import { devicePublicKeyHash } from '../shared/device-key';
 import { LoginLimiter, SlidingWindowLimiter } from './rate-limit';
 import { OFF_IN_PUBLIC_DEMO } from './public-demo';
@@ -759,6 +760,9 @@ export class ApiServer {
         }
     }
 
+    /** Set by NalamDesk Server while it offers remote access. */
+    remoteEndpoint: (() => { host: string; certificate: string } | null) | null = null;
+
     /** Serves a connection that arrived through the relay, its TLS already ended and marked. */
     acceptRelayConnection(socket: tls.TLSSocket): void {
         const server = this.fastify.server;
@@ -1006,7 +1010,12 @@ export class ApiServer {
         const outcome = store.registerDeviceKey(device.id, hash);
         if (outcome === 'refused') return reply.code(409).send({ error: 'KEY_ALREADY_SET' });
         if (outcome === 'registered') this.audit('DEVICE_KEY', null, `Computer "${device.name}" registered its key`, device.id);
-        return { registered: true };
+        // How to get here from outside: told only on the clinic network.
+        const endpoint = this.remoteEndpoint?.() ?? null;
+        return {
+            registered: true,
+            remote: endpoint ? { host: endpoint.host, serverKey: certificateKeyHash(endpoint.certificate) } : null
+        };
     }
 
     private async handleRefresh(request: FastifyRequest, reply: FastifyReply) {

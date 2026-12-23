@@ -4,7 +4,7 @@
 
 import type * as tls from 'node:tls';
 import type { ServerAuthStore } from '../auth-store';
-import { ensureRelayKeys } from '../relay-keys';
+import { ensureRelayKeys, readRelayKeys } from '../relay-keys';
 import { RelayConnector, type ConnectorState } from './connector';
 import { RelayGate } from './gate';
 import { clinicLabel, parseRelayAddress } from './relay-address';
@@ -21,6 +21,19 @@ export interface RemoteAccessOptions {
     log?: (message: string) => void;
     intervalMs?: number;
     retryDelayMs?: (attempt: number) => number;
+}
+
+/**
+ * How computers reach this server from outside, or null while remote access is
+ * off. `certificate` is the one its relay connections are served with.
+ */
+export function remoteEndpoint(dataDir: string, store: ServerAuthStore): { host: string; certificate: string } | null {
+    const settings = readSettings(dataDir);
+    const address = settings?.on ? parseRelayAddress(settings.address) : null;
+    const keys = address ? readRelayKeys(store) : null;
+    if (!address || !keys) return null;
+    const name = `${clinicLabel(sshKeyPair(keys.sshKey).publicKey)}.${address.domain}`;
+    return { host: address.port === 443 ? name : `${name}:${address.port}`, certificate: keys.tls.cert };
 }
 
 const REASONS: Record<string, string> = {

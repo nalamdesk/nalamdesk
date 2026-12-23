@@ -34,6 +34,26 @@ How the app and browsers use a NalamDesk Server (milestone 4 of
 - Printing stays local. Client computers keep auto-updating; the server is
   upgraded by its operator.
 
+## Away from the clinic
+
+With [remote access](server-network.md#remote-access) on, the app has two ways
+to the same server. Browsers have only the clinic's own address.
+
+- A computer joined on the clinic network learns the clinic's name at the
+  relay, and the hash of the key the server uses there, from the answer to
+  `POST /api/devices/key` at each start. The server tells this only on the
+  clinic network. So a computer must be started once there after remote access
+  is turned on.
+- A computer away from the clinic is joined with a link, pasted where the join
+  code goes. The app shows the address it leads to before connecting.
+- Each request tries the clinic address first (2.5 seconds to answer), then the
+  relay. While the relay is in use it goes first for 30 seconds at a time, and
+  a change of network goes back to the clinic address. A connection is used only
+  after the server proved its key, so a request is never sent twice or to
+  anyone else.
+- Over the relay the app speaks TLS 1.3 and proves its own key.
+- A computer joined by link knows no clinic address and always uses the relay.
+
 ## Browsers
 
 - The server serves the same UI. On a server that only accepts joined

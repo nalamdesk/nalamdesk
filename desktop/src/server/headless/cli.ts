@@ -103,6 +103,8 @@ export interface CliJoinedDevice {
 export interface CliDeviceAdmin {
     /** `pin` says which certificate the code pins, as the running server serves it. */
     issueJoinCode(input: { deviceName?: string | null; ttlMs: number }): { code: string; expiresAt: number; deviceName: string | null; pin: string };
+    /** Throws while remote access is off. */
+    issueJoinLink(input: { deviceName?: string | null; ttlMs: number }): { link: string; expiresAt: number; deviceName: string | null };
     listDevices(): CliJoinedDevice[];
     revokeDevice(id: string): boolean;
 }
@@ -207,6 +209,8 @@ Commands:
                                  backup. Computers must join again. Stop the server first.
   join-code [--name <computer>] [--minutes <n>]
                                  Issue a one-time code that joins a computer (default 15 minutes).
+  join-link [--name <computer>] [--minutes <n>]
+                                 The same for a computer away from the clinic. Needs remote access on.
   devices list                   List joined computers.
   devices revoke <id>            Revoke a computer and sign out its sessions.
   remote-access on <address>     Let joined computers reach this server from anywhere, through a relay.
@@ -965,6 +969,27 @@ function cmdRemoteAccess(args: ParsedArgs, config: ServerConfig, io: CliIO, deps
     return 2;
 }
 
+async function cmdJoinLink(args: ParsedArgs, config: ServerConfig, io: CliIO, deps: CliDeps): Promise<number> {
+    const minutes = parseMinutes(args);
+    const name = flagString(args, 'name');
+    const { vault, database } = await unlock(config, io, deps);
+    try {
+        const admin = deps.createDeviceAdmin(database, config, io.env);
+        const issued = admin.issueJoinLink({ deviceName: name ?? null, ttlMs: minutes * 60_000 });
+        const forWhom = issued.deviceName ? ` for "${issued.deviceName}"` : '';
+        database.logAudit('JOIN_LINK_ISSUE', 'join_codes', null, null, `Issued a join link${forWhom} from the server console by ${consoleActor(io.env)}`);
+        io.out(`Join link${forWhom}:`);
+        io.out('');
+        io.out(`  ${issued.link}`);
+        io.out('');
+        io.out(`It works once, until ${new Date(issued.expiresAt).toISOString()}. Paste it into NalamDesk on the computer to join.`);
+        io.out('Whoever holds it can add their computer to your server, so send it only to the person it is for.');
+        return 0;
+    } finally {
+        vault.closeDb();
+    }
+}
+
 const formatTime = (ms: number | null) => (ms ? new Date(ms).toISOString().replace('T', ' ').slice(0, 16) : '-');
 
 async function cmdDevices(args: ParsedArgs, config: ServerConfig, io: CliIO, deps: CliDeps): Promise<number> {
@@ -1148,6 +1173,7 @@ export async function runCli(argv: string[], io: CliIO, deps: CliDeps): Promise<
             case 'restore': return await cmdRestore(args, config, io, deps);
             case 'new-keys': return await cmdNewKeys(args, config, io, deps);
             case 'join-code': return await cmdJoinCode(args, config, io, deps);
+            case 'join-link': return await cmdJoinLink(args, config, io, deps);
             case 'devices': return await cmdDevices(args, config, io, deps);
             case 'remote-access': return cmdRemoteAccess(args, config, io, deps);
             case 'note-upgrade': return await cmdNoteUpgrade(args, config, io, deps);

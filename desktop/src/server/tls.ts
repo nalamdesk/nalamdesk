@@ -50,6 +50,12 @@ const SELF_SIGNED_YEARS = 5;
  */
 export const NEW_CERTIFICATE = 'new';
 
+/** SHA-256 of a certificate's public key (its DER SubjectPublicKeyInfo), lower-case hex. */
+export function certificateKeyHash(certPem: string): string {
+    const spki = new crypto.X509Certificate(certPem).publicKey.export({ type: 'spki', format: 'der' });
+    return crypto.createHash('sha256').update(spki).digest('hex');
+}
+
 export function certificateFingerprint(certPem: string): string {
     return new crypto.X509Certificate(certPem).fingerprint256.replace(/:/g, '').toLowerCase();
 }

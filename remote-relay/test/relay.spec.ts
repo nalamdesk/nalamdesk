@@ -319,6 +319,26 @@ describe('a connector', () => {
         await connectClinic(second.port, keys, ID_B);
     });
 
+    it('has its name remembered for a bounded time, among a bounded number', () => {
+        const file = path.join(dir, `bounded-${randomBytes(4).toString('hex')}.json`);
+        const day = 24 * 60 * 60_000;
+        let now = Date.UTC(2027, 0, 1);
+        const bindings = new Bindings(file, () => now, 2);
+        bindings.hold('one', ID_A);
+        now += day;
+        bindings.hold('two', ID_A);
+        now += day;
+        bindings.hold('one', ID_A);
+        bindings.hold('three', ID_A);
+        // `two` was seen least recently, so it made room.
+        expect(bindings.mayHold('two', ID_B)).toBe(true);
+        expect(bindings.mayHold('one', ID_B)).toBe(false);
+
+        now += 181 * day;
+        expect(bindings.mayHold('one', ID_B)).toBe(true);
+        expect(new Bindings(file, () => now, 2).mayHold('three', ID_B)).toBe(true);
+    });
+
     it('stops the relay rather than forgetting who holds the names', () => {
         const file = path.join(dir, 'damaged.json');
         fs.writeFileSync(file, '{"half');

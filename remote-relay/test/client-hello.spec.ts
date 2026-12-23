@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import * as crypto from 'node:crypto';
 import * as net from 'node:net';
 import * as tls from 'node:tls';
-import { MAX_HELLO_BYTES, readClientHello } from '../src/client-hello.js';
+import { MAX_HELLO_BYTES, readClientHello, MAX_RECORDS } from '../src/client-hello.js';
 
 /** The first flight a real TLS client sends for `servername`. */
 function captureHello(options: tls.ConnectionOptions): Promise<Buffer> {
@@ -78,7 +78,7 @@ describe('readClientHello', () => {
 
     it('joins a hello split across records', () => {
         const message = hello.subarray(5);
-        for (const sizes of [[1], [3, 1, 200], [4, 100], [message.length - 1, 1]]) {
+        for (const sizes of [[Math.ceil(message.length / MAX_RECORDS)], [3, 1, 400], [4, 200], [message.length - 1, 1]]) {
             expect(readClientHello(records(message, sizes))).toEqual({ status: 'ok', serverName: NAME });
         }
     });
@@ -111,6 +111,14 @@ describe('readClientHello', () => {
         ['an extension longer than the list', build([Buffer.from([0, 0, 0xff, 0xff])])]
     ])('refuses %s', (_label, data) => {
         expect(readClientHello(data)).toEqual({ status: 'invalid' });
+    });
+
+    it('refuses a hello spread over more records than a client would use', () => {
+        const message = hello.subarray(5);
+        const tiny = records(message, [1]);
+        expect(readClientHello(tiny)).toEqual({ status: 'invalid' });
+        // Already at the first byte of the seventeenth record, before the rest arrives.
+        expect(readClientHello(tiny.subarray(0, MAX_RECORDS * 6 + 1))).toEqual({ status: 'invalid' });
     });
 
     it('gives up on a hello that never ends', () => {

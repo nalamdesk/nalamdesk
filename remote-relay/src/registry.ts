@@ -30,28 +30,51 @@ export interface Binding {
     lastSeen: string;
 }
 
+/** A name not used for this long is forgotten. */
+const FORGET_AFTER_MS = 180 * 24 * 60 * 60_000;
+/** Keys cost nothing to make, so an open relay remembers only so many names. */
+export const MAX_BINDINGS = 10_000;
+/** How stale `lastSeen` may get before the file is written for it alone. */
+const SEEN_EVERY_MS = 24 * 60 * 60_000;
+
 export class Bindings {
     private readonly byLabel = new Map<string, Binding>();
 
     /** Without a file, bindings last until the relay stops. */
-    constructor(private readonly file: string | null) {
+    constructor(private readonly file: string | null, private readonly now: () => number = Date.now, private readonly max = MAX_BINDINGS) {
         if (!file || !fs.existsSync(file)) return;
         // A damaged file stops the relay: starting empty would let any copy take any name.
         const stored = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, Binding>;
-        for (const [label, binding] of Object.entries(stored)) this.byLabel.set(label, binding);
+        // Least recently seen first, the order in which they are forgotten.
+        for (const [label, binding] of Object.entries(stored).sort((a, b) => a[1].lastSeen.localeCompare(b[1].lastSeen))) {
+            this.byLabel.set(label, binding);
+        }
     }
 
     /** True when `installationId` may hold `label` without confirming a move. */
     mayHold(label: string, installationId: string): boolean {
         const binding = this.byLabel.get(label);
-        return !binding || binding.installationId === installationId;
+        return !binding || this.expired(binding) || binding.installationId === installationId;
     }
 
+    /** Records that the clinic is using the name now. */
     hold(label: string, installationId: string): void {
-        this.byLabel.set(label, { installationId, lastSeen: new Date().toISOString() });
+        const binding = this.byLabel.get(label);
+        const seen = binding ? Date.parse(binding.lastSeen) : 0;
+        if (binding?.installationId === installationId && this.now() - seen < SEEN_EVERY_MS) return;
+        this.byLabel.delete(label);
+        this.byLabel.set(label, { installationId, lastSeen: new Date(this.now()).toISOString() });
+        for (const [other, old] of this.byLabel) {
+            if (this.byLabel.size <= this.max && !this.expired(old)) break;
+            this.byLabel.delete(other);
+        }
         if (!this.file) return;
         const temp = `${this.file}.tmp`;
         fs.writeFileSync(temp, JSON.stringify(Object.fromEntries(this.byLabel)), { mode: 0o600 });
         fs.renameSync(temp, this.file);
+    }
+
+    private expired(binding: Binding): boolean {
+        return this.now() - Date.parse(binding.lastSeen) > FORGET_AFTER_MS;
     }
 }

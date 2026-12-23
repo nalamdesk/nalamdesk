@@ -172,12 +172,7 @@ export function createRelay(options: RelayOptions): Relay {
                     drop(previous);
                     previous.client.end();
                 }
-                try {
-                    options.bindings.hold(label, installationId);
-                } catch (error) {
-                    log('bindings-not-saved', { message: (error as Error).message });
-                    return reject?.();
-                }
+                if (!remember(label, installationId)) return reject?.();
                 clinic ??= { label, installationId, move, client, socket, streams: new Set(), bytes: 0, since: Date.now() };
                 active.set(label, clinic);
                 if (linger) clearTimeout(linger);
@@ -218,6 +213,16 @@ export function createRelay(options: RelayOptions): Relay {
         }
     }
 
+    function remember(label: string, installationId: string): boolean {
+        try {
+            options.bindings.hold(label, installationId);
+            return true;
+        } catch (error) {
+            log('bindings-not-saved', { message: (error as Error).message });
+            return false;
+        }
+    }
+
     function drop(clinic: Clinic): void {
         if (active.get(clinic.label) !== clinic) return;
         active.delete(clinic.label);
@@ -250,12 +255,19 @@ export function createRelay(options: RelayOptions): Relay {
         const deadline = setTimeout(() => socket.destroy(), limits.handshakeMs);
         socket.once('close', done);
 
-        const chunks: Buffer[] = [];
+        // Grown by doubling: joining every chunk again would cost a stranger
+        // who sends one byte at a time very little and the relay a lot.
+        let buffer = Buffer.alloc(0);
         let length = 0;
         const read = (chunk: Buffer) => {
-            chunks.push(chunk);
+            if (length + chunk.length > buffer.length) {
+                const next = Buffer.allocUnsafe(Math.max(length + chunk.length, buffer.length * 2, 1024));
+                buffer.copy(next, 0, 0, length);
+                buffer = next;
+            }
+            chunk.copy(buffer, length);
             length += chunk.length;
-            const data = Buffer.concat(chunks);
+            const data = buffer.subarray(0, length);
             const stop = () => {
                 socket.removeListener('data', read);
                 socket.pause();
@@ -379,6 +391,7 @@ export function createRelay(options: RelayOptions): Relay {
             approvalCheckedAt = now;
             for (const clinic of [...active.values()]) {
                 if (!options.approval.approved(clinic.label)) disconnect(clinic);
+                else remember(clinic.label, clinic.installationId);
             }
         }
         for (const stream of streams) {

@@ -11,6 +11,11 @@ const HANDSHAKE_CLIENT_HELLO = 1;
 const EXTENSION_SERVER_NAME = 0;
 const NAME_TYPE_HOST = 0;
 const MAX_RECORD_LENGTH = 16 * 1024;
+/**
+ * Clients send one or two. The parser starts over whenever bytes arrive, so
+ * thousands of tiny records would cost it far more than they cost the sender.
+ */
+export const MAX_RECORDS = 16;
 
 export type ClientHello =
     /** Not all here yet: read more and try again with everything so far. */
@@ -42,6 +47,7 @@ function handshakeMessage(data: Buffer): Buffer | 'incomplete' | 'invalid' {
     let needed = 4;
     let offset = 0;
     while (collected < needed) {
+        if (fragments.length >= MAX_RECORDS) return 'invalid';
         // Check what has arrived of the record header, to refuse other protocols early.
         if (data.length > offset && data[offset] !== RECORD_HANDSHAKE) return 'invalid';
         if (data.length > offset + 1 && data[offset + 1] !== 3) return 'invalid';

@@ -29,6 +29,10 @@ The data directory holds `host_key` (made on the first start; the relay address
 depends on it, so keep it), `approved` (one clinic label per line, `#` for
 comments) and `bindings.json` (which installation holds each name).
 
+To change the host key without cutting clinics off, put the new private key in
+`host_key.next` and restart: the printed address then lists both. Once clinics
+have it, replace `host_key` with it.
+
 ## Test it
 
 ```

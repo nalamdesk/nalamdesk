@@ -31,7 +31,7 @@ import { devicePublicKeyHash } from '../shared/device-key';
 import { LoginLimiter, SlidingWindowLimiter } from './rate-limit';
 import { OFF_IN_PUBLIC_DEMO } from './public-demo';
 import type { ServerLock } from './server-lock';
-import { reconcileCredentialRotation, registerAccountRoutes } from './account-routes';
+import { reconcileCredentialRotation, registerAccountRoutes, type AdminGrantGuard } from './account-routes';
 import { parseJoinCode, fingerprintPrefix } from '../shared/join-code';
 import {
     checkClientProtocol, DEVICE_HEADER, MIN_SUPPORTED_PROTOCOL, PROTOCOL_HEADER, PROTOCOL_VERSION, SERVER_VERSION_HEADER
@@ -381,6 +381,7 @@ export class ApiServer {
     private readonly joinFailureLimiter: SlidingWindowLimiter;
     private readonly joinAlertLimiter: SlidingWindowLimiter;
     private readonly unlockLimiter: SlidingWindowLimiter;
+    private guardAdminGrant: AdminGrantGuard | null = null;
     private readonly accessTtlSec: number;
     /** Live events stream for clients; the desktop also publishes here. */
     readonly events: EventHub;
@@ -592,7 +593,7 @@ export class ApiServer {
             });
 
             if (this.options.accounts) {
-                registerAccountRoutes(instance, this.options.accounts, {
+                this.guardAdminGrant = registerAccountRoutes(instance, this.options.accounts, {
                     db: this.dbService,
                     store: () => this.requireStore(),
                     now: this.now,
@@ -1168,7 +1169,7 @@ export class ApiServer {
     // Generic IPC wrapper for DataService
     private async handleIpcCall(request: FastifyRequest, reply: FastifyReply) {
         const { method } = request.params as any;
-        const args = request.body as any[];
+        let args = request.body as any[];
 
         if (!Array.isArray(args)) {
             return reply.code(400).send({ error: 'Invalid args: expected array' });
@@ -1220,6 +1221,13 @@ export class ApiServer {
             if (!this.checkPermission(role, method, user.id)) {
                 auditDenied(role);
                 return reply.code(403).send({ error: 'Forbidden' });
+            }
+
+            // Making an administrator asks for the acting admin's password.
+            if (this.guardAdminGrant) {
+                const cleared = await this.guardAdminGrant(method, args, request, reply);
+                if (!cleared) return reply;
+                args = cleared;
             }
 
             const dbAny = this.dbService as any;

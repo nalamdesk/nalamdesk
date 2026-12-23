@@ -103,7 +103,7 @@ export const METHOD_CATALOG: CatalogGroup[] = [
     },
     {
         label: 'System & session',
-        methods: ['getPublicSettings', 'validateUser', 'getPermissions']
+        methods: ['getPublicSettings', 'getPermissions']
     },
     {
         label: 'Administration (admin-only recommended)',

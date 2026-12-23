@@ -29,6 +29,7 @@ const WINDOW_MS = 15 * 60_000;
 /** Refusals the screens explain. None is a 401: clients read that as a session that ended. */
 const REFUSALS: Readonly<Record<string, number>> = {
     INVALID_CREDENTIALS: 400,
+    ADMIN_PASSWORD_REQUIRED: 400,
     PASSWORD_TOO_SHORT: 400,
     PASSWORD_UNCHANGED: 400,
     USE_SELF_PASSWORD_CHANGE: 400,
@@ -53,6 +54,14 @@ interface Caller {
     session: ServerSession;
 }
 
+/**
+ * Checked before a data call runs. Returns the arguments to run it with, or
+ * null once it has answered with a refusal.
+ */
+export type AdminGrantGuard = (method: string, args: unknown[], request: FastifyRequest, reply: FastifyReply) => Promise<unknown[] | null>;
+
+const PASSED = Symbol('passed');
+
 const text = (value: unknown): string => typeof value === 'string' ? value : '';
 
 /** A password change cut off part way is undone before the next sign-in. */
@@ -63,7 +72,7 @@ export function reconcileCredentialRotation(db: DatabaseService): void {
 }
 
 /** Registers the routes inside the signed-in scope of the API. */
-export function registerAccountRoutes(app: FastifyInstance, options: AccountOptions, context: AccountContext): void {
+export function registerAccountRoutes(app: FastifyInstance, options: AccountOptions, context: AccountContext): AdminGrantGuard {
     const wrongPasswords = new SlidingWindowLimiter(MAX_WRONG_PASSWORDS, WINDOW_MS, context.now);
 
     const rotation = () => {
@@ -146,8 +155,46 @@ export function registerAccountRoutes(app: FastifyInstance, options: AccountOpti
         return { success: true };
     })));
 
+    const adminFlags = (userId: unknown): { active: number; org_admin: number } | undefined =>
+        (context.db as any).rawDb().prepare('SELECT active, org_admin FROM users WHERE id = ?').get(Number(userId));
+
+    /** Whether this data call would give someone admin access they do not have now. */
+    const makesAdmin = (method: string, input: Record<string, unknown>): boolean => {
+        if (method === 'saveUser') {
+            const current = input['id'] ? adminFlags(input['id']) : undefined;
+            // Deactivating someone keeps their admin flag, so making them active gives it back.
+            if (current?.org_admin === 1) return current.active !== 1 && ![0, false, '0'].includes(input['active'] as never);
+            return String(input['role'] ?? '').trim().toLowerCase() === 'admin';
+        }
+        if (method !== 'setOrgAdmin') return false;
+        const wanted = input['orgAdmin'];
+        const current = adminFlags(input['userId']);
+        return (wanted === true || wanted === 1 || wanted === '1') && !(current?.active === 1 && current.org_admin === 1);
+    };
+
+    // Without this, anyone holding an admin's session could make a second admin
+    // with a password of their choosing, and pass every password prompt as them.
+    const guardAdminGrant: AdminGrantGuard = async (method, args, request, reply) => {
+        const first = args[0];
+        if (!first || typeof first !== 'object') return args;
+        const { adminPassword, ...input } = first as Record<string, unknown>;
+        const cleared = [input, ...args.slice(1)];
+        if (!makesAdmin(method, input)) return cleared;
+        const outcome = await signedIn(async ({ userId }) => {
+            if (!context.db.isOrgAdmin(userId)) throw new Error('FORBIDDEN');
+            if (method === 'saveUser' && !input['id'] && text(input['password']).length < SERVER_ADMIN_PASSWORD_MIN_LENGTH) {
+                throw new Error('PASSWORD_TOO_SHORT');
+            }
+            if (!text(adminPassword)) throw new Error('ADMIN_PASSWORD_REQUIRED');
+            const user = userRow(userId);
+            if (!user || !await argon2.verify(user.password, text(adminPassword))) throw new Error('INVALID_CREDENTIALS');
+            return PASSED;
+        })(request, reply);
+        return outcome === PASSED ? cleared : null;
+    };
+
     const recovery = options.recovery;
-    if (!recovery) return;
+    if (!recovery) return guardAdminGrant;
 
     app.post('/api/admin/recovery-code', context.adminOnly(signedIn(async ({ userId }, body) => {
         const user = userRow(userId);
@@ -162,4 +209,5 @@ export function registerAccountRoutes(app: FastifyInstance, options: AccountOpti
         context.audit('RECOVERY_CODE_CONFIRMED', userId, 'Confirmed a new recovery code; the old one no longer opens new backups');
         return { success: true };
     })));
+    return guardAdminGrant;
 }

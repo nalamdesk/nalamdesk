@@ -144,6 +144,59 @@ describe('account changes on NalamDesk Server', () => {
         expect(res.statusCode).toBe(404);
     });
 
+    it('asks for the admin password before anyone becomes an admin', async () => {
+        const admin = await signIn();
+        const save = (user: Record<string, unknown>) => post('/api/ipc/saveUser', [user], admin.token);
+        const orgAdmin = () => (service.getUserByUsername('desk') as any).org_admin;
+        const second = { username: 'second', password: 'second-admin-password', role: 'admin', name: 'Second Admin' };
+
+        expect((await save(second)).json()).toEqual({ error: 'ADMIN_PASSWORD_REQUIRED' });
+        expect((await save({ ...second, adminPassword: 'wrong' })).json()).toEqual({ error: 'INVALID_CREDENTIALS' });
+        expect((await save({ ...second, password: 'abcdef', adminPassword: PASSWORD })).json()).toEqual({ error: 'PASSWORD_TOO_SHORT' });
+        const desk = { id: userId('desk'), role: 'admin', name: 'Front Desk', active: 1 };
+        expect((await save(desk)).json()).toEqual({ error: 'ADMIN_PASSWORD_REQUIRED' });
+        const grant = (input: Record<string, unknown>) => post('/api/ipc/setOrgAdmin', [input], admin.token);
+        expect((await grant({ userId: userId('desk'), orgAdmin: true })).json()).toEqual({ error: 'ADMIN_PASSWORD_REQUIRED' });
+        expect(service.getUserByUsername('second')).toBeFalsy();
+        expect(orgAdmin()).toBe(0);
+
+        expect((await save({ ...second, adminPassword: PASSWORD })).statusCode).toBe(200);
+        expect((service.getUserByUsername('second') as any).org_admin).toBe(1);
+        expect((await grant({ userId: userId('desk'), orgAdmin: true, adminPassword: PASSWORD })).statusCode).toBe(200);
+        expect(orgAdmin()).toBe(1);
+        // Editing someone who is an admin already, or removing the access, asks nothing.
+        expect((await save({ ...desk, name: 'Desk Admin' })).statusCode).toBe(200);
+        expect((await grant({ userId: userId('desk'), orgAdmin: false })).statusCode).toBe(200);
+        expect((await save({ username: 'nurse', password: 'nurse-pass', role: 'nurse', name: 'Nurse' })).statusCode).toBe(200);
+    });
+
+    it('asks for the password before a deactivated admin is let back in', async () => {
+        const admin = await signIn();
+        const id = userId('desk');
+        const call = (method: string, args: unknown[]) => post(`/api/ipc/${method}`, args, admin.token);
+        await call('setOrgAdmin', [{ userId: id, orgAdmin: true, adminPassword: PASSWORD }]);
+        expect((await call('deleteUser', [id])).statusCode).toBe(200);
+
+        // Deactivating keeps the admin flag, whatever role the request names.
+        const back = { id, role: 'receptionist', name: 'Front Desk', active: 1 };
+        expect((await call('saveUser', [back])).json()).toEqual({ error: 'ADMIN_PASSWORD_REQUIRED' });
+        expect((await call('saveUser', [{ ...back, active: undefined }])).json()).toEqual({ error: 'ADMIN_PASSWORD_REQUIRED' });
+        expect((await signIn('desk', 'desk-pass')).status).toBe(401);
+        expect((await call('saveUser', [{ ...back, active: 0 }])).statusCode).toBe(200);
+        expect((await call('saveUser', [{ ...back, adminPassword: PASSWORD }])).statusCode).toBe(200);
+        expect((await signIn('desk', 'desk-pass')).status).toBe(200);
+    });
+
+    it('counts wrong passwords for new admins with the others', async () => {
+        const admin = await signIn();
+        const second = { username: 'second', password: 'second-admin-password', role: 'admin', name: 'Second Admin' };
+        const answers = await Promise.all(Array.from({ length: 20 }, () =>
+            post('/api/ipc/saveUser', [{ ...second, adminPassword: 'wrong' }], admin.token)));
+        expect(answers.filter((res) => res.statusCode === 400)).toHaveLength(5);
+        expect(answers.filter((res) => res.statusCode === 429)).toHaveLength(15);
+        expect((await post('/api/auth/password', { currentPassword: PASSWORD, newPassword: NEXT }, admin.token)).statusCode).toBe(429);
+    });
+
     it('asks an admin for a longer temporary password too', async () => {
         await service.saveUser({ username: 'second', password: 'second-admin-password', role: 'admin', name: 'Second Admin' });
         const admin = await signIn();

@@ -30,8 +30,10 @@ The server only serves HTTPS. Pick one:
    the token and, for a self-signed certificate, pins the full fingerprint.
 4. Every later request sends `X-NalamDesk-Device: <deviceToken>`.
 
-Wrong codes are limited per address (10 per 15 minutes); 20 wrong codes
-across the network void every outstanding code.
+Wrong codes are limited per address (10 per 15 minutes; an IPv6 /64 counts as
+one address). They never cancel a code that is waiting to be used, so a
+stranger cannot block a real join. Every 20 failures write a
+`JOIN_ATTEMPTS_FAILED` audit entry, at most once per 15 minutes.
 
 Admins list and revoke computers with `GET /api/admin/devices` and
 `DELETE /api/admin/devices/:id`. Revoking signs out every session on that

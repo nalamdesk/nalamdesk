@@ -110,17 +110,29 @@ describe('NalamDesk Server network and auth', () => {
         expect((await post('/api/devices/join', { code })).statusCode).toBe(401);
     });
 
-    it('voids outstanding codes after repeated wrong guesses', async () => {
+    it('keeps a waiting code usable while other addresses send wrong codes, and audits them once', async () => {
         const { code } = server.issueJoinCode({ createdBy: null });
-        for (let i = 0; i < 20; i++) {
-            const guess = formatJoinCode(`GUESS${String(i).padStart(3, '0')}`.replace(/[ILOU]/g, 'X'), NO_PIN_FINGERPRINT);
-            await server.inject({
-                method: 'POST', url: '/api/devices/join', payload: { code: guess },
-                headers: { 'content-type': 'application/json' }, remoteAddress: `10.0.0.${i}`
-            } as any);
+        const attempt = (guess: string, remoteAddress: string) => server.inject({
+            method: 'POST', url: '/api/devices/join', payload: { code: guess },
+            headers: { 'content-type': 'application/json' }, remoteAddress
+        } as any);
+        for (let i = 0; i < 60; i++) {
+            const guess = i % 2 ? 'junk' : formatJoinCode(`GXESS${String(i).padStart(3, '0')}`, NO_PIN_FINGERPRINT);
+            await attempt(guess, `10.0.0.${i}`);
         }
-        const res = await post('/api/devices/join', { code });
-        expect(res.statusCode).toBe(401);
+        expect((await post('/api/devices/join', { code })).statusCode).toBe(200);
+        const alerts = db.raw.prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE action = 'JOIN_ATTEMPTS_FAILED'").get() as { n: number };
+        expect(alerts.n).toBe(1);
+    });
+
+    it('limits wrong codes per address, counting an IPv6 /64 as one', async () => {
+        const attempt = (remoteAddress: string) => server.inject({
+            method: 'POST', url: '/api/devices/join', payload: { code: 'junk' },
+            headers: { 'content-type': 'application/json' }, remoteAddress
+        } as any);
+        for (let i = 1; i <= 10; i++) expect((await attempt(`2001:db8:0:1::${i}`)).statusCode).toBe(400);
+        expect((await attempt('2001:db8:0:1::ffff')).statusCode).toBe(429);
+        expect((await attempt('2001:db8:0:2::1')).statusCode).toBe(400);
     });
 
     it('refreshes with rotation and ends the session when a refresh token is reused', async () => {

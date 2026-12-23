@@ -78,11 +78,7 @@ export class ChangePasswordComponent {
 
             const result = await this.auth.changeLoginPassword(this.currentPassword, this.password);
             if (result.success) {
-                // Update local user state to reflect reset is no longer required
-                const updatedUser = { ...user, password_reset_required: 0 };
-
-                // Just update local storage directly as a quick fix, since setToken/setUser logic is private or simple
-                localStorage.setItem('nalamdesk_user', JSON.stringify(updatedUser));
+                this.auth.passwordChanged();
 
                 // Navigate to dashboard
                 this.router.navigate(['/dashboard']);

@@ -115,6 +115,56 @@ describe('AuthService', () => {
         });
     });
 
+    describe('passwordChanged (desktop)', () => {
+        it('clears the temporary password mark on the saved user', () => {
+            (window as any).electron = {};
+            localStorage.setItem('nalamdesk_user', JSON.stringify({ id: 2, username: 'desk', password_reset_required: 1 }));
+            service.passwordChanged();
+            expect(JSON.parse(localStorage.getItem('nalamdesk_user')!)).toMatchObject({ password_reset_required: 0 });
+            localStorage.clear();
+        });
+    });
+
+    describe('account changes (server client)', () => {
+        const serverAnswering = (call: unknown) => {
+            service = new AuthService({ call } as any);
+            return service;
+        };
+
+        it('uses the server routes and answers like the desktop does', async () => {
+            const call = vi.fn().mockResolvedValue({ success: true });
+            call.mockResolvedValueOnce({ success: true }).mockResolvedValueOnce({ success: true })
+                .mockResolvedValueOnce({ recoveryCode: 'CODE' });
+            serverAnswering(call);
+
+            expect(await service.changeLoginPassword('current', 'replacement')).toEqual({ success: true });
+            await service.resetUserPassword(2, 'admin-current', 'temporary');
+            expect(await service.regenerateRecoveryCode('admin-current')).toEqual({ success: true, recoveryCode: 'CODE' });
+            await service.acknowledgeRecoveryCode('CODE');
+
+            expect(call.mock.calls).toEqual([
+                ['POST', '/api/auth/password', { currentPassword: 'current', newPassword: 'replacement' }],
+                ['POST', '/api/admin/users/2/password', { adminPassword: 'admin-current', temporaryPassword: 'temporary' }],
+                ['POST', '/api/admin/recovery-code', { password: 'admin-current' }],
+                ['POST', '/api/admin/recovery-code/confirm', { recoveryCode: 'CODE' }]
+            ]);
+        });
+
+        it('says what a refusal means', async () => {
+            serverAnswering(vi.fn().mockRejectedValue(new Error('INVALID_CREDENTIALS')));
+            expect(await service.changeLoginPassword('wrong', 'replacement'))
+                .toEqual({ success: false, error: 'That password is not correct.' });
+        });
+
+        it('clears the temporary password mark where the user is kept', () => {
+            serverAnswering(vi.fn());
+            sessionStorage.setItem('nalamdesk_user', JSON.stringify({ id: 2, username: 'desk', password_reset_required: 1 }));
+            service.passwordChanged();
+            expect(service.getUser().password_reset_required).toBe(0);
+            sessionStorage.clear();
+        });
+    });
+
     describe('login (server client)', () => {
         it('signs in through the server connection', async () => {
             const server = { login: vi.fn().mockResolvedValue({ ok: true, user: { id: 2, username: 'user', role: 'doctor', password: 'hash' } }) };

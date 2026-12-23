@@ -30,6 +30,7 @@ import { clientOrigin } from './client-origin';
 import { LoginLimiter, SlidingWindowLimiter } from './rate-limit';
 import { OFF_IN_PUBLIC_DEMO } from './public-demo';
 import type { ServerLock } from './server-lock';
+import { reconcileCredentialRotation, registerAccountRoutes } from './account-routes';
 import { parseJoinCode, fingerprintPrefix } from '../shared/join-code';
 import {
     checkClientProtocol, DEVICE_HEADER, MIN_SUPPORTED_PROTOCOL, PROTOCOL_HEADER, PROTOCOL_VERSION, SERVER_VERSION_HEADER
@@ -565,6 +566,8 @@ export class ApiServer {
         }
         this.fastify.post('/api/auth/refresh', this.handleRefresh.bind(this));
 
+        if (this.options.accounts && !lock) this.undoHalfChangedPassword();
+
         // ABDM callbacks and HIU data pushes reach this computer through the
         // relay's sealed mailbox (#160), never as public routes here.
 
@@ -585,6 +588,16 @@ export class ApiServer {
                 const auth = (request as any).auth as RequestAuth;
                 this.events.stream(request, reply, { sessionId: auth.session?.id ?? null, deviceId: auth.device?.id ?? null });
             });
+
+            if (this.options.accounts) {
+                registerAccountRoutes(instance, this.options.accounts, {
+                    db: this.dbService,
+                    store: () => this.requireStore(),
+                    now: this.now,
+                    audit: (action, userId, details) => this.audit(action, userId, details),
+                    adminOnly: (handler) => this.adminOnly(handler)
+                });
+            }
 
             // Joined computers (admin only).
             instance.post('/api/admin/join-codes', this.adminOnly(async (request) => {
@@ -626,6 +639,14 @@ export class ApiServer {
             }
             return reply.code(404).send({ message: 'Route ' + req.method + ':' + req.url + ' not found', error: 'Not Found', statusCode: 404 });
         });
+    }
+
+    private undoHalfChangedPassword(): void {
+        try {
+            reconcileCredentialRotation(this.dbService);
+        } catch (error) {
+            console.error('[API Server] Could not check for an unfinished password change:', error);
+        }
     }
 
     /** In dev, LAN clients hit :3002 but UI is served by ng on :4200 — proxy GET requests. */
@@ -872,6 +893,7 @@ export class ApiServer {
             console.error('[API Server] Unlock failed:', error);
             return reply.code(500).send({ error: 'UNLOCK_FAILED' });
         }
+        if (this.options.accounts) this.undoHalfChangedPassword();
         this.audit('VAULT_UNLOCK', null, `Unlocked with the recovery code from ${address}`);
         return { locked: false };
     }
@@ -1110,7 +1132,11 @@ export class ApiServer {
             expiresIn: this.accessTtlSec,
             facilityId: facility.id,
             facilities,
-            user: { id: user.id, username: user.username, role: facility.role, name: user.name }
+            user: {
+                id: user.id, username: user.username, role: facility.role, name: user.name,
+                // Only where it can be changed: a temporary password sends the person there.
+                ...(this.options.accounts ? { password_reset_required: user.password_reset_required ? 1 : 0 } : {})
+            }
         };
     }
 

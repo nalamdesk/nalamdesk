@@ -549,7 +549,7 @@
                 </div>
             </div>
 
-            <div class="bg-white p-4 md:p-6 rounded-lg shadow-sm border border-gray-200 mb-6">
+            <div *ngIf="isElectron" class="bg-white p-4 md:p-6 rounded-lg shadow-sm border border-gray-200 mb-6">
                 <div class="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
                     <div>
                         <h3 class="text-lg font-medium text-gray-800">This Device Key Envelope</h3>
@@ -564,7 +564,7 @@
                 <div class="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
                     <div>
                         <h3 class="text-lg font-medium text-red-600">Portable Vault Recovery Code</h3>
-                        <p class="text-sm text-gray-500 max-w-lg">Used to enrol a replacement device when its device key is unavailable. It does not reset any user's login password. Store it securely offline.</p>
+                        <p class="text-sm text-gray-500 max-w-lg">{{ isElectron ? 'Used to enrol a replacement device when its device key is unavailable.' : 'Opens the clinic\'s data if the server\'s key is lost, and opens backups made from now on.' }} It does not reset any user's login password. Store it securely offline.</p>
                         <p class="text-xs text-red-600 mt-2 font-bold bg-red-50 inline-block px-2 py-1 rounded">⚠️
                             The old code remains valid until you save the new code and select Done.</p>
                     </div>
@@ -960,7 +960,7 @@
                 <button (click)="copyRecoveryCode()" class="btn btn-xs btn-outline mt-2">{{ isCopied ? 'Copied!' : 'Copy
                     to Clipboard' }}</button>
             </div>
-            <p class="text-xs text-gray-500 mb-3">Selecting Done activates this exact code and invalidates the old one. If you close the app first, the old code remains valid and this code will be shown again after the next administrator login.</p>
+            <p class="text-xs text-gray-500 mb-3">Selecting Done activates this exact code and invalidates the old one. {{ isElectron ? 'If you close the app first, the old code remains valid and this code will be shown again after the next administrator login.' : 'If you leave this page first, the old code remains valid and you can generate another.' }}</p>
             <div class="flex justify-center"><button (click)="closeRecoveryModal()"
                     class="btn btn-primary" [disabled]="isLoading">{{ isLoading ? 'Confirming...' : 'Done' }}</button></div>
         </div>

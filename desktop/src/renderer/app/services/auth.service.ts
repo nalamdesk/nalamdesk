@@ -2,6 +2,15 @@ import { Injectable, Optional } from '@angular/core';
 import { ServerConnectionService } from './server-connection.service';
 import { logoutLandingHref } from '../../../shared/hash-app-path';
 
+/** What a server's refusal means to the person who asked. */
+const ACCOUNT_REFUSALS: Readonly<Record<string, string>> = {
+    INVALID_CREDENTIALS: 'That password is not correct.',
+    PASSWORD_TOO_SHORT: 'That password is too short. Use at least 6 characters, or 12 for an administrator.',
+    PASSWORD_UNCHANGED: 'The new password must be different from the old one.',
+    TOO_MANY_ATTEMPTS: 'Too many wrong passwords. Try again in 15 minutes.',
+    ACCESS_DENIED: 'That account is not active.'
+};
+
 export interface LoginOutcome {
     success: boolean;
     error?: string;
@@ -96,20 +105,20 @@ export class AuthService {
         return { success: false, error: 'Web recovery not supported yet' };
     }
 
-    async acknowledgeRecoveryCode(recoveryCode: string): Promise<{ success: boolean }> {
-        if (!window.electron) return { success: false };
-        return await window.electron.acknowledgeRecoveryCode(recoveryCode);
+    async acknowledgeRecoveryCode(recoveryCode: string): Promise<{ success: boolean; error?: string }> {
+        if (window.electron) return await window.electron.acknowledgeRecoveryCode(recoveryCode);
+        return this.server ? this.accountCall('/api/admin/recovery-code/confirm', { recoveryCode }) : { success: false };
     }
 
     async regenerateRecoveryCode(password: string): Promise<{ success: boolean, recoveryCode?: string, error?: string }> {
         if (window.electron) {
             return await window.electron.regenerateRecoveryCode(password);
         }
-        return { success: false, error: 'Not supported' };
+        return this.accountCall('/api/admin/recovery-code', { password });
     }
 
     async changeLoginPassword(currentPassword: string, newPassword: string): Promise<{ success: boolean; error?: string }> {
-        if (!window.electron) return { success: false, error: 'Not supported' };
+        if (!window.electron) return this.accountCall('/api/auth/password', { currentPassword, newPassword });
         return window.electron.changeLoginPassword({ currentPassword, newPassword });
     }
 
@@ -118,13 +127,33 @@ export class AuthService {
         currentAdminPassword: string,
         temporaryPassword: string
     ): Promise<{ success: boolean; error?: string }> {
-        if (!window.electron) return { success: false, error: 'Not supported' };
+        if (!window.electron) {
+            return this.accountCall(`/api/admin/users/${targetUserId}/password`,
+                { adminPassword: currentAdminPassword, temporaryPassword });
+        }
         return window.electron.resetUserPassword({ targetUserId, currentAdminPassword, temporaryPassword });
     }
 
     async rotateDeviceEnvelope(currentPassword: string): Promise<{ success: boolean; error?: string }> {
         if (!window.electron) return { success: false, error: 'Not supported' };
         return window.electron.rotateDeviceEnvelope(currentPassword);
+    }
+
+    /** Account changes on NalamDesk Server, answered in the shape the desktop's IPC uses. */
+    private async accountCall(path: string, payload: object): Promise<{ success: boolean; error?: string; recoveryCode?: string }> {
+        if (!this.server) return { success: false, error: 'Not supported' };
+        try {
+            const body = await this.server.call<{ recoveryCode?: string }>('POST', path, payload);
+            return { success: true, ...(body?.recoveryCode ? { recoveryCode: body.recoveryCode } : {}) };
+        } catch (e: any) {
+            return { success: false, error: ACCOUNT_REFUSALS[e?.message] ?? e?.message ?? 'Network Error' };
+        }
+    }
+
+    /** The signed-in person replaced a temporary password. */
+    passwordChanged(): void {
+        const user = this.getUser();
+        if (user) this.setUser({ ...user, password_reset_required: 0 });
     }
 
     async logout(navigate: (url: string) => void = (url) => { window.location.replace(url); }): Promise<void> {

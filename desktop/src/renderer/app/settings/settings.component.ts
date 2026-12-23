@@ -1207,7 +1207,8 @@ export class SettingsComponent implements OnInit, OnDestroy {
     }
     this.isLoading = true;
     try {
-      await this.authService.acknowledgeRecoveryCode(this.newRecoveryCode);
+      const result = await this.authService.acknowledgeRecoveryCode(this.newRecoveryCode);
+      if (result?.success === false) throw new Error(result.error);
       this.newRecoveryCode = null;
       this.showRecoveryModal = false;
     } catch (error: any) {

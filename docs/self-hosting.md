@@ -347,6 +347,11 @@ together open the clinic's records.
 slot is lost, and you need it to restore a backup on a new machine. There is
 no password reset and no other way in.
 
+Sign-in passwords are separate. An admin changes their own under Settings →
+Security and sets a temporary password for someone else under Settings →
+Users. That person chooses a new one at their next sign-in. On a server an
+admin password has 12 characters or more.
+
 - Write it down, and keep it offline in two safe places, such as a safe and
   the owner's home.
 - Confirm it after `init` when asked, or later with

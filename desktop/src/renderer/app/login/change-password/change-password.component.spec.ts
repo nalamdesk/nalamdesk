@@ -20,7 +20,8 @@ describe('ChangePasswordComponent', () => {
     beforeEach(() => {
         auth = {
             getUser: vi.fn(() => ({ id: 2, username: 'doctor', role: 'doctor', password_reset_required: 1 })),
-            changeLoginPassword: vi.fn()
+            changeLoginPassword: vi.fn(),
+            passwordChanged: vi.fn()
         };
         router = { navigate: vi.fn() };
         vi.mocked(inject).mockImplementation(token => token === AuthService ? auth : router);
@@ -47,7 +48,7 @@ describe('ChangePasswordComponent', () => {
         expect(component.password).toBe('');
         expect(component.confirmPassword).toBe('');
         expect(router.navigate).toHaveBeenCalledWith(['/dashboard']);
-        expect(JSON.parse(localStorage.getItem('nalamdesk_user')!)).toMatchObject({ password_reset_required: 0 });
+        expect(auth.passwordChanged).toHaveBeenCalled();
     });
 
     it('clears plaintext inputs when the IPC call fails', async () => {

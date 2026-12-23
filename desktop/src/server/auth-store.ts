@@ -311,6 +311,16 @@ export class ServerAuthStore {
         })();
     }
 
+    /** Keeps a session through its own user's password change, which would otherwise end it. */
+    keepSession(sessionId: string): void {
+        const db = this.db();
+        const user = db.prepare('SELECT u.password FROM server_sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?')
+            .get(sessionId) as { password: string } | undefined;
+        if (!user) return;
+        db.prepare('UPDATE server_sessions SET credential_stamp = ? WHERE id = ? AND revoked_at IS NULL')
+            .run(credentialStamp(user.password), sessionId);
+    }
+
     /** Sets the session's active facility; the caller reissues the access token. */
     setSessionFacility(sessionId: string, facilityId: number | null): boolean {
         return Number(this.db().prepare('UPDATE server_sessions SET facility_id = ? WHERE id = ? AND revoked_at IS NULL')

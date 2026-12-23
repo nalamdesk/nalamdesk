@@ -198,8 +198,9 @@ release by removing it.
 
 The same workflow, run by hand with **host**, creates or updates a host that
 stays. It keeps the server's image, zone and size, and reads the repository
-variables `NALAMDESK_ZONE_NAME`, `NALAMDESK_ALERT_EMAIL` and
-`NALAMDESK_TEST_CLINICS`.
+variables `NALAMDESK_ZONE_NAME` and `NALAMDESK_TEST_CLINICS`, and the secret
+`NALAMDESK_ALERT_EMAIL` (a secret, so that public logs do not show the
+address). The test host's deploy uses the secret too.
 
 ## Clinics
 

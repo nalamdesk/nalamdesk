@@ -5,5 +5,5 @@
     "availabilityZones": ["ap-south-1c", "ap-south-1a", "ap-south-1b"],
     "demoClinics": ["demo-clinic", "demo-two"],
     "publicDemo": "demo",
-    "proveUpgrades": true
+    "proveUpgrades": false
 }

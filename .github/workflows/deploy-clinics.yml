@@ -169,10 +169,13 @@ jobs:
           PUBLIC_DEMO: ${{ steps.request.outputs.public_demo }}
           ZONES: ${{ steps.request.outputs.zones }}
           PROVE: ${{ steps.request.outputs.prove }}
+          # A secret, so that the address is not printed in this public log.
+          ALERT_EMAIL: ${{ secrets.NALAMDESK_ALERT_EMAIL }}
         run: |
           echo "started=$(date -u +%s)" >> "$GITHUB_OUTPUT"
           args=(-c "stage=$STAGE" -c "zoneName=$ZONE_NAME" -c "stopAt=$STOP_AT" -c "instanceType=$INSTANCE_TYPE" \
-            -c "demoClinics=$DEMO_CLINICS" -c "publicDemo=$PUBLIC_DEMO" -c "sourceRef=$GITHUB_SHA" -c "proveUpgrades=$PROVE")
+            -c "demoClinics=$DEMO_CLINICS" -c "publicDemo=$PUBLIC_DEMO" -c "sourceRef=$GITHUB_SHA" -c "proveUpgrades=$PROVE" \
+            -c "alertEmail=$ALERT_EMAIL")
           if [ "$ACTION" != up ]; then
             # The demo's front door goes first; without a server it has nothing to show.
             if [ -n "$PUBLIC_DEMO" ]; then

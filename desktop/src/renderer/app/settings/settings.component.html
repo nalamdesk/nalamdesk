@@ -172,6 +172,8 @@
 
             <app-server-version *ngIf="canSeeServerVersion"></app-server-version>
 
+            <app-ai-addon *ngIf="isElectron && currentUser?.role === 'admin'"></app-ai-addon>
+
             <div class="bg-white p-4 md:p-6 rounded-lg shadow-sm border border-gray-200" *ngIf="canUpdateApp" data-testid="settings-updates">
                 <div class="flex items-center justify-between mb-4">
                     <div>

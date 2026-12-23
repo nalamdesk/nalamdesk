@@ -72,6 +72,14 @@ declare global {
             rotateDeviceEnvelope: (currentPassword: string) => Promise<{ success: boolean; error?: string }>;
             changeLoginPassword: (data: { currentPassword: string; newPassword: string }) => Promise<{ success: boolean; error?: string }>;
             resetUserPassword: (data: { targetUserId: number; currentAdminPassword: string; temporaryPassword: string }) => Promise<{ success: boolean; error?: string }>;
+            /** The optional AI add-on (desktop app only; absent in the browser and joined app). */
+            ai?: {
+                status: () => Promise<import('../main/ai/AiAddon').AiAddonStatus>;
+                install: () => Promise<import('../main/ai/AiAddon').AiAddonStatus>;
+                cancel: () => Promise<import('../main/ai/AiAddon').AiAddonStatus>;
+                remove: () => Promise<import('../main/ai/AiAddon').AiAddonStatus>;
+                summariseVisits: (patientId: number) => Promise<import('../main/ai/summaryService').PatientSummary>;
+            };
             db: {
                 getPatients: (query: string) => Promise<any[]>;
                 savePatient: (patient: any) => Promise<any>;

@@ -1,0 +1,42 @@
+# The optional AI add-on is downloaded at run time and is not in the installer,
+# so nothing else checks that the pinned files still download and run. This
+# does, on each kind of computer the app is built for, when the add-on changes.
+name: AI add-on
+
+on:
+  pull_request:
+    paths:
+      - 'desktop/src/main/ai/**'
+      - '.github/workflows/ai-addon.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: ./desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      # The add-on needs no native module, so nothing is rebuilt for Electron.
+      - run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
+
+      - name: Download the add-on and ask it for one summary
+        env:
+          AI_ADDON_SMOKE: '1'
+        run: npx vitest run -c vitest.config.main.js src/main/ai/smoke.spec.ts --reporter=verbose

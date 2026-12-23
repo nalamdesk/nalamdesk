@@ -34,6 +34,7 @@ import { ApiServer } from '../server/app';
 import { invokeDbMethod } from '../shared/ipc-db-args';
 import { FACILITY_ADMIN_METHODS, ORG_ADMIN_ONLY_METHODS } from '../shared/access';
 import { registerJoinIpc } from './client/join-ipc';
+import { registerAiIpc } from './ai/aiIpc';
 import { safeStorageCipher } from './client/electron-env';
 import { DEFAULT_FACILITY_ID, setFallbackFacility } from '../shared/request-context';
 import { chooseFacility, type FacilityGrant } from './services/FacilitySession';
@@ -228,6 +229,20 @@ const backupService = new BackupService(databaseService, securityService, userDa
 });
 const authorizedRestorePaths = new Set<string>();
 const restoreOperationGate = new RestoreOperationGate();
+
+// The optional AI add-on: nothing of it is installed or running until an admin downloads it.
+const aiAddon = registerAiIpc({
+    ipcMain,
+    dir: path.join(userDataPath, 'ai'),
+    // Its own session: the window's blocks every outside host, and Electron's
+    // fetch still follows the computer's proxy settings. Only the pinned
+    // add-on files are requested through it.
+    fetch: ((url: string, init?: RequestInit) => session.fromPartition('ai-addon').fetch(url, init)) as typeof fetch,
+    currentUser: () => sessionService.getUser(),
+    getVisits: async (patientId) => databaseService.runWork(() => databaseService.getVisits(patientId)),
+    audit: (userId, details) => databaseService.logAudit('AI_ADDON', 'ai_addon', null, userId, details)
+});
+app.on('will-quit', () => aiAddon.stop());
 
 // ... (cloud sync init logic)
 // DB init happens via IPC. ApiServer will report 503 if DB not ready (guarded in handler).

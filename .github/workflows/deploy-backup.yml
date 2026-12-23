@@ -74,8 +74,9 @@ jobs:
         run: |
           args=(-c "stage=$STAGE" -c "autoApprove=$AUTO_APPROVE")
           if [ -n "$ZONE_NAME" ] && [ -n "$HOSTED_ZONE_ID" ]; then args+=(-c "zoneName=$ZONE_NAME" -c "hostedZoneId=$HOSTED_ZONE_ID"); fi
-          npm run deploy -- "${args[@]}" --require-approval never
-          url=$(aws ssm get-parameter --name "/nalamdesk/$STAGE/backup/url" --query Parameter.Value --output text)
+          npm run deploy -- "${args[@]}" --require-approval never --outputs-file "$RUNNER_TEMP/backup-outputs.json"
+          # From the deploy's own outputs: the deploy role may not read the backup parameters.
+          url=$(node -e 'const o = require(process.argv[1]); console.log(Object.values(o).map((s) => s.BackupUrl).find(Boolean))' "$RUNNER_TEMP/backup-outputs.json")
           {
             echo "Private backup ($STAGE): $url"
             echo

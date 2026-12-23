@@ -16,6 +16,7 @@ import { CloudBackupComponent } from './cloud-backup.component';
 import { CatalogSettingsComponent } from './catalog-settings.component';
 import { JoinedComputersComponent } from './joined-computers.component';
 import { ServerVersionComponent } from './server-version.component';
+import { AiAddonComponent } from './ai-addon.component';
 import { FacilitiesAdminComponent } from './facilities-admin.component';
 import { DialogService } from '../shared/services/dialog.service';
 import { ToastService } from '../shared/services/toast.service';
@@ -37,7 +38,7 @@ export interface ServerBackup {
 @Component({
   selector: 'app-settings',
   standalone: true,
-  imports: [TranslatePipe, CommonModule, FormsModule, SharedTableComponent, ActionRendererComponent, DatePickerComponent, CatalogSettingsComponent, CloudLinkComponent, CloudBackupComponent, JoinedComputersComponent, FacilitiesAdminComponent, ServerVersionComponent, DialogDirective],
+  imports: [TranslatePipe, CommonModule, FormsModule, SharedTableComponent, ActionRendererComponent, DatePickerComponent, CatalogSettingsComponent, CloudLinkComponent, CloudBackupComponent, JoinedComputersComponent, FacilitiesAdminComponent, ServerVersionComponent, DialogDirective, AiAddonComponent],
   templateUrl: './settings.component.html',
   styles: [`
     :host { display: block; height: 100%; }

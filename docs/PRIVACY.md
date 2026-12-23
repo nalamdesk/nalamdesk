@@ -70,6 +70,16 @@ but no patient records.
 - The newest copy is kept and older copies for 30 days. Write to
   `hello@nalamdesk.com` to have a clinic's copies deleted.
 
+## Optional AI add-on
+
+- Nothing of it is in the installer. An administrator of the desktop app may
+  download it: a model from huggingface.co and the program that runs it from
+  github.com. Those sites see the computer's internet address, as with any
+  download. No clinic or patient data is sent.
+- Once downloaded it works on that computer alone: the notes it shortens do
+  not leave the computer, and its output is not saved to the record.
+- Removing it in Settings deletes the downloaded files.
+
 ## Data retention and deletion
 
 - Data persists on the clinic device until the clinic deletes it.

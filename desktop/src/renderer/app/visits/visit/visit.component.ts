@@ -18,6 +18,7 @@ import { combineLatest } from 'rxjs';
 import { TranslatePipe } from '../../i18n/t.pipe';
 import { I18nService } from '../../i18n/i18n.service';
 import { VitalsFormComponent } from '../vitals/vitals-form.component';
+import { VisitSummaryComponent } from '../visit-summary/visit-summary.component';
 import { ReasonDialogComponent } from '../../shared/components/reason-dialog/reason-dialog.component';
 import { finalizeRxLines, formatRxIssues, rxLinesKey, sameRxOrder, isBlankRxLine } from '../../../../shared/prescription-order';
 import { medicineMatchesAllergy } from '../../../../shared/allergy-match';
@@ -51,7 +52,7 @@ interface Visit {
 @Component({
   selector: 'app-visit',
   standalone: true,
-  imports: [CommonModule, FormsModule, ReactiveFormsModule, PrescriptionComponent, CatalogTypeaheadComponent, VitalsFormComponent, ReasonDialogComponent, TranslatePipe, DialogDirective, BillingPanelComponent],
+  imports: [CommonModule, FormsModule, ReactiveFormsModule, PrescriptionComponent, CatalogTypeaheadComponent, VitalsFormComponent, ReasonDialogComponent, TranslatePipe, DialogDirective, BillingPanelComponent, VisitSummaryComponent],
   template: `
     <div class="flex flex-1 min-h-0 bg-gray-50 font-sans overflow-hidden relative">
       
@@ -304,6 +305,9 @@ interface Visit {
                  </div>
 
                  </div>
+
+                 <!-- Optional AI add-on: renders nothing where it is not installed -->
+                 <app-visit-summary class="block empty:hidden" [patientId]="patient?.id ?? null" [visitCount]="history.length" [role]="currentUser?.role"></app-visit-summary>
 
                  <div class="visit-notes space-y-6 lg:space-y-4">
                  <!-- SECTION 1: SUBJECTIVE -->

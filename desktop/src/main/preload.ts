@@ -249,6 +249,14 @@ contextBridge.exposeInMainWorld('electron', {
             return () => ipcRenderer.removeListener('events:server', listener);
         }
     },
+    // The optional AI add-on, on this computer only.
+    ai: {
+        status: () => ipcRenderer.invoke('ai:status'),
+        install: () => ipcRenderer.invoke('ai:install'),
+        cancel: () => ipcRenderer.invoke('ai:cancel'),
+        remove: () => ipcRenderer.invoke('ai:remove'),
+        summariseVisits: (patientId: number) => ipcRenderer.invoke('ai:summariseVisits', patientId)
+    },
     clipboard: {
         writeText: (text: string) => ipcRenderer.invoke('clipboard:writeText', text)
     },

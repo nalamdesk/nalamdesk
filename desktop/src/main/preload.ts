@@ -43,6 +43,7 @@ contextBridge.exposeInMainWorld('electron', {
         unmergePatients: (duplicateId: number) => ipcRenderer.invoke('db:unmergePatients', duplicateId),
         getInvoice: (id: number) => ipcRenderer.invoke('db:getInvoice', id),
         getVisitInvoices: (visitId: number) => ipcRenderer.invoke('db:getVisitInvoices', visitId),
+        getBillingVisits: (filter: any) => ipcRenderer.invoke('db:getBillingVisits', filter),
         createInvoice: (input: any) => ipcRenderer.invoke('db:createInvoice', input),
         recordPayment: (input: any) => ipcRenderer.invoke('db:recordPayment', input),
         refundPayment: (input: any) => ipcRenderer.invoke('db:refundPayment', input),

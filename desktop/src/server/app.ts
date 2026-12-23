@@ -63,7 +63,7 @@ export const ALLOWED_IPC_METHODS = [
     'getDashboardStats',
     'getPatients', 'getPatientById', 'savePatient', 'deletePatient',
     'findDuplicateCandidates', 'previewPatientMerge', 'mergePatients', 'unmergePatients',
-    'getInvoice', 'getVisitInvoices', 'createInvoice', 'recordPayment', 'refundPayment', 'voidInvoice',
+    'getInvoice', 'getVisitInvoices', 'getBillingVisits', 'createInvoice', 'recordPayment', 'refundPayment', 'voidInvoice',
     'getDailyClose', 'getPracticeReport',
     'getFollowUps', 'closeFollowUp',
     'getLabOrders', 'saveLabResults', 'cancelLabOrder',

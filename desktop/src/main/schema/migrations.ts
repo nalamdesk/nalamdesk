@@ -2201,6 +2201,14 @@ export const MIGRATIONS = [
                 'abdmAbhaFoundOtp'];
             grantRoleMethods(db, { doctor: methods, receptionist: methods, admin: methods });
         }
+    },
+    {
+        version: 65,
+        up: (db: any) => {
+            // The read behind the billing screens, for the roles that bill.
+            const methods = ['getBillingVisits'];
+            grantRoleMethods(db, { doctor: methods, receptionist: methods, admin: methods });
+        }
     }
 ];
 

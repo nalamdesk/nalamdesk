@@ -29,7 +29,7 @@ export class PdfService {
      * (`provisional`) and for visits from before orders existed: neither
      * has an order number, so the paper says so.
      */
-    async generatePrescription(visit: any, patient: any, doctor: any, options: { provisional?: boolean } = {}) {
+    async generatePrescription(visit: any, patient: any, doctor: any, options: { provisional?: boolean; unsaved?: boolean } = {}) {
         const doc = new jsPDF();
 
         // Header
@@ -41,9 +41,11 @@ export class PdfService {
         doc.setTextColor(100);
         doc.text(doctor.specialty || 'General Practice', 14, 26);
         doc.text(`License: ${doctor.license_number || 'N/A'}`, 14, 30);
-        if (options.provisional) {
+        const notIssued = options.unsaved ? 'DRAFT: changes not saved, not an issued prescription'
+            : options.provisional ? 'PROVISIONAL: finish the visit to issue the prescription' : '';
+        if (notIssued) {
             doc.setTextColor(180, 0, 0);
-            doc.text('PROVISIONAL: finish the visit to issue the prescription', 196, 26, { align: 'right' });
+            doc.text(notIssued, 196, 26, { align: 'right' });
         }
 
         // Line

@@ -38,16 +38,19 @@ describe('draftSnapshot', () => {
 describe('VisitComponent unsaved changes', () => {
     let invoke: ReturnType<typeof vi.fn>;
     let user: any;
+    let visitVitals: any;
     let component: VisitComponent;
     let saves: number;
 
     beforeEach(async () => {
         saves = 0;
+        visitVitals = { id: 5, pulse: 80 };
         user = { id: 2, role: 'doctor' };
         invoke = vi.fn(async (method: string) => {
             if (method === 'getVisits' || method === 'getQueue') return [];
             if (method === 'getPatientById') return { id: 1, name: 'Asha' };
-            if (method === 'getVitals') return { pulse: 80 };
+            if (method === 'getVitals') return { pulse: 80, effective_time: '2026-10-01T05:00:00Z' };
+            if (method === 'getEncounterVitals') return visitVitals;
             if (method === 'getPatientSafetyContext') return { has_active_allergies: true, active_allergies: [{ substance: 'penicillin' }] };
             if (method === 'getActiveConsultation') return { id: 7 };
             if (method === 'resumeConsultation') return { id: 7 };
@@ -70,6 +73,29 @@ describe('VisitComponent unsaved changes', () => {
         expect(component.hasUnsavedChanges).toBe(false);
         expect(component.saveStatus).toBeNull();
         await expect(component.confirmLeave()).resolves.toBe(true);
+    });
+
+    it('never writes an earlier visit\'s vitals into today\'s notes', async () => {
+        visitVitals = null;
+        component.visitForm.patchValue({ examination_notes: '' });
+        await component.loadData();
+        expect(component.visitForm.value.examination_notes).toBe('');
+        // They stay on screen for reference, but cannot be amended as today's.
+        expect(component.patientVitals.pulse).toBe(80);
+        expect(component.visitVitals).toBeNull();
+    });
+
+    it('shows and amends a past visit\'s own vitals, not the latest ones', () => {
+        component.isConsulting = false;
+        component.encounterId = null;
+        component.editVisit({ id: 3, prescription: [], vitals: { id: 9, pulse: 70 } });
+        expect(component.visitVitals).toEqual({ id: 9, pulse: 70 });
+        component.resetForm();
+        component.editVisit({ id: 4, prescription: [], vitals: null });
+        expect(component.patientVitals).toBeNull();
+        component.resetForm();
+        expect(component.visitVitals).toBeNull();
+        expect(component.patientVitals.pulse).toBe(80);
     });
 
     it('stays, keeping the text', async () => {

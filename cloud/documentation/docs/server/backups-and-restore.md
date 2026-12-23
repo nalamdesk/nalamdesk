@@ -73,8 +73,9 @@ sudo nalamdesk-server cloud-backup disable
 ```
 
 `enable` asks for the recovery code (or reads `NALAMDESK_RECOVERY_CODE_FILE`).
-NalamDesk confirms a new clinic by phone before the first upload. The newest
-copy is kept, and older ones for 30 days.
+NalamDesk confirms a new clinic by phone before the first upload. A request not
+confirmed within 7 days lapses; run `enable` again to send a new one. The newest
+copy is kept, and older ones for 30 days, up to 40 GB per clinic.
 
 To recover on a new server, with nothing but the recovery code:
 

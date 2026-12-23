@@ -904,6 +904,12 @@ handleGuardedDb('db:getVisitInvoices', (_, visitId) => {
     if (!Number.isInteger(vid) || vid <= 0) throw new Error('Valid visit id is required.');
     return databaseService.getVisitInvoices(vid);
 });
+handleGuardedDb('db:getBillingVisits', (_, filter) => {
+    const user = sessionService.getUser();
+    if (!user) throw new Error('Unauthorized');
+    if (!['doctor', 'receptionist', 'admin'].includes(user.role)) throw new Error('Forbidden');
+    return databaseService.getBillingVisits(filter || {});
+});
 handleGuardedDb('db:createInvoice', (_, input) => {
     const user = sessionService.getUser();
     if (!user) throw new Error('Unauthorized');

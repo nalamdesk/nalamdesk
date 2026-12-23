@@ -87,7 +87,10 @@ const MESSAGES: Record<string, string> = {
     key_in_use: 'This recovery code cannot be used for cloud backup. Make a new recovery code and try again.',
     code_not_added: 'The new recovery code could not be added. Contact NalamDesk support.',
     clock_skew: 'This computer\'s clock is wrong. Set the date and time, then try again.',
-    no_such_copy: 'That copy is no longer stored.'
+    no_such_copy: 'That copy is no longer stored.',
+    storage_full: 'This clinic\'s cloud backup space is full. Older copies are removed after 30 days.',
+    no_such_upload: 'The upload did not finish. The next backup tries again.',
+    lapsed: 'NalamDesk did not confirm this clinic in time. Turn cloud backup off and on again to ask again.'
 };
 
 export class CloudBackupError extends Error {
@@ -153,8 +156,13 @@ export class CloudBackupService {
 
         const state = this.load();
         if (state && this.uploadKey(state) && !state.replaced && state.status !== 'revoked') {
-            await this.register(state, code);
-            return this.status();
+            try {
+                await this.register(state, code);
+                return this.status();
+            } catch (error) {
+                // A request nobody approved in time is sent again, below.
+                if (!['lapsed', 'unknown_key'].includes((error as CloudBackupError).code)) throw error;
+            }
         }
 
         const restore = restoreKeyFromRecoveryCode(code);
@@ -339,6 +347,10 @@ export class CloudBackupService {
             body: await fs.openAsBlob(filePath)
         });
         if (!res.ok) throw new CloudBackupError(`upload_${res.status}`, `The backup could not be uploaded (HTTP ${res.status}).`);
+        // The cloud keeps it as a copy only now.
+        const kept = await this.client.withIdentity(identity)
+            .signed('backup', 'POST', '/backup/uploads/complete', { uploadId: String(response.body.uploadId) });
+        if (kept.status !== 200) throw failure(kept);
     }
 
     /** A storage link from the cloud. Only HTTPS, or a local test server. */

@@ -45,6 +45,35 @@ describe('CloudBackupComponent', () => {
         expect(component.busy).toBe(false);
     });
 
+    it('uploads on request once approved, and shows what happened', async () => {
+        const runNow = vi.fn(async () => ({ success: true }));
+        const status = vi.fn()
+            .mockResolvedValueOnce({ ok: true, value: view({ enabled: true, status: 'active' }) })
+            .mockResolvedValue({ ok: true, value: view({ enabled: true, status: 'active', lastUploadAt: '2026-12-23T10:00:00Z' }) });
+        (window as any).electron = { backup: { runNow }, cloudBackup: { status } };
+        const component = create({ invoke: vi.fn() });
+        await component.ngOnInit();
+        expect(component.canUpload).toBe(true);
+        await component.backUpNow();
+        expect(runNow).toHaveBeenCalledOnce();
+        expect(component.view?.lastUploadAt).toBe('2026-12-23T10:00:00Z');
+        expect(component.uploading).toBe(false);
+    });
+
+    it('uploads through the server, and offers it only when an upload can work', async () => {
+        const invoke = vi.fn(async (method: string) =>
+            method === 'backupRunNow' ? { success: true } : view({ enabled: true, status: 'active' }));
+        const component = create({ invoke });
+        await component.ngOnInit();
+        await component.backUpNow();
+        expect(invoke).toHaveBeenCalledWith('backupRunNow');
+
+        for (const patch of [{ status: 'pending' as const }, { status: 'revoked' as const }, { needs: 'replaced' as const }, { enabled: false }]) {
+            component.view = view({ enabled: true, status: 'active', ...patch });
+            expect(component.canUpload).toBe(false);
+        }
+    });
+
     it('stays hidden where the method does not exist, and asks before turning off', async () => {
         const hidden = create({ invoke: vi.fn(async () => { throw new Error('Forbidden'); }) });
         await hidden.ngOnInit();

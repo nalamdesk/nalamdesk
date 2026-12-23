@@ -47,6 +47,12 @@ const NEEDS: Record<NonNullable<CloudBackupView['needs']>, string> = {
           <p *ngIf="v.lastError && !v.needs" class="text-xs mt-1">Last problem: {{ v.lastError }}</p>
         </div>
 
+        <!-- So the first copy, or a retry, need not wait for the daily time. -->
+        <button *ngIf="canUpload" type="button" class="btn btn-outline btn-sm mr-2" [disabled]="busy" (click)="backUpNow()"
+                data-testid="cloud-backup-now">
+          {{ uploading ? 'Uploading…' : 'Back up to cloud now' }}
+        </button>
+
         <form *ngIf="showForm" (ngSubmit)="enable()" class="space-y-3">
           <div *ngIf="!v.enabled" class="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div>
@@ -85,6 +91,7 @@ export class CloudBackupComponent implements OnInit {
   recoveryCode = '';
   error = '';
   busy = false;
+  uploading = false;
 
   constructor(private readonly data: DataService, private readonly ngZone: NgZone, private readonly dialog: DialogService) { }
 
@@ -116,6 +123,23 @@ export class CloudBackupComponent implements OnInit {
   get showForm(): boolean {
     const v = this.view;
     return !!v && (!v.enabled || (!!v.needs && v.status !== 'revoked'));
+  }
+
+  get canUpload(): boolean {
+    const v = this.view;
+    return !!v && v.enabled && v.status === 'active' && !v.needs;
+  }
+
+  /** One backup now, on this computer and to the cloud. A failed upload shows as the last problem. */
+  async backUpNow(): Promise<void> {
+    this.ngZone.run(() => { this.uploading = true; });
+    await this.act(async () => {
+      const local = (window as any).electron?.backup;
+      if (local) await local.runNow();
+      else await this.data.invoke('backupRunNow');
+      this.show(await this.call<CloudBackupView>('status', 'cloudBackupStatus'));
+    });
+    this.ngZone.run(() => { this.uploading = false; });
   }
 
   async enable(): Promise<void> {

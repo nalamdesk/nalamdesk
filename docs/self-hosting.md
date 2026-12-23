@@ -372,6 +372,8 @@ Sign-in passwords are separate. An admin changes their own under Settings →
 Security and sets a temporary password for someone else under Settings →
 Users. That person chooses a new one at their next sign-in. On a server an
 admin password has 12 characters or more.
+Turning on Organisation admin for someone under Settings → Facilities asks for
+your own password again.
 
 - Write it down, and keep it offline in two safe places, such as a safe and
   the owner's home.

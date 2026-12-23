@@ -931,13 +931,13 @@ function cmdRemoteAccess(args: ParsedArgs, config: ServerConfig, io: CliIO, deps
     const [, action, address] = args.positional;
     if (action === 'on' && address) {
         if (io.env['NALAMDESK_HOSTED'] === '1') throw new Error('A server we host has no remote access: it already has a public address.');
-        turnOn(config.dataDir, address);
+        turnOn(config.dataDir, address, consoleActor(io.env));
         io.out('Remote access is on. A running server connects within a few seconds.');
         io.out('Check it with `nalamdesk-server remote-access status`, which also shows the name the relay gives this clinic.');
         return 0;
     }
     if (action === 'off') {
-        turnOff(config.dataDir);
+        turnOff(config.dataDir, consoleActor(io.env));
         io.out('Remote access is off. A running server disconnects within a few seconds.');
         return 0;
     }

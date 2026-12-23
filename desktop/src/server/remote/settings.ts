@@ -11,6 +11,8 @@ export interface RemoteAccessSettings {
     on: boolean;
     address: string;
     installationId: string;
+    /** Who last turned it on or off, for the server's audit log. */
+    changedBy?: string;
 }
 
 /** What the running server last reported, for `remote-access status`. */
@@ -44,20 +46,21 @@ function writeJson(file: string, value: unknown): void {
 export function readSettings(dataDir: string): RemoteAccessSettings | null {
     const parsed = readJson(path.join(dataDir, SETTINGS_FILE));
     if (typeof parsed?.address !== 'string' || !/^[0-9a-f]{32}$/.test(parsed.installationId)) return null;
-    return { on: parsed.on === true, address: parsed.address, installationId: parsed.installationId };
+    const changedBy = typeof parsed.changedBy === 'string' ? parsed.changedBy.slice(0, 200) : undefined;
+    return { on: parsed.on === true, address: parsed.address, installationId: parsed.installationId, changedBy };
 }
 
-export function turnOn(dataDir: string, address: string): void {
+export function turnOn(dataDir: string, address: string, changedBy?: string): void {
     if (!parseRelayAddress(address)) {
         throw new Error('That is not a relay address. It looks like relay.example.org#<43 characters>.');
     }
     const installationId = readSettings(dataDir)?.installationId ?? crypto.randomBytes(16).toString('hex');
-    writeJson(path.join(dataDir, SETTINGS_FILE), { on: true, address: address.trim(), installationId });
+    writeJson(path.join(dataDir, SETTINGS_FILE), { on: true, address: address.trim(), installationId, changedBy });
 }
 
-export function turnOff(dataDir: string): void {
+export function turnOff(dataDir: string, changedBy?: string): void {
     const current = readSettings(dataDir);
-    if (current) writeJson(path.join(dataDir, SETTINGS_FILE), { ...current, on: false });
+    if (current) writeJson(path.join(dataDir, SETTINGS_FILE), { ...current, on: false, changedBy });
 }
 
 export function readState(dataDir: string): RemoteAccessState | null {

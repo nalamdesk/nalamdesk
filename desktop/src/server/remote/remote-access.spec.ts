@@ -87,8 +87,8 @@ async function startRelay() {
     };
 }
 
-async function until(check: () => boolean, what: string): Promise<void> {
-    for (let i = 0; i < 500; i++) {
+async function until(check: () => boolean, what: string, tries = 500): Promise<void> {
+    for (let i = 0; i < tries; i++) {
         if (check()) return;
         await new Promise((resolve) => setTimeout(resolve, 10));
     }
@@ -127,6 +127,7 @@ describe('remote access', () => {
     let relay: Awaited<ReturnType<typeof startRelay>>;
     let dataDir: string;
     let audits: string[];
+    let details: string[];
     const sockets: tls.TLSSocket[] = [];
 
     beforeEach(async () => {
@@ -144,12 +145,13 @@ describe('remote access', () => {
         await server.start(0, '127.0.0.1');
         relay = await startRelay();
         audits = [];
+        details = [];
         remote = new RemoteAccess({
             dataDir,
             store: server.authStore!,
             hosted: false,
             accept: (socket) => server.acceptRelayConnection(socket),
-            audit: (action) => audits.push(action),
+            audit: (action, detail) => { audits.push(action); details.push(detail); },
             log: () => undefined,
             intervalMs: 50,
             retryDelayMs: () => 50
@@ -215,16 +217,16 @@ describe('remote access', () => {
 
     const closed = (socket: tls.TLSSocket) => until(() => socket.destroyed, 'connection closed');
 
-    /** True when the server cut the connection without answering. */
+    /** True when the handshake failed, or the server cut the connection without being asked anything. */
     async function refused(privateKey: string | null, options: tls.ConnectionOptions = {}): Promise<boolean> {
+        let socket: tls.TLSSocket;
         try {
-            const socket = await visit(privateKey, options);
-            socket.resume();
-            await closed(socket);
-            return true;
+            socket = await visit(privateKey, options);
         } catch {
             return true;
         }
+        socket.resume();
+        return until(() => socket.destroyed, 'cut', 100).then(() => true, () => false);
     }
 
     it('stays off, with no keys and no connection, until it is turned on', async () => {
@@ -266,6 +268,8 @@ describe('remote access', () => {
         const computer = joinedComputer();
         await turnItOn();
 
+        // A joined computer is kept, so the others are not cut for some other reason.
+        expect(await refused(computer.key)).toBe(false);
         expect(await refused(createDeviceKey())).toBe(true);
         expect(await refused(null)).toBe(true);
         expect(await refused(computer.key, { maxVersion: 'TLSv1.2' })).toBe(true);
@@ -314,11 +318,12 @@ describe('remote access', () => {
         const socket = await visit(computer.key);
         socket.resume();
 
-        turnOff(dataDir);
+        turnOff(dataDir, 'ravi on clinic-pc');
 
         await closed(socket);
         await until(() => readState(dataDir)?.state === 'off', 'off');
         expect(audits).toEqual(['REMOTE_ACCESS_ON', 'REMOTE_ACCESS_OFF']);
+        expect(details[1]).toBe('Remote access turned off by ravi on clinic-pc');
     });
 
     it('reconnects by itself', async () => {

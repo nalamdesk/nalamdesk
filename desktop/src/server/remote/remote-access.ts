@@ -76,9 +76,10 @@ export class RemoteAccess {
         const settings = readSettings(dataDir);
         const address = settings?.on ? parseRelayAddress(settings.address) : null;
         const before = readState(dataDir);
+        const by = settings?.changedBy ? ` by ${settings.changedBy}` : '';
         if (!settings || !address || hosted) {
             this.disconnect();
-            if (before?.on) this.options.audit('REMOTE_ACCESS_OFF', 'Remote access turned off');
+            if (before?.on) this.options.audit('REMOTE_ACCESS_OFF', `Remote access turned off${by}`);
             if (before?.on || (settings?.on && before?.reason === undefined)) {
                 const reason = settings?.on ? (hosted ? 'A hosted server has no remote access.' : 'The relay address is not valid.') : undefined;
                 writeState(dataDir, { on: false, address: null, name: null, state: 'off', reason, updatedAt: Date.now() });
@@ -95,7 +96,7 @@ export class RemoteAccess {
         if (wanted === this.connectorFor) return;
         this.disconnect();
         if (!before?.on || before.address !== settings.address) {
-            this.options.audit('REMOTE_ACCESS_ON', `Remote access turned on through ${address.domain} as ${name}`);
+            this.options.audit('REMOTE_ACCESS_ON', `Remote access turned on through ${address.domain} as ${name}${by}`);
         }
         const base = { on: true, address: settings.address, name };
         this.connectorFor = wanted;

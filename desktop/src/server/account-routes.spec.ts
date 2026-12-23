@@ -125,6 +125,25 @@ describe('account changes on NalamDesk Server', () => {
         expect(recovery.made).toBe(0);
     });
 
+    it('counts sign-ins sent together before checking their passwords', async () => {
+        const answers = await Promise.all([
+            ...Array.from({ length: 30 }, () => post('/api/auth/login', { username: 'admin', password: 'wrong' })),
+            post('/api/auth/login', { username: 'admin', password: PASSWORD })
+        ]);
+
+        const statuses = answers.map((res) => res.statusCode);
+        expect(statuses.filter((status) => status === 401)).toHaveLength(5);
+        expect(statuses.filter((status) => status === 429)).toHaveLength(26);
+        // Someone else signs in meanwhile.
+        expect((await signIn('desk', 'desk-pass')).status).toBe(200);
+    });
+
+    it('offers no other way to test a password over the API', async () => {
+        const admin = await signIn();
+        const res = await post('/api/ipc/validateUser', ['admin', PASSWORD], admin.token);
+        expect(res.statusCode).toBe(404);
+    });
+
     it('asks an admin for a longer temporary password too', async () => {
         await service.saveUser({ username: 'second', password: 'second-admin-password', role: 'admin', name: 'Second Admin' });
         const admin = await signIn();

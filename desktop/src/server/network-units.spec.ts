@@ -211,6 +211,29 @@ describe('login limiter', () => {
         expect(limiter.check('k').allowed).toBe(true);
     });
 
+    it('counts password checks that have not ended', () => {
+        let now = 0;
+        const limiter = new LoginLimiter({ now: () => now, perIpLimit: 8 });
+        const held = Array.from({ length: 5 }, () => limiter.hold('1.1.1.1', 'Asha'));
+        expect(limiter.check('2.2.2.2', 'asha')).toEqual({ allowed: false, retryAfterSec: 1 });
+        // The address is short of its limit, and other names are free.
+        expect(limiter.check('1.1.1.1', 'ravi').allowed).toBe(true);
+        held.push(...Array.from({ length: 3 }, (_, i) => limiter.hold('1.1.1.1', `user${i}`)));
+        expect(limiter.check('1.1.1.1', 'ravi')).toEqual({ allowed: false, retryAfterSec: 1 });
+
+        held.forEach((release) => release());
+        expect(limiter.check('1.1.1.1', 'asha').allowed).toBe(true);
+
+        // Once a lockout ends, one try runs at a time.
+        for (let i = 0; i < 5; i++) limiter.recordFailure('3.3.3.3', 'asha');
+        now += 61_000;
+        expect(limiter.check('2.2.2.2', 'asha').allowed).toBe(true);
+        const release = limiter.hold('2.2.2.2', 'asha');
+        expect(limiter.check('2.2.2.2', 'asha').allowed).toBe(false);
+        release();
+        expect(limiter.check('2.2.2.2', 'asha').allowed).toBe(true);
+    });
+
     it('keys IPv4 by address and IPv6 by /64', () => {
         expect(addressKey('10.0.0.7')).toBe('10.0.0.7');
         expect(addressKey('::ffff:10.0.0.7')).toBe('10.0.0.7');

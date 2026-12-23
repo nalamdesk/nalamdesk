@@ -37,9 +37,11 @@ export class SlidingWindowLimiter {
         private readonly now: Clock = Date.now
     ) { }
 
-    check(key: string): LimitVerdict {
+    /** `running` counts events not recorded yet that may still be. */
+    check(key: string, running = 0): LimitVerdict {
         const recent = this.recent(key);
-        if (recent.length < this.limit) return { allowed: true };
+        if (recent.length + running < this.limit) return { allowed: true };
+        if (recent.length < this.limit) return { allowed: false, retryAfterSec: 1 };
         const retryAt = recent[recent.length - this.limit] + this.windowMs;
         return { allowed: false, retryAfterSec: Math.max(1, Math.ceil((retryAt - this.now()) / 1000)) };
     }
@@ -92,6 +94,9 @@ export interface LoginLimiterOptions {
 export class LoginLimiter {
     private readonly ip: SlidingWindowLimiter;
     private readonly users = new Map<string, LockState>();
+    /** Password checks under way, by address and by username. */
+    private readonly checkingIp = new Map<string, number>();
+    private readonly checkingUsers = new Map<string, number>();
     private readonly now: Clock;
     private readonly threshold: number;
     private readonly baseMs: number;
@@ -108,13 +113,30 @@ export class LoginLimiter {
     }
 
     check(ip: string, username: string): LimitVerdict {
-        const byIp = this.ip.check(ip);
+        const byIp = this.ip.check(ip, this.checkingIp.get(ip));
         if (!byIp.allowed) return byIp;
         const state = this.state(username);
         if (state && state.lockedUntil > this.now()) {
             return { allowed: false, retryAfterSec: Math.ceil((state.lockedUntil - this.now()) / 1000) };
         }
+        // Each check under way may fail. After a lockout ends, one at a time.
+        const left = Math.max(1, this.threshold - (state?.failures ?? 0));
+        if ((this.checkingUsers.get(normalize(username)) ?? 0) >= left) return { allowed: false, retryAfterSec: 1 };
         return { allowed: true };
+    }
+
+    /**
+     * Counts a password check from before it starts, since it is slow and tries
+     * sent together would otherwise all pass `check`. Call the result when it ends.
+     */
+    hold(ip: string, username: string): () => void {
+        const user = normalize(username);
+        add(this.checkingIp, ip, 1);
+        add(this.checkingUsers, user, 1);
+        return () => {
+            add(this.checkingIp, ip, -1);
+            add(this.checkingUsers, user, -1);
+        };
     }
 
     /** Records a failure; returns true when this failure locked the username. */
@@ -153,6 +175,12 @@ export class LoginLimiter {
 
 function normalize(username: string): string {
     return String(username).trim().toLowerCase();
+}
+
+function add(counts: Map<string, number>, key: string, by: number): void {
+    const next = (counts.get(key) ?? 0) + by;
+    if (next > 0) counts.set(key, next);
+    else counts.delete(key);
 }
 
 function evictOldest<K, V>(map: Map<K, V>): void {

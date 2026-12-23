@@ -65,7 +65,7 @@ export const ALLOWED_IPC_METHODS = [
     'getAuditLogs',
     'getAppointmentRequests', 'updateAppointmentRequestStatus',
     'getAppointments', 'getAppointmentsByPatient', 'saveAppointment', 'transitionAppointment', 'getAppointmentHistory', 'getAppointmentByVisit', 'detectConflicts', 'checkInAppointment', 'fulfillAppointment',
-    'validateUser', 'getPermissions',
+    'getPermissions',
     'getDashboardStats',
     'getPatients', 'getPatientById', 'savePatient', 'deletePatient',
     'findDuplicateCandidates', 'previewPatientMerge', 'mergePatients', 'unmergePatients',
@@ -1065,6 +1065,7 @@ export class ApiServer {
             }
             throw error;
         }
+        const release = this.loginLimiter.hold(limitKey, username);
         try {
             let user;
             try {
@@ -1095,6 +1096,7 @@ export class ApiServer {
             this.loginLimiter.recordSuccess(limitKey, username);
             return this.startSession(user, body.facilityId, ip, device, reply);
         } finally {
+            release();
             this.dbService.endWork();
         }
     }

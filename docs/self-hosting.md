@@ -112,7 +112,7 @@ Extract `nalamdesk-server-<version>-linux-x64.tar.gz` (or `-linux-arm64`) to
 `/opt/nalamdesk-server`, create a `nalamdesk` system user, and install
 `packaging/server/linux/nalamdesk-server.service` from the source tree. Or
 run `/opt/nalamdesk-server/bin/nalamdesk-server start` under the supervisor
-you already use. The tarball needs glibc 2.28 or later.
+you already use. The tarball needs glibc 2.35 or later (Ubuntu 22.04, Debian 12).
 
 ### Windows
 

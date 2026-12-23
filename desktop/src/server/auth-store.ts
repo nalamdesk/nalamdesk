@@ -179,7 +179,8 @@ export class ServerAuthStore {
      * device credential (shown to the client once) or null when the code is
      * unknown, used, revoked or expired.
      */
-    redeemJoinCode(secret: string, input: { deviceName: string; ip: string | null }): { device: JoinedDevice; token: string } | null {
+    redeemJoinCode(secret: string, input: { deviceName: string; ip: string | null; publicKeySha256?: string | null }):
+        { device: JoinedDevice; token: string } | null {
         const db = this.db();
         const now = this.now();
         return db.transaction(() => {
@@ -192,9 +193,9 @@ export class ServerAuthStore {
             const credential = randomToken();
             const name = (code.device_name || input.deviceName || 'Unnamed computer').slice(0, 100);
             db.prepare(`
-                INSERT INTO joined_devices (id, name, credential_hash, joined_at, join_code_id, join_ip, last_seen_at, last_ip)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            `).run(id, name, sha256(credential), now, code.id, input.ip, now, input.ip);
+                INSERT INTO joined_devices (id, name, credential_hash, joined_at, join_code_id, join_ip, last_seen_at, last_ip, public_key_sha256)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `).run(id, name, sha256(credential), now, code.id, input.ip, now, input.ip, input.publicKeySha256 ?? null);
             db.prepare('UPDATE join_codes SET used_at = ?, used_by_device = ? WHERE id = ?').run(now, id, code.id);
             return {
                 device: { id, name, joinedAt: now, joinIp: input.ip, lastSeenAt: now, lastIp: input.ip, revokedAt: null },
@@ -218,6 +219,24 @@ export class ServerAuthStore {
             row.last_ip = ip;
         }
         return toDevice(row);
+    }
+
+    /**
+     * Ties a public key to a joined computer. The first key stays: a different
+     * one is refused, so a copied credential cannot swap the key.
+     */
+    registerDeviceKey(id: string, publicKeySha256: string): 'registered' | 'unchanged' | 'refused' {
+        const db = this.db();
+        const added = Number(db.prepare(
+            'UPDATE joined_devices SET public_key_sha256 = ? WHERE id = ? AND public_key_sha256 IS NULL AND revoked_at IS NULL'
+        ).run(publicKeySha256, id).changes ?? 0);
+        if (added) return 'registered';
+        return this.getDeviceKey(id) === publicKeySha256 ? 'unchanged' : 'refused';
+    }
+
+    /** SHA-256 of the computer's public key, or null before it registered one. */
+    getDeviceKey(id: string): string | null {
+        return this.db().prepare('SELECT public_key_sha256 FROM joined_devices WHERE id = ? AND revoked_at IS NULL').get(id)?.public_key_sha256 ?? null;
     }
 
     getDevice(id: string): JoinedDevice | null {

@@ -12,8 +12,12 @@ import { formatJoinCode } from '../../shared/join-code';
 import { ServerClient, type SessionTokens } from '../../shared/server-client';
 import { joinServer } from './join';
 import { createPinnedTransport, normalizeServerUrl } from './pinned-transport';
+import { registerDeviceKey } from './register-device-key';
+import { devicePublicKey, devicePublicKeyHash } from '../../shared/device-key';
+import { markRelayConnection } from '../../server/client-origin';
+import * as crypto from 'node:crypto';
 import { ClientStreams, sanitizeRendererRequest } from './client-bridge';
-import { forgetServerConnection, hasServerConnection, loadServerConnection, saveServerConnection, type SecretCipher } from './connection-store';
+import { forgetServerConnection, hasServerConnection, loadServerConnection, saveServerConnection, type SecretCipher, type ServerConnection } from './connection-store';
 import { handleJoinRequest } from './join-ipc';
 
 delete process.env['JWT_SECRET'];
@@ -188,6 +192,64 @@ describe('client mode against a real NalamDesk Server', () => {
         expect((await ended).status).toBe(200);
         expect(chunks.join('')).toContain('retry: 3000');
         expect(streams.start('s2', { method: 'POST', path: '/api/events', headers: {} }, { chunk: () => undefined, end: () => undefined })).toBe(false);
+    });
+
+    const keyOf = (id: string) => server.authStore!.getDeviceKey(id);
+    const hello = { 'content-type': 'application/json' };
+
+    it('registers the key of a computer when it joins, and keeps it sealed', async () => {
+        await startServer();
+        const joined = await joinServer({ serverUrl, code: server.issueJoinCode({ createdBy: null }).code, deviceName: 'Lab' });
+        if (!joined.ok) throw new Error(joined.error);
+        const { deviceId, deviceKey } = joined.connection;
+        expect(keyOf(deviceId)).toBe(devicePublicKeyHash(devicePublicKey(deviceKey!)));
+
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nd-key-'));
+        const cipher: SecretCipher = {
+            available: () => true,
+            encrypt: (plain) => Buffer.from(plain).toString('base64'),
+            decrypt: (sealed) => Buffer.from(sealed, 'base64').toString()
+        };
+        saveServerConnection(dir, joined.connection, cipher);
+        expect(fs.readFileSync(path.join(dir, 'server-connection.json'), 'utf8')).not.toContain('PRIVATE KEY');
+        expect(loadServerConnection(dir, cipher)).toEqual(joined.connection);
+    });
+
+    it('registers a key for a computer that joined before keys, once', async () => {
+        await startServer();
+        const joined = await joinServer({ serverUrl, code: server.issueJoinCode({ createdBy: null }).code, deviceName: 'Old' });
+        if (!joined.ok) throw new Error(joined.error);
+        const { deviceKey: _joinKey, ...old } = joined.connection;
+        // As an earlier version left it: no key on either side.
+        (server.authStore as any).handle().prepare('UPDATE joined_devices SET public_key_sha256 = NULL').run();
+
+        const transport = createPinnedTransport(old);
+        const saved: ServerConnection[] = [];
+        expect(await registerDeviceKey(old, transport, (next) => saved.push(next))).toBe('registered');
+        expect(saved).toHaveLength(1);
+        const key = saved[0].deviceKey!;
+        expect(keyOf(old.deviceId)).toBe(devicePublicKeyHash(devicePublicKey(key)));
+        expect(await registerDeviceKey(saved[0], transport, () => { throw new Error('saved again'); })).toBe('registered');
+
+        // The credential alone cannot swap the key.
+        expect(await registerDeviceKey(old, transport, () => undefined)).toBe('refused');
+        expect(keyOf(old.deviceId)).toBe(devicePublicKeyHash(devicePublicKey(key)));
+    });
+
+    it('takes a key only from a joined computer, only a P-256 one, and never over the relay', async () => {
+        await startServer();
+        const joined = await joinServer({ serverUrl, code: server.issueJoinCode({ createdBy: null }).code, deviceName: 'PC' });
+        if (!joined.ok) throw new Error(joined.error);
+        const send = (publicKey: unknown, token: string | null) => createPinnedTransport({ ...joined.connection, deviceToken: token })
+            .request({ method: 'POST', path: '/api/devices/key', headers: hello, body: JSON.stringify({ publicKey }) });
+        const good = devicePublicKey(joined.connection.deviceKey!);
+        const rsa = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }).publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
+
+        expect((await send(good, null)).status).toBe(401);
+        expect((await send('not a key', joined.connection.deviceToken)).status).toBe(400);
+        expect((await send(rsa, joined.connection.deviceToken)).status).toBe(400);
+        (server as any).fastify.server.prependListener('secureConnection', (socket: object) => markRelayConnection(socket, '203.0.113.9'));
+        expect((await send(good, joined.connection.deviceToken)).status).toBe(403);
     });
 
     it('refuses a server whose certificate does not match the code', async () => {

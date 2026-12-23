@@ -23,6 +23,7 @@ import { ReasonDialogComponent } from '../../shared/components/reason-dialog/rea
 import { finalizeRxLines, formatRxIssues, rxLinesKey, sameRxOrder, isBlankRxLine } from '../../../../shared/prescription-order';
 import { medicineMatchesAllergy } from '../../../../shared/allergy-match';
 import { localDateISO } from '../../../../shared/local-date';
+import { formatRxMedicineName } from '../../../../shared/rx-label';
 import { LAB_TESTS } from '../../../../shared/lab-catalog';
 
 interface PrescriptionItem {
@@ -43,6 +44,7 @@ interface Visit {
   amount_paid: number;
   patient_id?: number;
   doctor_id?: number;
+  doctor_name?: string;
 }
 
 @Component({
@@ -56,7 +58,7 @@ interface Visit {
       <div *ngIf="showMobileHistory" (click)="showMobileHistory = false" class="fixed inset-0 bg-black/50 z-40 md:hidden"></div>
 
       <!-- Left Panel: History & Context (Responsive Drawer) -->
-      <div class="fixed inset-y-0 left-0 z-50 w-80 bg-white border-r border-gray-200 flex flex-col h-full shadow-lg transition-transform duration-300 md:relative md:translate-x-0 md:shadow-none"
+      <div class="fixed inset-y-0 left-0 z-50 w-80 lg:w-72 2xl:w-80 bg-white border-r border-gray-200 flex flex-col h-full shadow-lg transition-transform duration-300 md:relative md:translate-x-0 md:shadow-none"
            [class.translate-x-0]="showMobileHistory"
            [class.-translate-x-full]="!showMobileHistory">
         
@@ -78,7 +80,40 @@ interface Visit {
         </div>
 
         <!-- Scrollable History List -->
-        <div class="flex-1 min-h-0 overflow-y-auto p-3 space-y-3 bg-gray-100/50">
+        <!-- Desktop: every past visit opens in place, read only, beside today's notes -->
+        <div *ngIf="wideScreen" class="flex-1 min-h-0 overflow-y-auto px-4 py-3" data-testid="past-visits">
+          <h3 class="text-base font-bold text-gray-800 mb-1">{{ 'Past visits' | t }}</h3>
+          <p *ngIf="history.length === 0" class="py-6 text-sm text-gray-500">{{ 'No previous visits.' | t }}</p>
+          <ul class="divide-y divide-gray-200">
+            <li *ngFor="let visit of history; let i = index; trackBy: trackVisit" data-testid="past-visit"
+                class="py-2" [class.bg-blue-50]="editingVisitId === visit.id || viewedVisit?.id === visit.id">
+              <button type="button" (click)="toggleVisit(visit, i)" [attr.aria-expanded]="isVisitOpen(visit, i)"
+                      class="w-full text-left flex items-start gap-2 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+                <span class="min-w-0 flex-1">
+                  <span class="block text-xs text-gray-600">{{ visit.date | date:'mediumDate' }}<ng-container *ngIf="visit.doctor_name"> · {{ visit.doctor_name }}</ng-container></span>
+                  <span class="block text-sm font-semibold text-gray-800 break-words">{{ visit.diagnosis || ('No Diagnosis' | t) }}</span>
+                </span>
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true"
+                     class="mt-1 w-4 h-4 flex-none text-gray-500 transition-transform" [class.rotate-180]="isVisitOpen(visit, i)"><path stroke-linecap="round" stroke-linejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5" /></svg>
+              </button>
+              <div *ngIf="isVisitOpen(visit, i)" class="mt-2 space-y-2 text-sm text-gray-700 break-words">
+                <p *ngIf="visit.symptoms" class="whitespace-pre-line"><span class="sr-only">Subjective: </span>{{ visit.symptoms }}</p>
+                <p *ngIf="visit.examination_notes" class="whitespace-pre-line"><span class="sr-only">Objective: </span>{{ visit.examination_notes }}</p>
+                <ul *ngIf="visit.prescription?.length" aria-label="Medicines" class="space-y-0.5">
+                  <li *ngFor="let line of visit.prescription">{{ medicineLine(line) }}</li>
+                </ul>
+                <div class="flex flex-wrap gap-x-4 gap-y-1">
+                  <button type="button" *ngIf="canCopyVisit(visit)" (click)="copyVisit(visit)" data-testid="copy-visit"
+                          class="text-sm font-semibold text-blue-700 hover:underline">{{ 'Copy diagnosis and medicines' | t }}</button>
+                  <button type="button" *ngIf="canOpenVisit(visit)" (click)="openPastVisit(visit)" data-testid="open-visit"
+                          class="text-sm font-semibold text-blue-700 hover:underline">{{ (isViewMode ? 'View this visit' : 'Edit this visit') | t }}</button>
+                </div>
+              </div>
+            </li>
+          </ul>
+        </div>
+
+        <div *ngIf="!wideScreen" class="flex-1 min-h-0 overflow-y-auto p-3 space-y-3 bg-gray-100/50">
            
            <!-- Last Visit PINNED CARD -->
            <div *ngIf="history.length > 0; else noHistory" class="bg-blue-50 border border-blue-200 rounded-lg p-3 shadow-sm relative group">
@@ -174,19 +209,32 @@ interface Visit {
         <!-- Allergy status, always in view -->
         <div *ngIf="patient" class="flex-none max-h-20 overflow-y-auto border-b px-4 2xl:px-8 py-1.5 text-xs" data-testid="consult-allergy-line"
              [ngClass]="patientSafetyContext?.has_active_allergies ? 'bg-red-50 border-red-200 text-red-800 font-bold' : patientSafetyContext ? 'bg-white text-gray-600' : 'bg-amber-50 border-amber-200 text-amber-900 font-semibold'">
-          <ng-container *ngIf="patientSafetyContext?.has_active_allergies">{{ 'Allergies' | t }}: {{ allergySubstances }}</ng-container>
+          <ng-container *ngIf="patientSafetyContext?.has_active_allergies">{{ 'Allergies' | t }}: <ng-container
+            *ngFor="let a of patientSafetyContext.active_allergies; let last = last">{{ a.substance }}<span class="hidden lg:inline font-normal" *ngIf="a.reaction || allergyRisk(a)"> ({{ a.reaction }}{{ a.reaction && allergyRisk(a) ? ', ' : '' }}{{ allergyRisk(a) | t }})</span>{{ last ? '' : ', ' }}</ng-container></ng-container>
           <ng-container *ngIf="patientSafetyContext && !patientSafetyContext.has_active_allergies">{{ 'No allergies recorded' | t }}</ng-container>
           <ng-container *ngIf="!patientSafetyContext">{{ 'Allergy status unavailable' | t }}</ng-container>
         </div>
         <p class="sr-only" aria-live="polite" data-testid="consult-announcement">{{ announcement }}</p>
 
         <!-- SCROLLABLE DOCUMENT BODY -->
-        <div #chartScroll class="flex-1 min-h-0 overflow-y-auto bg-gray-50/50" data-testid="consult-scroll">
-           <div class="w-full px-4 2xl:px-8 py-4 md:py-8">
-              <form [formGroup]="visitForm" class="space-y-6">
+        <div #chartScroll class="flex-1 min-h-0 overflow-y-auto bg-gray-50/50 lg:bg-white" data-testid="consult-scroll">
+           <div class="w-full px-4 2xl:px-8 py-4 md:py-8 lg:py-4 2xl:py-6">
+              <form [formGroup]="visitForm" class="visit-chart space-y-6 lg:space-y-4">
                  
+                 <!-- One child of the form, so the hidden half adds no spacing -->
+                 <div>
+                 <!-- From 1024px: problems and current medicines as two plain lines -->
+                 <div class="hidden lg:block text-sm text-gray-800 space-y-0.5" data-testid="consult-background">
+                     <p><span class="text-gray-500">{{ 'Problems' | t }}: </span>{{ problemList.length ? shownList(problemList, 'problems') : ((patientSafetyContext ? 'None recorded' : 'Unavailable') | t) }}
+                       <button type="button" *ngIf="problemList.length > listLimit" (click)="toggleList('problems')" [attr.aria-expanded]="expandedLists.has('problems')"
+                               class="ml-1 font-semibold text-blue-700 hover:underline">{{ (expandedLists.has('problems') ? 'Show less' : 'Show all') | t }}</button></p>
+                     <p><span class="text-gray-500">{{ 'Taking now' | t }}: </span>{{ medicationList.length ? shownList(medicationList, 'medicines') : ((patientSafetyContext ? 'None recorded' : 'Unavailable') | t) }}
+                       <button type="button" *ngIf="medicationList.length > listLimit" (click)="toggleList('medicines')" [attr.aria-expanded]="expandedLists.has('medicines')"
+                               class="ml-1 font-semibold text-blue-700 hover:underline">{{ (expandedLists.has('medicines') ? 'Show less' : 'Show all') | t }}</button></p>
+                 </div>
+
                  <!-- PATIENT CLINICAL SAFETY CONTEXT BANNER -->
-                 <div class="rounded-lg border p-4 shadow-sm"
+                 <div class="rounded-lg border p-4 shadow-sm lg:hidden"
                       [ngClass]="patientSafetyContext?.has_active_allergies ? 'bg-red-50/70 border-red-200' : 'bg-white border-gray-200'">
                      <div class="flex flex-wrap items-center justify-between gap-2">
                          <div class="flex items-center gap-2">
@@ -254,25 +302,28 @@ interface Visit {
                      </div>
                  </div>
 
+                 </div>
+
                  <!-- Optional AI add-on: renders nothing where it is not installed -->
                  <app-visit-summary class="block empty:hidden" [patientId]="patient?.id ?? null" [visitCount]="history.length" [role]="currentUser?.role"></app-visit-summary>
 
+                 <div class="visit-notes space-y-6 lg:space-y-4">
                  <!-- SECTION 1: SUBJECTIVE -->
-                 <div class="bg-white p-4 2xl:p-6 rounded-lg shadow-sm border border-gray-200">
-                    <div class="flex items-center gap-3 mb-4 text-gray-800">
-                        <div class="w-8 h-8 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center font-bold text-sm">S</div>
-                        <h3 class="text-lg font-bold">Subjective</h3>
+                 <div class="bg-white p-4 2xl:p-6 rounded-lg shadow-sm border border-gray-200 lg:p-0 lg:2xl:p-0 lg:border-0 lg:shadow-none lg:rounded-none">
+                    <div class="flex items-center gap-3 mb-4 lg:mb-2 text-gray-800">
+                        <div class="w-8 h-8 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center font-bold text-sm lg:hidden">S</div>
+                        <h3 class="text-lg font-bold lg:text-base">Subjective</h3>
                     </div>
                     <textarea formControlName="symptoms" rows="3" placeholder="Chief complaints, history of present illness..." 
-                        class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition text-gray-700 placeholder-gray-500"></textarea>
+                        class="w-full p-3 lg:h-20 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition text-gray-700 placeholder-gray-500"></textarea>
                  </div>
 
                  <!-- SECTION 2: OBJECTIVE -->
-                 <div class="bg-white p-4 2xl:p-6 rounded-lg shadow-sm border border-gray-200">
-                    <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-4 gap-2">
+                 <div class="bg-white p-4 2xl:p-6 rounded-lg shadow-sm border border-gray-200 lg:p-0 lg:2xl:p-0 lg:border-0 lg:shadow-none lg:rounded-none">
+                    <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-4 lg:mb-2 gap-2">
                         <div class="flex items-center gap-3 text-gray-800">
-                            <div class="w-8 h-8 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-sm">O</div>
-                            <h3 class="text-lg font-bold">Objective</h3>
+                            <div class="w-8 h-8 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-sm lg:hidden">O</div>
+                            <h3 class="text-lg font-bold lg:text-base">Objective</h3>
                         </div>
                         <!-- Vitals Pill & Actions -->
                         <div class="flex items-center gap-2 flex-wrap">
@@ -296,14 +347,16 @@ interface Visit {
                         </div>
                     </div>
                     <textarea formControlName="examination_notes" rows="3" placeholder="Physical exam findings, labs, observations..." 
-                        class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition text-gray-700 placeholder-gray-500"></textarea>
+                        class="w-full p-3 lg:h-20 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition text-gray-700 placeholder-gray-500"></textarea>
+                 </div>
+
                  </div>
 
                  <!-- SECTION 3: ASSESSMENT -->
-                 <div class="bg-white p-4 2xl:p-6 rounded-lg shadow-sm border border-gray-200">
-                    <div class="flex items-center gap-3 mb-4 text-gray-800">
-                        <div class="w-8 h-8 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-sm">A</div>
-                        <h3 class="text-lg font-bold">Assessment</h3>
+                 <div class="bg-white p-4 2xl:p-6 rounded-lg shadow-sm border border-gray-200 lg:p-0 lg:2xl:p-0 lg:border-0 lg:shadow-none lg:rounded-none">
+                    <div class="flex items-center gap-3 mb-4 lg:mb-2 text-gray-800">
+                        <div class="w-8 h-8 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-sm lg:hidden">A</div>
+                        <h3 class="text-lg font-bold lg:text-base">Assessment</h3>
                     </div>
                     <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
                         <div class="md:col-span-3">
@@ -348,9 +401,9 @@ interface Visit {
                  </div>
 
                  <!-- SECTION 4: PLAN (Rx) -->
-                 <div class="bg-white p-4 2xl:p-6 rounded-lg shadow-sm border border-gray-200">
-                    <div class="flex items-center gap-3 mb-4 text-gray-800">
-                        <div class="w-8 h-8 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-sm">P</div>
+                 <div class="bg-white p-4 2xl:p-6 rounded-lg shadow-sm border border-gray-200 lg:p-0 lg:2xl:p-0 lg:border-0 lg:shadow-none lg:rounded-none">
+                    <div class="flex items-center gap-3 mb-4 lg:hidden text-gray-800">
+                        <div class="w-8 h-8 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-sm lg:hidden">P</div>
                         <h3 class="text-lg font-bold">Plan & Rx</h3>
                     </div>
                     
@@ -360,8 +413,9 @@ interface Visit {
                         (changed)="updatePrescription($event)">
                     </app-prescription>
 
+                    <div class="lg:flex lg:flex-wrap lg:items-end lg:justify-between lg:gap-x-6">
                     <!-- Investigations: ordered here, results entered on the patient's chart -->
-                    <div *ngIf="isLiveConsultation || selectedInvestigations().length" class="mt-4" data-testid="investigations">
+                    <div *ngIf="isLiveConsultation || selectedInvestigations().length" class="mt-4 lg:flex-1" data-testid="investigations">
                         <label class="block text-xs font-bold text-gray-500 uppercase mb-1">Investigations</label>
                         <div class="flex flex-wrap items-center gap-2">
                             <span *ngFor="let t of selectedInvestigations()" class="badge badge-outline gap-1 py-3" [attr.data-testid]="'inv-' + t.code">
@@ -378,7 +432,7 @@ interface Visit {
                     </div>
 
                     <!-- Stored orders for this visit (#20): number, version, status trail -->
-                    <div *ngIf="visitOrders.length" class="mt-3 rounded border border-gray-200 bg-gray-50 p-3 text-xs text-gray-600" data-testid="rx-orders">
+                    <div *ngIf="visitOrders.length" class="mt-3 rounded border border-gray-200 bg-gray-50 p-3 text-xs text-gray-600 lg:order-last lg:w-full lg:rounded-none lg:border-x-0 lg:border-b-0 lg:bg-transparent lg:px-0" data-testid="rx-orders">
                         <div *ngFor="let order of visitOrders" class="flex flex-wrap items-center gap-x-2 gap-y-0.5 py-0.5">
                             <span class="font-mono font-bold text-gray-800">{{ order.rx_number }}</span>
                             <span>v{{ order.version }}</span>
@@ -394,17 +448,18 @@ interface Visit {
                                 class="mt-2 text-xs text-red-600 border border-red-200 hover:bg-red-50 px-2.5 py-1 rounded">Cancel prescription</button>
                     </div>
 
-                    <div class="mt-6 pt-4 border-t w-full md:w-1/3">
+                    <div class="mt-6 pt-4 border-t w-full md:w-1/3 lg:mt-4 lg:pt-0 lg:border-t-0 lg:w-36 lg:ml-auto">
                          <label class="block text-xs font-bold text-gray-500 uppercase mb-1">Total Fee (₹)</label>
-                         <input type="number" formControlName="amount_paid" class="w-full p-2 border border-gray-300 rounded font-mono font-bold text-gray-700">
+                         <input type="number" formControlName="amount_paid" class="w-full p-2 lg:py-1 border border-gray-300 rounded font-mono font-bold text-gray-700">
+                    </div>
                     </div>
                  </div>
                  
                  <!-- SECTION 5: BILLING -->
-                 <div *ngIf="canBill && billingVisitId" class="bg-white p-4 2xl:p-6 rounded-lg shadow-sm border border-gray-200">
-                    <div class="flex items-center gap-3 mb-4 text-gray-800">
-                        <div class="w-8 h-8 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-sm">₹</div>
-                        <h3 class="text-lg font-bold">Billing</h3>
+                 <div *ngIf="canBill && billingVisitId" class="bg-white p-4 2xl:p-6 rounded-lg shadow-sm border border-gray-200 lg:p-0 lg:2xl:p-0 lg:border-0 lg:shadow-none lg:rounded-none">
+                    <div class="flex items-center gap-3 mb-4 lg:mb-2 text-gray-800">
+                        <div class="w-8 h-8 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-sm lg:hidden">₹</div>
+                        <h3 class="text-lg font-bold lg:text-base">Billing</h3>
                     </div>
 
                     <div *ngIf="billingLoading && invoices.length === 0" class="text-sm text-gray-500">Loading invoices…</div>
@@ -512,14 +567,14 @@ interface Visit {
 
         <!-- STICKY FOOTER ACTION BAR -->
         <div class="flex-none bg-white border-t px-3 md:px-4 2xl:px-8 flex flex-wrap items-center justify-between z-30 gap-2 md:gap-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:min-h-20" data-testid="consult-actions">
-            <div class="flex gap-3" [class.max-md:hidden]="isLiveConsultation">
+            <div class="flex gap-3 md:max-2xl:gap-1" [class.max-md:hidden]="isLiveConsultation">
                <button *ngIf="isViewMode" type="button" (click)="downloadVisitPdf()" [disabled]="!viewedVisit" class="max-md:min-h-11 px-4 py-2 rounded bg-gray-800 text-white hover:bg-gray-900 font-medium transition disabled:opacity-50">
                  Download PDF
                </button>
-               <button *ngIf="!isViewMode" type="button" (click)="printPrescription()" class="max-md:min-h-11 px-4 py-2 rounded text-gray-600 hover:bg-gray-100 font-medium transition">
-                 {{ 'Print' | t }}
+               <button *ngIf="!isViewMode" type="button" (click)="printPrescription()" class="max-md:min-h-11 px-4 md:max-2xl:px-2 md:max-2xl:text-sm py-2 rounded text-gray-600 hover:bg-gray-100 font-medium transition">
+                 {{ (isLiveConsultation ? 'Print draft' : 'Print') | t }}
                </button>
-               <button *ngIf="isLiveConsultation" type="button" (click)="postponeConsult()" class="px-4 py-2 rounded text-blue-600 border border-transparent hover:border-blue-200 hover:bg-blue-50 font-medium transition">
+               <button *ngIf="isLiveConsultation" type="button" (click)="postponeConsult()" class="px-4 md:max-2xl:px-2 md:max-2xl:text-sm py-2 rounded text-blue-600 border border-transparent hover:border-blue-200 hover:bg-blue-50 font-medium transition">
                   {{ 'Postpone' | t }}
                </button>
             </div>
@@ -535,20 +590,25 @@ interface Visit {
               </ng-container>
             </div>
 
-            <div class="flex flex-1 md:flex-initial min-w-0 flex-wrap gap-2 md:gap-3 items-center justify-end" [class.md:ml-auto]="!saveStatus">
+            <div class="flex flex-1 md:flex-initial min-w-0 flex-wrap gap-2 md:gap-3 md:max-2xl:gap-2 items-center justify-end" [class.md:ml-auto]="!saveStatus">
                <ng-container *ngIf="canEditChart; else noConsult">
                   <!-- Classic Save -->
-                   <button type="button" (click)="saveVisit()" [disabled]="!visitForm.valid || actionInFlight" class="max-md:min-h-11 max-md:flex-1 max-md:text-sm px-3 md:px-3 xl:px-4 md:max-xl:text-sm py-2 rounded border border-gray-300 text-gray-600 hover:bg-gray-50 hover:text-gray-800 transition disabled:opacity-50 font-medium" [class.max-md:hidden]="editingVisitId">
+                   <button type="button" (click)="saveVisit()" [disabled]="!visitForm.valid || actionInFlight" class="max-md:min-h-11 max-md:flex-1 max-md:text-sm px-3 md:px-3 2xl:px-4 md:max-2xl:text-sm py-2 rounded border border-gray-300 text-gray-600 hover:bg-gray-50 hover:text-gray-800 transition disabled:opacity-50 font-medium" [class.max-md:hidden]="editingVisitId">
                      {{ 'Save Progress' | t }}
                    </button>
 
                    <!-- Finish & Exit -->
-                   <button *ngIf="isLiveConsultation" type="button" (click)="endConsult()" [disabled]="!visitForm.valid || actionInFlight" class="hidden md:block px-3 xl:px-4 md:max-xl:text-sm py-2 rounded border border-blue-200 text-blue-700 hover:bg-blue-50 transition disabled:opacity-50 font-medium">
+                   <button *ngIf="isLiveConsultation" type="button" (click)="endConsult()" [disabled]="!visitForm.valid || actionInFlight" class="hidden md:block px-3 2xl:px-4 md:max-2xl:text-sm py-2 rounded border border-blue-200 text-blue-700 hover:bg-blue-50 transition disabled:opacity-50 font-medium">
                      {{ 'Finish & Exit' | t }}
                    </button>
 
+                   <button *ngIf="isLiveConsultation" type="button" (click)="finishAndPrint()" [disabled]="!visitForm.valid || actionInFlight" data-testid="finish-print"
+                           class="hidden md:block px-3 2xl:px-4 md:max-2xl:text-sm py-2 rounded border border-blue-200 text-blue-700 hover:bg-blue-50 transition disabled:opacity-50 font-medium">
+                     {{ 'Finish & Print' | t }}
+                   </button>
+
                    <!-- HERO ACTION: FINISH & NEXT -->
-                   <button *ngIf="isLiveConsultation" type="button" (click)="finishAndNext()" [disabled]="!visitForm.valid || actionInFlight" class="max-md:min-h-11 max-md:flex-1 max-md:text-sm px-3 xl:px-6 md:max-xl:text-sm py-2 rounded bg-primary hover:brightness-90 text-white font-bold shadow-sm transition disabled:opacity-50 flex items-center justify-center gap-2">
+                   <button *ngIf="isLiveConsultation" type="button" (click)="finishAndNext()" [disabled]="!visitForm.valid || actionInFlight" class="max-md:min-h-11 max-md:flex-1 max-md:text-sm px-3 2xl:px-6 md:max-2xl:text-sm py-2 rounded bg-primary hover:brightness-90 text-white font-bold shadow-sm transition disabled:opacity-50 flex items-center justify-center gap-2">
                      <span>{{ 'Finish & Next' | t }}</span>
                    </button>
 
@@ -570,7 +630,7 @@ interface Visit {
                    <div class="absolute bottom-full right-0 mb-2 z-50 w-56 rounded-lg border border-gray-200 bg-white p-1 shadow-lg" data-testid="consult-more-menu">
                      <button type="button" (click)="showMoreActions = false; endConsult()" [disabled]="!visitForm.valid || actionInFlight" class="w-full min-h-11 px-3 text-left rounded text-sm font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-50">{{ 'Finish & Exit' | t }}</button>
                      <button type="button" (click)="showMoreActions = false; postponeConsult()" class="w-full min-h-11 px-3 text-left rounded text-sm font-medium text-blue-700 hover:bg-blue-50">{{ 'Postpone' | t }}</button>
-                     <button type="button" (click)="showMoreActions = false; printPrescription()" class="w-full min-h-11 px-3 text-left rounded text-sm font-medium text-gray-700 hover:bg-gray-50">{{ 'Print' | t }}</button>
+                     <button type="button" (click)="showMoreActions = false; printPrescription()" class="w-full min-h-11 px-3 text-left rounded text-sm font-medium text-gray-700 hover:bg-gray-50">{{ 'Print draft' | t }}</button>
                    </div>
                  </ng-container>
                </div>
@@ -600,6 +660,26 @@ interface Visit {
             <button type="button" #stayButton (click)="decideLeave('stay')" class="min-h-11 md:min-h-0 rounded border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">{{ 'Stay' | t }}</button>
             <button type="button" *ngIf="leavePrompt.canSave" (click)="decideLeave('save')" class="min-h-11 md:min-h-0 rounded bg-primary px-4 py-2 text-sm font-bold text-white hover:brightness-90">{{ 'Save and leave' | t }}</button>
             <button type="button" (click)="decideLeave('discard')" class="min-h-11 md:min-h-0 rounded border border-red-200 bg-white px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50">{{ 'Leave without saving' | t }}</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Finish & Print: the visit is closed; print, then choose where to go -->
+      <div *ngIf="finished" class="fixed inset-0 z-[110] flex items-center justify-center bg-black/50 p-4">
+        <div #finishDialog class="w-full max-w-md rounded-lg border border-gray-200 bg-white p-5 shadow-xl" role="dialog" aria-modal="true"
+             aria-labelledby="finished-title" aria-describedby="finished-text" data-testid="finished-dialog"
+             (keydown.tab)="keepFocus($event, finishDialog)" (keydown.shift.tab)="keepFocus($event, finishDialog)">
+          <h2 id="finished-title" class="text-lg font-bold text-gray-800">{{ 'Consultation finished' | t }}</h2>
+          <p id="finished-text" role="status" class="mt-2 text-sm" [class.text-red-700]="finished.print === 'failed'" [class.text-gray-600]="finished.print !== 'failed'">
+            {{ (finished.print === 'printing' ? 'Preparing the prescription…' : finished.print === 'failed' ? 'The visit is saved, but the prescription could not be printed.' : 'The prescription PDF is ready.') | t }}
+          </p>
+          <div class="mt-5 flex flex-col gap-2 md:flex-row md:flex-wrap md:justify-end">
+            <button type="button" *ngIf="finished.print === 'failed'" (click)="printFinished(finished.visitId)" data-testid="retry-print"
+                    class="min-h-11 md:min-h-0 rounded-md border border-blue-200 px-4 py-2 text-sm font-medium text-blue-700 hover:bg-blue-50">{{ 'Retry print' | t }}</button>
+            <button type="button" (click)="leaveFinished('queue')" [disabled]="finished.print === 'printing'"
+                    class="min-h-11 md:min-h-0 rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50">{{ 'Back to Queue' | t }}</button>
+            <button type="button" #nextPatientButton (click)="leaveFinished('next')" [disabled]="finished.print === 'printing'"
+                    class="min-h-11 md:min-h-0 rounded-md bg-primary px-4 py-2 text-sm font-bold text-white hover:brightness-90 disabled:opacity-50">{{ 'Next patient' | t }}</button>
           </div>
         </div>
       </div>
@@ -764,6 +844,18 @@ export class VisitComponent implements OnInit, OnDestroy {
   @ViewChild('chartScroll') chartScroll?: ElementRef<HTMLElement>;
   @ViewChild('patientHeading') patientHeading?: ElementRef<HTMLElement>;
   private readonly i18n = inject(I18nService, { optional: true });
+  // The past visits list and the plain-page layout are for wider screens;
+  // phones keep the history drawer as it was.
+  wideScreen = VisitComponent.matchesWide();
+  private readonly visitToggles = new Map<number, boolean>();
+  readonly listLimit = 6;
+  readonly expandedLists = new Set<string>();
+  // Set once Finish & Print has closed the visit, until the doctor moves on.
+  finished: { visitId: number; print: 'printing' | 'done' | 'failed' } | null = null;
+  @ViewChild('nextPatientButton') set nextPatientButton(button: ElementRef<HTMLButtonElement> | undefined) {
+    // Enabled once printing has ended.
+    if (button) setTimeout(() => button.nativeElement.focus());
+  }
   tokenNo: number | null = null;
   showMoreActions = false;
   announcement = '';
@@ -993,6 +1085,72 @@ export class VisitComponent implements OnInit, OnDestroy {
     if (document.activeElement !== edge) return;
     keys.preventDefault();
     buttons[keys.shiftKey ? buttons.length - 1 : 0].focus();
+  }
+
+  private static matchesWide(): boolean {
+    return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      && window.matchMedia('(min-width: 768px)').matches;
+  }
+
+  @HostListener('window:resize')
+  onResize(): void {
+    this.wideScreen = VisitComponent.matchesWide();
+  }
+
+  // -- Past visits ----------------------------------------------------
+  trackVisit(_: number, visit: Visit): number {
+    return visit.id;
+  }
+
+  /** The last visit starts open; any number can be open at once. */
+  isVisitOpen(visit: Visit, index: number): boolean {
+    return this.visitToggles.get(visit.id) ?? index === 0;
+  }
+
+  toggleVisit(visit: Visit, index: number): void {
+    this.visitToggles.set(visit.id, !this.isVisitOpen(visit, index));
+  }
+
+  medicineLine(line: any): string {
+    const refills = Number(line.refills) > 0 ? `Refills: ${line.refills}` : '';
+    return [
+      [formatRxMedicineName(line), line.dosage].filter(Boolean).join(' '),
+      line.form, line.route, line.frequency, line.duration, line.instruction || line.instructions, refills
+    ].filter(Boolean).join(', ');
+  }
+
+  canCopyVisit(visit: Visit): boolean {
+    return this.canEditChart && visit.id !== this.editingVisitId
+      && (!!visit.diagnosis || !!visit.prescription?.length);
+  }
+
+  /** Opening a visit in the chart, to view or edit it, outside a consultation. */
+  canOpenVisit(visit: Visit): boolean {
+    if (visit.id === this.editingVisitId || visit.id === this.viewedVisit?.id) return false;
+    return this.isViewMode || !(this.isConsulting || this.encounterId || this.activeEncounterReadOnly);
+  }
+
+  get problemList(): string[] {
+    return (this.patientSafetyContext?.active_conditions || []).map((c: any) => c.condition_name);
+  }
+
+  get medicationList(): string[] {
+    return (this.patientSafetyContext?.active_medications || [])
+      .map((m: any) => [m.medicine_name, m.dosage].filter(Boolean).join(' '));
+  }
+
+  shownList(items: string[], list: string): string {
+    if (this.expandedLists.has(list) || items.length <= this.listLimit) return items.join(', ');
+    return `${items.slice(0, this.listLimit).join(', ')} +${items.length - this.listLimit}`;
+  }
+
+  toggleList(list: string): void {
+    if (!this.expandedLists.delete(list)) this.expandedLists.add(list);
+  }
+
+  allergyRisk(allergy: any): '' | 'high risk' | 'low risk' {
+    if (allergy.criticality === 'high' || allergy.severity === 'severe' || allergy.severity === 'life-threatening') return 'high risk';
+    return allergy.criticality === 'low' ? 'low risk' : '';
   }
 
   @HostListener('window:beforeunload', ['$event'])
@@ -1466,6 +1624,9 @@ export class VisitComponent implements OnInit, OnDestroy {
   /** Nothing of the previous patient stays on screen while the next one loads. */
   private clearPatient(): void {
     this.dropPendingMedicines();
+    this.visitToggles.clear();
+    this.expandedLists.clear();
+    this.finished = null;
     this.correctingVisitId = null;
     this.editingVisitId = null;
     this.editingOriginalPrescription = [];
@@ -1920,6 +2081,69 @@ export class VisitComponent implements OnInit, OnDestroy {
     }
   }
 
+  /** Finishes through the same checks as the other two, then prints the stored prescription. */
+  async finishAndPrint(): Promise<void> {
+    const visitId = this.encounterId;
+    if (this.actionInFlight || !visitId) return;
+    this.actionInFlight = true;
+    try {
+      if (await this.completeConsult(false)) {
+        await this.printFinished(visitId);
+      } else if (this.showAllergyOverrideModal) {
+        this.pendingFlowAfterOverride = () => {
+          void this.printFinished(visitId);
+        };
+      }
+    } finally {
+      this.actionInFlight = false;
+    }
+  }
+
+  async printFinished(visitId: number): Promise<void> {
+    this.ngZone.run(() => {
+      this.finished = { visitId, print: 'printing' };
+      this.isConsulting = false;
+      this.setChartWritable(false);
+    });
+    let print: 'done' | 'failed' = 'done';
+    try {
+      // The same document as printing this finished visit from the Visits page.
+      const orders = await this.dataService.invoke<any[]>('getVisitPrescriptions', visitId);
+      if ((orders || []).some((order) => order.status === 'active')) {
+        await this.printOrder(visitId);
+      } else {
+        const visits = await this.dataService.invoke<any[]>('getVisits', this.patientId);
+        const visit = (visits || []).find((item) => Number(item.id) === Number(visitId));
+        if (!visit) throw new Error('The finished visit could not be read.');
+        await this.generateVisitPdf(visit);
+      }
+    } catch (e) {
+      console.error('Print failed', e);
+      print = 'failed';
+    }
+    this.ngZone.run(() => {
+      if (this.finished?.visitId === visitId) this.finished = { visitId, print };
+    });
+  }
+
+  async leaveFinished(to: 'next' | 'queue'): Promise<void> {
+    if (!this.finished || this.actionInFlight) return;
+    this.finished = null;
+    if (to === 'queue') {
+      await this.router.navigate(['/queue']);
+      return;
+    }
+    this.actionInFlight = true;
+    try {
+      await this.advanceToNext();
+    } catch (e) {
+      console.error('Failed to start the next consultation', e);
+      await this.router.navigate(['/queue']);
+    } finally {
+      this.actionInFlight = false;
+    }
+  }
+
   private async advanceToNext(): Promise<void> {
     this.nextStartRequestId ||= newRequestId();
     const nextAttending = await this.resolveResponsibleDoctorId();
@@ -2014,14 +2238,18 @@ export class VisitComponent implements OnInit, OnDestroy {
   }
 
   copyLastVisit() {
-    if (!this.canEditChart || this.history.length === 0) return;
+    if (this.history.length > 0) this.copyVisit(this.history[0]);
+  }
+
+  /** Diagnosis and medicines only: notes are never copied. */
+  copyVisit(visit: Visit) {
+    if (!this.canEditChart) return;
     this.conditionPresetGeneration += 1;
-    const last = this.history[0];
     this.visitForm.patchValue({
-      diagnosis: last.diagnosis,
-      diagnosis_type: last.diagnosis_type
+      diagnosis: visit.diagnosis,
+      diagnosis_type: visit.diagnosis_type
     });
-    this.offerMedicines(last.prescription || []);
+    this.offerMedicines(visit.prescription || []);
   }
 
   medicineNames(lines: any[]): string {

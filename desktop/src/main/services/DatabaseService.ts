@@ -2895,7 +2895,7 @@ export class DatabaseService {
             )
             LEFT JOIN users perf ON perf.id = vit.performer_id
             WHERE v.patient_id = ? AND v.status = 'finished'
-            ORDER BY v.date DESC
+            ORDER BY v.date DESC, v.id DESC
         `).all(patientId);
 
         return visits.map((v: any) => ({

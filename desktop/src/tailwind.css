@@ -373,3 +373,21 @@ app-prescription .rx-table {
     align-items: center !important;
     height: 100%;
 }
+/* The consultation from 1024px: subjective and objective sit side by side
+   when the chart itself has room. */
+app-visit .visit-chart {
+  container-type: inline-size;
+}
+
+@media (min-width: 1024px) {
+  @container (min-width: 36rem) {
+    app-visit .visit-notes {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 1rem;
+      align-items: start;
+    }
+    /* Beats the stacked spacing (space-y) between the two. */
+    app-visit .visit-notes > :not([hidden]) ~ :not([hidden]) { margin-top: 0; }
+  }
+}

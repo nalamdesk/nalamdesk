@@ -41,6 +41,12 @@ untouched() { same "$(started "$second")" "$second_started" && serves "$second";
 
 check "$first answers" serves "$first"
 check "$second answers" serves "$second"
+# The deploy moves both first. Say so if one was left behind, and try once more.
+if [ "$(image "$second")" != "$REPO:$NEW" ]; then
+    echo "FAIL: $second was not moved by the deploy"
+    failed=1
+    "$HOST" upgrade "$second" "$NEW" 2>&1 || grep -viE 'password|recovery|join code|token' "$DATA_ROOT/upgrades/$second.check.log" | tail -n 25 | cut -c1-240
+fi
 second_started=$(started "$second")
 
 echo "--- two clinics on different versions"

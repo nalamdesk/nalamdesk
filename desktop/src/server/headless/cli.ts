@@ -214,6 +214,7 @@ Commands:
   devices list                   List joined computers.
   devices revoke <id>            Revoke a computer and sign out its sessions.
   remote-access on <address>     Let joined computers reach this server from anywhere, through a relay.
+      [--move]                   This computer replaces the one that was using the clinic's name.
   remote-access off | status     Turn it off, or show whether the relay is connected. Off until turned on.
   note-upgrade --from <version> --to <version> --outcome changed|returned
                                  Record a version change of this server in the audit log.
@@ -845,6 +846,7 @@ async function restoreUnderLock(bundle: string, config: ServerConfig, io: CliIO,
         if (result.preRestoreSnapshot) io.out(`The previous vault was saved to ${result.preRestoreSnapshot}.`);
         io.out(`The vault now opens with ${store.status().provider} and the backup's recovery code.`);
         io.out('Add any other unlock methods again with `nalamdesk-server key add`.');
+        if (readSettings(config.dataDir)) io.out('Remote access is off after a restore. Turn it on again when this is the clinic\'s server.');
         return 0;
     } catch (error: any) {
         if (error?.message === 'INVALID_RECOVERY_CODE') throw new Error('INVALID_RECOVERY_CODE: that recovery code does not open this backup.');
@@ -935,8 +937,9 @@ function cmdRemoteAccess(args: ParsedArgs, config: ServerConfig, io: CliIO, deps
     const [, action, address] = args.positional;
     if (action === 'on' && address) {
         if (io.env['NALAMDESK_HOSTED'] === '1') throw new Error('A server we host has no remote access: it already has a public address.');
-        turnOn(config.dataDir, address, consoleActor(io.env));
+        turnOn(config.dataDir, address, consoleActor(io.env), args.flags.has('move'));
         io.out('Remote access is on. A running server connects within a few seconds.');
+        if (args.flags.has('move')) io.out('This computer takes over the clinic\'s name. The one that had it is disconnected.');
         io.out('Check it with `nalamdesk-server remote-access status`, which also shows the name the relay gives this clinic.');
         return 0;
     }
@@ -965,7 +968,7 @@ function cmdRemoteAccess(args: ParsedArgs, config: ServerConfig, io: CliIO, deps
         io.out(`${state.state} since ${formatTime(state.updatedAt)} (UTC)${state.reason ? `: ${state.reason}` : ''}`);
         return 0;
     }
-    io.err('Usage: nalamdesk-server remote-access on <address> | off | status');
+    io.err('Usage: nalamdesk-server remote-access on <address> [--move] | off | status');
     return 2;
 }
 

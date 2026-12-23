@@ -78,7 +78,7 @@ reach it from anywhere, through a relay
 ([protocol](remote-access-relay.md)). The clinic changes nothing on its router.
 
 ```
-nalamdesk-server remote-access on <relay address>
+nalamdesk-server remote-access on <relay address> [--move]
 nalamdesk-server remote-access status
 nalamdesk-server remote-access off
 ```
@@ -88,7 +88,11 @@ relay gives the clinic, which a relay with an approved list needs from you.
 There is no screen for it yet. NalamDesk runs no public relay yet.
 
 - The settings are in `remote-access.json` in the data directory, not in the
-  database, so a backup restored elsewhere starts with remote access off.
+  database, so a backup restored elsewhere starts with remote access off. A
+  restore on the same computer turns it off too.
+- The relay lets one installation hold a clinic's name. On a computer that
+  replaces another, turn remote access on with `--move`. Computers registered
+  after the restored backup was made connect once on the clinic network first.
 - The server ends the visitor's TLS itself (`src/server/remote/`), with a
   certificate and key of their own, TLS 1.3 only.
 - A visitor proves the key of a joined computer, or of a waiting join link,

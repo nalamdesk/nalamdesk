@@ -2,10 +2,10 @@
  * Whether a medicine touches a recorded allergy. The consultation screen and
  * the server both use this, so they stop on the same lines.
  *
- * It holds the same ingredient under another name, the members of a class
- * that the allergy itself names, and two related families the clinic chose to
- * be warned about (penicillin to cephalosporins, aspirin to other NSAIDs).
- * A doctor can still prescribe with a written reason.
+ * It holds the same ingredient under another name, the families an allergy
+ * covers, and related families to warn about. A warning is not a ban: the
+ * doctor can still prescribe with a written reason. The lists follow product
+ * labels (cited in pull request #336); no doctor has reviewed them.
  */
 export interface AllergyMedicine {
     medicine?: string | null;
@@ -22,22 +22,34 @@ const SAME_INGREDIENT: string[][] = [
 ];
 
 const PENICILLINS = ['penicillin', 'amoxicillin', 'amoxycillin', 'ampicillin', 'cloxacillin',
-    'flucloxacillin', 'oxacillin', 'piperacillin', 'co-amoxiclav'];
-const CEPHALOSPORINS = ['cefaclor', 'cefadroxil', 'cefalexin', 'cephalexin', 'cefazolin', 'cefdinir', 'cefepime',
-    'cefixime', 'cefoperazone', 'cefotaxime', 'cefpodoxime', 'cefprozil', 'ceftazidime',
-    'ceftriaxone', 'cefuroxime'];
-const SULFAS = ['sulfamethoxazole', 'sulphamethoxazole', 'sulfadiazine', 'sulphadiazine', 'sulfadoxine',
-    'sulphadoxine', 'co-trimoxazole', 'cotrimoxazole', 'sulfasalazine', 'sulphasalazine'];
+    'flucloxacillin', 'oxacillin', 'nafcillin', 'piperacillin', 'ticarcillin', 'carbenicillin', 'co-amoxiclav'];
+const CEPHALOSPORINS = ['cefaclor', 'cefadroxil', 'cefalexin', 'cephalexin', 'cefradine', 'cephradine', 'cefazolin',
+    'cefdinir', 'cefditoren', 'cefepime', 'cefixime', 'cefoperazone', 'cefotaxime', 'cefoxitin', 'cefpirome',
+    'cefpodoxime', 'cefprozil', 'ceftaroline', 'ceftazidime', 'ceftibuten', 'ceftriaxone', 'cefuroxime'];
+const CARBAPENEMS = ['meropenem', 'imipenem', 'ertapenem', 'doripenem', 'faropenem'];
+const SULFA_DRUGS = ['sulfamethoxazole', 'sulphamethoxazole', 'sulfadiazine', 'sulphadiazine', 'sulfadoxine',
+    'sulphadoxine', 'co-trimoxazole', 'cotrimoxazole'];
 const NSAIDS = ['aspirin', 'acetylsalicylic acid', 'ibuprofen', 'diclofenac', 'aceclofenac', 'naproxen',
-    'ketoprofen', 'ketorolac', 'mefenamic acid', 'piroxicam', 'indomethacin', 'etoricoxib',
-    'celecoxib', 'nimesulide'];
+    'ketoprofen', 'ketorolac', 'flurbiprofen', 'mefenamic acid', 'piroxicam', 'tenoxicam', 'meloxicam',
+    'lornoxicam', 'indomethacin', 'etodolac', 'zaltoprofen', 'nimesulide', 'etoricoxib', 'celecoxib',
+    'parecoxib'];
+/** Salicylates that are not painkillers. */
+const AMINOSALICYLATES = ['mesalazine', 'mesalamine', 'sulfasalazine', 'sulphasalazine', 'balsalazide', 'olsalazine'];
+
+/** A family, written as its name or as any one of its medicines. */
+const namedBy = (...words: string[]): RegExp => new RegExp(`(^|[^a-z])(${words.join('|')})($|[^a-z])`);
 
 /** What is written in the allergy, and the medicines it warns about. */
 const FAMILIES: { named: RegExp; members: string[] }[] = [
-    { named: /\bpenicillins?\b/, members: [...PENICILLINS, ...CEPHALOSPORINS] },
-    { named: /\bcephalosporins?\b/, members: CEPHALOSPORINS },
-    { named: /\b(sulfa|sulpha)\b|\bsul(f|ph)onamides?\b/, members: SULFAS },
-    { named: /\b(nsaids?|aspirin|acetylsalicylic acid)\b/, members: NSAIDS },
+    { named: namedBy('penicillins?', ...PENICILLINS), members: [...PENICILLINS, ...CEPHALOSPORINS, ...CARBAPENEMS] },
+    { named: namedBy('cephalosporins?', ...CEPHALOSPORINS), members: [...CEPHALOSPORINS, ...PENICILLINS, ...CARBAPENEMS] },
+    // Celecoxib's label rules it out after a sulfonamide reaction.
+    {
+        named: namedBy('sulfa', 'sulpha', 'sulfonamides?', 'sulphonamides?', ...SULFA_DRUGS),
+        members: [...SULFA_DRUGS, 'sulfasalazine', 'sulphasalazine', 'celecoxib'],
+    },
+    { named: namedBy('nsaids?', ...NSAIDS), members: NSAIDS },
+    { named: namedBy('aspirin', 'acetylsalicylic acid', 'salicylates?'), members: [...NSAIDS, ...AMINOSALICYLATES] },
 ];
 
 /** Seeded brands whose ingredient matters above, for names typed by hand. */

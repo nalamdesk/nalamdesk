@@ -25,6 +25,19 @@ describe('medicineMatchesAllergy', () => {
         ['penicillin', { medicine: 'Ceftriaxone' }],
         ['Aspirin', { medicine: 'Brufen 400', generic_name: 'Ibuprofen' }],
         ['Acetylsalicylic acid', { medicine: 'Diclofenac' }],
+        // An allergy to one medicine of a family.
+        ['Amoxicillin', { medicine: 'Ampicillin' }],
+        ['Ampicillin', moxikind],
+        ['Amoxicillin', { medicine: 'Zifi 200', generic_name: 'Cefixime' }],
+        ['Cefixime', { medicine: 'Ceftriaxone' }],
+        ['Cephalosporins', moxikind],
+        ['Penicillin', { medicine: 'Meropenem' }],
+        ['Ibuprofen', ecosprin],
+        ['Diclofenac sodium', { medicine: 'Brufen 400', generic_name: 'Ibuprofen' }],
+        ['Co-trimoxazole', { medicine: 'Sulfadiazine' }],
+        ['Sulfa', { medicine: 'Celecoxib 200' }],
+        ['Aspirin', { medicine: 'Mesalazine' }],
+        ['Salicylates', { medicine: 'Sulfasalazine' }],
     ])('stops %s for a line picked from the list', (substance, line) => {
         expect(medicineMatchesAllergy(line, substance)).toBe(true);
     });
@@ -43,10 +56,9 @@ describe('medicineMatchesAllergy', () => {
         ['Penicillin', { medicine: 'Azithral 500', generic_name: 'Azithromycin' }],
         ['Penicillin', { medicine: 'D-Penicillamine' }],
         ['Aspirin', { medicine: 'Crocin 500', generic_name: 'Paracetamol' }],
-        // Related families warn in the chosen direction only.
-        ['Cephalosporins', { medicine: 'Moxikind 500', generic_name: 'Amoxicillin' }],
-        ['Ibuprofen', ecosprin],
-        ['Amoxicillin', { medicine: 'Zifi 200', generic_name: 'Cefixime' }],
+        ['Ibuprofen', { medicine: 'Mesalazine' }],
+        ['Ibuprofen', { medicine: 'Crocin 500', generic_name: 'Paracetamol' }],
+        ['Cefixime', { medicine: 'Azithral 500', generic_name: 'Azithromycin' }],
         ['Sulfa', { medicine: 'Autrin', generic_name: 'Ferrous sulfate + Folic acid' }],
         ['Peanuts', augmentin],
         ['', augmentin],

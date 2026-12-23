@@ -26,6 +26,18 @@ function releaseNotes(tag) {
             'or OneDrive folder, or a USB disk). Copies already in Google Drive stay there.',
             ''
         ] : []),
+        ...(version === '0.0.17' ? [
+            '## Check prescriptions if you used Finish & Next',
+            '',
+            'In earlier versions, after Finish & Next the previous patient\'s medicines could stay in the next',
+            'patient\'s prescription. Please check the prescriptions of patients seen that way. This update stops',
+            'it from happening again, but it does not change records that are already saved.',
+            '',
+            'It also fixes the allergy alert, which could miss a medicine added to a reopened consultation.',
+            '',
+            'If other computers join a NalamDesk Server, update the server first, then each computer.',
+            ''
+        ] : []),
         '## Download NalamDesk',
         '',
         'Most clinics should download from [nalamdesk.com](https://nalamdesk.com/#get), which always offers the right file.',

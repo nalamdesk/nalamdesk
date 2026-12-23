@@ -11,6 +11,8 @@
 // first two: its own certificate is kept in the database it cannot read yet.
 
 import * as crypto from 'node:crypto';
+import { createDeviceKey, deviceKeyScalar, devicePublicKey, devicePublicKeyHash } from '../shared/device-key';
+import { formatJoinLink } from '../shared/join-link';
 import { base32Encode, formatJoinCode, JOIN_SECRET_LENGTH } from '../shared/join-code';
 import { loadOrCreateTls, TlsMaterial, TlsVault } from './tls';
 import type { ServerAuthStore, SessionPolicy } from './auth-store';
@@ -112,4 +114,33 @@ export function issueJoinCode(
         ttlMs: input.ttlMs ?? DEFAULT_JOIN_CODE_TTL_MS
     });
     return { code: formatJoinCode(secret, joinFingerprint(options)), expiresAt, deviceName };
+}
+
+export interface IssuedJoinLink {
+    link: string;
+    expiresAt: number;
+    deviceName: string | null;
+}
+
+/** A link for one computer to join through the relay, where the clinic is `relay.host`. */
+export function issueJoinLink(
+    store: ServerAuthStore,
+    relay: { host: string; certificate: string },
+    input: { createdBy: number | null; deviceName?: string | null; ttlMs?: number } = { createdBy: null }
+): IssuedJoinLink {
+    const oneTime = createDeviceKey();
+    const deviceName = input.deviceName ? String(input.deviceName).trim().slice(0, 100) || null : null;
+    const { expiresAt } = store.issueJoinLink({
+        clientKeySha256: devicePublicKeyHash(devicePublicKey(oneTime))!,
+        createdBy: input.createdBy,
+        deviceName,
+        ttlMs: input.ttlMs ?? DEFAULT_JOIN_CODE_TTL_MS
+    });
+    const serverKey = new crypto.X509Certificate(relay.certificate).publicKey.export({ type: 'spki', format: 'der' });
+    const link = formatJoinLink({
+        host: relay.host,
+        serverKey: crypto.createHash('sha256').update(serverKey).digest('base64url'),
+        oneTimeKey: deviceKeyScalar(oneTime)
+    });
+    return { link, expiresAt, deviceName };
 }

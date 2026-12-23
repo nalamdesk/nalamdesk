@@ -183,5 +183,7 @@ export const TA: Record<string, string> = {
   'Abnormal: {values}': 'இயல்பற்றவை: {values}',
   'Open Online Booking': 'ஆன்லைன் முன்பதிவைத் திற',
   'Could not load settings. Nothing can be saved until they load.': 'அமைப்புகளை ஏற்ற முடியவில்லை. ஏற்றப்படும் வரை எதையும் சேமிக்க முடியாது.',
-  'Try again': 'மீண்டும் முயற்சிக்கவும்'
+  'Try again': 'மீண்டும் முயற்சிக்கவும்',
+  'Searching…': 'தேடுகிறது…',
+  'Search failed. You can keep the typed name.': 'தேடல் தோல்வியடைந்தது. தட்டச்சு செய்த பெயரையே வைத்திருக்கலாம்.'
 };

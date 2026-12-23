@@ -172,6 +172,55 @@ describe('PrescriptionComponent', () => {
         });
     });
 
+    const incomplete = { medicine: 'Paracetamol', form: 'Tab', dosage: '', route: 'Oral', frequency: '1-0-1', duration: '3 days', instruction: 'After Food' };
+    const complete = { ...incomplete, dosage: '650mg' };
+    const leave = (index: number, to: unknown = null) => component.onRowFocusOut(index,
+        { relatedTarget: to, currentTarget: { contains: (node: unknown) => node === 'inside' } } as any);
+    const enter = () => ({ preventDefault: vi.fn() }) as unknown as Event;
+
+    it('names missing fields only after the line is left or finishing is tried', () => {
+        component.initialData = [{ ...incomplete }, { ...incomplete }];
+        expect(component.showsIssues(0)).toBe(false);
+        leave(0, 'inside');
+        expect(component.showsIssues(0)).toBe(false);
+        leave(0);
+        expect(component.showsIssues(0)).toBe(true);
+        expect(component.showsIssues(1)).toBe(false);
+        // Editing returns the same list from the visit: the message stays.
+        component.initialData = component.items();
+        expect(component.showsIssues(0)).toBe(true);
+
+        component.revealIssues();
+        expect(component.showsIssues(1)).toBe(true);
+        component.initialData = [{ ...incomplete }];
+        expect(component.showsIssues(0)).toBe(false);
+    });
+
+    it('waits for the click to finish before showing a message that moves the page', () => {
+        vi.useFakeTimers();
+        component.initialData = [{ ...incomplete }];
+        component.onPointerDown();
+        leave(0);
+        expect(component.showsIssues(0)).toBe(false);
+        component.onPointerUp();
+        vi.runAllTimers();
+        expect(component.showsIssues(0)).toBe(true);
+        vi.useRealTimers();
+    });
+
+    it('starts a new line on Enter after a complete line only', () => {
+        component.initialData = [{ ...incomplete }];
+        component.onLastFieldEnter(0, enter());
+        expect(component.items().length).toBe(1);
+
+        component.initialData = [{ ...complete }];
+        component.onLastFieldEnter(0, enter());
+        expect(component.items().length).toBe(2);
+        // A blank line is already waiting: no second one.
+        component.onLastFieldEnter(0, enter());
+        expect(component.items().length).toBe(2);
+    });
+
     describe('strength when the medicine changes', () => {
         const glycomet = { id: 1, name: 'Glycomet 500', dosage: '500mg' };
         const amlodipine = { id: 2, name: 'Amlodipine', dosage: null };
@@ -215,3 +264,4 @@ describe('PrescriptionComponent', () => {
         });
     });
 });
+

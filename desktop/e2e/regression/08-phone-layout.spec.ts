@@ -106,6 +106,12 @@ test.describe('Phone layout', () => {
         }
         await page.getByRole('button', { name: 'Save & Add to Queue' }).click();
         await expect(page.locator('#pf-name')).toBeHidden({ timeout: 15000 });
+
+        // Archive moved off the card into its More menu; the reason is still asked.
+        await page.getByTestId('patient-more').first().click();
+        await page.locator('app-patient-list').getByRole('button', { name: 'Archive', exact: true }).click();
+        await expect(page.locator('app-reason-dialog')).toContainText('Archive chart');
+        await page.locator('app-reason-dialog').getByRole('button', { name: 'Cancel' }).click();
         await page.setViewportSize({ width: 1440, height: 900 });
     });
 });

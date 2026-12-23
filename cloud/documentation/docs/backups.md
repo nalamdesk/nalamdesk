@@ -4,7 +4,8 @@ sidebar_position: 4
 
 # Data & Backups
 
-NalamDesk takes data security seriously. We employ a **Privacy-First, Local-First** architecture. This means your patient data resides on your device, encrypted, and is never sent to our servers.
+NalamDesk takes data security seriously. We employ a **Privacy-First, Local-First** architecture. This means your patient data resides on your device, encrypted. It is not sent to our servers unless you turn on
+[Private Cloud Backup](#private-cloud-backup), which uploads only encrypted backup files.
 
 :::note Using NalamDesk Server?
 This page is for a single-computer clinic. A server keeps its own daily
@@ -40,6 +41,35 @@ Local backups are retained for **30 days**. Older backups are automatically dele
 The Data & Backup screen reports backup health derived from the backup
 files on disk: when the last backup ran and whether anything needs
 attention. A **Run backup now** action is offered when a problem is found.
+
+## Private Cloud Backup
+Where your version of NalamDesk offers it, **Settings > Data & Backup > Private
+Cloud Backup** uploads each daily backup to NalamDesk Cloud, stored in India.
+It is off until an administrator turns it on.
+
+- **Only your recovery code opens a copy.** The file is encrypted on your
+  computer before it leaves. NalamDesk does not have the code and cannot read
+  your records or recover a lost code.
+- **What NalamDesk can see:** the clinic name and phone number you give, when
+  backups arrive, their size and the app version.
+- **Turning it on:** enter the clinic name, a phone number and the current
+  recovery code. NalamDesk calls to confirm the clinic before the first upload.
+- **How long copies are kept:** the newest copy is kept; older ones for 30
+  days. Turning it off stops uploads and leaves stored copies. Ask
+  `hello@nalamdesk.com` to delete them.
+- **After a new recovery code,** cloud backup takes it up when you confirm the
+  code. If it could not, the card asks you to enter it. Keep the previous code
+  until copies made with it have expired: each copy opens with the code that was
+  current when it was made.
+
+The upload runs after the daily backup. If the computer was off then, it runs a
+few minutes after the app is next opened. Backups made while quitting are not
+uploaded.
+
+### Restoring on a new computer
+On the Welcome screen choose **Restore from the cloud**, enter the recovery
+code, download a copy, then restore it. Turn cloud backup on again in Settings
+so that the new computer takes over.
 
 ### Restoring a Local Backup
 1. Go to **Settings** > **Data & Backup** > **Restore from Backup File**

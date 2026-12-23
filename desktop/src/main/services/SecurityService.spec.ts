@@ -112,6 +112,24 @@ describe('SecurityService v3', () => {
         expect(code).toMatch(/^[A-F0-9]{8}(?:-[A-F0-9]{8}){3}$/);
     });
 
+    it('tells the current recovery code from any other, and fingerprints it', async () => {
+        const service = new SecurityService(store);
+        const code = await service.setup('admin-secret', dbPath, directory);
+        service.completeProvisioning();
+        expect(await service.verifyRecoveryCode(code)).toBe(true);
+        expect(await service.verifyRecoveryCode('00000000-00000000-00000000-00000000')).toBe(false);
+
+        const before = service.recoveryFingerprint();
+        const next = await service.regenerateRecoveryCode();
+        // The new code takes over only once confirmed.
+        expect(await service.verifyRecoveryCode(next)).toBe(false);
+        expect(service.recoveryFingerprint()).toBe(before);
+        service.acknowledgePendingRecoveryCode(next);
+        expect(await service.verifyRecoveryCode(next)).toBe(true);
+        expect(await service.verifyRecoveryCode(code)).toBe(false);
+        expect(service.recoveryFingerprint()).not.toBe(before);
+    });
+
     it('unlocks after a cold start without receiving any user password', async () => {
         const first = new SecurityService(store);
         await first.setup('admin-secret', dbPath, directory);

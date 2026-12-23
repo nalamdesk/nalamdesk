@@ -23,6 +23,7 @@ import {
     type KeyExec
 } from '../../main/services/ExternalKeyStores';
 import type { KeySlotSummary } from '../../main/services/SecurityService';
+import type { CloudBackupStatus, CloudCopy } from '../../main/cloud/CloudBackupService';
 import { createOffsiteTarget } from './offsite';
 import { PUBLIC_DEMO_USERNAME } from '../public-demo';
 import { KEY_PROVIDERS, loadServerConfig, readSecretFromEnv, type KeyProviderConfig, type ServerConfig } from './config';
@@ -55,6 +56,7 @@ export interface CliVault {
     removeKeySlot(id: string): void;
     getPendingRecoveryCode(): string | null;
     acknowledgePendingRecoveryCode(code: string): void;
+    regenerateRecoveryCode(): Promise<string>;
 }
 
 /** The slice of DatabaseService the CLI uses. */
@@ -73,6 +75,17 @@ export interface RunningServer {
 export interface CliBackups {
     createBackupBundle(destination: string): Promise<string>;
     restoreLocalBackup(bundlePath: string, recoveryCode: string): Promise<{ preRestoreSnapshot?: string }>;
+}
+
+/** Private backup to NalamDesk Cloud (CloudBackupService). */
+export interface CliCloudBackup {
+    status(): CloudBackupStatus;
+    enable(input: { recoveryCode: unknown; clinicName: unknown; phone: unknown }): Promise<CloudBackupStatus>;
+    refresh(): Promise<CloudBackupStatus>;
+    disable(): CloudBackupStatus;
+    addRecoveryCode(code: string): Promise<void>;
+    listCopies(recoveryCode: unknown): Promise<CloudCopy[]>;
+    download(recoveryCode: unknown, versionId: string, destination: string): Promise<void>;
 }
 
 /** A computer joined to this server, as `devices list` shows it. */
@@ -122,6 +135,8 @@ export interface CliDeps {
         store: DeviceKeyStore, config: ServerConfig): Promise<void>;
     startServer(vault: CliVault, database: CliDatabase, store: DeviceKeyStore, config: ServerConfig, io: CliIO): Promise<RunningServer>;
     createBackups(vault: CliVault, database: CliDatabase, store: DeviceKeyStore, config: ServerConfig): CliBackups;
+    /** Without a vault, only listing and downloading work. */
+    createCloudBackup(vault?: CliVault, database?: CliDatabase, store?: DeviceKeyStore): CliCloudBackup;
     /** Resolves when the process is asked to stop. */
     waitForShutdown(): Promise<void>;
     createDeviceAdmin(database: CliDatabase, config: ServerConfig, env: NodeJS.ProcessEnv): CliDeviceAdmin;
@@ -176,6 +191,13 @@ Commands:
   key add --provider kms --key-command <command>
   key remove <slot-id>           Remove an unlock method.
   recovery confirm               Confirm you saved the recovery code.
+  recovery new                   Make a new recovery code. The old one stops working for new backups.
+  cloud-backup status            Show private backup to NalamDesk Cloud.
+  cloud-backup enable --clinic-name <name> --phone <number>
+                                 Upload each daily backup, still encrypted, to NalamDesk Cloud.
+  cloud-backup disable           Stop uploading. Stored copies are not touched.
+  cloud-backup download [--out <file>] [--copy <number>]
+                                 Fetch a stored copy with the recovery code, then \`import\` or \`restore\` it.
   backup [--out <file>]          Write an encrypted backup (default: <data dir>/backups).
   restore <file>                 Replace the vault with a backup. Stop the server first.
   join-code [--name <computer>] [--minutes <n>]
@@ -197,7 +219,8 @@ Environment:
   NALAMDESK_TLS_CERT and NALAMDESK_TLS_KEY (default: a self-signed certificate),
   NALAMDESK_TLS=proxy (TLS ends at a reverse proxy), NALAMDESK_PUBLIC_HOSTNAMES,
   NALAMDESK_ADMIN_PASSWORD_FILE or NALAMDESK_ADMIN_PASSWORD (init only),
-  NALAMDESK_RECOVERY_CODE_FILE or NALAMDESK_RECOVERY_CODE (import and restore).`;
+  NALAMDESK_RECOVERY_CODE_FILE or NALAMDESK_RECOVERY_CODE (import, restore and cloud-backup),
+  NALAMDESK_BACKUP_API_URL (where cloud backup is, if this build does not say).`;
 
 async function askTwice(io: CliIO, label: string): Promise<string> {
     const first = await io.prompt(`${label}: `, { secret: true });
@@ -346,7 +369,7 @@ function printSlots(io: CliIO, slots: KeySlotSummary[]): void {
     }
 }
 
-async function confirmRecovery(vault: CliVault, io: CliIO): Promise<boolean> {
+async function confirmRecovery(vault: CliVault, io: CliIO, onConfirmed?: (code: string) => Promise<void>): Promise<boolean> {
     const pending = vault.getPendingRecoveryCode();
     if (!pending) return true;
     if (!io.interactive) return false;
@@ -354,11 +377,12 @@ async function confirmRecovery(vault: CliVault, io: CliIO): Promise<boolean> {
     try {
         vault.acknowledgePendingRecoveryCode(typed);
         io.out('Recovery code confirmed.');
-        return true;
     } catch {
         io.err('That code does not match. Run `nalamdesk-server recovery confirm` to try again.');
         return false;
     }
+    await onConfirmed?.(typed);
+    return true;
 }
 
 async function cmdInit(args: ParsedArgs, config: ServerConfig, io: CliIO, deps: CliDeps): Promise<number> {
@@ -707,11 +731,11 @@ async function cmdNoteUpgrade(args: ParsedArgs, config: ServerConfig, io: CliIO,
     }
 }
 
-async function readRecoveryCode(io: CliIO): Promise<string> {
+async function readRecoveryCode(io: CliIO, question = 'Recovery code for this backup: '): Promise<string> {
     const fromEnv = readSecretFromEnv('NALAMDESK_RECOVERY_CODE', io.env);
     if (fromEnv !== undefined) return fromEnv.trim().toUpperCase();
-    if (!io.interactive) throw new Error('Set NALAMDESK_RECOVERY_CODE_FILE, or run restore in a terminal.');
-    return (await io.prompt('Recovery code for this backup: ', { secret: true })).trim().toUpperCase();
+    if (!io.interactive) throw new Error('Set NALAMDESK_RECOVERY_CODE_FILE, or run this command in a terminal.');
+    return (await io.prompt(question, { secret: true })).trim().toUpperCase();
 }
 
 async function cmdRestore(args: ParsedArgs, config: ServerConfig, io: CliIO, deps: CliDeps): Promise<number> {
@@ -868,19 +892,121 @@ async function cmdDevices(args: ParsedArgs, config: ServerConfig, io: CliIO, dep
     }
 }
 
+/** Cloud backup learns a new recovery code at once. A failure leaves the code confirmed. */
+function tellCloudBackup(cloud: CliCloudBackup, io: CliIO): (code: string) => Promise<void> {
+    return async (code) => {
+        try {
+            await cloud.addRecoveryCode(code);
+        } catch (error: any) {
+            io.err(`Cloud backup did not take the new code: ${error?.message ?? error}`);
+            io.err('Run `nalamdesk-server cloud-backup enable` with the new code to resume it.');
+        }
+    };
+}
+
 async function cmdRecovery(args: ParsedArgs, config: ServerConfig, io: CliIO, deps: CliDeps): Promise<number> {
-    if (args.positional[1] !== 'confirm') {
-        io.err('Usage: nalamdesk-server recovery confirm');
+    const action = args.positional[1];
+    if (action !== 'confirm' && action !== 'new') {
+        io.err('Usage: nalamdesk-server recovery confirm | recovery new');
         return 2;
     }
-    if (!io.interactive) throw new Error('Run `recovery confirm` in a terminal.');
-    const { vault } = await unlock(config, io, deps);
+    if (!io.interactive) throw new Error(`Run \`recovery ${action}\` in a terminal.`);
+    const { vault, database, store } = await unlock(config, io, deps);
     try {
-        if (!vault.getPendingRecoveryCode()) {
+        if (action === 'new') {
+            const code = await vault.regenerateRecoveryCode();
+            io.out('');
+            io.out(`  New recovery code:  ${code}`);
+            io.out('');
+            io.out('Store it somewhere safe and offline. It takes over once you confirm it; backups already');
+            io.out('made still open with the code they were made with, so keep the old one until they expire.');
+            database.logAudit('RECOVERY_CODE_NEW', 'vault', null, null, `Made a new recovery code, by ${consoleActor(io.env)}`);
+        } else if (!vault.getPendingRecoveryCode()) {
             io.out('There is no recovery code waiting for confirmation.');
             return 0;
         }
-        return (await confirmRecovery(vault, io)) ? 0 : 1;
+        const cloud = deps.createCloudBackup(vault, database, store);
+        return (await confirmRecovery(vault, io, tellCloudBackup(cloud, io))) ? 0 : 1;
+    } finally {
+        vault.closeDb();
+    }
+}
+
+function printCloudStatus(io: CliIO, status: CloudBackupStatus): void {
+    if (!status.available) {
+        io.out('Cloud backup is not available in this build.');
+    } else if (!status.enabled) {
+        io.out('Cloud backup is off.');
+    } else if (status.status === 'pending') {
+        io.out('Cloud backup is on, waiting for NalamDesk to approve this clinic.');
+    } else if (status.status === 'revoked') {
+        io.out('Cloud backup was turned off for this clinic by NalamDesk.');
+    } else if (status.needs) {
+        io.out({
+            'recovery-code': 'Cloud backup is paused: the recovery code changed. Run `cloud-backup enable` with the new code.',
+            reconnect: 'Cloud backup is paused: this computer cannot use its old upload key. Run `cloud-backup enable` again.',
+            replaced: 'Cloud backup is paused: another computer now backs up to this clinic\'s folder.'
+        }[status.needs]);
+    } else {
+        io.out('Cloud backup is on. Each daily backup is uploaded.');
+    }
+    if (status.lastUploadAt) io.out(`Last upload: ${status.lastUploadAt}`);
+    if (status.lastError) io.out(`Last problem: ${status.lastError}`);
+}
+
+/** Fetches a stored copy. Needs only the recovery code, so it works on a new server. */
+async function downloadCloudCopy(args: ParsedArgs, io: CliIO, deps: CliDeps): Promise<number> {
+    const number = Number(flagString(args, 'copy') ?? 1);
+    const destination = path.resolve(flagString(args, 'out') ?? `nalamdesk-cloud-backup-${backupStamp()}.ndbackup`);
+    if (fs.existsSync(destination)) throw new Error(`${destination} already exists. Choose a new path.`);
+    const code = await readRecoveryCode(io, 'Recovery code of the clinic: ');
+    const cloud = deps.createCloudBackup();
+    const copies = await cloud.listCopies(code);
+    if (!copies.length) {
+        io.err('No copies are stored for this recovery code yet.');
+        return 1;
+    }
+    copies.forEach((copy, index) =>
+        io.out(`  ${index + 1}. ${new Date(copy.uploadedAt).toISOString()}  ${(copy.bytes / (1024 * 1024)).toFixed(1)} MB`));
+    const chosen = copies[number - 1];
+    if (!Number.isInteger(number) || !chosen) throw new Error(`--copy must be a number from 1 to ${copies.length}.`);
+    await cloud.download(code, chosen.versionId, destination);
+    io.out(`Wrote copy ${number} to ${destination}.`);
+    io.out('Open it with `nalamdesk-server import <file>` on a new server, or `restore <file>` over this one.');
+    return 0;
+}
+
+async function cmdCloudBackup(args: ParsedArgs, config: ServerConfig, io: CliIO, deps: CliDeps): Promise<number> {
+    const action = args.positional[1];
+    if (action === 'download') return downloadCloudCopy(args, io, deps);
+    if (action !== 'status' && action !== 'enable' && action !== 'disable') {
+        io.err('Usage: nalamdesk-server cloud-backup status | enable | disable | download');
+        return 2;
+    }
+    const clinicName = flagString(args, 'clinic-name');
+    const phone = flagString(args, 'phone');
+    if (action === 'enable' && (!clinicName || !phone)) {
+        io.err('Usage: nalamdesk-server cloud-backup enable --clinic-name <name> --phone <number>');
+        return 2;
+    }
+    const { vault, database, store } = await unlock(config, io, deps);
+    try {
+        const cloud = deps.createCloudBackup(vault, database, store);
+        if (action === 'status') {
+            printCloudStatus(io, await cloud.refresh().catch(() => cloud.status()));
+            return 0;
+        }
+        if (action === 'disable') {
+            printCloudStatus(io, cloud.disable());
+            database.logAudit('CLOUD_BACKUP_OFF', 'vault', null, null, `Turned cloud backup off, by ${consoleActor(io.env)}`);
+            return 0;
+        }
+        if (!cloud.status().available) throw new Error('Cloud backup is not available in this build.');
+        const recoveryCode = await readRecoveryCode(io, 'This clinic\'s recovery code: ');
+        const status = await cloud.enable({ recoveryCode, clinicName, phone });
+        database.logAudit('CLOUD_BACKUP_ON', 'vault', null, null, `Turned cloud backup on, by ${consoleActor(io.env)}`);
+        printCloudStatus(io, status);
+        return 0;
     } finally {
         vault.closeDb();
     }
@@ -910,6 +1036,7 @@ export async function runCli(argv: string[], io: CliIO, deps: CliDeps): Promise<
             case 'key': return await cmdKey(args, config, io, deps);
             case 'recovery': return await cmdRecovery(args, config, io, deps);
             case 'backup': return await cmdBackup(args, config, io, deps);
+            case 'cloud-backup': return await cmdCloudBackup(args, config, io, deps);
             case 'restore': return await cmdRestore(args, config, io, deps);
             case 'join-code': return await cmdJoinCode(args, config, io, deps);
             case 'devices': return await cmdDevices(args, config, io, deps);

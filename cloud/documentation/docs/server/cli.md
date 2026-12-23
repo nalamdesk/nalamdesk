@@ -19,6 +19,9 @@ Docker, and in an administrator PowerShell on Windows.
 | `key add --provider <provider> [...]` | Adds a way to unlock: `key-file --key-file <path>`, `passphrase`, `systemd-creds` or `tpm` (`--credential-name`, `--credential-path`), `dpapi --dpapi-blob <path>`, `kms --key-command <command>`. `--label` names it |
 | `key remove <slot-id>` | Removes a way to unlock (never the recovery code or the last one) |
 | `recovery confirm` | Confirms you have saved the recovery code |
+| `recovery new` | Makes a new recovery code; it takes over once you confirm it |
+| `cloud-backup status \| enable \| disable` | Private backup to NalamDesk Cloud (see [Backups and restore](./backups-and-restore.md#private-cloud-backup)) |
+| `cloud-backup download [--out <file>] [--copy <number>]` | Fetches a stored copy with the recovery code alone |
 | `backup [--out <file>]` | Writes an encrypted backup now |
 | `restore <file>` | Replaces the vault with a backup. Stop the server first |
 | `join-code [--name <computer>] [--minutes <n>]` | Issues a one-time code that joins a computer (15 minutes by default, up to 1440) |
@@ -28,5 +31,5 @@ Docker, and in an administrator PowerShell on Windows.
 `--config <file>` (or `NALAMDESK_CONFIG`) points any command at a JSON
 config file. Secrets are read from `NAME_FILE` variables:
 `NALAMDESK_ADMIN_PASSWORD_FILE` for `init`, `NALAMDESK_RECOVERY_CODE_FILE`
-for `import` and `restore`, and `NALAMDESK_PASSPHRASE_FILE` for the
+for `import`, `restore` and `cloud-backup`, and `NALAMDESK_PASSPHRASE_FILE` for the
 passphrase provider.

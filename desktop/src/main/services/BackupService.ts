@@ -64,6 +64,21 @@ export interface OffsiteCopyTarget {
     uploadFile(filePath: string, name: string): Promise<void>;
 }
 
+/**
+ * NalamDesk Cloud (CloudBackupService): also receives the encrypted bundle,
+ * once an admin has turned it on.
+ */
+export interface CloudCopyTarget {
+    active(): boolean;
+    /** True when nothing has reached the cloud for about a day. */
+    overdue(): boolean;
+    /** False when nothing was sent because the clinic is not approved yet. */
+    uploadFile(filePath: string): Promise<boolean>;
+}
+
+/** How long after start-up a missed cloud upload is made up. */
+const CLOUD_CATCH_UP_DELAY_MS = 2 * 60 * 1000;
+
 export interface OffsiteBackupHealth {
     target: string;
     lastCopyAt: string | null;
@@ -77,6 +92,8 @@ export class BackupService {
     private localJob: CronJob | null = null;
     private localBackupPath: string;
     private offsite: OffsiteCopyTarget | null;
+    private cloud: CloudCopyTarget | null = null;
+    private cloudCatchUp: ReturnType<typeof setTimeout> | null = null;
 
     constructor(
         private dbService: DatabaseService,
@@ -92,12 +109,28 @@ export class BackupService {
     setLocalBackupPath(backupPath: string) { this.localBackupPath = backupPath; }
     /** Where each scheduled bundle is also copied; null for none. */
     setOffsiteTarget(target: OffsiteCopyTarget | null) { this.offsite = target; }
+    setCloudTarget(target: CloudCopyTarget | null) { this.cloud = target; }
     initAutomatedBackup() {
+        this.scheduleCloudCatchUp();
         const settings = this.dbService.getSettings();
         // Stored values predate validation (or were hand-edited): repair to
         // the default with an audit trail instead of leaving the schedule
         // silently dead on every launch.
         this.scheduleLocalBackup(this.validatedStoredSchedule(settings?.backup_schedule, 'backup_schedule', 'local'));
+    }
+
+    // A computer that is off at the scheduled time would otherwise never
+    // upload: the backup made on quit does not wait for the network.
+    private scheduleCloudCatchUp() {
+        if (this.cloudCatchUp) clearTimeout(this.cloudCatchUp);
+        this.cloudCatchUp = setTimeout(() => {
+            this.cloudCatchUp = null;
+            void (async () => {
+                // The vault may have closed since the timer was set.
+                if (this.cloud?.active() && this.cloud.overdue()) await this.performBackup();
+            })().catch(error => console.error('[Backup] Catch-up backup failed:', error));
+        }, CLOUD_CATCH_UP_DELAY_MS);
+        this.cloudCatchUp.unref?.();
     }
 
     private validatedStoredSchedule(stored: unknown, column: 'backup_schedule', label: string): string {
@@ -213,15 +246,18 @@ export class BackupService {
     /** Stops scheduled backups (server shutdown). */
     stopSchedules() {
         this.localJob?.stop(); this.localJob = null;
+        if (this.cloudCatchUp) clearTimeout(this.cloudCatchUp);
+        this.cloudCatchUp = null;
     }
     updateSchedule(type: 'local', time: string) {
         if (type === 'local') this.scheduleLocalBackup(time);
     }
     async performBackupOnQuit() {
-        try { await this.performBackup(); }
+        // Quitting never waits for a cloud upload; the next start makes it up.
+        try { await this.performLocalBackup({ cloud: false }); }
         catch (error) { console.error('[Backup] Backup on quit failed', error); }
     }
-    /** One backup now: the local bundle, then its off-site copy when one is set. */
+    /** One backup now: the local bundle, then its off-site and cloud copies when set. */
     async performBackup() {
         await this.performLocalBackup();
     }
@@ -264,7 +300,7 @@ export class BackupService {
         } finally { this.remove(bundleTemp); }
     }
 
-    private async performLocalBackup(): Promise<void> {
+    private async performLocalBackup(copies: { cloud: boolean } = { cloud: true }): Promise<void> {
         let bundle: { written: string; name: string };
         try {
             fs.mkdirSync(this.localBackupPath, { recursive: true });
@@ -280,6 +316,19 @@ export class BackupService {
             throw error;
         }
         await this.copyOffsite(bundle.written, bundle.name);
+        if (copies.cloud) await this.copyCloud(bundle.written, bundle.name);
+    }
+
+    private async copyCloud(filePath: string, name: string): Promise<void> {
+        const target = this.cloud;
+        try {
+            if (!target?.active() || !await target.uploadFile(filePath)) return;
+            this.dbService.logAudit('BACKUP_CLOUD', 'system', 0, 0, `Uploaded ${name} to NalamDesk Cloud`);
+        } catch (error: any) {
+            console.error('[Backup] Cloud upload failed:', error);
+            this.dbService.logAudit('BACKUP_CLOUD_ERROR', 'system', 0, 0,
+                `Cloud upload of ${name} failed: ${error?.message ?? error}`);
+        }
     }
 
     /** A failed copy is recorded for the health card; the local backup still stands. */

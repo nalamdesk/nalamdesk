@@ -1,0 +1,23 @@
+{
+  "recoveryCode": "00112233-44556677-8899AABB-CCDDEEFF",
+  "restorePublicKey": "WbJAdfII8vYCIgGNzSJFHIpx4Jo6rjuSnHlMexxluwo=",
+  "restoreKeyId": "7d3b669752b7782427f66d700a874863e0d73e77d89b0f8174640cc00155e03a",
+  "enrol": {
+    "input": {
+      "restorePublicKey": "WbJAdfII8vYCIgGNzSJFHIpx4Jo6rjuSnHlMexxluwo=",
+      "uploadPublicKey": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=",
+      "clinicName": "Sunrise Clinic",
+      "phone": "+91 90000 00001",
+      "timestamp": "1798020000000"
+    },
+    "message": "[\"nalamdesk-backup-enrol-v1\",\"WbJAdfII8vYCIgGNzSJFHIpx4Jo6rjuSnHlMexxluwo=\",\"BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=\",\"Sunrise Clinic\",\"+91 90000 00001\",\"1798020000000\"]"
+  },
+  "addCode": {
+    "input": {
+      "backupId": "0123456789abcdef0123456789abcdef",
+      "restorePublicKey": "WbJAdfII8vYCIgGNzSJFHIpx4Jo6rjuSnHlMexxluwo=",
+      "timestamp": "1798020000000"
+    },
+    "message": "[\"nalamdesk-backup-code-v1\",\"0123456789abcdef0123456789abcdef\",\"WbJAdfII8vYCIgGNzSJFHIpx4Jo6rjuSnHlMexxluwo=\",\"1798020000000\"]"
+  }
+}

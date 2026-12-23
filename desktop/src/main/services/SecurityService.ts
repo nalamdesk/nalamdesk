@@ -409,6 +409,26 @@ export class SecurityService {
         this.saveConfigAtomic(config);
     }
 
+    /** Whether `code` (as the app writes it) is this vault's current recovery code. */
+    async verifyRecoveryCode(code: string): Promise<boolean> {
+        if (!this.dek) throw new Error('VAULT_LOCKED');
+        const config = this.loadConfigV3();
+        let dek: Buffer;
+        try {
+            dek = await this.unwrapRecovery(config.recovery, code, config.vaultId, config.keyVersion);
+        } catch {
+            return false;
+        }
+        const matches = !!this.dek && dek.length === this.dek.length && crypto.timingSafeEqual(dek, this.dek);
+        dek.fill(0);
+        return matches;
+    }
+
+    /** Changes whenever the recovery code does; reveals nothing about it. */
+    recoveryFingerprint(): string {
+        return crypto.createHash('sha256').update(this.loadConfigV3().recovery.salt).digest('hex').slice(0, 32);
+    }
+
     /** Frozen portable contract consumed by issue #8. */
     getPortableVaultMetadata(): Pick<SecurityConfigV3, 'version' | 'vaultId' | 'keyVersion' | 'recovery' | 'transitionRecovery'> {
         const { version, vaultId, keyVersion, recovery, transitionRecovery } = this.loadConfigV3();

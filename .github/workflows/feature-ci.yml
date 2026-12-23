@@ -61,6 +61,34 @@ jobs:
         env:
           CDK_DEFAULT_ACCOUNT: '123456789012'
 
+  # Remote-access relay (remote-relay): typecheck and tests. Self-hosted by
+  # anyone; nothing here deploys it.
+  remote-relay-check:
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./remote-relay
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: remote-relay/package-lock.json
+
+      - name: Install Dependencies
+        run: npm ci --prefer-offline --no-audit --no-fund
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run Unit Tests
+        run: npm test
+
   # Code shared by the relay and booking API (cloud/shared): signed requests.
   # ABDM health records: the FHIR documents the desktop pushes, checked with
   # the official HL7 validator against the NRCeS package (ndhm.in) ABDM uses.

@@ -148,7 +148,7 @@ import { I18nService } from '../i18n/i18n.service';
             <div class="max-h-32 overflow-y-auto space-y-2 text-xs">
               <div *ngFor="let h of triageHistory" class="p-2 bg-gray-100 rounded flex justify-between items-start">
                 <div>
-                  <span class="font-bold uppercase text-blue-700">{{ h.new_urgency || h.urgency_label }}</span>
+                  <span class="font-bold uppercase" [ngClass]="urgencyTextClass(h.new_urgency || h.urgency_label)">{{ h.new_urgency || h.urgency_label }}</span>
                   <span class="text-gray-600 ml-1">- {{ h.reason }}</span>
                 </div>
                 <div class="text-gray-500 text-right shrink-0 ml-2">
@@ -453,6 +453,10 @@ export class QueueComponent implements OnInit, OnDestroy {
 
   urgencyBadgeClass(level: unknown): string {
     return URGENCY[urgencyOf(level)].badge;
+  }
+
+  urgencyTextClass(level: unknown): string {
+    return URGENCY[urgencyOf(level)].text;
   }
 
   urgencyLabel(level: unknown): string {

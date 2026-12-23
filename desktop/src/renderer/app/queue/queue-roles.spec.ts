@@ -73,8 +73,9 @@ describe('triage colours', () => {
             expect(component.urgencyLabel(level)).toBe(URGENCY[level].label);
         });
 
-    it('treats an unknown level as routine and animates only when motion is allowed', () => {
+    it('treats an unknown level as routine, and keeps the words steady and readable', () => {
         expect(urgencyOf('??')).toBe('routine');
-        expect(URGENCY.immediate.badge).toContain('motion-safe:animate-pulse');
+        // A pulsing badge drops below 4.5:1 for half of every cycle.
+        expect(Object.values(URGENCY).map((u) => u.badge).join(' ')).not.toContain('animate');
     });
 });

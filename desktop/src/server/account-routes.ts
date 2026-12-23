@@ -155,16 +155,21 @@ export function registerAccountRoutes(app: FastifyInstance, options: AccountOpti
         return { success: true };
     })));
 
-    const isActiveAdmin = (userId: unknown): boolean => !!(context.db as any).rawDb()
-        .prepare('SELECT 1 FROM users WHERE id = ? AND active = 1 AND org_admin = 1').get(Number(userId));
+    const adminFlags = (userId: unknown): { active: number; org_admin: number } | undefined =>
+        (context.db as any).rawDb().prepare('SELECT active, org_admin FROM users WHERE id = ?').get(Number(userId));
 
     /** Whether this data call would give someone admin access they do not have now. */
     const makesAdmin = (method: string, input: Record<string, unknown>): boolean => {
         if (method === 'saveUser') {
-            return String(input['role'] ?? '').trim().toLowerCase() === 'admin' && !(input['id'] && isActiveAdmin(input['id']));
+            const current = input['id'] ? adminFlags(input['id']) : undefined;
+            // Deactivating someone keeps their admin flag, so making them active gives it back.
+            if (current?.org_admin === 1) return current.active !== 1 && ![0, false, '0'].includes(input['active'] as never);
+            return String(input['role'] ?? '').trim().toLowerCase() === 'admin';
         }
+        if (method !== 'setOrgAdmin') return false;
         const wanted = input['orgAdmin'];
-        return method === 'setOrgAdmin' && (wanted === true || wanted === 1 || wanted === '1') && !isActiveAdmin(input['userId']);
+        const current = adminFlags(input['userId']);
+        return (wanted === true || wanted === 1 || wanted === '1') && !(current?.active === 1 && current.org_admin === 1);
     };
 
     // Without this, anyone holding an admin's session could make a second admin

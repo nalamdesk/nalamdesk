@@ -170,6 +170,23 @@ describe('account changes on NalamDesk Server', () => {
         expect((await save({ username: 'nurse', password: 'nurse-pass', role: 'nurse', name: 'Nurse' })).statusCode).toBe(200);
     });
 
+    it('asks for the password before a deactivated admin is let back in', async () => {
+        const admin = await signIn();
+        const id = userId('desk');
+        const call = (method: string, args: unknown[]) => post(`/api/ipc/${method}`, args, admin.token);
+        await call('setOrgAdmin', [{ userId: id, orgAdmin: true, adminPassword: PASSWORD }]);
+        expect((await call('deleteUser', [id])).statusCode).toBe(200);
+
+        // Deactivating keeps the admin flag, whatever role the request names.
+        const back = { id, role: 'receptionist', name: 'Front Desk', active: 1 };
+        expect((await call('saveUser', [back])).json()).toEqual({ error: 'ADMIN_PASSWORD_REQUIRED' });
+        expect((await call('saveUser', [{ ...back, active: undefined }])).json()).toEqual({ error: 'ADMIN_PASSWORD_REQUIRED' });
+        expect((await signIn('desk', 'desk-pass')).status).toBe(401);
+        expect((await call('saveUser', [{ ...back, active: 0 }])).statusCode).toBe(200);
+        expect((await call('saveUser', [{ ...back, adminPassword: PASSWORD }])).statusCode).toBe(200);
+        expect((await signIn('desk', 'desk-pass')).status).toBe(200);
+    });
+
     it('counts wrong passwords for new admins with the others', async () => {
         const admin = await signIn();
         const second = { username: 'second', password: 'second-admin-password', role: 'admin', name: 'Second Admin' };

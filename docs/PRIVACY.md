@@ -1,6 +1,6 @@
 # Privacy Policy — NalamDesk
 
-**Last updated:** 2026-10-25
+**Last updated:** 2026-12-23
 
 ## Summary
 
@@ -27,6 +27,18 @@ analytics, or usage tracking of any kind.
   Credential Manager / DPAPI, macOS Keychain, Linux libsecret).
 - No patient data is transmitted to any cloud service unless the clinic
   explicitly configures the optional cloud sync module.
+
+## Phones and browsers
+
+A browser connected to a NalamDesk Server, including one added to a phone's
+home screen, stores no patient records for offline use. The server tells the
+browser not to cache any record it sends. The browser keeps the app's own
+files and a few settings, such as the language. A file that a person chooses
+to download, such as a prescription PDF, is then outside the app's control.
+
+When someone installs the app on Android, Chrome normally asks a Google
+service to build it. That service receives the app's name, address and icons,
+but no patient records.
 
 ## What we do NOT collect
 

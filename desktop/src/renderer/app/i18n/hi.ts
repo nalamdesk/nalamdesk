@@ -150,5 +150,17 @@ export const HI: Record<string, string> = {
   'Find Patient': 'मरीज़ खोजें',
   'Users': 'उपयोगकर्ता',
   'Manage roles': 'भूमिकाएँ प्रबंधित करें',
-  '+ Add User': '+ उपयोगकर्ता जोड़ें'
+  '+ Add User': '+ उपयोगकर्ता जोड़ें',
+  'Install on this phone': 'इस फ़ोन पर इंस्टॉल करें',
+  'Install': 'इंस्टॉल करें',
+  'Android (Chrome)': 'Android (Chrome)',
+  'Open the browser menu (three dots).': 'ब्राउज़र का मेनू खोलें (तीन बिंदु)।',
+  'Tap "Add to Home screen" or "Install app".': '"Add to Home screen" या "Install app" पर टैप करें।',
+  'If there is no install choice, ask your admin about a trusted certificate for the clinic server.': 'अगर इंस्टॉल का विकल्प न दिखे, तो क्लिनिक सर्वर के भरोसेमंद सर्टिफ़िकेट के बारे में अपने एडमिन से पूछें।',
+  'iPhone (Safari)': 'iPhone (Safari)',
+  'Tap the Share button.': 'शेयर (Share) बटन पर टैप करें।',
+  'Tap "Add to Home Screen", then "Add".': '"Add to Home Screen" पर टैप करें, फिर "Add" पर।',
+  'The installed app keeps its own storage. If it asks for a join code, get a new one from an admin and join inside the installed app.': 'इंस्टॉल किया ऐप अपना अलग स्टोरेज रखता है। अगर वह जॉइन कोड माँगे, तो एडमिन से नया कोड लें और इंस्टॉल किए ऐप के अंदर ही जॉइन करें।',
+  'You still need the clinic server and your sign-in. Closing the app can sign you out.': 'क्लिनिक सर्वर और साइन-इन की ज़रूरत फिर भी रहेगी। ऐप बंद करने पर आप साइन आउट हो सकते हैं।',
+  'Close': 'बंद करें'
 };

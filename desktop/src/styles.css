@@ -13164,6 +13164,10 @@ html:has(.drawer-toggle:checked) {
   max-height: 500px;
 }
 
+.max-h-\[90dvh\] {
+  max-height: 90dvh;
+}
+
 .max-h-\[90vh\] {
   max-height: 90vh;
 }
@@ -13584,6 +13588,10 @@ html:has(.drawer-toggle:checked) {
 
 .list-inside {
   list-style-position: inside;
+}
+
+.list-decimal {
+  list-style-type: decimal;
 }
 
 .list-disc {
@@ -14638,6 +14646,10 @@ html:has(.drawer-toggle:checked) {
   padding-bottom: 1rem;
 }
 
+.pb-5 {
+  padding-bottom: 1.25rem;
+}
+
 .pb-6 {
   padding-bottom: 1.5rem;
 }
@@ -14648,6 +14660,10 @@ html:has(.drawer-toggle:checked) {
 
 .pl-10 {
   padding-left: 2.5rem;
+}
+
+.pl-5 {
+  padding-left: 1.25rem;
 }
 
 .pl-8 {
@@ -14684,6 +14700,10 @@ html:has(.drawer-toggle:checked) {
 
 .pt-4 {
   padding-top: 1rem;
+}
+
+.pt-5 {
+  padding-top: 1.25rem;
 }
 
 .pt-8 {
@@ -15315,6 +15335,11 @@ html:has(.drawer-toggle:checked) {
 
 .ring-offset-2 {
   --tw-ring-offset-width: 2px;
+}
+
+.blur {
+  --tw-blur: blur(8px);
+  filter: var(--tw-blur) var(--tw-brightness) var(--tw-contrast) var(--tw-grayscale) var(--tw-hue-rotate) var(--tw-invert) var(--tw-saturate) var(--tw-sepia) var(--tw-drop-shadow);
 }
 
 .filter {

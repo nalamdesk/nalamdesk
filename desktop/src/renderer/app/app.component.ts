@@ -4,6 +4,7 @@ import { RouterOutlet } from '@angular/router';
 import { ThemeService } from './services/theme.service';
 import { DialogService } from './shared/services/dialog.service';
 import { ToastService } from './shared/services/toast.service';
+import { InstallService } from './shared/services/install.service';
 
 import { UniversalDialogComponent } from './shared/components/universal-dialog/universal-dialog.component';
 import { UpdatePromptComponent } from './shared/components/update-prompt/update-prompt.component';
@@ -66,6 +67,8 @@ export class AppComponent {
   constructor(
     private _themeService: ThemeService,
     public dialogService: DialogService,
-    public toastService: ToastService
+    public toastService: ToastService,
+    // Created with the app: Chrome offers its install prompt once, early.
+    private _installService?: InstallService
   ) { }
 }

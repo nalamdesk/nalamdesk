@@ -15,11 +15,13 @@ import { TourOverlayComponent } from '../../shared/components/tour-overlay/tour-
 import { FacilitySwitcherComponent } from '../../shared/components/facility-switcher/facility-switcher.component';
 import { TranslatePipe } from '../../i18n/t.pipe';
 import { LanguagePickerComponent } from '../../i18n/language-picker.component';
+import { InstallService } from '../../shared/services/install.service';
+import { InstallHelpComponent } from '../../shared/components/install-help/install-help.component';
 
 @Component({
   selector: 'app-main-layout',
   standalone: true,
-  imports: [CommonModule, RouterOutlet, RouterModule, TourOverlayComponent, FacilitySwitcherComponent, TranslatePipe, LanguagePickerComponent],
+  imports: [CommonModule, RouterOutlet, RouterModule, TourOverlayComponent, FacilitySwitcherComponent, TranslatePipe, LanguagePickerComponent, InstallHelpComponent],
   template: `
     <div class="drawer lg:drawer-open font-sans">
       <input #drawerCheckbox id="main-drawer" type="checkbox" class="drawer-toggle" />
@@ -77,6 +79,7 @@ import { LanguagePickerComponent } from '../../i18n/language-picker.component';
                     <ul tabindex="0" class="mt-3 z-[1] p-2 shadow-menu menu menu-sm dropdown-content bg-white rounded-box w-52">
                       <li><a routerLink="/profile" (click)="closeDrawer()">{{ 'Change password' | t }}</a></li>
                       <li><a (click)="retakeTour(); closeDrawer()">{{ 'Take a product tour' | t }}</a></li>
+                      <li *ngIf="install?.offered()"><a (click)="openInstallHelp()" data-testid="install-menu">{{ 'Install on this phone' | t }}</a></li>
                       <li *ngIf="currentUser?.role === 'admin'"><a routerLink="/settings" (click)="closeDrawer()">{{ 'Manage Profile' | t }}</a></li>
                       <li *ngIf="currentUser?.role === 'admin'"><a routerLink="/settings" (click)="closeDrawer()">{{ 'Settings' | t }}</a></li>
                       <li><a class="text-red-600" (click)="logout()">{{ 'Logout' | t }}</a></li>
@@ -209,6 +212,8 @@ import { LanguagePickerComponent } from '../../i18n/language-picker.component';
       </div>
     </div>
 
+    <app-install-help *ngIf="showInstallHelp" (closed)="showInstallHelp = false"></app-install-help>
+
     <!-- Attending-doctor picker for admin-initiated consultations -->
     <div *ngIf="doctorPick?.open()" class="fixed inset-0 z-[100] flex items-center justify-center p-4"
          role="dialog" aria-modal="true" aria-label="Select responsible doctor">
@@ -282,12 +287,14 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
     public doctorPick?: DoctorPickService,
     private queueCountService?: QueueCountService,
     public server?: ServerConnectionService,
-    private unsavedWork?: UnsavedWorkService
+    private unsavedWork?: UnsavedWorkService,
+    public install?: InstallService
   ) {
     this.currentUser = this.authService.getUser();
   }
 
   showShortcuts = false;
+  showInstallHelp = false;
   readonly shortcuts: ShortcutInfo[] = shortcutList(/Mac/i.test(navigator.platform || navigator.userAgent || ''));
 
   @HostListener('document:keydown', ['$event'])
@@ -318,6 +325,13 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
       case 'go-visits': go('/visits'); break;
       case 'go-appointments': go('/appointments'); break;
     }
+  }
+
+  openInstallHelp(): void {
+    // The menu closes when focus leaves it.
+    (document.activeElement as HTMLElement | null)?.blur();
+    this.closeDrawer();
+    this.showInstallHelp = true;
   }
 
   retakeTour() {

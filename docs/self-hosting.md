@@ -241,6 +241,28 @@ Clinic computers talk to the server over HTTPS. Choose one of these:
 
 Details: [server network and auth](architecture/server-network.md).
 
+## Phones
+
+Staff can use NalamDesk in a phone's browser and add it to the home screen.
+For that, the phone has to trust the server's certificate.
+
+- **Recommended:** a trusted certificate on a domain name (your own
+  certificate, above).
+- **Also fine:** a reverse proxy that already has a trusted certificate
+  (`NALAMDESK_TLS=proxy`).
+- **Not enough:** the self-signed certificate the server makes by itself.
+  Android will not install the app from it. Clinic computers trust it through
+  the join code, which a phone's browser cannot use. Do not ask staff to click
+  past certificate warnings.
+
+On the phone, open the server's address, sign in, open the menu at the top
+right and choose **Install on this phone** for the steps. On iPhone the
+installed app keeps its own storage apart from Safari, so a server that only
+accepts joined computers asks for a new join code inside the installed app.
+
+Nothing is stored for offline use. The app needs the server every time, and
+closing it can sign the person out.
+
 ## Unlocking the vault: key providers
 
 The database is encrypted with a random data key. Each way of unlocking it

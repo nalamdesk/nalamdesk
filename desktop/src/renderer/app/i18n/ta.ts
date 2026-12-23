@@ -150,5 +150,17 @@ export const TA: Record<string, string> = {
   'Find Patient': 'நோயாளரைத் தேடு',
   'Users': 'பயனர்கள்',
   'Manage roles': 'பொறுப்புகளை நிர்வகி',
-  '+ Add User': '+ பயனரைச் சேர்'
+  '+ Add User': '+ பயனரைச் சேர்',
+  'Install on this phone': 'இந்தத் தொலைபேசியில் நிறுவு',
+  'Install': 'நிறுவு',
+  'Android (Chrome)': 'Android (Chrome)',
+  'Open the browser menu (three dots).': 'உலாவியின் மெனுவைத் திறக்கவும் (மூன்று புள்ளிகள்).',
+  'Tap "Add to Home screen" or "Install app".': '"Add to Home screen" அல்லது "Install app" என்பதைத் தட்டவும்.',
+  'If there is no install choice, ask your admin about a trusted certificate for the clinic server.': 'நிறுவும் தேர்வு இல்லையெனில், மருத்துவமனை சேவையகத்துக்கான நம்பகமான சான்றிதழ் பற்றி நிர்வாகியிடம் கேளுங்கள்.',
+  'iPhone (Safari)': 'iPhone (Safari)',
+  'Tap the Share button.': 'பகிர் (Share) பொத்தானைத் தட்டவும்.',
+  'Tap "Add to Home Screen", then "Add".': '"Add to Home Screen" என்பதைத் தட்டி, பின்னர் "Add" என்பதைத் தட்டவும்.',
+  'The installed app keeps its own storage. If it asks for a join code, get a new one from an admin and join inside the installed app.': 'நிறுவிய செயலி தனது சேமிப்பகத்தைத் தனியாக வைத்திருக்கும். அது இணைப்புக் குறியீட்டைக் கேட்டால், நிர்வாகியிடம் புதிய குறியீட்டைப் பெற்று நிறுவிய செயலிக்குள் இணையவும்.',
+  'You still need the clinic server and your sign-in. Closing the app can sign you out.': 'மருத்துவமனை சேவையகமும் உங்கள் உள்நுழைவும் இன்னும் தேவை. செயலியை மூடினால் நீங்கள் வெளியேற்றப்படலாம்.',
+  'Close': 'மூடு'
 };

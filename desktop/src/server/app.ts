@@ -500,6 +500,12 @@ export class ApiServer {
             });
         }
 
+        // Records never stay in a browser's cache, installed on a phone or not.
+        this.fastify.addHook('onSend', async (request, reply, payload) => {
+            if (request.url.startsWith('/api/')) reply.header('cache-control', 'no-store');
+            return payload;
+        });
+
         // Protocol handshake (#193): every API response names the server's
         // protocol and release; a client outside the supported window gets
         // 426 and is told which side needs the upgrade.

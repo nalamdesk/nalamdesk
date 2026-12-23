@@ -29,6 +29,15 @@ Welcome to **NalamDesk**, your secure, offline-first Clinic Management System. T
 *   **Recovery code:** Save the recovery code shown at the end of setup. It is required to recover the device.
 *   **Login:** Sign in with your username and password. Logout clears the main-process session so the previous role cannot be reused.
 
+### On a phone
+If your clinic runs NalamDesk Server with a trusted certificate, you can add NalamDesk to your phone's home screen. Sign in using the phone's browser, open the menu at the top right and choose **Install on this phone**.
+
+*   **Android (Chrome):** open the browser menu, then tap **Add to Home screen** or **Install app**.
+*   **iPhone (Safari):** tap **Share**, then **Add to Home Screen**, then **Add**. The installed app keeps its own storage, so if it asks for a join code, get a new one from an admin and join inside the installed app.
+*   You still need the clinic server and your sign-in. Closing the app can sign you out.
+*   If the phone cannot reach the server, an open app shows a connection message. If the app was closed, the browser shows its own offline page instead.
+*   A prescription PDF that you download is saved on the phone, outside NalamDesk. Delete it when you no longer need it.
+
 ---
 
 ## 🩺 Features Overview

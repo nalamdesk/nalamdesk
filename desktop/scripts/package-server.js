@@ -44,7 +44,7 @@ const SERVER_DEPENDENCIES = [
     'tslib'
 ];
 /** Required only by desktop modules that the server build compiles but never loads. */
-const DESKTOP_ONLY = new Set(['electron', 'electron-updater', 'open']);
+const DESKTOP_ONLY = new Set(['electron', 'electron-updater']);
 const NATIVE = ['better-sqlite3-multiple-ciphers', 'argon2'];
 
 function parseArgs(argv) {
@@ -194,7 +194,7 @@ function buildDeb(flags) {
         `Architecture: ${debArch()}`,
         `Maintainer: ${pkg.author}`,
         `Installed-Size: ${sizeKb}`,
-        'Depends: adduser, libc6 (>= 2.28), libstdc++6',
+        'Depends: adduser, libc6 (>= 2.35), libstdc++6',
         `Homepage: ${pkg.homepage}`,
         'Description: NalamDesk Server, the self-hosted clinic server',
         ' Runs the NalamDesk clinic database, API and browser UI as a system',

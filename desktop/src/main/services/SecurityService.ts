@@ -135,6 +135,8 @@ export class SecurityService {
     private appUserDataPath = '';
     private dek: Buffer | null = null;
     private unlockedSlotId: string | null = null;
+    /** True from setup() until the caller commits or aborts provisioning. */
+    private setupInProgress = false;
 
     constructor(
         private readonly deviceKeyStore: DeviceKeyStore,
@@ -172,6 +174,7 @@ export class SecurityService {
     async setup(_adminPassword: string, dbPath: string, userDataPath: string): Promise<string> {
         this.configurePaths(dbPath, userDataPath);
         this.assertDeviceStoreAvailable();
+        if (this.setupInProgress) throw new Error('SETUP_IN_PROGRESS');
         this.reconcileSetupJournal();
         if (fs.existsSync(path.join(userDataPath, CONFIG_FILE))) throw new Error('ALREADY_SETUP');
         const databaseCreated = !fs.existsSync(dbPath) || fs.statSync(dbPath).size === 0;
@@ -183,25 +186,33 @@ export class SecurityService {
             startedAt: new Date().toISOString()
         };
         this.saveSetupJournal(journal);
-        this.step('setup-after-journal');
-        const dek = crypto.randomBytes(32);
-        const recoveryCode = this.generateRecoveryCodeString();
-        const config = await this.createV3Config(dek, recoveryCode, undefined, undefined, 'fresh-setup');
+        // Set before the first await: a setup check from the screen must not
+        // treat this journal as an interrupted setup and delete the vault.
+        this.setupInProgress = true;
         try {
-            this.initDb(dbPath, dek);
-            this.bindVault(config.vaultId, config.keyVersion, true);
-            this.db.pragma('wal_checkpoint(TRUNCATE)');
-            this.step('setup-after-bind');
-            this.saveConfigAtomic(config);
-            this.step('setup-after-config-commit');
-            journal.phase = 'vault-created';
-            this.saveSetupJournal(journal);
-            this.dek = dek;
-            this.unlockedSlotId ??= PRIMARY_SLOT_ID;
-            return recoveryCode;
+            this.step('setup-after-journal');
+            const dek = crypto.randomBytes(32);
+            const recoveryCode = this.generateRecoveryCodeString();
+            const config = await this.createV3Config(dek, recoveryCode, undefined, undefined, 'fresh-setup');
+            try {
+                this.initDb(dbPath, dek);
+                this.bindVault(config.vaultId, config.keyVersion, true);
+                this.db.pragma('wal_checkpoint(TRUNCATE)');
+                this.step('setup-after-bind');
+                this.saveConfigAtomic(config);
+                this.step('setup-after-config-commit');
+                journal.phase = 'vault-created';
+                this.saveSetupJournal(journal);
+                this.dek = dek;
+                this.unlockedSlotId ??= PRIMARY_SLOT_ID;
+                return recoveryCode;
+            } catch (error) {
+                this.closeDb();
+                this.rollbackSetup(journal);
+                throw error;
+            }
         } catch (error) {
-            this.closeDb();
-            this.rollbackSetup(journal);
+            this.setupInProgress = false;
             throw error;
         }
     }
@@ -213,11 +224,13 @@ export class SecurityService {
         this.db?.pragma('wal_checkpoint(TRUNCATE)');
         journal.phase = 'complete';
         this.saveSetupJournal(journal);
+        this.setupInProgress = false;
         this.cleanupSetupJournal();
     }
 
     /** Rolls back only files created by the in-progress fresh provisioning. */
     abortProvisioning(): void {
+        this.setupInProgress = false;
         const journal = this.loadSetupJournal();
         if (!journal || journal.phase === 'complete') return;
         this.rollbackSetup(journal);
@@ -1127,6 +1140,7 @@ export class SecurityService {
     }
 
     private reconcileSetupJournal(): void {
+        if (this.setupInProgress) return;
         const journalPath = this.setupJournalPath();
         if (!fs.existsSync(journalPath)) return;
         const journal = JSON.parse(fs.readFileSync(journalPath, 'utf8')) as SetupJournal;

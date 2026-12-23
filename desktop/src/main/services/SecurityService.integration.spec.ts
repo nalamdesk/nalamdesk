@@ -71,6 +71,20 @@ describe.skipIf(!process.versions.electron)('SecurityService SQLCipher integrati
         coldStart.closeDb();
     });
 
+    it('keeps the vault when the screen checks setup while provisioning is running', async () => {
+        const security = new SecurityService(new IntegrationDeviceStore(0x43));
+        await security.setup('admin-login-only', dbPath, directory);
+
+        // auth:checkSetup runs this on the same service.
+        security.reconcileProvisioning(dbPath, directory);
+        await expect(security.setup('again', dbPath, directory)).rejects.toThrow('SETUP_IN_PROGRESS');
+
+        expect(() => security.getDb().prepare('SELECT 1').get()).not.toThrow();
+        security.completeProvisioning();
+        security.closeDb();
+        expect(await reopen(new IntegrationDeviceStore(0x43))).toEqual({ migrated: false });
+    });
+
     it.each(['migration', 'settings', 'admin'] as const)(
         'rolls back real fresh provisioning after a %s failure and succeeds on retry',
         async failure => {

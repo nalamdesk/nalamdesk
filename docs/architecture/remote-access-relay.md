@@ -150,7 +150,9 @@ One address means one IPv4 address or one IPv6 /64.
 ## Approving clinics
 
 A relay either serves any key or a list of approved labels. NalamDesk's own
-relay starts with an approved list. A clinic taken off the list is disconnected
+relay starts with an approved list. A clinic that replaces its keys gets a new label: the
+operator takes the old one off the list, or whoever holds the old key can still
+connect under it. A clinic taken off the list is disconnected
 within seconds.
 
 ## What the relay keeps

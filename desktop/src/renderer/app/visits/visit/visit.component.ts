@@ -1,4 +1,4 @@
-import { Component, NgZone, OnInit, inject } from '@angular/core';
+import { Component, ElementRef, NgZone, OnInit, ViewChild, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule, ReactiveFormsModule, FormBuilder, FormGroup, FormArray, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -13,6 +13,8 @@ import { ToastService } from '../../shared/services/toast.service';
 import { DoctorPickService, SOLE_PRACTITIONER_REASON } from '../../shared/services/doctor-pick.service';
 import { newRequestId } from '../../services/request-id';
 import { combineLatest } from 'rxjs';
+import { TranslatePipe } from '../../i18n/t.pipe';
+import { I18nService } from '../../i18n/i18n.service';
 import { VitalsFormComponent } from '../vitals/vitals-form.component';
 import { ReasonDialogComponent } from '../../shared/components/reason-dialog/reason-dialog.component';
 import { finalizeRxLines, formatRxIssues, rxLinesKey, sameRxOrder } from '../../../../shared/prescription-order';
@@ -42,9 +44,9 @@ interface Visit {
 @Component({
   selector: 'app-visit',
   standalone: true,
-  imports: [CommonModule, FormsModule, ReactiveFormsModule, PrescriptionComponent, CatalogTypeaheadComponent, VitalsFormComponent, ReasonDialogComponent],
+  imports: [CommonModule, FormsModule, ReactiveFormsModule, PrescriptionComponent, CatalogTypeaheadComponent, VitalsFormComponent, ReasonDialogComponent, TranslatePipe],
   template: `
-    <div class="flex h-full bg-gray-50 font-sans overflow-hidden relative">
+    <div class="flex flex-1 min-h-0 bg-gray-50 font-sans overflow-hidden relative">
       
       <!-- Mobile Backdrop -->
       <div *ngIf="showMobileHistory" (click)="showMobileHistory = false" class="fixed inset-0 bg-black/50 z-40 md:hidden"></div>
@@ -57,8 +59,8 @@ interface Visit {
         <!-- Back & Header -->
         <div class="p-4 border-b bg-gray-50 flex justify-between items-start">
           <div>
-            <button (click)="goBack()" class="text-xs text-gray-500 hover:text-blue-600 mb-2 flex items-center gap-1 font-medium">
-                <span class="text-lg">‹</span> Back to Queue
+            <button (click)="goBack()" class="text-xs text-gray-500 hover:text-blue-600 mb-2 flex items-center gap-1 font-medium max-md:min-h-11">
+                <span class="text-lg">‹</span> {{ 'Back to Queue' | t }}
             </button>
             <div *ngIf="patient">
                 <h2 class="font-bold text-lg text-gray-800 leading-tight">{{ patient.name }}</h2>
@@ -66,13 +68,13 @@ interface Visit {
             </div>
           </div>
           <!-- Close Drawer Button (Mobile Only) -->
-           <button (click)="showMobileHistory = false" class="md:hidden text-gray-500 p-1" aria-label="Close history">
+           <button (click)="showMobileHistory = false" class="md:hidden text-gray-500 min-h-11 min-w-11 flex items-center justify-center" [attr.aria-label]="'Close history' | t">
              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-5 h-5"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>
            </button>
         </div>
 
         <!-- Scrollable History List -->
-        <div class="flex-1 overflow-y-auto p-3 space-y-3 bg-gray-100/50">
+        <div class="flex-1 min-h-0 overflow-y-auto p-3 space-y-3 bg-gray-100/50">
            
            <!-- Last Visit PINNED CARD -->
            <div *ngIf="history.length > 0; else noHistory" class="bg-blue-50 border border-blue-200 rounded-lg p-3 shadow-sm relative group">
@@ -117,26 +119,32 @@ interface Visit {
       </div>
 
       <!-- Main Panel: The "Chart" (Vertical Document) -->
-      <div class="flex-1 flex flex-col h-full bg-white relative overflow-hidden">
+      <div class="flex-1 min-w-0 min-h-0 flex flex-col bg-white relative overflow-hidden">
         <div *ngIf="consultationLoadError" class="m-3 rounded border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 flex items-center justify-between gap-3">
           <span>{{ consultationLoadError }}</span>
           <button type="button" (click)="retryConsultationLoad()" class="rounded bg-amber-700 px-3 py-1.5 font-semibold text-white hover:bg-amber-800">Retry</button>
         </div>
         
-        <!-- Header / Toolbar -->
-        <div class="min-h-16 py-2 border-b flex flex-col md:flex-row md:items-center justify-between px-4 md:px-8 bg-white z-20 sticky top-0 gap-2">
-           <div class="flex items-center gap-3">
-               <!-- Mobile Toggle -->
-               <button (click)="showMobileHistory = !showMobileHistory" class="md:hidden btn btn-circle btn-sm btn-ghost">
-                   <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-6 h-6">
+        <!-- Header: who is being treated stays on screen -->
+        <div class="flex-none min-h-16 py-2 border-b flex flex-wrap items-center justify-between px-4 md:px-8 bg-white z-20 gap-x-3 gap-y-2">
+           <div class="flex flex-1 basis-48 min-w-0 items-center gap-2 md:gap-3">
+               <button type="button" (click)="showMobileHistory = !showMobileHistory" class="md:hidden btn btn-ghost btn-square min-h-11 h-11 w-11"
+                       [attr.aria-label]="'Patient history' | t" [title]="'Patient history' | t" [attr.aria-expanded]="showMobileHistory">
+                   <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-6 h-6" aria-hidden="true">
                      <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25H12" />
                    </svg>
                </button>
-
-                <h1 class="text-lg md:text-xl font-bold text-gray-800 truncate">
-                  {{ headerTitle }}
-                </h1>
-                <span *ngIf="sourceBooking" class="text-[11px] max-md:text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-full px-2 py-0.5 whitespace-nowrap"
+               <div class="min-w-0">
+                   <p class="text-xs font-semibold uppercase tracking-wider text-gray-500 truncate">{{ headerTitle | t }}</p>
+                   <h1 #patientHeading tabindex="-1" data-testid="consult-patient-name" [title]="patient?.name || ''"
+                       class="text-lg md:text-xl font-bold text-gray-800 truncate leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded">
+                     {{ patient?.name || ((consultationLoadError ? 'Patient not loaded' : 'Loading patient…') | t) }}
+                   </h1>
+                   <p *ngIf="patient" class="text-xs text-gray-600 truncate" data-testid="consult-patient-meta">
+                     {{ patient.age }} / {{ patient.gender }}<span *ngIf="tokenNo != null"> · {{ 'Token' | t }} #{{ tokenNo }}</span>
+                   </p>
+               </div>
+                <span *ngIf="sourceBooking" class="hidden sm:inline text-[11px] max-md:text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-full px-2 py-0.5 whitespace-nowrap"
                       title="Consultation from a scheduled booking">
                   Booked {{ sourceBooking.date }} {{ sourceBooking.time }}
                 </span>
@@ -157,9 +165,18 @@ interface Visit {
            </div>
         </div>
 
+        <!-- Allergy status, always in view -->
+        <div *ngIf="patient" class="flex-none max-h-20 overflow-y-auto border-b px-4 md:px-8 py-1.5 text-xs" data-testid="consult-allergy-line"
+             [ngClass]="patientSafetyContext?.has_active_allergies ? 'bg-red-50 border-red-200 text-red-800 font-bold' : patientSafetyContext ? 'bg-white text-gray-600' : 'bg-amber-50 border-amber-200 text-amber-900 font-semibold'">
+          <ng-container *ngIf="patientSafetyContext?.has_active_allergies">{{ 'Allergies' | t }}: {{ allergySubstances }}</ng-container>
+          <ng-container *ngIf="patientSafetyContext && !patientSafetyContext.has_active_allergies">{{ 'No allergies recorded' | t }}</ng-container>
+          <ng-container *ngIf="!patientSafetyContext">{{ 'Allergy status unavailable' | t }}</ng-container>
+        </div>
+        <p class="sr-only" aria-live="polite" data-testid="consult-announcement">{{ announcement }}</p>
+
         <!-- SCROLLABLE DOCUMENT BODY -->
-        <div class="flex-1 overflow-y-auto bg-gray-50/50">
-           <div class="w-full px-4 md:px-8 py-8">
+        <div #chartScroll class="flex-1 min-h-0 overflow-y-auto bg-gray-50/50" data-testid="consult-scroll">
+           <div class="w-full px-4 md:px-8 py-4 md:py-8">
               <form [formGroup]="visitForm" class="space-y-6">
                  
                  <!-- PATIENT CLINICAL SAFETY CONTEXT BANNER -->
@@ -374,9 +391,6 @@ interface Visit {
                     </div>
                  </div>
                  
-                 <!-- Spacer for footer -->
-                 <div class="h-24"></div>
-
                  <!-- SECTION 5: BILLING -->
                  <div *ngIf="canBill && billingVisitId" class="bg-white p-4 md:p-6 rounded-lg shadow-sm border border-gray-200">
                     <div class="flex items-center gap-3 mb-4 text-gray-800">
@@ -483,45 +497,42 @@ interface Visit {
                         </div>
                     </div>
                  </div>
-
-                 <!-- Spacer for footer -->
-                 <div class="h-24"></div>
               </form>
            </div>
         </div>
 
         <!-- STICKY FOOTER ACTION BAR -->
-        <div class="min-h-20 bg-white border-t px-4 md:px-8 flex flex-col md:flex-row items-center justify-between z-30 py-3 gap-3">
-            <div class="flex gap-3 w-full md:w-auto justify-center md:justify-start">
-               <button *ngIf="isViewMode" type="button" (click)="downloadVisitPdf()" [disabled]="!viewedVisit" class="px-4 py-2 rounded bg-gray-800 text-white hover:bg-gray-900 font-medium transition flex-1 md:flex-none justify-center disabled:opacity-50">
+        <div class="flex-none bg-white border-t px-3 md:px-4 xl:px-8 flex flex-wrap items-center justify-between z-30 gap-2 md:gap-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:min-h-20" data-testid="consult-actions">
+            <div class="flex gap-3" [class.max-md:hidden]="isLiveConsultation">
+               <button *ngIf="isViewMode" type="button" (click)="downloadVisitPdf()" [disabled]="!viewedVisit" class="max-md:min-h-11 px-4 py-2 rounded bg-gray-800 text-white hover:bg-gray-900 font-medium transition disabled:opacity-50">
                  Download PDF
                </button>
-               <button *ngIf="!isViewMode" type="button" (click)="printPrescription()" class="px-4 py-2 rounded text-gray-600 hover:bg-gray-100 font-medium transition flex-1 md:flex-none justify-center">
-                 Print
+               <button *ngIf="!isViewMode" type="button" (click)="printPrescription()" class="max-md:min-h-11 px-4 py-2 rounded text-gray-600 hover:bg-gray-100 font-medium transition">
+                 {{ 'Print' | t }}
                </button>
-               <button *ngIf="isLiveConsultation" type="button" (click)="postponeConsult()" class="px-4 py-2 rounded text-blue-600 border border-transparent hover:border-blue-200 hover:bg-blue-50 font-medium transition flex-1 md:flex-none justify-center">
-                  Postpone
+               <button *ngIf="isLiveConsultation" type="button" (click)="postponeConsult()" class="px-4 py-2 rounded text-blue-600 border border-transparent hover:border-blue-200 hover:bg-blue-50 font-medium transition">
+                  {{ 'Postpone' | t }}
                </button>
             </div>
 
-            <div class="flex flex-col md:flex-row gap-3 items-center w-full md:w-auto">
+            <div class="flex flex-1 md:flex-initial md:ml-auto min-w-0 flex-wrap gap-2 md:gap-3 items-center justify-end">
                <ng-container *ngIf="canEditChart; else noConsult">
                   <!-- Classic Save -->
-                   <button type="submit" (click)="saveVisit()" [disabled]="!visitForm.valid || actionInFlight" class="hidden md:block px-4 py-2 rounded border border-gray-300 text-gray-600 hover:bg-gray-50 hover:text-gray-800 transition disabled:opacity-50 font-medium">
-                     Save Progress
+                   <button type="submit" (click)="saveVisit()" [disabled]="!visitForm.valid || actionInFlight" class="max-md:min-h-11 max-md:flex-1 max-md:text-sm px-3 md:px-3 xl:px-4 md:max-xl:text-sm py-2 rounded border border-gray-300 text-gray-600 hover:bg-gray-50 hover:text-gray-800 transition disabled:opacity-50 font-medium" [class.max-md:hidden]="editingVisitId">
+                     {{ 'Save Progress' | t }}
                    </button>
-                   
+
                    <!-- Finish & Exit -->
-                   <button *ngIf="isLiveConsultation" type="button" (click)="endConsult()" [disabled]="!visitForm.valid || actionInFlight" class="hidden md:block px-4 py-2 rounded border border-blue-200 text-blue-700 hover:bg-blue-50 transition disabled:opacity-50 font-medium">
-                     Finish & Exit
+                   <button *ngIf="isLiveConsultation" type="button" (click)="endConsult()" [disabled]="!visitForm.valid || actionInFlight" class="hidden md:block px-3 xl:px-4 md:max-xl:text-sm py-2 rounded border border-blue-200 text-blue-700 hover:bg-blue-50 transition disabled:opacity-50 font-medium">
+                     {{ 'Finish & Exit' | t }}
                    </button>
 
                    <!-- HERO ACTION: FINISH & NEXT -->
-                   <button *ngIf="isLiveConsultation" type="button" (click)="finishAndNext()" [disabled]="!visitForm.valid || actionInFlight" class="w-full md:w-auto px-6 py-2 rounded bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-sm transition disabled:opacity-50 flex items-center justify-center gap-2">
-                     <span>Finish & Next</span> 
+                   <button *ngIf="isLiveConsultation" type="button" (click)="finishAndNext()" [disabled]="!visitForm.valid || actionInFlight" class="max-md:min-h-11 max-md:flex-1 max-md:text-sm px-3 xl:px-6 md:max-xl:text-sm py-2 rounded bg-primary hover:brightness-90 text-white font-bold shadow-sm transition disabled:opacity-50 flex items-center justify-center gap-2">
+                     <span>{{ 'Finish & Next' | t }}</span>
                    </button>
-                   
-                   <button *ngIf="editingVisitId" (click)="saveVisit()" [disabled]="!visitForm.valid" class="w-full md:w-auto px-6 py-2 rounded bg-blue-600 text-white font-bold hover:bg-blue-700 transition disabled:opacity-50 shadow-sm">
+
+                   <button *ngIf="editingVisitId" (click)="saveVisit()" [disabled]="!visitForm.valid" class="max-md:min-h-11 max-md:flex-1 px-6 py-2 rounded bg-primary text-white font-bold hover:brightness-90 transition disabled:opacity-50 shadow-sm">
                       Update Record
                    </button>
                </ng-container>
@@ -529,6 +540,20 @@ interface Visit {
                 <ng-template #noConsult>
                     <div class="text-sm text-gray-500 italic">Read-only mode</div>
                 </ng-template>
+
+               <!-- Phone: the remaining live actions -->
+               <div *ngIf="isLiveConsultation" class="md:hidden relative" (keydown.escape)="showMoreActions = false">
+                 <button type="button" (click)="showMoreActions = !showMoreActions" [attr.aria-expanded]="showMoreActions" aria-haspopup="true" data-testid="consult-more"
+                         class="min-h-11 min-w-11 px-3 py-2 rounded border border-gray-300 text-sm font-medium text-gray-700">{{ 'More' | t }}</button>
+                 <ng-container *ngIf="showMoreActions">
+                   <div class="fixed inset-0 z-40" (click)="showMoreActions = false"></div>
+                   <div class="absolute bottom-full right-0 mb-2 z-50 w-56 rounded-lg border border-gray-200 bg-white p-1 shadow-lg" data-testid="consult-more-menu">
+                     <button type="button" (click)="showMoreActions = false; endConsult()" [disabled]="!visitForm.valid || actionInFlight" class="w-full min-h-11 px-3 text-left rounded text-sm font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-50">{{ 'Finish & Exit' | t }}</button>
+                     <button type="button" (click)="showMoreActions = false; postponeConsult()" class="w-full min-h-11 px-3 text-left rounded text-sm font-medium text-blue-700 hover:bg-blue-50">{{ 'Postpone' | t }}</button>
+                     <button type="button" (click)="showMoreActions = false; printPrescription()" class="w-full min-h-11 px-3 text-left rounded text-sm font-medium text-gray-700 hover:bg-gray-50">{{ 'Print' | t }}</button>
+                   </div>
+                 </ng-container>
+               </div>
              </div>
          </div>
 
@@ -665,6 +690,14 @@ interface Visit {
   `]
 })
 export class VisitComponent implements OnInit {
+  @ViewChild('chartScroll') chartScroll?: ElementRef<HTMLElement>;
+  @ViewChild('patientHeading') patientHeading?: ElementRef<HTMLElement>;
+  private readonly i18n = inject(I18nService, { optional: true });
+  tokenNo: number | null = null;
+  showMoreActions = false;
+  announcement = '';
+  // Patient and encounter the screen last showed, to notice a handover.
+  private shownConsultation: string | null = null;
   patientId!: number;
   patient: any;
   history: Visit[] = [];
@@ -823,6 +856,10 @@ export class VisitComponent implements OnInit {
 
   get isLiveConsultation(): boolean {
     return this.chartWritable && this.isConsulting && this.encounterId != null && !this.activeEncounterReadOnly;
+  }
+
+  get allergySubstances(): string {
+    return (this.patientSafetyContext?.active_allergies || []).map((a: any) => a.substance).join(', ');
   }
 
   get headerTitle(): string {
@@ -1095,7 +1132,13 @@ export class VisitComponent implements OnInit {
   }
 
   async loadData() {
+    await this.loadConsultation();
+    await this.onConsultationShown();
+  }
+
+  private async loadConsultation() {
     this.consultationLoadError = null;
+    if (this.patient?.id != null && Number(this.patient.id) !== this.patientId) this.clearPatient();
     try {
       this.setChartWritable(false);
       if (this.viewMode) {
@@ -1223,6 +1266,62 @@ export class VisitComponent implements OnInit {
         }
         this.setChartWritable(false);
       });
+    }
+  }
+
+  /** Nothing of the previous patient stays on screen while the next one loads. */
+  private clearPatient(): void {
+    this.patient = null;
+    this.history = [];
+    this.patientVitals = null;
+    this.patientSafetyContext = null;
+    this.viewedVisit = null;
+    this.sourceBooking = null;
+    this.tokenNo = null;
+    this.invoices = [];
+    this.visitOrders = [];
+    this.newChargeItems = [];
+  }
+
+  /**
+   * After a load: fetch the queue token and, when the patient or encounter
+   * changed (Finish & Next), start the doctor at the top of the new chart.
+   */
+  private async onConsultationShown(): Promise<void> {
+    const key = `${this.patientId}:${this.encounterId ?? ''}`;
+    const changed = this.shownConsultation !== null && this.shownConsultation !== key;
+    this.shownConsultation = key;
+    if (changed) {
+      this.showMoreActions = false;
+      this.showMobileHistory = false;
+      this.announcement = '';
+      // After Angular has drawn the new patient.
+      setTimeout(() => {
+        this.chartScroll?.nativeElement.scrollTo?.({ top: 0 });
+        this.patientHeading?.nativeElement.focus();
+        if (this.patient?.name) {
+          const text = 'Now consulting {name}';
+          this.announcement = this.i18n?.t(text, { name: this.patient.name }) ?? text.replace('{name}', this.patient.name);
+        }
+      });
+    }
+    await this.loadToken();
+  }
+
+  private async loadToken(): Promise<void> {
+    const encounterId = this.encounterId;
+    if (!encounterId) {
+      this.tokenNo = null;
+      return;
+    }
+    try {
+      const queue = await this.dataService.invoke<any[]>('getQueue');
+      const entry = (queue || []).find((item) => item.active_encounter_id === encounterId);
+      this.ngZone.run(() => {
+        if (this.encounterId === encounterId) this.tokenNo = entry?.token_no ?? null;
+      });
+    } catch {
+      this.tokenNo = null;
     }
   }
 
@@ -1881,6 +1980,6 @@ export class VisitComponent implements OnInit {
   }
 
   goBack() {
-    this.router.navigate(['/patients']);
+    this.router.navigate(['/queue']);
   }
 }

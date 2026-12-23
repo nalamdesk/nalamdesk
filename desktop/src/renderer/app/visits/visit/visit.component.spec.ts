@@ -984,6 +984,77 @@ describe('VisitComponent', () => {
         expect(component.visitForm.value.allergy_override_reason).toBe('');
     });
 
+    describe('patient stays identified', () => {
+        function screen() {
+            const scrollTo = vi.fn();
+            const focus = vi.fn();
+            component.chartScroll = { nativeElement: { scrollTo } } as any;
+            component.patientHeading = { nativeElement: { focus } } as any;
+            return { scrollTo, focus };
+        }
+
+        it('returns to the queue from Back to Queue', () => {
+            component.goBack();
+            expect(mockRouter.navigate).toHaveBeenCalledWith(['/queue']);
+        });
+
+        it('scrolls to the top, focuses the name and announces the next patient', async () => {
+            vi.useFakeTimers();
+            const { scrollTo, focus } = screen();
+            component.currentUser = { id: 99, role: 'doctor' };
+            component.patientId = 1;
+            await component.loadData();
+            vi.runAllTimers();
+            // Opening the first patient moves nothing.
+            expect(focus).not.toHaveBeenCalled();
+
+            mockDataService.invoke.mockImplementation((method: string) => {
+                if (method === 'getPatientById') return Promise.resolve({ id: 2, name: 'Jane' });
+                return Promise.resolve(method === 'getVisits' || method === 'getQueue' ? [] : null);
+            });
+            component.showMoreActions = true;
+            component.showMobileHistory = true;
+            component.patientId = 2;
+            await component.loadData();
+            vi.runAllTimers();
+
+            expect(scrollTo).toHaveBeenCalledWith({ top: 0 });
+            expect(focus).toHaveBeenCalled();
+            expect(component.announcement).toBe('Now consulting Jane');
+            expect(component.showMoreActions).toBe(false);
+            expect(component.showMobileHistory).toBe(false);
+            vi.useRealTimers();
+        });
+
+        it('clears the previous patient while the next one loads', async () => {
+            component.patient = { id: 1, name: 'John' };
+            component.patientSafetyContext = { has_active_allergies: true, active_allergies: [{ substance: 'Penicillin' }] };
+            component.patientId = 2;
+            mockDataService.invoke.mockImplementation(() => new Promise(() => undefined));
+
+            void component.loadData();
+
+            expect(component.patient).toBeNull();
+            expect(component.patientSafetyContext).toBeNull();
+            expect(component.allergySubstances).toBe('');
+        });
+
+        it('shows the queue token of the open encounter', async () => {
+            component.patientId = 1;
+            const encounter = { id: 7, patient_id: 1, status: 'in-progress', prescription: [] };
+            mockDataService.invoke.mockImplementation((method: string) => {
+                if (method === 'getActiveConsultation' || method === 'resumeConsultation') return Promise.resolve(encounter);
+                if (method === 'getQueue') return Promise.resolve([{ active_encounter_id: 7, token_no: 3 }]);
+                if (method === 'getVisits') return Promise.resolve([]);
+                return Promise.resolve(null);
+            });
+
+            await component.loadData();
+
+            expect(component.tokenNo).toBe(3);
+        });
+    });
+
     describe('billing ledger panel', () => {
         beforeEach(() => {
             component.currentUser = { id: 99, role: 'receptionist', name: 'Desk' };

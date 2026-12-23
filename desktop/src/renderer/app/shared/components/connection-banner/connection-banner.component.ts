@@ -19,6 +19,8 @@ export function bannerFor(state: ConnectionState, isAppClient: boolean): BannerV
         tone: 'warning',
         title: 'Cannot reach the NalamDesk Server',
         detail: 'Waiting for it to come back. Your work continues as soon as it reconnects.'
+          // A removed computer is cut off without a word outside the clinic.
+          + (isAppClient ? ' Away from the clinic for long? Ask your admin whether this computer was removed.' : '')
       };
     case 'upgrade':
       if (state.side === 'client') {

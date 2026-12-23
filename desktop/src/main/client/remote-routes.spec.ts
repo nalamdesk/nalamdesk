@@ -1,6 +1,6 @@
 // The app reaching one server two ways: the clinic's network and a relay.
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as os from 'node:os';
@@ -156,6 +156,65 @@ describe('a computer and its two ways to the server', () => {
         expect(heard).toBe(0);
         other.close();
     });
+
+    /**
+     * The clinic address as a computer meets it: the server while `there`,
+     * and otherwise something that accepts and never answers.
+     */
+    async function clinicAddress() {
+        const state = { there: true, tried: 0, url: '' };
+        const open = new Set<net.Socket>();
+        const door = net.createServer((socket) => {
+            state.tried++;
+            open.add(socket);
+            socket.on('error', () => undefined);
+            if (!state.there) return;
+            const through = net.connect(Number(new URL(lanUrl).port), '127.0.0.1');
+            through.on('error', () => socket.destroy());
+            socket.on('close', () => through.destroy());
+            socket.pipe(through).pipe(socket);
+        });
+        await new Promise<void>((resolve) => door.listen(0, '127.0.0.1', resolve));
+        state.url = `https://127.0.0.1:${(door.address() as AddressInfo).port}`;
+        return Object.assign(state, {
+            close: () => {
+                for (const socket of open) socket.destroy();
+                door.close();
+            }
+        });
+    }
+
+    it('reuses a relay connection, and waits for the clinic address only once', async () => {
+        await turnItOn();
+        const connection = await register(await joinOnTheClinicNetwork());
+        const clinic = await clinicAddress();
+        const later = vi.spyOn(Date, 'now');
+        try {
+            clinic.there = false;
+            const transport = transportFor({ ...connection, serverUrl: clinic.url });
+            expect(await reach(transport)).toBe('relay:198.51.100.7');
+            expect(await reach(transport)).toBe('relay:198.51.100.7');
+            expect(relay.seen.visitors).toBe(1);
+            expect(clinic.tried).toBe(1);
+
+            // Time to look for the clinic again: the request does not wait for that.
+            const now = performance.timeOrigin + performance.now();
+            later.mockReturnValue(now + 31_000);
+            const started = performance.now();
+            expect(await reach(transport)).toBe('relay:198.51.100.7');
+            expect(performance.now() - started).toBeLessThan(2000);
+            await vi.waitFor(() => expect(clinic.tried).toBe(2));
+
+            // Back in the clinic: the next look finds the server, and requests follow.
+            clinic.there = true;
+            await new Promise((resolve) => setTimeout(resolve, 2700));
+            later.mockReturnValue(now + 62_000);
+            await vi.waitFor(async () => expect(await reach(transport)).toBe('127.0.0.1'), { timeout: 5000, interval: 100 });
+        } finally {
+            later.mockRestore();
+            clinic.close();
+        }
+    }, 30_000);
 
     /** A link as the admin would send it, with the fake relay's address. */
     function newLink() {

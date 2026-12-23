@@ -9,7 +9,7 @@ import { clinicLabel, hostKeyFingerprint } from '../../server/remote/relay-addre
 export async function startFakeRelay() {
     const hostKey = ssh2.utils.generateKeyPairSync('ed25519').private;
     const parsed = ssh2.utils.parseKey(hostKey) as ssh2.ParsedKey;
-    const seen = { users: [] as string[], refuse: null as string | null, label: '' };
+    const seen = { users: [] as string[], refuse: null as string | null, label: '', visitors: 0 };
     let clinic: Connection | null = null;
     const ssh = new ssh2.Server({ hostKeys: [hostKey] }, (client) => {
         let label = '';
@@ -42,6 +42,7 @@ export async function startFakeRelay() {
         client.on('close', () => { if (clinic === client) clinic = null; });
     });
     const visitors = net.createServer((socket) => {
+        seen.visitors++;
         socket.on('error', () => undefined);
         if (!clinic) return void socket.destroy();
         clinic.forwardOut(seen.label, 443, '198.51.100.7', 5000, (error, channel) => {

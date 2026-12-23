@@ -77,6 +77,8 @@ jobs:
         # with mode 4755; npm extraction loses that. Keeps sandboxing on
         # (preferable to --no-sandbox) for a faithful test environment.
         run: |
+          # Electron no longer downloads its binary during npm ci.
+          npx --no install-electron
           sudo chown root node_modules/electron/dist/chrome-sandbox
           sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
 

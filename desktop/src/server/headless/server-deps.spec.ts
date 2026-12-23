@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const order: string[] = [];
 let listenError: Error | null = null;
 let serverOptions: { lock?: { unlock(code: string): Promise<void>; locked: boolean } } = {};
+let networkInput: { startsLocked?: boolean } = {};
 
 vi.mock('../app', () => ({
     ApiServer: class {
@@ -32,7 +33,10 @@ vi.mock('../runtime/serverVersion', () => ({
     createVersionMethods: () => ({}),
     ServerVersionService: class { start() { order.push('checking for releases'); } stop() { } }
 }));
-vi.mock('../network', () => ({ buildNetworkOptions: () => ({ behindProxy: true }), issueJoinCode: () => ({}) }));
+vi.mock('../network', () => ({
+    buildNetworkOptions: (input: typeof networkInput) => { networkInput = input; return { behindProxy: true }; },
+    issueJoinCode: () => ({})
+}));
 vi.mock('./serving-state', () => ({
     describeServingState: () => '',
     pinOptions: () => ({}),
@@ -66,6 +70,7 @@ describe('startServer', () => {
         await (await start()).close();
         expect(order).toEqual(['scheduling backups', 'answering', 'collecting messages', 'checking for releases']);
         expect(serverOptions.lock).toBeUndefined();
+        expect(networkInput.startsLocked).toBe(false);
     });
 
     it('with no stored key, leaves the database alone until the clinic unlocks it', async () => {
@@ -77,6 +82,7 @@ describe('startServer', () => {
         };
         const database = { setDb: (db: string) => opened.push(`set ${db}`), migrate: async () => { opened.push('migrated'); } };
         const server = await start('clinic', vault, database);
+        expect(networkInput.startsLocked).toBe(true);
         expect(order).toEqual(['answering']);
         expect(opened).toEqual([]);
 

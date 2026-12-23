@@ -68,9 +68,11 @@ export const deps: CliDeps = {
     async startServer(vault, database, store, config, io) {
         const db = database as unknown as DatabaseService;
         const secrets = new ServerAuthStore(() => db.rawDb());
+        const startsLocked = config.keyProvider.provider === CLINIC_KEY_PROVIDER;
         const network = buildNetworkOptions({
             dataDir: config.dataDir,
             env: process.env,
+            startsLocked,
             tlsVault: {
                 read: () => secrets.readSecret(TLS_SECRET),
                 write: (value) => secrets.writeSecret(TLS_SECRET, value)
@@ -100,7 +102,7 @@ export const deps: CliDeps = {
             version.start();
         };
         // With no stored key, nothing opens the database until the clinic unlocks it.
-        const lock = config.keyProvider.provider === CLINIC_KEY_PROVIDER
+        const lock = startsLocked
             ? new ServerLock(async (recoveryCode) => {
                 const security = vault as unknown as SecurityService;
                 await security.unlockWithRecoveryCode(recoveryCode, config.dbPath, config.dataDir);

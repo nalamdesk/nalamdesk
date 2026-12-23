@@ -153,6 +153,22 @@ describe('TLS', () => {
         const options = buildNetworkOptions({ dataDir, env: { NALAMDESK_TLS: 'proxy' } });
         expect(options).toMatchObject({ tls: null, behindProxy: true, requireDevice: true });
     });
+
+    it('refuses to start locked without a certificate it can read', () => {
+        const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nd-tls-'));
+        const vault = { read: () => { throw new Error('the database is closed'); }, write: () => { } };
+        expect(() => buildNetworkOptions({ dataDir, env: {}, tlsVault: vault, startsLocked: true }))
+            .toThrow(/needs NALAMDESK_TLS=proxy/);
+        // Nothing was generated that joined computers would not recognise.
+        expect(fs.readdirSync(dataDir)).toEqual([]);
+        expect(buildNetworkOptions({ dataDir, env: { NALAMDESK_TLS: 'proxy' }, tlsVault: vault, startsLocked: true }).tls).toBeNull();
+
+        const pair = generateSelfSignedCertificate({ hostnames: ['clinic.example'] });
+        const env = { NALAMDESK_TLS_CERT: path.join(dataDir, 'own.crt'), NALAMDESK_TLS_KEY: path.join(dataDir, 'own.key') };
+        fs.writeFileSync(env.NALAMDESK_TLS_CERT, pair.cert);
+        fs.writeFileSync(env.NALAMDESK_TLS_KEY, pair.key);
+        expect(buildNetworkOptions({ dataDir, env, tlsVault: vault, startsLocked: true }).tls?.selfSigned).toBe(false);
+    });
 });
 
 describe('login limiter', () => {

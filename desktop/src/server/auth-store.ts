@@ -128,6 +128,11 @@ export class ServerAuthStore {
         this.cachedSecrets.delete(name);
     }
 
+    deleteSecret(name: string): void {
+        this.db().prepare('DELETE FROM server_secrets WHERE name = ?').run(name);
+        this.cachedSecrets.delete(name);
+    }
+
     /** Replaces the session signing key: every issued access token stops working. */
     rotateSigningKey(): void {
         this.db().prepare('INSERT OR REPLACE INTO server_secrets (name, value, created_at) VALUES (?, ?, ?)')

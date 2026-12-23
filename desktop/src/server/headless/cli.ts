@@ -140,6 +140,8 @@ export interface CliDeps {
     /** Resolves when the process is asked to stop. */
     waitForShutdown(): Promise<void>;
     createDeviceAdmin(database: CliDatabase, config: ServerConfig, env: NodeJS.ProcessEnv): CliDeviceAdmin;
+    /** A new certificate at the next start, new remote-access keys, and every access token ends. */
+    replaceKeys(database: CliDatabase, config: ServerConfig): void;
     /** Runs systemd-creds, PowerShell (DPAPI) and key commands. Tests replace it. */
     keyExec?: KeyExec;
 }
@@ -200,6 +202,8 @@ Commands:
                                  Fetch a stored copy with the recovery code, then \`import\` or \`restore\` it.
   backup [--out <file>]          Write an encrypted backup (default: <data dir>/backups).
   restore <file>                 Replace the vault with a backup. Stop the server first.
+  new-keys [--yes]               Replace the server's certificate and remote-access keys, for a stolen
+                                 backup. Computers must join again. Stop the server first.
   join-code [--name <computer>] [--minutes <n>]
                                  Issue a one-time code that joins a computer (default 15 minutes).
   devices list                   List joined computers.
@@ -790,6 +794,37 @@ async function cmdRestore(args: ParsedArgs, config: ServerConfig, io: CliIO, dep
     }
 }
 
+async function cmdNewKeys(args: ParsedArgs, config: ServerConfig, io: CliIO, deps: CliDeps): Promise<number> {
+    assertVaultExists(config, deps);
+    const running = runningServerPid(config, deps.openLockDatabase);
+    if (running) throw new Error(`Stop the server (pid ${running}) before replacing its keys.`);
+    const warning = 'Every computer that joined this server by its own certificate must join again, and everyone is signed out.';
+    if (!args.flags.has('yes')) {
+        if (!io.interactive) throw new Error(`${warning} Add --yes to go on.`);
+        io.out(warning);
+        if ((await io.prompt('Type NEW KEYS to go on: ')).trim() !== 'NEW KEYS') {
+            io.out('Nothing was changed.');
+            return 1;
+        }
+    }
+    // Held so that a server cannot start on the old keys mid-way.
+    const lock = acquireRunLock(config, deps.openLockDatabase);
+    try {
+        const { vault, database } = await unlock(config, io, deps);
+        try {
+            deps.replaceKeys(database, config);
+            database.logAudit('SERVER_KEYS_REPLACED', 'system', null, null, `Keys replaced from the CLI, by ${consoleActor(io.env)}`);
+        } finally {
+            vault.closeDb();
+        }
+    } finally {
+        releaseRunLock(config, lock);
+    }
+    io.out('New keys are made when the server next starts. Then give each computer a new join code.');
+    io.out('If a recovery code was stolen too, run `nalamdesk-server recovery new`.');
+    return 0;
+}
+
 async function restoreUnderLock(bundle: string, config: ServerConfig, io: CliIO, deps: CliDeps): Promise<number> {
     const recoveryCode = await readRecoveryCode(io);
 
@@ -1070,6 +1105,7 @@ export async function runCli(argv: string[], io: CliIO, deps: CliDeps): Promise<
             case 'backup': return await cmdBackup(args, config, io, deps);
             case 'cloud-backup': return await cmdCloudBackup(args, config, io, deps);
             case 'restore': return await cmdRestore(args, config, io, deps);
+            case 'new-keys': return await cmdNewKeys(args, config, io, deps);
             case 'join-code': return await cmdJoinCode(args, config, io, deps);
             case 'devices': return await cmdDevices(args, config, io, deps);
             case 'note-upgrade': return await cmdNoteUpgrade(args, config, io, deps);

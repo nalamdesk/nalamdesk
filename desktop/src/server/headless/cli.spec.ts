@@ -83,6 +83,7 @@ describe('nalamdesk-server CLI', () => {
     let joinCodes: { deviceName?: string | null; ttlMs: number }[];
     let demoDoctors: { username: string; password: string }[];
     let cloudCalls: string[];
+    let keysReplaced: number;
 
     beforeEach(() => {
         directory = fs.mkdtempSync(path.join(os.tmpdir(), 'nalamdesk-cli-'));
@@ -95,6 +96,7 @@ describe('nalamdesk-server CLI', () => {
         joinCodes = [];
         demoDoctors = [];
         cloudCalls = [];
+        keysReplaced = 0;
         const cloudStatus = (enabled: boolean) => ({
             available: true, enabled, status: enabled ? 'pending' as const : null, needs: null,
             clinicName: null, phone: null, lastUploadAt: null, lastError: null
@@ -156,6 +158,7 @@ describe('nalamdesk-server CLI', () => {
                     fs.writeFileSync(destination, 'bundle');
                 }
             }),
+            replaceKeys: () => { keysReplaced++; },
             createDeviceAdmin: () => ({
                 issueJoinCode: (input) => {
                     joinCodes.push(input);
@@ -626,6 +629,41 @@ describe('nalamdesk-server CLI', () => {
         const running = makeIo({ ...env, NALAMDESK_RECOVERY_CODE: 'x' });
         expect(await runCli(['restore', bundle], running.io, deps)).toBe(1);
         expect(running.err.join()).toMatch(/Stop the server/);
+    });
+
+    describe('new-keys', () => {
+        it('replaces the keys once the admin types the words, and records who did', async () => {
+            await initialise();
+            const refused = makeIo(env, ['new keys'], true);
+            expect(await runCli(['new-keys'], refused.io, deps)).toBe(1);
+            expect(keysReplaced).toBe(0);
+
+            const typed = makeIo(env, ['NEW KEYS'], true);
+            expect(await runCli(['new-keys'], typed.io, deps)).toBe(0);
+            expect(keysReplaced).toBe(1);
+            expect(typed.out.join('\n')).toMatch(/must join again/);
+            expect(audits).toEqual([expect.stringMatching(/^SERVER_KEYS_REPLACED: Keys replaced from the CLI, by .+/)]);
+        });
+
+        it('needs --yes where nobody can answer, and a stopped server', async () => {
+            expect(await runCli(['new-keys', '--yes'], makeIo(env).io, deps)).toBe(1);
+            await initialise();
+            const unattended = makeIo(env);
+            expect(await runCli(['new-keys'], unattended.io, deps)).toBe(1);
+            expect(unattended.err.join('\n')).toMatch(/--yes/);
+
+            const held = openLock(path.join(directory, 'data', 'server.lock'));
+            held.exec('BEGIN EXCLUSIVE');
+            fs.writeFileSync(path.join(directory, 'data', 'server.pid'), `${process.pid}\nos-lock\n`);
+            const running = makeIo(env);
+            expect(await runCli(['new-keys', '--yes'], running.io, deps)).toBe(1);
+            expect(running.err.join('\n')).toMatch(/Stop the server/);
+            held.close();
+            expect(keysReplaced).toBe(0);
+
+            expect(await runCli(['new-keys', '--yes'], makeIo(env).io, deps)).toBe(0);
+            expect(keysReplaced).toBe(1);
+        });
     });
 
     describe('run lock after a crash', () => {

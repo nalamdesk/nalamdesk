@@ -3,6 +3,7 @@ import { DatabaseService } from './DatabaseService';
 import { SecurityService, type SecurityConfigV3 } from './SecurityService';
 import { MIGRATIONS } from '../schema/migrations';
 import { closeAccessAfterRestore, removedComputers, type RemovedComputer } from '../../server/auth-store';
+import { keepReplacedKeys, replacedKeys, type ReplacedKeys } from '../../server/relay-keys';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -412,6 +413,7 @@ export class BackupService {
         let liveDatabaseClosed = false;
         // Computers removed since the backup was made must stay removed.
         let removed: RemovedComputer[] = [];
+        let replaced: ReplacedKeys | null = null;
         let preRestoreSnapshot: {
             destination: string; metadata: PortableMetadata; schemaVersion: number;
         } | undefined;
@@ -451,6 +453,7 @@ export class BackupService {
             }
             if (this.securityService.getDb()) {
                 removed = removedComputers(this.securityService.getDb());
+                replaced = replacedKeys(this.securityService.getDb());
                 this.securityService.closeDb();
                 liveDatabaseClosed = true;
             }
@@ -476,7 +479,10 @@ export class BackupService {
             journal.phase = 'live-files-replaced'; this.saveJournal(journal);
             await this.securityService.initializeDevice(targetDatabase, this.userDataPath);
             this.dbService.setDb(this.securityService.getDb());
-            if (this.securityService.getDb()) closeAccessAfterRestore(this.securityService.getDb(), removed);
+            if (this.securityService.getDb()) {
+                closeAccessAfterRestore(this.securityService.getDb(), removed);
+                keepReplacedKeys(this.securityService.getDb(), replaced);
+            }
             this.options.onRestoreCommitted();
             journal.phase = 'activated'; this.saveJournal(journal);
             try { this.step('restore-after-activation'); this.cleanup(journal); }

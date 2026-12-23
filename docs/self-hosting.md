@@ -242,6 +242,23 @@ Clinic computers talk to the server over HTTPS. Choose one of these:
 
 Details: [server network and auth](architecture/server-network.md).
 
+### Replace the keys
+
+If a backup **and** its recovery code may be in someone else's hands, stop the
+server and replace its keys:
+
+```sh
+sudo systemctl stop nalamdesk-server
+sudo nalamdesk-server new-keys
+sudo systemctl start nalamdesk-server
+```
+
+The server makes a new certificate and everyone is signed out. Computers that
+joined by the old certificate need a new join code. Restoring an older backup
+on this server afterwards does not bring the old keys back; on another computer
+it does, so run `new-keys` again there. Also run
+`nalamdesk-server recovery new`.
+
 ## Phones
 
 Staff can use NalamDesk in a phone's browser and add it to the home screen.

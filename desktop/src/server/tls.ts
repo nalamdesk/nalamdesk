@@ -44,6 +44,12 @@ export interface LoadTlsOptions {
 
 const SELF_SIGNED_YEARS = 5;
 
+/**
+ * Kept in place of the database's copy to ask for a new certificate. The files
+ * on disk may still hold the key that was to be replaced.
+ */
+export const NEW_CERTIFICATE = 'new';
+
 export function certificateFingerprint(certPem: string): string {
     return new crypto.X509Certificate(certPem).fingerprint256.replace(/:/g, '').toLowerCase();
 }
@@ -69,8 +75,10 @@ export function loadOrCreateTls(options: LoadTlsOptions): TlsMaterial {
 
     // The database's copy wins: it belongs with the joined computers beside it,
     // which may have been restored from another installation.
-    const stored = options.vault?.read();
-    const pair = stored ? parseStored(stored) : onDisk ?? generateSelfSignedCertificate({
+    const value = options.vault?.read();
+    const renew = value === NEW_CERTIFICATE;
+    const stored = renew ? null : value;
+    const pair = stored ? parseStored(stored) : (renew ? null : onDisk) ?? generateSelfSignedCertificate({
         hostnames: defaultHostnames(options.hostnames),
         now: options.now
     });

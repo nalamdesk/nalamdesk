@@ -20,6 +20,12 @@ database, so backups carry them: a restore on another computer serves the same
 certificate, and joined computers need not join again. The database's copy
 wins over different files in `tls/`. The files stay for earlier versions.
 
+`nalamdesk-server new-keys` replaces the certificate, the remote-access keys if
+any, and the session signing key. A restore keeps replaced keys over the ones
+in an older backup. Our hosting sets `NALAMDESK_HOSTED=1`: such a server drops
+the keys a clinic brought, never makes remote-access keys, and leaves a mark so
+that a clinic moving back gets new ones.
+
 ## Joining a computer
 
 1. An admin issues a join code: `nalamdesk-server join-code`, or

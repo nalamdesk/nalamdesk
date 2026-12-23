@@ -623,6 +623,7 @@ check_offline() {
         -v "$RUN_ROOT/$id:/run/nalamdesk:ro" \
         -e NALAMDESK_KEY_FILE=/run/nalamdesk/vault.key \
         -e NALAMDESK_TLS=proxy \
+        -e NALAMDESK_HOSTED=1 \
         "$image" >/dev/null && wait_answer "nd-$id-check" "$want"; then
         ok=1
     fi

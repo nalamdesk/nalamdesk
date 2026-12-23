@@ -13446,6 +13446,10 @@ html:has(.drawer-toggle:checked) {
   min-width: 14rem;
 }
 
+.min-w-\[150px\] {
+  min-width: 150px;
+}
+
 .min-w-\[180px\] {
   min-width: 180px;
 }
@@ -13646,6 +13650,10 @@ html:has(.drawer-toggle:checked) {
 
 .resize {
   resize: both;
+}
+
+.scroll-mt-4 {
+  scroll-margin-top: 1rem;
 }
 
 .list-inside {
@@ -14447,6 +14455,10 @@ html:has(.drawer-toggle:checked) {
   background-color: rgb(254 242 242 / 0.5);
 }
 
+.bg-red-50\/60 {
+  background-color: rgb(254 242 242 / 0.6);
+}
+
 .bg-red-50\/70 {
   background-color: rgb(254 242 242 / 0.7);
 }
@@ -14492,6 +14504,11 @@ html:has(.drawer-toggle:checked) {
 .bg-sky-500 {
   --tw-bg-opacity: 1;
   background-color: rgb(14 165 233 / var(--tw-bg-opacity, 1));
+}
+
+.bg-slate-50 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(248 250 252 / var(--tw-bg-opacity, 1));
 }
 
 .bg-slate-900 {
@@ -16071,6 +16088,10 @@ app-visit .visit-chart {
   }
 }
 
+.last\:mb-0:last-child {
+  margin-bottom: 0px;
+}
+
 .last\:border-0:last-child {
   border-width: 0px;
 }
@@ -16489,6 +16510,12 @@ app-visit .visit-chart {
   color: rgb(255 255 255 / var(--tw-text-opacity, 1));
 }
 
+@media not all and (min-width: 1024px) {
+  .max-lg\:hidden {
+    display: none;
+  }
+}
+
 @media not all and (min-width: 768px) {
   .max-md\:top-3\.5 {
     top: 0.875rem;
@@ -16539,6 +16566,12 @@ app-visit .visit-chart {
   }
 }
 
+@media not all and (min-width: 640px) {
+  .max-sm\:hidden {
+    display: none;
+  }
+}
+
 @media (min-width: 640px) {
   .sm\:order-none {
     order: 0;
@@ -16574,6 +16607,10 @@ app-visit .visit-chart {
     display: inline;
   }
 
+  .sm\:hidden {
+    display: none;
+  }
+
   .sm\:h-10 {
     height: 2.5rem;
   }
@@ -16588,6 +16625,14 @@ app-visit .visit-chart {
 
   .sm\:w-10 {
     width: 2.5rem;
+  }
+
+  .sm\:w-32 {
+    width: 8rem;
+  }
+
+  .sm\:w-56 {
+    width: 14rem;
   }
 
   .sm\:w-auto {
@@ -17030,6 +17075,10 @@ app-visit .visit-chart {
 
   .lg\:grid-cols-\[minmax\(0\2c 1fr\)_minmax\(0\2c 1\.8fr\)\] {
     grid-template-columns: minmax(0,1fr) minmax(0,1.8fr);
+  }
+
+  .lg\:grid-cols-\[minmax\(0\2c 1fr\)_minmax\(360px\2c 420px\)\] {
+    grid-template-columns: minmax(0,1fr) minmax(360px,420px);
   }
 
   .lg\:flex-wrap {

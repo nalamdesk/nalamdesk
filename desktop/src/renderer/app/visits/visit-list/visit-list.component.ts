@@ -9,6 +9,8 @@ import { ReasonDialogComponent } from '../../shared/components/reason-dialog/rea
 import { SharedTableComponent } from '../../shared/components/table/table.component';
 import { ViewToggleComponent, CompactView, restoreCompactView, persistCompactView } from '../../shared/components/view-toggle/view-toggle.component';
 import { ColDef } from 'ag-grid-community';
+import { billingSummary, rupees } from '../../shared/components/billing/billing-state';
+import { BILLING_ROLES } from '../../guards/billing.guard';
 import { TranslatePipe } from '../../i18n/t.pipe';
 
 @Component({
@@ -84,7 +86,7 @@ import { TranslatePipe } from '../../i18n/t.pipe';
             <div class="text-sm text-gray-600 mt-0.5 line-clamp-2">{{ v.diagnosis || 'No diagnosis recorded' }}</div>
             <div class="mt-1.5 flex items-center justify-between gap-2 text-xs text-gray-500">
               <span class="truncate">{{ v.doctor_name || '—' }}</span>
-              <span class="font-semibold text-gray-700 shrink-0">₹{{ v.amount_paid || 0 }}</span>
+              <span class="font-semibold text-gray-700 shrink-0" data-testid="card-amount">{{ cardAmount(v) }}</span>
             </div>
           </div>
           <div *ngIf="cardSelectMode && selectedVisits.length > 0" class="sticky bottom-0 flex items-center gap-2 bg-white border border-gray-200 rounded-lg p-2 shadow-lg">
@@ -170,6 +172,51 @@ export class VisitListComponent implements OnInit {
     }
   ];
 
+  /** Billing roles see what was billed and paid; the suggested fee is neither. */
+  get canSeeBilling(): boolean {
+    try {
+      return BILLING_ROLES.includes(this.authService?.getUser()?.role);
+    } catch {
+      return false;
+    }
+  }
+
+  cardAmount(visit: any): string {
+    if (!this.canSeeBilling) return `₹${visit.amount_paid || 0}`;
+    if (visit.billed === undefined) return '';
+    if (visit.billed === null) return 'Not billed';
+    return visit.due > 0 ? `${rupees(visit.due)} due` : `${rupees(visit.paid)} paid`;
+  }
+
+  private useBillingColumns(): void {
+    const money = (params: any) => params.value == null ? '—' : rupees(params.value);
+    const column = (field: string, headerName: string): ColDef =>
+      ({ field, headerName, flex: 0.8, minWidth: 100, type: 'rightAligned', valueFormatter: money });
+    this.colDefs = [...this.colDefs.filter((c) => c.field !== 'amount_paid'), column('billed', 'Billed'), column('paid', 'Paid')];
+  }
+
+  /** Adds what was billed and paid to the rows on screen; the list works without it. */
+  private async loadBilling(): Promise<void> {
+    if (!this.canSeeBilling || !this.visits.length) return;
+    try {
+      const billing = await this.dataService.invoke<any[]>('getBillingVisits', { visitIds: this.visits.map((v) => v.id) });
+      const byVisit = new Map((billing || []).map((row) => [row.visit_id, billingSummary(row)]));
+      this.ngZone.run(() => {
+        this.visits = this.visits.map((v) => {
+          const summary = byVisit.get(v.id);
+          if (!summary) return v;
+          const billed = summary.state === 'noinvoice' || summary.state === 'nofee' ? null : summary.billed;
+          return { ...v, billed, paid: billed === null ? null : summary.paid, due: summary.toCollect ? summary.toPay : 0 };
+        });
+        // Rows picked before the figures arrived stay picked.
+        const picked = new Set(this.selectedVisits.map((v) => v.id));
+        this.selectedVisits = this.visits.filter((v) => picked.has(v.id));
+      });
+    } catch (e) {
+      console.error('Failed to load billing for visits', e);
+    }
+  }
+
   private dataService: DataService = inject(DataService);
 
   constructor(
@@ -190,6 +237,7 @@ export class VisitListComponent implements OnInit {
 
   ngOnInit() {
     this.mobileView = restoreCompactView(VisitListComponent.MOBILE_VIEW_KEY);
+    if (this.canSeeBilling) this.useBillingColumns();
     this.loadVisits();
   }
 
@@ -202,6 +250,7 @@ export class VisitListComponent implements OnInit {
         this.pruneHiddenSelections();
         this.loading = false;
       });
+      await this.loadBilling();
     } catch (e) {
       console.error('Failed to load visits', e);
       this.loading = false;

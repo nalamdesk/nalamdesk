@@ -7,6 +7,7 @@ import { DatabaseService } from '../main/services/DatabaseService';
 import { TestDatabase } from '../main/testing/TestDatabase';
 import { ApiServer } from './app';
 import { clientOrigin, markRelayConnection } from './client-origin';
+import { createDeviceKey, devicePublicKey, devicePublicKeyHash } from '../shared/device-key';
 import { DEVICE_HEADER } from '../shared/protocol';
 
 delete process.env['JWT_SECRET'];
@@ -43,6 +44,9 @@ describe('relay visitors on a server that trusts a proxy', () => {
     let raw: TestDatabase;
     let relay: net.Server;
     let reported: string;
+    /** The key the relay's connections prove, as the gate would find it. */
+    const computerKey = createDeviceKey();
+    const proved = devicePublicKeyHash(devicePublicKey(computerKey))!;
 
     beforeEach(async () => {
         raw = new TestDatabase();
@@ -54,7 +58,7 @@ describe('relay visitors on a server that trusts a proxy', () => {
         await server.start(0, '127.0.0.1');
         reported = '203.0.113.9';
         relay = net.createServer((socket) => {
-            markRelayConnection(socket, reported);
+            markRelayConnection(socket, reported, proved);
             (server as any).fastify.server.emit('connection', socket);
         });
         await new Promise<void>((resolve) => relay.listen(0, '127.0.0.1', resolve));
@@ -85,7 +89,7 @@ describe('relay visitors on a server that trusts a proxy', () => {
     // Short codes work only on the clinic network; join links are in join-link.spec.
     async function join() {
         const { code } = server.issueJoinCode({ createdBy: null });
-        const joined = await post(directPort(), '/api/devices/join', { code, name: 'Laptop' });
+        const joined = await post(directPort(), '/api/devices/join', { code, name: 'Laptop', publicKey: devicePublicKey(computerKey) });
         expect(joined.status).toBe(200);
         return { [DEVICE_HEADER]: joined.body.deviceToken as string };
     }

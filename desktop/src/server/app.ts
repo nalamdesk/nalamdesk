@@ -1,4 +1,5 @@
 import Fastify, { FastifyInstance, FastifyRequest, FastifyReply, InjectOptions } from 'fastify';
+import * as tls from 'node:tls';
 import fastifyStatic from '@fastify/static';
 import fastifyCors from '@fastify/cors';
 import * as jwt from 'jsonwebtoken';
@@ -556,6 +557,15 @@ export class ApiServer {
             return reply.send(error);
         });
 
+        // Through the relay, a request counts only from the computer whose key
+        // its connection proved, or from a waiting join link that wants to join.
+        this.fastify.addHook('onRequest', async (request, reply) => {
+            const origin = clientOrigin(request);
+            if (origin.viaRelay && !this.relayMaySend(request, origin.clientKey)) {
+                return reply.code(401).send({ error: 'DEVICE_NOT_JOINED' });
+            }
+        });
+
         // API Routes
         this.fastify.get('/api/server/hello', this.handleHello.bind(this));
         if (lock) this.fastify.post('/api/server/unlock', (request, reply) => this.handleUnlock(lock, request, reply));
@@ -747,6 +757,24 @@ export class ApiServer {
             console.error('[API Server] Failed to start:', err);
             throw err;
         }
+    }
+
+    /** Serves a connection that arrived through the relay, its TLS already ended and marked. */
+    acceptRelayConnection(socket: tls.TLSSocket): void {
+        const server = this.fastify.server;
+        server.emit(server instanceof tls.Server ? 'secureConnection' : 'connection', socket);
+    }
+
+    private relayMaySend(request: FastifyRequest, clientKey: string | null): boolean {
+        const store = this.authStore;
+        if (!store || !clientKey) return false;
+        if (request.headers[DEVICE_HEADER]) {
+            const device = this.resolveDevice(request);
+            return !!device && store.getDeviceKey(device.id) === clientKey;
+        }
+        if (store.hasDeviceKey(clientKey)) return true;
+        const route = request.routeOptions?.url;
+        return (route === '/api/server/hello' || route === '/api/devices/join') && store.isWaitingJoinKey(clientKey);
     }
 
     /** Register routes without binding a port (HTTP IPC tests). */

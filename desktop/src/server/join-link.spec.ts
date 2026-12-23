@@ -111,9 +111,9 @@ describe('joining through the relay', () => {
 
     it('refuses short codes, however right', async () => {
         const { code } = server.issueJoinCode({ createdBy: null });
-        for (const key of [null, own().hash]) {
-            expect(await join({ code, name: 'x' }, key)).toEqual({ status: 403, body: { error: 'JOIN_LINK_NEEDED' } });
-        }
+        const { oneTime } = newLink();
+        expect(await join({ code, name: 'x' }, oneTime)).toEqual({ status: 403, body: { error: 'JOIN_LINK_NEEDED' } });
+        for (const key of [null, own().hash]) expect((await join({ code, name: 'x' }, key)).status).toBe(401);
         expect((await join({ code, name: 'x' }, undefined)).status).toBe(200);
     });
 
@@ -122,7 +122,7 @@ describe('joining through the relay', () => {
         const computer = own();
         const body = { link: true, publicKey: computer.publicKey };
 
-        expect((await join(body, null)).status).toBe(403);
+        expect((await join(body, null)).status).toBe(401);
         expect((await join(body, own().hash)).status).toBe(401);
         expect((await join({ link: true }, oneTime)).body).toEqual({ error: 'INVALID_KEY' });
         const { link } = newLink();

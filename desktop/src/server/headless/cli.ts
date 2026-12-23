@@ -25,6 +25,7 @@ import {
 import type { KeySlotSummary } from '../../main/services/SecurityService';
 import type { CloudBackupStatus, CloudCopy } from '../../main/cloud/CloudBackupService';
 import { createOffsiteTarget } from './offsite';
+import { readSettings, readState, turnOff, turnOn } from '../remote/settings';
 import { PUBLIC_DEMO_USERNAME } from '../public-demo';
 import { CLINIC_KEY_PROVIDER, KEY_PROVIDERS, loadServerConfig, readSecretFromEnv, type KeyProviderConfig, type ServerConfig } from './config';
 
@@ -208,6 +209,8 @@ Commands:
                                  Issue a one-time code that joins a computer (default 15 minutes).
   devices list                   List joined computers.
   devices revoke <id>            Revoke a computer and sign out its sessions.
+  remote-access on <address>     Let joined computers reach this server from anywhere, through a relay.
+  remote-access off | status     Turn it off, or show whether the relay is connected. Off until turned on.
   note-upgrade --from <version> --to <version> --outcome changed|returned
                                  Record a version change of this server in the audit log.
 
@@ -924,6 +927,44 @@ async function cmdJoinCode(args: ParsedArgs, config: ServerConfig, io: CliIO, de
     }
 }
 
+function cmdRemoteAccess(args: ParsedArgs, config: ServerConfig, io: CliIO, deps: CliDeps): number {
+    const [, action, address] = args.positional;
+    if (action === 'on' && address) {
+        if (io.env['NALAMDESK_HOSTED'] === '1') throw new Error('A server we host has no remote access: it already has a public address.');
+        turnOn(config.dataDir, address, consoleActor(io.env));
+        io.out('Remote access is on. A running server connects within a few seconds.');
+        io.out('Check it with `nalamdesk-server remote-access status`, which also shows the name the relay gives this clinic.');
+        return 0;
+    }
+    if (action === 'off') {
+        turnOff(config.dataDir, consoleActor(io.env));
+        io.out('Remote access is off. A running server disconnects within a few seconds.');
+        return 0;
+    }
+    if (action === 'status') {
+        const settings = readSettings(config.dataDir);
+        if (!settings?.on) {
+            io.out('Remote access is off.');
+            return 0;
+        }
+        io.out(`Relay: ${settings.address}`);
+        const state = readState(config.dataDir);
+        if (state?.state === 'off' && state.reason) {
+            io.out(state.reason);
+            return 0;
+        }
+        if (!state?.on || state.address !== settings.address) {
+            io.out('The server has not tried it yet. Is it running?');
+            return 0;
+        }
+        io.out(`This clinic: ${state.name}`);
+        io.out(`${state.state} since ${formatTime(state.updatedAt)} (UTC)${state.reason ? `: ${state.reason}` : ''}`);
+        return 0;
+    }
+    io.err('Usage: nalamdesk-server remote-access on <address> | off | status');
+    return 2;
+}
+
 const formatTime = (ms: number | null) => (ms ? new Date(ms).toISOString().replace('T', ' ').slice(0, 16) : '-');
 
 async function cmdDevices(args: ParsedArgs, config: ServerConfig, io: CliIO, deps: CliDeps): Promise<number> {
@@ -1108,6 +1149,7 @@ export async function runCli(argv: string[], io: CliIO, deps: CliDeps): Promise<
             case 'new-keys': return await cmdNewKeys(args, config, io, deps);
             case 'join-code': return await cmdJoinCode(args, config, io, deps);
             case 'devices': return await cmdDevices(args, config, io, deps);
+            case 'remote-access': return cmdRemoteAccess(args, config, io, deps);
             case 'note-upgrade': return await cmdNoteUpgrade(args, config, io, deps);
             default:
                 io.err(`Unknown command "${command}".`);

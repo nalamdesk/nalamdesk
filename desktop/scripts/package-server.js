@@ -41,6 +41,8 @@ const SERVER_DEPENDENCIES = [
     'fflate',
     'jsonwebtoken',
     'mqtt',
+    // The connection to a remote-access relay.
+    'ssh2',
     'tslib'
 ];
 /** Required only by desktop modules that the server build compiles but never loads. */

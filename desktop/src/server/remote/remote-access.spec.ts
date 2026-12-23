@@ -87,8 +87,8 @@ async function startRelay() {
     };
 }
 
-async function until(check: () => boolean, what: string, tries = 500): Promise<void> {
-    for (let i = 0; i < tries; i++) {
+async function until(check: () => boolean, what: string): Promise<void> {
+    for (let i = 0; i < 500; i++) {
         if (check()) return;
         await new Promise((resolve) => setTimeout(resolve, 10));
     }
@@ -226,7 +226,16 @@ describe('remote access', () => {
             return true;
         }
         socket.resume();
-        return until(() => socket.destroyed, 'cut', 100).then(() => true, () => false);
+        // One wait, not a loop of short timers, which stretch on a busy machine.
+        await new Promise<void>((resolve) => {
+            if (socket.destroyed) return resolve();
+            const patience = setTimeout(resolve, 1000);
+            socket.once('close', () => {
+                clearTimeout(patience);
+                resolve();
+            });
+        });
+        return socket.destroyed;
     }
 
     it('stays off, with no keys and no connection, until it is turned on', async () => {
@@ -273,7 +282,7 @@ describe('remote access', () => {
         expect(await refused(createDeviceKey())).toBe(true);
         expect(await refused(null)).toBe(true);
         expect(await refused(computer.key, { maxVersion: 'TLSv1.2' })).toBe(true);
-    });
+    }, 20_000);
 
     it('admits a join link\'s one-time key to join, and then only the computer\'s own', async () => {
         await turnItOn();

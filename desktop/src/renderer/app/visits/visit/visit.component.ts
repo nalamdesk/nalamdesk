@@ -220,6 +220,8 @@ interface Visit {
            <div class="w-full px-4 2xl:px-8 py-4 md:py-8 lg:py-4 2xl:py-6">
               <form [formGroup]="visitForm" class="visit-chart space-y-6 lg:space-y-4">
                  
+                 <!-- One child of the form, so the hidden half adds no spacing -->
+                 <div>
                  <!-- From 1024px: problems and current medicines as two plain lines -->
                  <div class="hidden lg:block text-sm text-gray-800 space-y-0.5" data-testid="consult-background">
                      <p><span class="text-gray-500">{{ 'Problems' | t }}: </span>{{ problemList.length ? shownList(problemList, 'problems') : ((patientSafetyContext ? 'None recorded' : 'Unavailable') | t) }}
@@ -297,6 +299,8 @@ interface Visit {
                              </ng-template>
                          </div>
                      </div>
+                 </div>
+
                  </div>
 
                  <div class="visit-notes space-y-6 lg:space-y-4">

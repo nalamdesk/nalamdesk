@@ -15,6 +15,7 @@ COPY . .
 ARG NALAMDESK_BUILD_COMMIT
 ARG NALAMDESK_RELAY_URL
 ARG NALAMDESK_BOOKING_API_URL
+ARG NALAMDESK_BACKUP_API_URL
 RUN npm run build:server \
     && npm run build:web \
     && node scripts/package-server.js stage --out /out

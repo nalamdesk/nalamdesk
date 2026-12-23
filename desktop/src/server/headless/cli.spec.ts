@@ -46,6 +46,7 @@ class FakeVault implements CliVault {
         if (id === 'recovery') throw new Error('RECOVERY_SLOT_REQUIRED');
         FakeVault.state.slots = FakeVault.state.slots.filter((slot) => slot.id !== id);
     }
+    async regenerateRecoveryCode() { return (FakeVault.state.pending = 'CCCC-DDDD'); }
     getPendingRecoveryCode() { return FakeVault.state.pending; }
     acknowledgePendingRecoveryCode(code: string) {
         if (code !== FakeVault.state.pending) throw new Error('INVALID_RECOVERY_ACK');
@@ -81,6 +82,7 @@ describe('nalamdesk-server CLI', () => {
     let devices: CliJoinedDevice[];
     let joinCodes: { deviceName?: string | null; ttlMs: number }[];
     let demoDoctors: { username: string; password: string }[];
+    let cloudCalls: string[];
 
     beforeEach(() => {
         directory = fs.mkdtempSync(path.join(os.tmpdir(), 'nalamdesk-cli-'));
@@ -92,6 +94,11 @@ describe('nalamdesk-server CLI', () => {
         devices = [];
         joinCodes = [];
         demoDoctors = [];
+        cloudCalls = [];
+        const cloudStatus = (enabled: boolean) => ({
+            available: true, enabled, status: enabled ? 'pending' as const : null, needs: null,
+            clinicName: null, phone: null, lastUploadAt: null, lastError: null
+        });
         const database = (): CliDatabase => ({
             setDb: () => { },
             migrate: async () => { },
@@ -131,6 +138,24 @@ describe('nalamdesk-server CLI', () => {
                 }
             }),
             waitForShutdown: async () => { },
+            createCloudBackup: (vault) => ({
+                status: () => cloudStatus(false),
+                refresh: async () => cloudStatus(true),
+                enable: async (input) => {
+                    cloudCalls.push(`enable ${input.recoveryCode} ${input.clinicName} ${input.phone} ${vault ? 'open' : 'no vault'}`);
+                    return cloudStatus(true);
+                },
+                disable: () => { cloudCalls.push('disable'); return cloudStatus(false); },
+                addRecoveryCode: async (code) => { cloudCalls.push(`add ${code}`); },
+                listCopies: async (code) => {
+                    cloudCalls.push(`list ${code} ${vault ? 'open' : 'no vault'}`);
+                    return [{ versionId: 'v2', bytes: 2048, uploadedAt: Date.UTC(2026, 11, 2) }, { versionId: 'v1', bytes: 1024, uploadedAt: Date.UTC(2026, 11, 1) }];
+                },
+                download: async (_code, versionId, destination) => {
+                    cloudCalls.push(`download ${versionId}`);
+                    fs.writeFileSync(destination, 'bundle');
+                }
+            }),
             createDeviceAdmin: () => ({
                 issueJoinCode: (input) => {
                     joinCodes.push(input);
@@ -164,6 +189,42 @@ describe('nalamdesk-server CLI', () => {
             expect(await runCli(['note-upgrade', ...args], makeIo(env).io, deps), args.join(' ')).toBe(2);
         }
         expect(audits).toEqual([]);
+    });
+
+    const initialise = async () => {
+        expect(await runCli(['init'], makeIo({ ...env, NALAMDESK_ADMIN_PASSWORD: 'a-strong-admin-password' }).io, deps)).toBe(0);
+        audits.length = 0;
+    };
+
+    it('turns cloud backup on with the recovery code, and off', async () => {
+        await initialise();
+        const enable = ['cloud-backup', 'enable', '--clinic-name', 'Asha Clinic', '--phone', '+91 90000 00001'];
+        const { io, out } = makeIo({ ...env, NALAMDESK_RECOVERY_CODE: 'aaaa-bbbb' });
+        expect(await runCli(enable, io, deps)).toBe(0);
+        expect(out.join('\n')).toContain('waiting for NalamDesk to approve');
+        expect(await runCli(['cloud-backup', 'disable'], makeIo(env).io, deps)).toBe(0);
+        expect(cloudCalls).toEqual(['enable AAAA-BBBB Asha Clinic +91 90000 00001 open', 'disable']);
+        expect(audits).toEqual([expect.stringMatching(/^CLOUD_BACKUP_ON: /), expect.stringMatching(/^CLOUD_BACKUP_OFF: /)]);
+        expect(await runCli(['cloud-backup', 'enable'], makeIo(env).io, deps)).toBe(2);
+    });
+
+    it('downloads a stored copy with only the recovery code, without a vault', async () => {
+        const destination = path.join(directory, 'copy.ndbackup');
+        const { io, out } = makeIo({ ...env, NALAMDESK_RECOVERY_CODE: 'AAAA-BBBB' });
+        expect(await runCli(['cloud-backup', 'download', '--copy', '2', '--out', destination], io, deps)).toBe(0);
+        expect(cloudCalls).toEqual(['list AAAA-BBBB no vault', 'download v1']);
+        expect(out.join('\n')).toContain('nalamdesk-server import');
+        expect(await runCli(['cloud-backup', 'download', '--out', destination], makeIo(env).io, deps)).toBe(1);
+    });
+
+    it('makes a new recovery code and gives it to cloud backup once confirmed', async () => {
+        await initialise();
+        FakeVault.state.pending = null;
+        const { io, out } = makeIo(env, ['cccc-dddd'], true);
+        expect(await runCli(['recovery', 'new'], io, deps)).toBe(0);
+        expect(out.join('\n')).toContain('New recovery code:  CCCC-DDDD');
+        expect(cloudCalls).toEqual(['add CCCC-DDDD']);
+        expect(audits).toEqual([expect.stringMatching(/^RECOVERY_CODE_NEW: /)]);
     });
 
     it('parses commands, flags and --flag=value', () => {

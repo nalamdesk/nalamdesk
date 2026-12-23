@@ -51,7 +51,36 @@ export function connectErrorMessage(error?: string): string {
           
           <!-- Step 1: Welcome / Recvoery -->
           <div *ngIf="step === 1">
-            <div *ngIf="hasBackups && !showCloudRestore; else freshSetup">
+            <form *ngIf="showCloudRestore" (ngSubmit)="findCloudCopies()" data-testid="cloud-restore">
+                <h3 class="text-xl font-semibold mb-2 text-white">Restore from NalamDesk Cloud</h3>
+                <p class="text-gray-300 mb-4 text-sm">Enter your clinic's recovery code. You choose a copy, then restore it.</p>
+                <label for="cloud-restore-code" class="block text-gray-300 text-sm mb-1">Recovery Code</label>
+                <input id="cloud-restore-code" name="cloudCode" type="password" [(ngModel)]="restoreRecoveryCode" autocomplete="off"
+                    (ngModelChange)="cloudCopies = null"
+                    class="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2 text-white font-mono">
+                <p *ngIf="restoreError" aria-live="polite" class="text-red-400 text-sm mt-2">{{restoreError}}</p>
+                <p *ngIf="cloudCopies && !cloudCopies.length" class="text-gray-400 text-sm mt-2">No copies are stored for this code yet.</p>
+                <ul *ngIf="cloudCopies?.length" class="space-y-2 mt-4 max-h-60 overflow-y-auto pr-2">
+                    <li *ngFor="let copy of cloudCopies" class="flex items-center justify-between p-3 bg-gray-700 rounded border border-gray-600">
+                        <span class="text-sm text-white">{{ copy.uploadedAt | date:'medium' }}
+                            <span class="text-xs text-gray-400">&bull; {{ (copy.bytes / 1024 / 1024) | number:'1.1-2' }} MB</span></span>
+                        <button type="button" (click)="downloadCloudCopy(copy.versionId)" [disabled]="isFetchingCloud"
+                            class="px-3 py-1 bg-green-600 hover:bg-green-700 text-white text-xs rounded font-medium disabled:opacity-50">
+                            Download
+                        </button>
+                    </li>
+                </ul>
+                <div class="flex justify-between items-center border-t border-gray-700 pt-4 mt-6">
+                    <button type="button" (click)="showCloudRestore = false; restoreError = ''" class="text-gray-400 hover:text-white text-sm">Back</button>
+                    <button type="submit" [disabled]="isFetchingCloud || !restoreRecoveryCode"
+                        class="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded text-white text-sm disabled:opacity-50">
+                        {{ isFetchingCloud ? 'Working…' : 'Find my backups' }}
+                    </button>
+                </div>
+            </form>
+
+            <ng-container *ngIf="!showCloudRestore">
+            <div *ngIf="hasBackups; else freshSetup">
                 <div class="bg-blue-900/30 border border-blue-700 p-4 rounded mb-6">
                     <h3 class="text-xl font-bold text-blue-400 flex items-center gap-2">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -95,9 +124,9 @@ export function connectErrorMessage(error?: string): string {
                     <button (click)="hasBackups = false" class="text-gray-400 hover:text-white text-sm">
                         Ignore & Start Fresh
                     </button>
-                    <!-- <button (click)="showCloudRestore = true" class="text-blue-400 hover:text-blue-300 text-sm">
-                        Recover from Cloud?
-                    </button> -->
+                    <button *ngIf="cloudRestoreAvailable" type="button" (click)="showCloudRestore = true" class="text-blue-400 hover:text-blue-300 text-sm">
+                        Restore from NalamDesk Cloud
+                    </button>
                 </div>
             </div>
 
@@ -122,6 +151,12 @@ export function connectErrorMessage(error?: string): string {
                     Restore Backup File…
                   </button>
                 </div>
+                <p *ngIf="cloudRestoreAvailable" class="mt-4 text-sm text-gray-400">
+                  Backed up to NalamDesk Cloud?
+                  <button type="button" (click)="showCloudRestore = true" class="text-blue-400 hover:text-blue-300 underline" data-testid="cloud-restore-start">
+                    Restore from the cloud
+                  </button>
+                </p>
                 <p *ngIf="canConnectToServer" class="mt-6 text-sm text-gray-400">
                   Your clinic or hospital runs a NalamDesk Server?
                   <button type="button" (click)="step = CONNECT_STEP" class="text-blue-400 hover:text-blue-300 underline" data-testid="connect-server-start">
@@ -129,6 +164,7 @@ export function connectErrorMessage(error?: string): string {
                   </button>
                 </p>
             </ng-template>
+            </ng-container>
           </div>
 
           <!-- Connect to a NalamDesk Server (#194) -->
@@ -314,6 +350,9 @@ export class SetupComponent implements OnInit {
   // Recovery State
   hasBackups = false;
   showCloudRestore = false;
+  cloudRestoreAvailable = false;
+  cloudCopies: { versionId: string; bytes: number; uploadedAt: number }[] | null = null;
+  isFetchingCloud = false;
   localBackups: any[] = [];
   isRestoring = false;
   restoreRecoveryCode = '';
@@ -323,6 +362,51 @@ export class SetupComponent implements OnInit {
 
   ngOnInit() {
     this.checkRecovery();
+    this.checkCloudRestore();
+  }
+
+  async checkCloudRestore() {
+    try {
+      const available = await (globalThis as any).electron?.cloudBackup?.available();
+      this.ngZone.run(() => { this.cloudRestoreAvailable = !!available; });
+    } catch { /* the file restore still works */ }
+  }
+
+  async findCloudCopies() {
+    await this.cloudRestoreStep(async (bridge) => {
+      const result = await bridge.listCopies({ recoveryCode: this.restoreRecoveryCode });
+      if (!result.ok) throw new Error(result.error);
+      this.ngZone.run(() => { this.cloudCopies = result.value; });
+    });
+  }
+
+  /** Downloads one copy and hands it to the same restore as a backup file. */
+  async downloadCloudCopy(versionId: string) {
+    await this.cloudRestoreStep(async (bridge) => {
+      const result = await bridge.downloadCopy({ recoveryCode: this.restoreRecoveryCode, versionId });
+      if (!result.ok) throw new Error(result.error);
+      this.ngZone.run(() => {
+        this.localBackups = [{
+          name: result.value.name, path: result.value.path, createdTime: new Date(),
+          size: this.cloudCopies?.find((copy) => copy.versionId === versionId)?.bytes ?? 0,
+          format: 'bundle-v1', recoverable: true
+        }, ...this.localBackups];
+        this.hasBackups = true;
+        this.showCloudRestore = false;
+      });
+    });
+  }
+
+  private async cloudRestoreStep(work: (bridge: any) => Promise<void>) {
+    this.isFetchingCloud = true;
+    this.restoreError = '';
+    try {
+      await work((window as any).electron.cloudBackup);
+    } catch (e: any) {
+      this.ngZone.run(() => { this.restoreError = e?.message || 'Could not reach cloud backup.'; });
+    } finally {
+      this.ngZone.run(() => { this.isFetchingCloud = false; });
+    }
   }
 
   async connectToServer() {

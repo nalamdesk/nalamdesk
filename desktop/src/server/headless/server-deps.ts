@@ -11,7 +11,10 @@ import { buildIdentityPath, readBuildIdentityFile } from '../../main/appVersionI
 import { getCloudServiceUrl } from '../../shared/runtime-config';
 import { ApiServer } from '../app';
 import { CLINIC_EVENT_TOPICS, createClinicServices } from '../runtime/clinicServices';
-import { backupScheduleFollower, createBackupMethods, createCloudMethods } from '../runtime/clinicMethods';
+import {
+    backupScheduleFollower, createBackupMethods, createCloudBackup, createCloudBackupMethods, createCloudMethods
+} from '../runtime/clinicMethods';
+import { CloudBackupService } from '../../main/cloud/CloudBackupService';
 import { createVersionMethods, ServerVersionService } from '../runtime/serverVersion';
 import { serverReleaseVersion } from '../release-version';
 import { ServerAuthStore } from '../auth-store';
@@ -37,7 +40,17 @@ export function createBackups(vault: SecurityService, database: DatabaseService,
     });
 }
 
+const backupUrl = () => getCloudServiceUrl('backup', buildIdentity);
+
 export const deps: CliDeps = {
+    createCloudBackup: (vault, database, store) => vault && database && store
+        ? createCloudBackup(database as unknown as DatabaseService, vault as unknown as SecurityService, store, backupUrl)
+        // Listing and downloading need only the recovery code, not a vault.
+        : new CloudBackupService({
+            baseUrl: backupUrl,
+            keyStore: { status: () => ({ available: false, provider: 'none' }), protect: (v) => v, unprotect: (v) => v },
+            state: { read: () => null, write: () => undefined }
+        }),
     // No busy wait: a lock someone else holds is the answer.
     openLockDatabase: (file) => new Database(file, { timeout: 0 }),
     createVault: (store) => new SecurityService(store),
@@ -65,6 +78,7 @@ export const deps: CliDeps = {
             notify: (event) => api?.events.publish(CLINIC_EVENT_TOPICS[event])
         });
         const backups = createBackups(vault as unknown as SecurityService, db, store, config);
+        const cloudBackup = createCloudBackup(db, vault as unknown as SecurityService, store, backupUrl);
         // Never sign the public in to a clinic that was not made as the demo.
         if (network.publicDemo && !db.isPublicDemo()) {
             throw new Error('NALAMDESK_DEMO is set, but this vault holds a real clinic. Nothing is served.');
@@ -79,9 +93,13 @@ export const deps: CliDeps = {
         // The demo keeps to itself: no cloud pairing, mailbox, ABDM or backups.
         if (!network.publicDemo) {
             server.registerServiceMethods(
-                { ...createCloudMethods(db, services), ...createBackupMethods(backups), ...createVersionMethods(version) },
+                {
+                    ...createCloudMethods(db, services), ...createBackupMethods(backups), ...createVersionMethods(version),
+                    ...createCloudBackupMethods(cloudBackup, backups, db)
+                },
                 backupScheduleFollower(backups)
             );
+            backups.setCloudTarget(cloudBackup);
             backups.initAutomatedBackup();
         }
         await server.start(config.port, config.host);

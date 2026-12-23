@@ -21,7 +21,8 @@ import { DatabaseService } from './services/DatabaseService';
 import { assertBackupFolder, backupCopyTarget as copyTargetFor } from './services/BackupFolder';
 import { CLINIC_EVENT_TOPICS, createClinicServices, type ClinicServiceEvent } from '../server/runtime/clinicServices';
 import {
-    assertMethodAccess, BACKUP_IPC_CHANNELS, backupScheduleFollower, CLOUD_IPC_CHANNELS, createBackupMethods, createCloudMethods
+    assertMethodAccess, BACKUP_IPC_CHANNELS, backupScheduleFollower, CLOUD_BACKUP_IPC_CHANNELS, CLOUD_IPC_CHANNELS,
+    createBackupMethods, createCloudBackup, createCloudBackupMethods, createCloudMethods
 } from '../server/runtime/clinicMethods';
 import { abhaConsentAuditDetail, assertAbhaConsent } from '../shared/abha-consent';
 import { getCloudServiceUrl } from '../shared/runtime-config';
@@ -227,6 +228,10 @@ const backupService = new BackupService(databaseService, securityService, userDa
         sessionService.clearSession();
     }
 });
+// Private backup to NalamDesk Cloud; off until an admin turns it on.
+const cloudBackup = createCloudBackup(databaseService, securityService, new ElectronSafeStorageDeviceKeyStore(),
+    () => getCloudServiceUrl('backup', stampedIdentity));
+backupService.setCloudTarget(cloudBackup);
 const authorizedRestorePaths = new Set<string>();
 const restoreOperationGate = new RestoreOperationGate();
 
@@ -523,6 +528,8 @@ ipcMain.handle('auth:resetUserPassword', async (_event, { targetUserId, currentA
 ipcMain.handle('auth:acknowledgeRecoveryCode', async (_event, { recoveryCode }) => {
     const user = sessionService.getUser();
     acknowledgeRecoveryCodeForActiveAdmin(user, databaseService, securityService, recoveryCode);
+    // Cloud backup learns a new code at once; if it cannot, its card asks for it.
+    void cloudBackup.addRecoveryCode(recoveryCode).catch((error) => log.warn('[CloudBackup]', error.message));
     return { success: true };
 });
 
@@ -1867,6 +1874,47 @@ for (const [channel, name] of BACKUP_IPC_CHANNELS) {
 }
 // LAN browsers reach the same admin methods through the in-app API.
 apiServer.registerServiceMethods({ ...cloudMethods, ...backupMethods }, backupScheduleFollower(backupService));
+
+// Over IPC only: turning it on sends the recovery code, and the desktop's LAN API has no TLS.
+const cloudBackupMethods = createCloudBackupMethods(cloudBackup, backupService, databaseService);
+for (const [channel, name] of CLOUD_BACKUP_IPC_CHANNELS) {
+    const method = cloudBackupMethods[name]!;
+    ipcMain.handle(channel, async (_event, ...args) => {
+        const user = sessionService.getUser();
+        assertMethodAccess(method.access, user);
+        try {
+            return { ok: true, value: await method.run(args, user) };
+        } catch (error: any) {
+            return { ok: false, error: error.message };
+        }
+    });
+}
+
+// Restoring from the cloud, also before this computer has a vault. The recovery
+// code is the authorization to list and download; restoring the downloaded file
+// goes through the same checks as any backup file.
+ipcMain.handle('cloudBackup:available', () => !!getCloudServiceUrl('backup', stampedIdentity));
+
+ipcMain.handle('cloudBackup:listCopies', async (_event, { recoveryCode }) => {
+    try {
+        return { ok: true, value: await cloudBackup.listCopies(recoveryCode) };
+    } catch (error: any) {
+        return { ok: false, error: error.message };
+    }
+});
+
+ipcMain.handle('cloudBackup:downloadCopy', async (_event, { recoveryCode, versionId }) => {
+    try {
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+        const name = `nalamdesk-cloud-backup-${stamp}.ndbackup`;
+        const destination = path.join(userDataPath, 'backups', name);
+        await cloudBackup.download(recoveryCode, String(versionId), destination);
+        authorizedRestorePaths.add(path.resolve(destination));
+        return { ok: true, value: { path: destination, name } };
+    } catch (error: any) {
+        return { ok: false, error: error.message };
+    }
+});
 
 ipcMain.handle('auth:getRecoveryStatus', async () => {
     const userDataPath = app.getPath('userData');

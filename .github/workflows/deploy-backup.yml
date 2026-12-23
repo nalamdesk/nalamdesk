@@ -1,0 +1,83 @@
+name: Deploy Backup
+
+# Deploys private clinic backup (cloud/backup) to AWS. Only by hand (Run
+# workflow): nothing here goes live on a merge. Deploy cloud/core first.
+# Same GitHub environments and OIDC role as Deploy Cloud.
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: Which stage to deploy
+        type: choice
+        options: [sandbox, production]
+        default: sandbox
+
+concurrency:
+  group: deploy-backup-${{ inputs.stage }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy backup to ${{ inputs.stage }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment:
+      name: ${{ inputs.stage }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      STAGE: ${{ inputs.stage }}
+      ZONE_NAME: ${{ vars.NALAMDESK_ZONE_NAME }}
+      HOSTED_ZONE_ID: ${{ vars.NALAMDESK_HOSTED_ZONE_ID }}
+      # "true" lets a clinic upload as soon as it signs up; otherwise staff approve each one.
+      AUTO_APPROVE: ${{ vars.NALAMDESK_BACKUP_AUTO_APPROVE || 'false' }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            cloud/shared/package-lock.json
+            cloud/backup/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          for dir in cloud/shared cloud/backup; do
+            (cd "$dir" && npm ci --ignore-scripts --prefer-offline --no-audit --no-fund)
+          done
+
+      - name: Test
+        run: |
+          (cd cloud/shared && npm run typecheck && npm test)
+          (cd cloud/backup && npm run typecheck && npm test)
+
+      - name: Get temporary AWS credentials
+        # Pinned by commit: this step holds the AWS session.
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          role-session-name: nalamdesk-backup-${{ github.run_id }}
+          role-duration-seconds: 3600
+          aws-region: ap-south-1
+          mask-aws-account-id: true
+
+      - name: Deploy
+        working-directory: ./cloud/backup
+        run: |
+          args=(-c "stage=$STAGE" -c "autoApprove=$AUTO_APPROVE")
+          if [ -n "$ZONE_NAME" ] && [ -n "$HOSTED_ZONE_ID" ]; then args+=(-c "zoneName=$ZONE_NAME" -c "hostedZoneId=$HOSTED_ZONE_ID"); fi
+          npm run deploy -- "${args[@]}" --require-approval never
+          url=$(aws ssm get-parameter --name "/nalamdesk/$STAGE/backup/url" --query Parameter.Value --output text)
+          {
+            echo "Private backup ($STAGE): $url"
+            echo
+            echo "Apps offer it once a release is built with the repository variable \`NALAMDESK_BACKUP_API_URL\` set to that address."
+          } >> "$GITHUB_STEP_SUMMARY"

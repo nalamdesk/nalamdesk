@@ -23,7 +23,9 @@ const identity = {
     buildId: process.env.GITHUB_RUN_ID || process.env.NALAMDESK_BUILD_ID || null,
     // NalamDesk Cloud addresses (#154); a build without them cannot pair.
     relayUrl: process.env.NALAMDESK_RELAY_URL || null,
-    bookingApiUrl: process.env.NALAMDESK_BOOKING_API_URL || null
+    bookingApiUrl: process.env.NALAMDESK_BOOKING_API_URL || null,
+    // Private cloud backup; a build without it does not offer it.
+    backupApiUrl: process.env.NALAMDESK_BACKUP_API_URL || null
 };
 
 const dest = path.join(__dirname, '..', 'build-identity.json');

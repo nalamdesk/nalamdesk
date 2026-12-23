@@ -183,6 +183,8 @@ export class VitalsFormComponent implements OnInit {
     @Input() queueEntryId: number | null = null;
     @Input() visitId: number | null = null;
     @Input() existingVitals: any | null = null;
+    /** For a new reading on an earlier visit: the time it belongs to. */
+    @Input() recordedAt: string | null = null;
 
     @Output() closeDialog = new EventEmitter<void>();
     @Output() vitalsSaved = new EventEmitter<any>();
@@ -229,6 +231,10 @@ export class VitalsFormComponent implements OnInit {
     }
 
     ngOnInit(): void {
+        // Vitals added to an earlier visit were not taken now.
+        const visitTime = this.existingVitals ? this.existingVitals.effective_time : this.recordedAt;
+        const localTime = this.toLocalInputTime(visitTime);
+        if (localTime) this.vitalsForm.patchValue({ effective_time: localTime });
         // Profile default lens (issue #51): International clinics start in
         // °C; the toggle stays available and conversion stays canonical.
         if (this.profileService?.mode() === 'international') {
@@ -282,9 +288,15 @@ export class VitalsFormComponent implements OnInit {
     }
 
     private getCurrentLocalIsoTime(): string {
-        const now = new Date();
-        const offset = now.getTimezoneOffset() * 60000;
-        return new Date(now.getTime() - offset).toISOString().slice(0, 16);
+        return this.toLocalInputTime(new Date().toISOString())!;
+    }
+
+    /** A stored time as the date-time input wants it. Database times carry no zone and are UTC. */
+    private toLocalInputTime(value: string | null | undefined): string | null {
+        if (!value) return null;
+        const time = new Date(value.includes('T') ? value : `${value.replace(' ', 'T')}Z`);
+        if (Number.isNaN(time.getTime())) return null;
+        return new Date(time.getTime() - time.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
     }
 
     private populateExistingVitalsIfPresent(): void {

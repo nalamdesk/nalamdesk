@@ -123,6 +123,21 @@ describe('VitalsFormComponent', () => {
         }));
     });
 
+    it('keeps the measurement time when amending, and uses the visit time for an earlier visit', () => {
+        const local = (iso: string) => {
+            const time = new Date(iso);
+            return new Date(time.getTime() - time.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+        };
+        component.existingVitals = { id: 101, pulse: 90, effective_time: '2026-10-02T04:30:00.000Z' };
+        component.ngOnInit();
+        expect(component.vitalsForm.get('effective_time')?.value).toBe(local('2026-10-02T04:30:00.000Z'));
+
+        component.existingVitals = null;
+        component.recordedAt = '2026-09-01 04:30:00';
+        component.ngOnInit();
+        expect(component.vitalsForm.get('effective_time')?.value).toBe(local('2026-09-01T04:30:00Z'));
+    });
+
     it('handles temperature unit toggle between °F and °C without range errors', () => {
         // Set 98.6 °F
         component.vitalsForm.patchValue({ temperature: 98.6 });

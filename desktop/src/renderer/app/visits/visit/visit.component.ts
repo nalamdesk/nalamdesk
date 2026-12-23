@@ -325,9 +325,11 @@ interface Visit {
                         <!-- Vitals Pill & Actions -->
                         <div class="flex items-center gap-2 flex-wrap">
                             <div *ngIf="hasVitalsToDisplay(patientVitals)" 
-                                 (click)="openVitalsModal()"
-                                 title="Click to view or amend vitals"
-                                 class="bg-blue-50 text-blue-800 text-xs px-3 py-1.5 rounded-full font-medium border border-blue-200 flex flex-wrap items-center gap-2.5 cursor-pointer hover:bg-blue-100 transition">
+                                 (click)="openVitalsModal()" data-testid="vitals-pill"
+                                 [title]="(visitVitals ? 'Click to view or amend vitals' : 'Click to record today’s vitals') | t"
+                                 [ngClass]="visitVitals ? 'rounded-full' : 'rounded-lg'"
+                                 class="bg-blue-50 text-blue-800 text-xs px-3 py-1.5 font-medium border border-blue-200 flex flex-wrap items-center gap-2.5 cursor-pointer hover:bg-blue-100 transition">
+                                <span *ngIf="!visitVitals" class="font-bold text-amber-800" data-testid="vitals-earlier">{{ 'Last recorded {date}' | t: { date: (patientVitals.effective_time | date:'d MMM y') ?? '' } }}</span>
                                 <span *ngIf="hasBp(patientVitals)">BP: <b>{{ patientVitals.systolic_bp }}/{{ patientVitals.diastolic_bp }}</b></span>
                                 <span *ngIf="isVitalPresent(patientVitals.pulse)">Pulse: <b>{{ patientVitals.pulse }}</b></span>
                                 <span *ngIf="isVitalPresent(patientVitals.temperature)">Temp: <b>{{ patientVitals.temperature }}</b></span>
@@ -335,7 +337,7 @@ interface Visit {
                                 <span *ngIf="patientVitals.status === 'amended'" class="text-[10px] max-md:text-xs bg-blue-200 text-blue-900 px-1.5 py-0.5 rounded font-bold">Amended</span>
                             </div>
 
-                            <button *ngIf="!hasVitalsToDisplay(patientVitals) && canEditChart" 
+                            <button *ngIf="(!hasVitalsToDisplay(patientVitals) || !visitVitals) && canEditChart" 
                                     type="button" 
                                     (click)="openVitalsModal()"
                                     class="text-xs text-blue-700 hover:text-blue-900 border border-blue-200 hover:border-blue-400 bg-blue-50 px-2.5 py-1 rounded-full flex items-center gap-1 font-medium transition">
@@ -639,8 +641,9 @@ interface Visit {
       <!-- Vitals Modal -->
       <app-vitals-form *ngIf="showVitalsModal"
           [patientId]="patientId"
-          [visitId]="encounterId"
-          [existingVitals]="patientVitals"
+          [visitId]="encounterId ?? editingVisitId"
+          [recordedAt]="editingVisitId ? editingVisitDate : null"
+          [existingVitals]="visitVitals"
           (closeDialog)="closeVitalsModal()"
           (vitalsSaved)="onVitalsSaved($event)">
       </app-vitals-form>
@@ -889,7 +892,12 @@ export class VisitComponent implements OnInit, OnDestroy {
   receiptInvoice: any = null;
   receiptReprint = false;
   showReceipt = false;
+  /** The reading shown on the chart: this visit's, else the patient's latest. */
   patientVitals: any;
+  /** This visit's own reading. Only it can be amended or written into the notes. */
+  visitVitals: any = null;
+  private latestVitals: any = null;
+  editingVisitDate: string | null = null;
   showMobileHistory = false;
   showVitalsModal = false;
 
@@ -1228,6 +1236,7 @@ export class VisitComponent implements OnInit, OnDestroy {
     // Charges typed for one visit must never be billed on another.
     if (this.editingVisitId !== visit.id) this.newChargeItems = [];
     this.editingVisitId = visit.id;
+    this.showVitalsOf(visit);
     this.editingOriginalPrescription = visit.prescription || [];
     void this.loadVisitOrders(visit.id);
     this.visitForm.patchValue({
@@ -1274,8 +1283,19 @@ export class VisitComponent implements OnInit, OnDestroy {
     this.correctingVisitId = visit.id ?? null;
   }
 
+  /** A finished visit shows what was measured at that visit, not what was measured last. */
+  private showVitalsOf(visit: any): void {
+    this.visitVitals = visit.vitals || null;
+    this.patientVitals = this.visitVitals;
+    this.editingVisitDate = visit.date || null;
+  }
+
   resetForm() {
     this.dropPendingMedicines();
+    if (this.editingVisitId != null) {
+      this.visitVitals = null;
+      this.patientVitals = this.latestVitals;
+    }
     this.correctingVisitId = null;
     this.editingVisitId = null;
     this.newChargeItems = [];
@@ -1497,10 +1517,12 @@ export class VisitComponent implements OnInit, OnDestroy {
         this.dataService.invoke<any>('getPatientSafetyContext', this.patientId).catch(() => null)
       ]);
       let resumedEncounter: any = null;
+      let resumedVitals: any = null;
       let resumeDenied = false;
       if (activeEncounter) {
         try {
           resumedEncounter = await this.dataService.invoke<any>('resumeConsultation', { encounterId: activeEncounter.id });
+          resumedVitals = await this.dataService.invoke<any>('getEncounterVitals', activeEncounter.id).catch(() => null);
         } catch (e) {
           resumeDenied = this.isAuthorizationError(e);
           if (!resumeDenied) {
@@ -1513,7 +1535,9 @@ export class VisitComponent implements OnInit, OnDestroy {
       this.ngZone.run(() => {
         this.patient = p;
         this.history = visits.filter((visit: any) => visit.status !== 'in-progress');
-        this.patientVitals = vitals;
+        this.latestVitals = vitals;
+        this.visitVitals = resumedVitals || null;
+        this.patientVitals = resumedVitals || vitals;
         this.patientSafetyContext = safetyContext;
 
         if (resumedEncounter) {
@@ -1542,9 +1566,9 @@ export class VisitComponent implements OnInit, OnDestroy {
         if (resumedEncounter) {
           this.setChartWritable(true);
 
-          // Auto-Fill Vitals into Objective if empty
-          if (this.patientVitals && !this.visitForm.get('examination_notes')?.value) {
-            const formatted = this.formatVitalsObjective(this.patientVitals);
+          // Today's vitals go into an empty Objective; an earlier visit's never do.
+          if (this.visitVitals && !this.visitForm.get('examination_notes')?.value) {
+            const formatted = this.formatVitalsObjective(this.visitVitals);
             if (formatted) {
               this.visitForm.patchValue({ examination_notes: formatted });
             }
@@ -1584,6 +1608,7 @@ export class VisitComponent implements OnInit, OnDestroy {
           this.encounterId = encounter.id;
           if (linkedVitals) {
             this.patientVitals = linkedVitals;
+            this.visitVitals = linkedVitals;
           }
           this.patchEncounter(encounter);
           this.setChartWritable(true);
@@ -1621,6 +1646,8 @@ export class VisitComponent implements OnInit, OnDestroy {
     this.patient = null;
     this.history = [];
     this.patientVitals = null;
+    this.visitVitals = null;
+    this.latestVitals = null;
     this.patientSafetyContext = null;
     this.viewedVisit = null;
     this.sourceBooking = null;
@@ -2004,7 +2031,12 @@ export class VisitComponent implements OnInit, OnDestroy {
         await this.printOrder(this.editingVisitId);
         return;
       }
-      await this.generateVisitPdf({ ...this.visitForm.value, date: new Date() }, { provisional: this.isLiveConsultation });
+      // Changed lines on a finished visit have passed no allergy check and are
+      // on no record, so the paper says it is not a prescription.
+      await this.generateVisitPdf({ ...this.visitForm.value, date: new Date() }, {
+        provisional: this.isLiveConsultation,
+        ...(this.editingVisitId != null && this.prescriptionChanged() ? { unsaved: true } : {})
+      });
     } catch (e) {
       console.error('Print failed', e);
     }
@@ -2332,7 +2364,9 @@ export class VisitComponent implements OnInit, OnDestroy {
     this.ngZone.run(() => {
       this.patient = patient;
       this.history = finished;
+      this.latestVitals = vitals;
       this.patientVitals = vitals;
+      this.visitVitals = null;
       this.patientSafetyContext = safetyContext;
       this.activeEncounterReadOnly = false;
       this.encounterId = null;
@@ -2349,7 +2383,7 @@ export class VisitComponent implements OnInit, OnDestroy {
     void this.loadInvoices();
   }
 
-  private async generateVisitPdf(visit: any, options: { provisional?: boolean } = {}) {
+  private async generateVisitPdf(visit: any, options: { provisional?: boolean; unsaved?: boolean } = {}) {
     const settings = await this.dataService.invoke<any>('getPublicSettings');
     const currentUser = this.authService.getUser();
     const doctor = {
@@ -2369,6 +2403,7 @@ export class VisitComponent implements OnInit, OnDestroy {
     this.dropPendingMedicines();
     this.rememberStoredOverride(visit.allergy_override_reason, visit.prescription);
     this.viewedVisit = visit;
+    this.showVitalsOf(visit);
     this.visitForm.patchValue({
       symptoms: visit.symptoms || '',
       examination_notes: visit.examination_notes || '',
@@ -2437,6 +2472,12 @@ export class VisitComponent implements OnInit, OnDestroy {
 
   onVitalsSaved(vitals: any): void {
     this.patientVitals = vitals;
+    this.visitVitals = vitals;
+    if (this.editingVisitId != null) {
+      this.history = this.history.map((visit) => visit.id === this.editingVisitId ? { ...visit, vitals } : visit);
+    } else {
+      this.latestVitals = vitals;
+    }
     this.closeVitalsModal();
   }
 

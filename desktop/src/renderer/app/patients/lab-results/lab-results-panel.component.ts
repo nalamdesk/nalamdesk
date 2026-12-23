@@ -3,7 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { DataService } from '../../services/api.service';
 import { ToastService } from '../../shared/services/toast.service';
-import { findLabTest, flagResult, LabAnalyte } from '../../../../shared/lab-catalog';
+import { findLabTest, flagResult, LabAnalyte, parseLabNumber } from '../../../../shared/lab-catalog';
 import { ReasonDialogComponent } from '../../shared/components/reason-dialog/reason-dialog.component';
 
 interface DraftValue extends LabAnalyte { value: string; ref_low: number | null; ref_high: number | null; }
@@ -42,7 +42,7 @@ interface DraftValue extends LabAnalyte { value: string; ref_low: number | null;
                 {{ r.value_num ?? r.value_text }} {{ r.unit }} <span *ngIf="r.flag" class="font-bold">{{ r.flag }}</span>
               </td>
               <td class="text-xs text-gray-500"><span *ngIf="r.ref_low != null || r.ref_high != null">ref {{ r.ref_low ?? '' }}–{{ r.ref_high ?? '' }}</span></td>
-              <td class="text-xs text-gray-500">{{ trend(r) }}</td>
+              <td class="text-xs text-gray-500">{{ trend(r, o) }}</td>
             </tr>
           </tbody>
         </table>
@@ -82,14 +82,26 @@ export class LabResultsPanelComponent implements OnChanges {
   get canRecord(): boolean { return ['admin', 'doctor', 'nurse'].includes(this.role); }
   get canCancel(): boolean { return ['admin', 'doctor'].includes(this.role); }
 
+  private loadedPatientId: number | null = null;
+
   ngOnChanges(): void {
+    // A half-typed result or the last patient's list must not follow to the next chart.
+    if (this.patientId !== this.loadedPatientId) {
+      this.loadedPatientId = this.patientId;
+      this.orders = [];
+      this.editingId = null;
+      this.draft = [];
+      this.note = '';
+      this.cancelling = null;
+    }
     if (this.patientId) void this.load();
   }
 
   async load(): Promise<void> {
+    const patientId = this.patientId;
     try {
-      const orders = await this.dataService.invoke<any[]>('getLabOrders', this.patientId);
-      this.ngZone.run(() => { this.orders = orders || []; });
+      const orders = await this.dataService.invoke<any[]>('getLabOrders', patientId);
+      this.ngZone.run(() => { if (patientId === this.patientId) this.orders = orders || []; });
     } catch (e) {
       console.error('[Labs] load failed', e);
     }
@@ -119,7 +131,7 @@ export class LabResultsPanelComponent implements OnChanges {
 
   draftFlag(d: DraftValue): 'H' | 'L' | null {
     if (d.text || d.value === '') return null;
-    return flagResult(Number(d.value), d.ref_low, d.ref_high);
+    return flagResult(parseLabNumber(d.value), d.ref_low, d.ref_high);
   }
 
   async save(order: any): Promise<void> {
@@ -160,16 +172,21 @@ export class LabResultsPanelComponent implements OnChanges {
     }
   }
 
-  /** "was 8.4 on 2 Oct" from the same analyte's previous numeric result. */
-  trend(r: any): string {
+  /**
+   * "was 8.4 on 2 Oct" from the same analyte's previous numeric result.
+   * "Previous" goes by the visit that ordered the test, not by when the value
+   * was typed: a correction made today must not move an old result forward.
+   */
+  trend(r: any, order: any): string {
     if (r.value_num == null) return '';
+    const age = (o: any) => `${o.visit_date} ${String(o.id).padStart(12, '0')}`;
     const earlier = this.orders
-      .flatMap((o) => o.results || [])
-      .filter((x: any) => x.analyte_code === r.analyte_code && x.value_num != null && x.id !== r.id
-        && String(x.recorded_at) < String(r.recorded_at))
-      .sort((a: any, b: any) => String(b.recorded_at).localeCompare(String(a.recorded_at)))[0];
+      .filter((o) => age(o) < age(order))
+      .sort((a, b) => age(b).localeCompare(age(a)))
+      .flatMap((o) => (o.results || []).map((x: any) => ({ ...x, visit_date: o.visit_date })))
+      .find((x: any) => x.analyte_code === r.analyte_code && x.value_num != null);
     if (!earlier) return '';
-    const when = new Date(String(earlier.recorded_at).replace(' ', 'T') + 'Z');
+    const when = new Date(String(earlier.visit_date).replace(' ', 'T') + (String(earlier.visit_date).length > 10 ? 'Z' : ''));
     const day = Number.isNaN(when.getTime()) ? '' : ` on ${when.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`;
     const arrow = r.value_num > earlier.value_num ? '↑' : r.value_num < earlier.value_num ? '↓' : '→';
     return `${arrow} was ${earlier.value_num}${day}`;

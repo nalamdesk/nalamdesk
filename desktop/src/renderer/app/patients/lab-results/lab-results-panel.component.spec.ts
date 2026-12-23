@@ -26,14 +26,34 @@ describe('LabResultsPanelComponent', () => {
         expect(c.editingId).toBeNull();
     });
 
+    it('flags a result typed with digit grouping', () => {
+        const c = make(vi.fn());
+        c.startEntry({ id: 5, test_code: 'CBC', test_name: 'CBC', results: [] });
+        const tlc = c.draft.find((d) => d.code === 'TLC')!;
+        tlc.value = '15,000';
+        expect(c.draftFlag(tlc)).toBe('H');
+    });
+
+    it('drops the last patient\'s list and half-typed entry', async () => {
+        const c = make(vi.fn(async () => []));
+        c.ngOnChanges();
+        c.orders = [{ id: 1 }];
+        c.startEntry({ id: 1, test_code: 'CBC', test_name: 'CBC', results: [] });
+        c.patientId = 2;
+        c.ngOnChanges();
+        expect(c.orders).toEqual([]);
+        expect(c.editingId).toBeNull();
+    });
+
     it('shows the trend against the previous result and gates actions by role', () => {
         const c = make(vi.fn(), 'receptionist');
+        // The older result was corrected after the newer one was entered.
         c.orders = [
-            { results: [{ id: 1, analyte_code: 'HBA1C', value_num: 8.4, recorded_at: '2026-10-02 05:00:00' }] },
-            { results: [{ id: 2, analyte_code: 'HBA1C', value_num: 7.1, recorded_at: '2026-11-20 05:00:00' }] }
+            { id: 1, visit_date: '2026-10-02 05:00:00', results: [{ id: 1, analyte_code: 'HBA1C', value_num: 8.4, recorded_at: '2026-12-01 05:00:00' }] },
+            { id: 2, visit_date: '2026-11-20 05:00:00', results: [{ id: 2, analyte_code: 'HBA1C', value_num: 7.1, recorded_at: '2026-11-20 05:00:00' }] }
         ];
-        expect(c.trend(c.orders[1].results[0])).toMatch(/^↓ was 8.4 on /);
-        expect(c.trend(c.orders[0].results[0])).toBe('');
+        expect(c.trend(c.orders[1].results[0], c.orders[1])).toMatch(/^↓ was 8.4 on /);
+        expect(c.trend(c.orders[0].results[0], c.orders[0])).toBe('');
         expect(c.canRecord).toBe(false);
         expect(make(vi.fn(), 'nurse').canRecord).toBe(true);
         expect(make(vi.fn(), 'nurse').canCancel).toBe(false);

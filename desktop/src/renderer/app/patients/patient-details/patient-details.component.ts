@@ -178,7 +178,9 @@ import { DialogDirective } from '../../shared/directives/dialog.directive';
 
             <!-- Vitals Snapshot -->
             <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
-                <h3 class="font-bold text-gray-800 mb-4">Last Vitals</h3>
+                <h3 class="font-bold text-gray-800 mb-4">Last Vitals
+                    <span *ngIf="vitals?.effective_time" class="ml-2 text-xs font-normal text-gray-500" data-testid="last-vitals-date">{{ vitals.effective_time | date:'d MMM y' }}</span>
+                </h3>
                 <div *ngIf="hasVitalsToDisplay(vitals); else noVitals" class="grid grid-cols-2 gap-4">
                     <div class="p-3 bg-gray-50 rounded border border-gray-100">
                         <div class="text-xs text-gray-500 uppercase font-bold">BP</div>

@@ -36,6 +36,7 @@ import { localDateISO } from '../../shared/local-date';
 import { currentAuditDeviceId } from './AuditContext';
 import { FacilityAdmin, assertAdminDemotionAllowed, grantNewUserRole } from './FacilityAdmin';
 import { finalizeRxLines, formatRxIssues, rxLinesKey, sameRxOrder, type FinalRxLine } from '../../shared/prescription-order';
+import { flagResult, parseLabNumber } from '../../shared/lab-catalog';
 import { medicineMatchesAllergy, type AllergyMedicine } from '../../shared/allergy-match';
 
 export class DatabaseService {
@@ -3073,6 +3074,15 @@ export class DatabaseService {
                 diagnosis_type: visit.diagnosis_type ?? '',
                 allergy_override_reason: visit.allergy_override_reason || null
             };
+            const changed = existing ? ([
+                ['diagnosis', 'diagnosis'], ['diagnosis_type', 'diagnosis type'], ['symptoms', 'symptoms'],
+                ['examination_notes', 'examination notes'], ['amount_paid', 'fee']
+            ] as const).filter(([field]) => String((data as any)[field] ?? '') !== String(existing[field] ?? ''))
+                .map(([, label]) => label) : [];
+            if (changed.length) {
+                // Field names only: the audit trail carries no clinical text.
+                this.logAudit('VISIT_CORRECT', 'visits', data.id, actingUserId, `Changed on a finished visit: ${changed.join(', ')}`);
+            }
             return this.db.prepare(`
                 UPDATE visits SET
                     diagnosis = @diagnosis,
@@ -3624,7 +3634,7 @@ export class DatabaseService {
             FROM lab_orders o
             JOIN visits v ON v.id = o.visit_id
             LEFT JOIN users u ON u.id = o.ordered_by
-            WHERE o.patient_id = ? AND o.facility_id = ?
+            WHERE o.patient_id = ? AND o.facility_id = ? AND v.status != 'entered-in-error'
             ORDER BY o.ordered_at DESC, o.id DESC
         `).all(id, this.facilityId()) as any[];
         const results = this.db.prepare(`
@@ -3652,6 +3662,8 @@ export class DatabaseService {
         if (!order) throw new Error('Lab order not found');
         this.assertSameFacility(order, 'Lab order');
         if (order.status === 'cancelled') throw new Error('This test was cancelled');
+        const orderVisit = this.db.prepare('SELECT status FROM visits WHERE id = ?').get(order.visit_id) as any;
+        if (orderVisit?.status === 'entered-in-error') throw new Error('This test belongs to a visit marked entered-in-error');
         const rows: any[] = [];
         const cleared: string[] = [];
         for (const v of values) {
@@ -3661,13 +3673,12 @@ export class DatabaseService {
             const rawText = v?.value == null ? '' : String(v.value).trim();
             // A value blanked in a correction is withdrawn, not kept.
             if (!rawText) { cleared.push(code); continue; }
-            const num = Number(rawText);
-            const isNum = !v?.text && rawText !== '' && Number.isFinite(num);
+            const num = parseLabNumber(rawText);
+            const isNum = !v?.text && num != null;
             const low = v?.ref_low == null || v.ref_low === '' ? null : Number(v.ref_low);
             const high = v?.ref_high == null || v.ref_high === '' ? null : Number(v.ref_high);
             let flag: 'H' | 'L' | null = null;
-            if (isNum && high != null && Number.isFinite(high) && num > high) flag = 'H';
-            else if (isNum && low != null && Number.isFinite(low) && num < low) flag = 'L';
+            if (isNum) flag = flagResult(num, low, high);
             rows.push({ code, name: name.slice(0, 120), num: isNum ? num : null, text: isNum ? null : rawText.slice(0, 500),
                 unit: v?.unit ? String(v.unit).slice(0, 20) : null, low, high, flag });
         }
@@ -3888,17 +3899,33 @@ export class DatabaseService {
         }
     }
 
-    private syncEncounterMedications(patientId: number, prescription: any[], actingUserId: number) {
+    /**
+     * `visit` is given when an earlier visit's prescription is corrected: its
+     * course then counts from that visit's date, a finished course is not
+     * added back, and a medicine a later visit prescribes is left to it.
+     */
+    private syncEncounterMedications(patientId: number, prescription: any[], actingUserId: number,
+        visit?: { id: number; date: string }) {
+        const today = new Date().toISOString().slice(0, 10);
+        const later = visit ? this.db.prepare(`
+            SELECT 1 FROM prescription_items i
+            JOIN prescriptions p ON p.id = i.prescription_id
+            JOIN visits v ON v.id = p.visit_id
+            WHERE p.patient_id = ? AND p.status = 'active' AND LOWER(i.medicine) = LOWER(?)
+              AND (v.date > ? OR (v.date = ? AND v.id > ?)) LIMIT 1
+        `) : null;
         for (const med of prescription) {
             const medName = String(med.medicine || med.name || '').trim();
             if (!medName) continue;
             // Finite courses (KB-3) carry an end date derived from the
             // duration line, so acute therapy stops reading as current.
-            const endDate = durationEndDate(new Date().toISOString().slice(0, 10), med.duration);
+            const endDate = durationEndDate(visit?.date ?? today, med.duration);
+            if (later?.get(patientId, medName, visit!.date, visit!.date, visit!.id)) continue;
             const existing = this.db.prepare(
                 "SELECT id, dosage, frequency, end_date FROM patient_medications WHERE patient_id = ? AND LOWER(medicine_name) = LOWER(?) AND status = 'active'"
             ).get(patientId, medName) as any;
             if (!existing) {
+                if (visit && endDate && endDate < today) continue;
                 this.db.prepare(`
                     INSERT INTO patient_medications (
                         patient_id, medicine_name, dosage, frequency, status, start_date, end_date, recorded_at, recorder_id
@@ -4020,7 +4047,10 @@ export class DatabaseService {
                 specialty: corrector.specialty || ''
             });
             this.insertPrescription(visit, lines, corrector.id, snapshot, active?.id ?? null, (active?.version ?? 0) + 1);
-            this.syncEncounterMedications(visit.patient_id, lines, Number(actingUserId));
+            // Lines left as they were keep whatever has happened to them since.
+            const unchanged = (line: FinalRxLine) => previous.some((old) => sameRxOrder([old], [line]));
+            this.syncEncounterMedications(visit.patient_id, lines.filter((line) => !unchanged(line)),
+                Number(actingUserId), visit);
         }
         this.logAudit('PRESCRIPTION_CORRECT', 'visits', visit.id, actingUserId, `Prescription changed: ${why}`);
         return lines;
@@ -4265,24 +4295,22 @@ export class DatabaseService {
             if (byReq) return this.hydrateVital(byReq);
         }
 
-        const sys = vitals.systolic_bp != null ? Number(vitals.systolic_bp) : -1;
-        const dia = vitals.diastolic_bp != null ? Number(vitals.diastolic_bp) : -1;
-        const pulse = vitals.pulse != null ? Number(vitals.pulse) : -1;
-        const temp = vitals.temperature != null ? Number(vitals.temperature) : -1;
+        // A correction is deliberate, however soon it follows the first save.
+        if (vitals.replaces_id || vitals.id) return null;
 
+        // Only an identical reading is a double submit: every measurement counts.
+        const fields = ['height', 'weight', 'temperature', 'systolic_bp', 'diastolic_bp', 'pulse', 'respiratory_rate', 'spo2'];
         const candidate = this.db.prepare(`
             SELECT * FROM vitals
             WHERE patient_id = ?
               AND COALESCE(queue_entry_id, 0) = COALESCE(?, 0)
               AND COALESCE(visit_id, 0) = COALESCE(?, 0)
-              AND COALESCE(systolic_bp, -1) = ?
-              AND COALESCE(diastolic_bp, -1) = ?
-              AND COALESCE(pulse, -1) = ?
-              AND COALESCE(temperature, -1) = ?
+              ${fields.map((field) => `AND COALESCE(${field}, -1) = ?`).join(' ')}
               AND status = 'final'
               AND datetime(recorded_at) >= datetime('now', '-5 seconds')
             ORDER BY id DESC LIMIT 1
-        `).get(patientId, queueEntryId, visitId, sys, dia, pulse, temp);
+        `).get(patientId, queueEntryId, visitId,
+            ...fields.map((field) => vitals[field] != null ? Number(vitals[field]) : -1));
 
         return candidate ? this.hydrateVital(candidate) : null;
     }
@@ -4409,6 +4437,9 @@ export class DatabaseService {
             FROM vitals vit
             LEFT JOIN users u ON u.id = vit.performer_id
             WHERE vit.patient_id = ? AND vit.status != 'entered-in-error'
+              AND NOT EXISTS (SELECT 1 FROM visits ev WHERE ev.id = vit.visit_id AND ev.status = 'entered-in-error')
+              -- A corrected reading is replaced, whatever time the correction carries.
+              AND NOT EXISTS (SELECT 1 FROM vitals newer WHERE newer.replaces_id = vit.id AND newer.status != 'entered-in-error')
             ORDER BY vit.effective_time DESC, vit.id DESC LIMIT 1
         `).get(Number(patientId));
         return row ? this.hydrateVital(row) : null;
@@ -4474,6 +4505,7 @@ export class DatabaseService {
                 SELECT systolic_bp, diastolic_bp, pulse, temperature, respiratory_rate, spo2, bmi, status, units_json
                 FROM vitals
                 WHERE patient_id = ? AND date(effective_time) = date('now') AND status != 'entered-in-error'
+                  AND NOT EXISTS (SELECT 1 FROM visits ev WHERE ev.id = vitals.visit_id AND ev.status = 'entered-in-error')
                 ORDER BY id DESC LIMIT 1
             `).get(q.patient_id) as any;
 

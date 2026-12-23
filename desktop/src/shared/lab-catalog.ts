@@ -86,6 +86,18 @@ export function findLabTest(code: string): LabTest | undefined {
     return LAB_TESTS.find((t) => t.code === code);
 }
 
+/**
+ * A typed result as a number, with Indian or international digit grouping
+ * ("1,50,000", "15,000"). Null for anything else, which is kept as text.
+ */
+export function parseLabNumber(value: unknown): number | null {
+    const raw = String(value ?? '').trim();
+    if (!raw) return null;
+    const grouped = /^[+-]?\d{1,3}(,\d{2,3})*,\d{3}(\.\d+)?$/.test(raw);
+    const num = Number(grouped ? raw.replace(/,/g, '') : raw);
+    return Number.isFinite(num) ? num : null;
+}
+
 /** H or L against the range when both value and range are numbers, else null. */
 export function flagResult(value: number | null | undefined, low?: number | null, high?: number | null): 'H' | 'L' | null {
     if (value == null || !Number.isFinite(value)) return null;

@@ -22,6 +22,8 @@ vi.mock('../runtime/clinicServices', () => ({
 vi.mock('../runtime/clinicMethods', () => ({
     backupScheduleFollower: () => undefined,
     createBackupMethods: () => ({}),
+    createCloudBackup: () => ({}),
+    createCloudBackupMethods: () => ({}),
     createCloudMethods: () => ({})
 }));
 vi.mock('../runtime/serverVersion', () => ({
@@ -37,7 +39,7 @@ vi.mock('./serving-state', () => ({
     writeServingState: () => { }
 }));
 vi.mock('../../main/services/BackupService', () => ({
-    BackupService: class { initAutomatedBackup() { } stopSchedules() { } }
+    BackupService: class { setCloudTarget() { } initAutomatedBackup() { } stopSchedules() { } }
 }));
 vi.mock('../../main/services/DatabaseService', () => ({ DatabaseService: class { } }));
 vi.mock('../../main/services/SecurityService', () => ({ SecurityService: class { } }));

@@ -1,6 +1,8 @@
 import type { DatabaseService } from '../../main/services/DatabaseService';
 import { BookingError } from '../../main/booking/BookingInboxService';
 import { BackupService } from '../../main/services/BackupService';
+import { CloudBackupService, type CloudBackupVault } from '../../main/cloud/CloudBackupService';
+import type { DeviceKeyStore } from '../../main/services/DeviceKeyStore';
 import type { ClinicServices } from './clinicServices';
 
 /**
@@ -218,6 +220,13 @@ export const BACKUP_IPC_CHANNELS: ReadonlyArray<readonly [channel: string, metho
     ['backup:getLocalBackupHealth', 'backupGetHealth']
 ];
 
+/** Desktop IPC channel for each cloud backup method. */
+export const CLOUD_BACKUP_IPC_CHANNELS: ReadonlyArray<readonly [channel: string, method: string]> = [
+    ['cloudBackup:status', 'cloudBackupStatus'],
+    ['cloudBackup:enable', 'cloudBackupEnable'],
+    ['cloudBackup:disable', 'cloudBackupDisable']
+];
+
 /** Desktop IPC channel for each shared cloud method. */
 export const CLOUD_IPC_CHANNELS: ReadonlyArray<readonly [channel: string, method: string]> = [
     ['cloud:getStatus', 'cloudGetStatus'],
@@ -233,3 +242,44 @@ export const CLOUD_IPC_CHANNELS: ReadonlyArray<readonly [channel: string, method
     ['cloud:getPublishedSlots', 'cloudGetPublishedSlots'],
     ['cloud:decide', 'cloudDecide']
 ];
+
+/** Private backup to NalamDesk Cloud, over the open vault. */
+export function createCloudBackup(
+    db: DatabaseService, vault: CloudBackupVault, keyStore: DeviceKeyStore, baseUrl: () => string | null
+): CloudBackupService {
+    return new CloudBackupService({
+        baseUrl,
+        keyStore,
+        vault,
+        state: { read: () => db.getCloudBackupState(), write: (value) => db.saveCloudBackupState(value) }
+    });
+}
+
+/**
+ * Turning cloud backup on takes the recovery code, so a transport without TLS
+ * must not carry these (the desktop offers them over IPC only).
+ */
+export function createCloudBackupMethods(cloud: CloudBackupService, backups: BackupOperations): Record<string, ClinicMethod> {
+    return {
+        cloudBackupStatus: {
+            access: 'admin',
+            selfFenced: true,
+            // Approval and a takeover by another computer are only known to the cloud.
+            run: () => cloud.refresh().catch(() => cloud.status())
+        },
+        cloudBackupEnable: {
+            access: 'admin',
+            selfFenced: true,
+            async run(args) {
+                const body = input(args);
+                const status = await cloud.enable({
+                    recoveryCode: body['recoveryCode'], clinicName: body['clinicName'], phone: body['phone']
+                });
+                // The first copy goes now, not at the next scheduled time.
+                if (status.status === 'active') void backups.performBackup().catch(() => undefined);
+                return status;
+            }
+        },
+        cloudBackupDisable: { access: 'admin', run: () => cloud.disable() }
+    };
+}

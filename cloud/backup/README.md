@@ -1,0 +1,78 @@
+# Private clinic backup
+
+Clinics that turn it on upload each daily `.ndbackup` file to NalamDesk's bucket
+in Mumbai. The file is already encrypted on the clinic's computer and opens only
+with the clinic's recovery code, which NalamDesk never receives.
+
+It is a [Hono](https://hono.dev) app on a Lambda Web Function behind CloudFront.
+File bytes go straight between the clinic and S3 over short-lived links.
+
+## What NalamDesk holds
+
+- The encrypted files. The bundle's manifest, in front of the encrypted database,
+  is readable: app and schema version, time, a random vault ID, the size and
+  checksum, and the recovery envelope (the database key, encrypted under the
+  recovery code).
+- For each clinic: a random folder ID, the clinic name and phone number it gave,
+  public keys, the status, and the time and size of the last upload.
+
+No private key, recovery code or password reaches the service.
+
+## Keys
+
+| Key | Made from | May |
+| --- | --- | --- |
+| Upload | Random, on the clinic's computer, wrapped by its key store | Add a new copy to its own folder, register a new recovery code |
+| Restore | Derived from the recovery code (HKDF-SHA256, then Ed25519) | List and download its own folder's copies |
+
+Neither can delete or overwrite a stored version. A computer that holds the
+recovery code can take over the folder; the previous computer is then refused.
+Requests are signed as in `cloud/shared/src/signing.ts`, with audience `backup`.
+
+## Routes
+
+| Route | Signed by | Does |
+| --- | --- | --- |
+| `POST /backup/enrol` | Both new keys, in the body | New folder (waits for approval), or re-attach a computer when the recovery code is already known |
+| `GET /backup/status` | Either | Approval state, and whether another computer took over |
+| `POST /backup/uploads` | Upload | A link for exactly these bytes (size and SHA-256 are signed into it) |
+| `POST /backup/recovery-codes` | Upload | Adds a new recovery code's restore key |
+| `GET /backup/copies`, `POST /backup/copies/download` | Restore | Lists copies, and a link for one |
+
+Limits are in `src/limits.ts`. Copies replaced by a newer one are deleted after
+30 days; the newest is kept until a clinic asks for it to be removed.
+
+## Staff
+
+Each new clinic waits for approval. Call the number it gave, then:
+
+```sh
+npm run clinics -- list --stage production
+npm run clinics -- approve <id> --stage production
+npm run clinics -- revoke <id> --stage production        # stops uploads and downloads
+npm run clinics -- delete <id> --yes --stage production  # removes every copy, at the clinic's request
+```
+
+## Deploy
+
+Deploy `cloud/core` first. Then run the **Deploy Backup** workflow (by hand only),
+or:
+
+```sh
+npm ci && (cd ../shared && npm ci)
+npm run deploy -- -c stage=sandbox [-c autoApprove=true] [-c zoneName=example.in -c hostedZoneId=Z123]
+```
+
+`autoApprove=true` (repository variable `NALAMDESK_BACKUP_AUTO_APPROVE` for the
+workflow) lets clinics upload as soon as they sign up.
+
+Apps show cloud backup only when they know where it is: set the repository
+variable `NALAMDESK_BACKUP_API_URL` to the deployed address before a release.
+
+Before the first production launch, change the website line that says clinic
+data is "never on ours" (`landing/src/pages/index.astro`).
+
+## Tests
+
+`npm test` runs the API over in-memory storage, the desktop's client against it
+(`test/desktop.spec.ts`), and checks of the CDK stack.

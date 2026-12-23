@@ -257,6 +257,54 @@ describe('BackupService recoverable bundles', () => {
         });
     });
 
+    describe('cloud copy', () => {
+        const target = (patch: Partial<Record<'active' | 'overdue', boolean>> = {}) => ({
+            active: vi.fn(() => patch.active ?? true),
+            overdue: vi.fn(() => patch.overdue ?? true),
+            uploadFile: vi.fn(async (_file: string) => true)
+        });
+
+        it('uploads each new bundle once it is on, but never while quitting', async () => {
+            const db = database(sourceDb);
+            const cloud = target();
+            const service = new BackupService(db, sourceSecurity(), sourceUserData);
+            service.setCloudTarget(cloud);
+            await service.performBackup();
+            expect(cloud.uploadFile).toHaveBeenCalledWith(expect.stringMatching(/nalamdesk-auto-backup-.+\.ndbackup$/));
+            expect(db.logAudit).toHaveBeenCalledWith('BACKUP_CLOUD', 'system', 0, 0, expect.stringContaining('NalamDesk Cloud'));
+            await service.performBackupOnQuit();
+            expect(cloud.uploadFile).toHaveBeenCalledOnce();
+        });
+
+        it('keeps the local backup and records a failed upload', async () => {
+            const db = database(sourceDb);
+            const cloud = target();
+            cloud.uploadFile.mockRejectedValue(new Error('no internet'));
+            const service = new BackupService(db, sourceSecurity(), sourceUserData);
+            service.setCloudTarget(cloud);
+            await expect(service.performBackup()).resolves.toBeUndefined();
+            expect(db.logAudit).toHaveBeenCalledWith('BACKUP_CLOUD_ERROR', 'system', 0, 0,
+                expect.stringContaining('failed: no internet'));
+        });
+
+        it('makes up a missed upload shortly after start, only when overdue', async () => {
+            vi.useFakeTimers();
+            try {
+                for (const [overdue, calls] of [[false, 0], [true, 1]] as const) {
+                    const service = new BackupService(database(sourceDb), sourceSecurity(), sourceUserData);
+                    service.setCloudTarget(target({ overdue }));
+                    const performBackup = vi.spyOn(service, 'performBackup').mockResolvedValue(undefined);
+                    service.initAutomatedBackup();
+                    await vi.advanceTimersByTimeAsync(3 * 60 * 1000);
+                    expect(performBackup).toHaveBeenCalledTimes(calls);
+                    service.stopSchedules();
+                }
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+    });
+
     function database(snapshotSource: string): DatabaseService {
         return {
             backupDatabase: vi.fn(async (destination: string) => fs.copyFileSync(snapshotSource, destination)),

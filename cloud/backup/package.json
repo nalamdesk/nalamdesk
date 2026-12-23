@@ -1,0 +1,37 @@
+{
+  "name": "@nalamdesk/cloud-backup",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Private off-site backup: clinics upload encrypted .ndbackup files to NalamDesk's S3, which only their recovery code can open.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "synth": "cdk synth --quiet",
+    "deploy": "cdk deploy --all",
+    "clinics": "tsx scripts/clinics.ts"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.1152.0",
+    "@aws-sdk/client-s3": "^3.1152.0",
+    "@aws-sdk/client-ssm": "^3.1152.0",
+    "@aws-sdk/s3-request-presigner": "^3.1152.0",
+    "@hono/node-server": "^2.1.5",
+    "@nalamdesk/cloud-shared": "file:../shared",
+    "hono": "^4.13.13"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "aws-cdk": "^2.1148.1",
+    "aws-cdk-lib": "^2.273.0",
+    "constructs": "^10.8.1",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vitest": "^4.0.18"
+  }
+}

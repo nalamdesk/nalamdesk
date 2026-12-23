@@ -115,6 +115,7 @@ jobs:
     # into build-identity.json; a build without it cannot pair.
     env:
       NALAMDESK_RELAY_URL: ${{ vars.NALAMDESK_RELAY_URL }}
+      NALAMDESK_BACKUP_API_URL: ${{ vars.NALAMDESK_BACKUP_API_URL }}
     strategy:
       # One OS failing must not cancel the others mid-upload.
       fail-fast: false

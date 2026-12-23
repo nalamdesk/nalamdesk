@@ -773,6 +773,27 @@ export class DatabaseService {
         return this.getDemoSeedState();
     }
 
+    private static readonly CLOUD_BACKUP_META_KEY = 'cloud_backup';
+
+    /** Cloud backup's saved state (CloudBackupService), or null when off or the vault is closed. */
+    getCloudBackupState(): string | null {
+        if (!this.db) return null;
+        const row = this.db.prepare('SELECT value FROM app_meta WHERE key = ?')
+            .get(DatabaseService.CLOUD_BACKUP_META_KEY) as { value?: string } | undefined;
+        return row?.value ?? null;
+    }
+
+    saveCloudBackupState(value: string | null): void {
+        if (value === null) {
+            this.db.prepare('DELETE FROM app_meta WHERE key = ?').run(DatabaseService.CLOUD_BACKUP_META_KEY);
+            return;
+        }
+        this.db.prepare(`INSERT INTO app_meta (key, value, updated_at)
+            VALUES (?, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`)
+            .run(DatabaseService.CLOUD_BACKUP_META_KEY, value);
+    }
+
     private static readonly PUBLIC_DEMO_META_KEY = 'public_demo';
 
     /**

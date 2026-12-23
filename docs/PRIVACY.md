@@ -58,6 +58,18 @@ but no patient records.
 - The cloud holds directory, slots, and request messages — never the
   record.
 
+## Optional private cloud backup
+
+- Off until a clinic administrator turns it on.
+- The clinic's computer uploads its encrypted backup file to NalamDesk's
+  storage in India. Only the clinic's recovery code opens it, and NalamDesk
+  never receives that code.
+- NalamDesk holds the clinic name and phone number given at sign-up, the
+  upload times and sizes, and the unencrypted header of each file (app version,
+  a random vault ID and the database key locked under the recovery code).
+- The newest copy is kept and older copies for 30 days. Write to
+  `hello@nalamdesk.com` to have a clinic's copies deleted.
+
 ## Data retention and deletion
 
 - Data persists on the clinic device until the clinic deletes it.

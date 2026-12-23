@@ -19,7 +19,7 @@ export const SIGNATURE_HEADERS = {
  * header on its way to a Web Function, so the audience is a fixed name
  * instead, and a request signed for one service fails at the other.
  */
-export type Audience = 'relay' | 'booking';
+export type Audience = 'relay' | 'booking' | 'backup';
 
 export interface CanonicalFields {
     audience: Audience;

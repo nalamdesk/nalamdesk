@@ -12,6 +12,7 @@ import { StandardsMode } from '../../../shared/practice-profile';
 import { ColDef, ValueGetterParams } from 'ag-grid-community';
 import { DatePickerComponent } from '../shared/components/date-picker/date-picker.component';
 import { CloudLinkComponent } from './cloud-link.component';
+import { CloudBackupComponent } from './cloud-backup.component';
 import { CatalogSettingsComponent } from './catalog-settings.component';
 import { JoinedComputersComponent } from './joined-computers.component';
 import { ServerVersionComponent } from './server-version.component';
@@ -35,7 +36,7 @@ export interface ServerBackup {
 @Component({
   selector: 'app-settings',
   standalone: true,
-  imports: [TranslatePipe, CommonModule, FormsModule, SharedTableComponent, ActionRendererComponent, DatePickerComponent, CatalogSettingsComponent, CloudLinkComponent, JoinedComputersComponent, FacilitiesAdminComponent, ServerVersionComponent],
+  imports: [TranslatePipe, CommonModule, FormsModule, SharedTableComponent, ActionRendererComponent, DatePickerComponent, CatalogSettingsComponent, CloudLinkComponent, CloudBackupComponent, JoinedComputersComponent, FacilitiesAdminComponent, ServerVersionComponent],
   templateUrl: './settings.component.html',
   styles: [`
     :host { display: block; height: 100%; }

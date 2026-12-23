@@ -114,6 +114,30 @@ describe('account changes on NalamDesk Server', () => {
         expect(await stillSignedIn(admin.token)).toBe(true);
     });
 
+    it('checks no more passwords when they are sent all at once', async () => {
+        const admin = await signIn();
+        const guess = (password: string) => post('/api/admin/recovery-code', { password }, admin.token);
+        const answers = await Promise.all([...Array.from({ length: 19 }, () => guess('wrong')), guess(PASSWORD)]);
+
+        const statuses = answers.map((res) => res.statusCode);
+        expect(statuses.filter((status) => status === 400)).toHaveLength(5);
+        expect(statuses.filter((status) => status === 429)).toHaveLength(15);
+        expect(recovery.made).toBe(0);
+    });
+
+    it('asks an admin for a longer temporary password too', async () => {
+        await service.saveUser({ username: 'second', password: 'second-admin-password', role: 'admin', name: 'Second Admin' });
+        const admin = await signIn();
+        const url = `/api/admin/users/${userId('second')}/password`;
+
+        const short = await post(url, { adminPassword: PASSWORD, temporaryPassword: 'abcdef' }, admin.token);
+        expect(short.statusCode).toBe(400);
+        expect(short.json()).toEqual({ error: 'PASSWORD_TOO_SHORT' });
+        expect((await signIn('second', 'second-admin-password')).status).toBe(200);
+
+        expect((await post(url, { adminPassword: PASSWORD, temporaryPassword: 'temporary-password' }, admin.token)).statusCode).toBe(200);
+    });
+
     it('lets an admin give someone a temporary password that they must change', async () => {
         const admin = await signIn();
         const desk = await signIn('desk', 'desk-pass');

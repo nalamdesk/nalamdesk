@@ -144,10 +144,21 @@ describe('PatientDetailsComponent', () => {
         expect(component.selectedVisit).toBeNull();
     });
 
-    it('should navigate to edit from modal', () => {
+    it('opens the visit of this patient for viewing, for doctors and admins only', () => {
+        component.patient = { id: 7 } as any;
         component.selectedVisit = { id: 99 };
-        component.editVisitFromModal();
-        expect(mockRouter.navigate).toHaveBeenCalledWith(['/visit', 99]);
+        const intent = { visitId: 99, mode: 'view' };
+        for (const role of ['doctor', 'admin']) {
+            component.currentUser = { role } as any;
+            component.openVisit();
+            expect(mockRouter.navigate).toHaveBeenLastCalledWith(['/visit', 7], { queryParams: intent, state: intent });
+        }
+        mockRouter.navigate.mockClear();
+        for (const role of ['nurse', 'receptionist']) {
+            component.currentUser = { role } as any;
+            component.openVisit();
+        }
+        expect(mockRouter.navigate).not.toHaveBeenCalled();
     });
 
 
@@ -432,11 +443,9 @@ describe('PatientDetailsComponent', () => {
         }));
     });
 
-    it('handles modal navigation, print, and goBack', () => {
+    it('handles closing the record, print, and goBack', () => {
         component.selectedVisit = { id: 55 };
         component.showVisitModal = true;
-        component.editVisitFromModal();
-        expect(mockRouter.navigate).toHaveBeenCalledWith(['/visit', 55]);
 
         component.closeModal();
         expect(component.showVisitModal).toBe(false);

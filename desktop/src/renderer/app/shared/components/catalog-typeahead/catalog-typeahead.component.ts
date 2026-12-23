@@ -39,9 +39,19 @@ export interface CatalogPick {
   `
 })
 export class CatalogTypeaheadComponent implements OnDestroy {
-    @Input() value = '';
+    // Set from outside (another patient or visit): the open list is for the old value.
+    @Input() set value(next: string) {
+        if (next === this.text) return;
+        this.text = next;
+        this.closeList();
+    }
+    get value(): string { return this.text; }
     @Input() placeholder = '';
-    @Input() disabled = false;
+    @Input() set disabled(next: boolean) {
+        this.isDisabled = next;
+        if (next) this.closeList();
+    }
+    get disabled(): boolean { return this.isDisabled; }
     @Input() testId = 'catalog-typeahead';
     @Input() searchFn?: (query: string) => Promise<CatalogPick[]>;
     @Input() createFn?: (name: string) => Promise<CatalogPick>;
@@ -53,6 +63,8 @@ export class CatalogTypeaheadComponent implements OnDestroy {
     error = '';
     private timer: ReturnType<typeof setTimeout> | null = null;
     private searchGeneration = 0;
+    private text = '';
+    private isDisabled = false;
 
     ngOnDestroy(): void {
         if (this.timer) clearTimeout(this.timer);
@@ -66,7 +78,7 @@ export class CatalogTypeaheadComponent implements OnDestroy {
     }
 
     onInput(next: string): void {
-        this.value = next;
+        this.text = next;
         this.valueChange.emit(next);
         this.error = '';
         this.open = true;
@@ -76,7 +88,7 @@ export class CatalogTypeaheadComponent implements OnDestroy {
 
     pick(hit: CatalogPick): void {
         this.searchGeneration += 1;
-        this.value = hit.name;
+        this.text = hit.name;
         this.valueChange.emit(hit.name);
         this.open = false;
         this.picked.emit(hit);
@@ -131,6 +143,14 @@ export class CatalogTypeaheadComponent implements OnDestroy {
             if (generation !== this.searchGeneration) return;
             this.hits = [];
         }
+    }
+
+    private closeList(): void {
+        if (this.timer) clearTimeout(this.timer);
+        this.searchGeneration += 1;
+        this.open = false;
+        this.hits = [];
+        this.error = '';
     }
 
     private createError(error: unknown): string {

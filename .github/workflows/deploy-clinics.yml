@@ -172,6 +172,9 @@ jobs:
           # A secret, so that the address is not printed in this public log.
           ALERT_EMAIL: ${{ secrets.NALAMDESK_ALERT_EMAIL }}
         run: |
+          # CDK names the alert subscription after the address without its
+          # punctuation, which the secret's own masking does not cover.
+          [ -z "$ALERT_EMAIL" ] || echo "::add-mask::${ALERT_EMAIL//[^a-zA-Z0-9]/}"
           echo "started=$(date -u +%s)" >> "$GITHUB_OUTPUT"
           args=(-c "stage=$STAGE" -c "zoneName=$ZONE_NAME" -c "stopAt=$STOP_AT" -c "instanceType=$INSTANCE_TYPE" \
             -c "demoClinics=$DEMO_CLINICS" -c "publicDemo=$PUBLIC_DEMO" -c "sourceRef=$GITHUB_SHA" -c "proveUpgrades=$PROVE" \

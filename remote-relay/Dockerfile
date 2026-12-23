@@ -35,6 +35,6 @@ EXPOSE 443
 USER node
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD ["node", "-e", "require('net').connect(Number(process.env.NALAMDESK_RELAY_PORT)||443,'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"]
+    CMD ["node", "-e", "require('net').connect(Number(process.env.NALAMDESK_RELAY_PORT)||443,process.env.NALAMDESK_RELAY_HOST||'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"]
 
 CMD ["node", "dist/main.js"]

@@ -6,16 +6,24 @@ them. The protocol is in
 
 ## Run it
 
-With Docker, from this folder:
+With Docker on Linux, from this folder:
 
 ```
 docker build -t nalamdesk-relay .
-docker run -d --restart unless-stopped -p 443:443 -v relay-data:/var/lib/nalamdesk-relay \
+docker network create --ipv6 relay-net
+docker run -d --restart unless-stopped --network relay-net -p 443:443 \
+  -v relay-data:/var/lib/nalamdesk-relay \
   -e NALAMDESK_RELAY_DOMAIN=relay.example.org nalamdesk-relay
 ```
 
 The address a clinic needs is in `docker logs`. To approve a clinic, add its
 label to the `approved` file in the volume.
+
+The relay limits connections per source address, so Docker must pass real
+addresses through. On a network without IPv6, Docker forwards IPv6 connections
+itself and they all appear to come from one address, where a few could use up
+the limits for everyone. Rootless Docker and Docker Desktop can do the same for
+IPv4. If you cannot use a network as above, publish no AAAA record.
 
 Or with Node 22:
 

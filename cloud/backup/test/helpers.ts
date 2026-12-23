@@ -43,13 +43,17 @@ export function setup(options: { autoApprove?: boolean; storageBase?: string } =
         return { status: res.status, body: await res.json() as any, headers };
     }
 
-    /** Asks for a link and uploads the bytes to it, as the desktop does. */
+    const startUpload = (key: Pair, data: Uint8Array, size = data.length) =>
+        call(key, 'POST', '/backup/uploads', { size, sha256: crypto.createHash('sha256').update(data).digest('base64') });
+    const complete = (key: Pair, uploadId: unknown) => call(key, 'POST', '/backup/uploads/complete', { uploadId });
+
+    /** Asks for a link, sends the bytes and has them kept, as the desktop does. */
     async function upload(key: Pair, data: Uint8Array) {
-        const sha256 = crypto.createHash('sha256').update(data).digest('base64');
-        const link = await call(key, 'POST', '/backup/uploads', { size: data.length, sha256 });
+        const link = await startUpload(key, data);
         if (link.status !== 200) return link;
         const put = await storage.handle('PUT', link.body.url, data);
-        return { ...link, status: put.status };
+        if (put.status !== 200) return { ...link, status: put.status };
+        return complete(key, link.body.uploadId);
     }
 
     async function approve(restore: Pair) {
@@ -58,5 +62,5 @@ export function setup(options: { autoApprove?: boolean; storageBase?: string } =
         return key!.backupId;
     }
 
-    return { app, store, storage, clock, sign, enrol, call, upload, approve, BASE };
+    return { app, store, storage, clock, sign, enrol, call, startUpload, complete, upload, approve, BASE };
 }

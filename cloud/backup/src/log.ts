@@ -1,7 +1,7 @@
 // Metadata only, as in the relay: the shape is fixed, so a name, a phone
 // number, a key or a link can never be logged by accident.
 export interface BackupLogEntry {
-    route: 'enrol' | 'upload' | 'code' | 'copies' | 'download';
+    route: 'enrol' | 'upload' | 'complete' | 'code' | 'copies' | 'download';
     backupId?: string;
     status: number;
     code?: string;

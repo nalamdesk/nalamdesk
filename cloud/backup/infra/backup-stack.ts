@@ -89,9 +89,9 @@ export class BackupStack extends cdk.Stack {
             actions: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem', 'dynamodb:Scan'],
             resources: [this.table.tableArn]
         }));
-        // What the signed links can do: add a copy, or read one. No delete.
+        // Start and finish an upload, check what arrived, read a copy. No delete.
         role.addToPolicy(new iam.PolicyStatement({
-            actions: ['s3:PutObject', 's3:GetObject', 's3:GetObjectVersion'],
+            actions: ['s3:PutObject', 's3:ListMultipartUploadParts', 's3:GetObject', 's3:GetObjectVersion'],
             resources: [this.bucket.arnForObjects('clinics/*')]
         }));
         role.addToPolicy(new iam.PolicyStatement({

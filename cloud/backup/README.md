@@ -7,6 +7,11 @@ with the clinic's recovery code, which NalamDesk never receives.
 It is a [Hono](https://hono.dev) app on a Lambda Web Function behind CloudFront.
 File bytes go straight between the clinic and S3 over short-lived links.
 
+An upload is a one-part S3 multipart upload. The link can only write that part,
+so using it again replaces the same bytes. It becomes a stored copy only when the
+clinic asks the API to complete it, which the API does once. One granted upload
+is at most one copy, of the size that was signed.
+
 ## What NalamDesk holds
 
 - The encrypted files. The bundle's manifest, in front of the encrypted database,
@@ -36,11 +41,19 @@ Requests are signed as in `cloud/shared/src/signing.ts`, with audience `backup`.
 | `POST /backup/enrol` | Both new keys, in the body | New folder (waits for approval), or re-attach a computer when the recovery code is already known |
 | `GET /backup/status` | Either | Approval state, and whether another computer took over |
 | `POST /backup/uploads` | Upload | A link for exactly these bytes (size and SHA-256 are signed into it) |
+| `POST /backup/uploads/complete` | Upload | Keeps the uploaded bytes as a copy |
 | `POST /backup/recovery-codes` | Upload | Adds a new recovery code's restore key |
 | `GET /backup/copies`, `POST /backup/copies/download` | Restore | Lists copies, and a link for one |
 
-Limits are in `src/limits.ts`. Copies replaced by a newer one are deleted after
+Limits are in `src/limits.ts`: one file up to 1 GiB, 6 uploads a day and 40 GiB
+of stored copies per clinic. Copies replaced by a newer one are deleted after
 30 days; the newest is kept until a clinic asks for it to be removed.
+Unfinished uploads are removed after a day.
+
+A sign-up nobody approves lapses after 7 days, and the clinic can ask again. One
+address (an IPv6 /64 counts as one) can start 3 new folders a week, so filling the
+200 waiting places takes many networks. Revoking a fake request frees its place
+at once.
 
 ## Staff
 

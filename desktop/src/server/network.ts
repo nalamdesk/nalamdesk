@@ -9,7 +9,7 @@
 
 import * as crypto from 'node:crypto';
 import { base32Encode, formatJoinCode, JOIN_SECRET_LENGTH } from '../shared/join-code';
-import { loadOrCreateTls, TlsMaterial } from './tls';
+import { loadOrCreateTls, TlsMaterial, TlsVault } from './tls';
 import type { ServerAuthStore, SessionPolicy } from './auth-store';
 import type { LoginLimiter } from './rate-limit';
 import { PUBLIC_DEMO_USERNAME } from './public-demo';
@@ -39,10 +39,12 @@ export const DEFAULT_JOIN_CODE_TTL_MS = 15 * 60_000;
 export interface BuildNetworkOptionsInput {
     dataDir: string;
     env?: NodeJS.ProcessEnv;
+    /** Keeps the self-signed certificate in the database (and so in backups). */
+    tlsVault?: TlsVault;
 }
 
 /** Options for the headless server: HTTPS only, joined computers only. */
-export function buildNetworkOptions({ dataDir, env = process.env }: BuildNetworkOptionsInput): ApiServerOptions {
+export function buildNetworkOptions({ dataDir, env = process.env, tlsVault }: BuildNetworkOptionsInput): ApiServerOptions {
     const behindProxy = String(env['NALAMDESK_TLS'] ?? '').toLowerCase() === 'proxy';
     const hostnames = String(env['NALAMDESK_PUBLIC_HOSTNAMES'] ?? '').split(',').map((h) => h.trim()).filter(Boolean);
     const tls = behindProxy
@@ -51,7 +53,8 @@ export function buildNetworkOptions({ dataDir, env = process.env }: BuildNetwork
             dataDir,
             certFile: env['NALAMDESK_TLS_CERT'] || undefined,
             keyFile: env['NALAMDESK_TLS_KEY'] || undefined,
-            hostnames
+            hostnames,
+            vault: tlsVault
         });
     // The public demo clinic: anyone may sign in as its doctor, from any browser.
     const publicDemo = env['NALAMDESK_DEMO'] === '1' ? { username: PUBLIC_DEMO_USERNAME } : undefined;

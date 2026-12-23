@@ -15,6 +15,11 @@ The server only serves HTTPS. Pick one:
 
 `NALAMDESK_PUBLIC_HOSTNAMES` adds names or IPs to the self-signed certificate.
 
+The self-signed certificate and its key are also kept in the encrypted
+database, so backups carry them: a restore on another computer serves the same
+certificate, and joined computers need not join again. The database's copy
+wins over different files in `tls/`. The files stay for earlier versions.
+
 ## Joining a computer
 
 1. An admin issues a join code: `nalamdesk-server join-code`, or

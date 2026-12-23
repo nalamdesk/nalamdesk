@@ -17,7 +17,7 @@ import {
 import { CloudBackupService } from '../../main/cloud/CloudBackupService';
 import { createVersionMethods, ServerVersionService } from '../runtime/serverVersion';
 import { serverReleaseVersion } from '../release-version';
-import { ServerAuthStore } from '../auth-store';
+import { ServerAuthStore, TLS_SECRET } from '../auth-store';
 import { buildNetworkOptions, issueJoinCode } from '../network';
 import { describeServingState, pinOptions, readServingState, servingStateFrom, writeServingState } from './serving-state';
 import type { CliDeps } from './cli';
@@ -66,7 +66,15 @@ export const deps: CliDeps = {
     },
     async startServer(vault, database, store, config, io) {
         const db = database as unknown as DatabaseService;
-        const network = buildNetworkOptions({ dataDir: config.dataDir, env: process.env });
+        const secrets = new ServerAuthStore(() => db.rawDb());
+        const network = buildNetworkOptions({
+            dataDir: config.dataDir,
+            env: process.env,
+            tlsVault: {
+                read: () => secrets.readSecret(TLS_SECRET),
+                write: (value) => secrets.writeSecret(TLS_SECRET, value)
+            }
+        });
         // Cloud pairing, the mailbox, ABDM and scheduled backups run here (#196).
         let api: ApiServer | null = null;
         const services = createClinicServices({

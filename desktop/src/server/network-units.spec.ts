@@ -88,6 +88,47 @@ describe('TLS', () => {
         }
     });
 
+    const memoryVault = () => {
+        let value: string | null = null;
+        return { read: () => value, write: (next: string) => { value = next; } };
+    };
+    const tempDir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'nd-tls-'));
+    const keyFile = (dataDir: string) => path.join(dataDir, 'tls', 'server.key');
+
+    it('copies a certificate made earlier into the database', () => {
+        const dataDir = tempDir();
+        const first = loadOrCreateTls({ dataDir });
+        const vault = memoryVault();
+        expect(loadOrCreateTls({ dataDir, vault }).fingerprint256).toBe(first.fingerprint256);
+        expect(JSON.parse(vault.read()!)).toEqual({ cert: first.cert, key: first.key });
+    });
+
+    it('serves the certificate from the database on another computer, and writes its files', () => {
+        const vault = memoryVault();
+        const source = loadOrCreateTls({ dataDir: tempDir(), vault });
+        const dataDir = tempDir();
+        expect(loadOrCreateTls({ dataDir, vault }).fingerprint256).toBe(source.fingerprint256);
+        // Readable by an earlier version, which knows only the files.
+        expect(loadOrCreateTls({ dataDir }).fingerprint256).toBe(source.fingerprint256);
+    });
+
+    it('prefers the database over different files, as after a restore', () => {
+        const vault = memoryVault();
+        const source = loadOrCreateTls({ dataDir: tempDir(), vault });
+        const dataDir = tempDir();
+        loadOrCreateTls({ dataDir });
+        expect(loadOrCreateTls({ dataDir, vault }).fingerprint256).toBe(source.fingerprint256);
+        expect(fs.readFileSync(keyFile(dataDir), 'utf8')).toBe(source.key);
+        if (process.platform !== 'win32') expect(fs.statSync(keyFile(dataDir)).mode & 0o077).toBe(0);
+    });
+
+    it('refuses a damaged database copy instead of making a new certificate', () => {
+        const dataDir = tempDir();
+        const vault = { read: () => '{"cert":"x"}', write: () => { throw new Error('not written'); } };
+        expect(() => loadOrCreateTls({ dataDir, vault })).toThrow(/damaged/);
+        expect(fs.existsSync(path.join(dataDir, 'tls'))).toBe(false);
+    });
+
     it('uses the operator certificate and refuses a mismatched key', () => {
         const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nd-tls-'));
         const a = generateSelfSignedCertificate({ hostnames: ['a'] });

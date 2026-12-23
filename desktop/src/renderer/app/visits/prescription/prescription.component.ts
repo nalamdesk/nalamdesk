@@ -36,7 +36,7 @@ function blankLine() {
              *ngFor="let item of items(); let i = index; trackBy: trackByLine">
           
           <!-- Mobile Delete (Absolute Top Right) -->
-          <button class="md:hidden absolute top-1 right-1 btn btn-xs btn-ghost text-error" (click)="remove(i)" [disabled]="disabled" aria-label="Remove medicine">
+          <button type="button" class="md:hidden absolute top-1 right-1 btn btn-xs btn-ghost text-error" (click)="remove(i)" [disabled]="disabled" aria-label="Remove medicine">
               <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-3.5 h-3.5"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>
           </button>
 
@@ -125,7 +125,7 @@ function blankLine() {
                 </select>
             </div>
             
-            <button class="hidden md:flex btn btn-sm btn-square btn-ghost text-error" (click)="remove(i)" [disabled]="disabled" aria-label="Remove medicine">
+            <button type="button" class="hidden md:flex btn btn-sm btn-square btn-ghost text-error" (click)="remove(i)" [disabled]="disabled" aria-label="Remove medicine">
               <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>
             </button>
           </div>
@@ -150,7 +150,7 @@ function blankLine() {
         </div>
         
         <div class="flex justify-between mt-2">
-           <button class="btn btn-sm btn-ghost gap-2 text-blue-600 hover:bg-blue-50" (click)="add()" [disabled]="disabled">
+           <button type="button" class="btn btn-sm btn-ghost gap-2 text-blue-600 hover:bg-blue-50" (click)="add()" [disabled]="disabled">
             + Add Medicine
           </button>
         </div>

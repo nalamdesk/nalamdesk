@@ -59,7 +59,7 @@ interface Visit {
         <!-- Back & Header -->
         <div class="p-4 border-b bg-gray-50 flex justify-between items-start">
           <div>
-            <button (click)="goBack()" class="text-xs text-gray-500 hover:text-blue-600 mb-2 flex items-center gap-1 font-medium max-md:min-h-11">
+            <button type="button" (click)="goBack()" class="text-xs text-gray-500 hover:text-blue-600 mb-2 flex items-center gap-1 font-medium max-md:min-h-11">
                 <span class="text-lg">‹</span> {{ 'Back to Queue' | t }}
             </button>
             <div *ngIf="patient">
@@ -68,7 +68,7 @@ interface Visit {
             </div>
           </div>
           <!-- Close Drawer Button (Mobile Only) -->
-           <button (click)="showMobileHistory = false" class="md:hidden text-gray-500 min-h-11 min-w-11 flex items-center justify-center" [attr.aria-label]="'Close history' | t">
+           <button type="button" (click)="showMobileHistory = false" class="md:hidden text-gray-500 min-h-11 min-w-11 flex items-center justify-center" [attr.aria-label]="'Close history' | t">
              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-5 h-5"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>
            </button>
         </div>
@@ -95,7 +95,7 @@ interface Visit {
               </div>
 
               <!-- COPY ACTION -->
-              <button *ngIf="canEditChart" (click)="copyLastVisit()" class="w-full py-1.5 bg-white border border-blue-300 text-blue-700 text-xs font-bold rounded hover:bg-blue-100 hover:text-blue-900 transition flex items-center justify-center gap-2 shadow-sm">
+              <button type="button" *ngIf="canEditChart" (click)="copyLastVisit()" class="w-full py-1.5 bg-white border border-blue-300 text-blue-700 text-xs font-bold rounded hover:bg-blue-100 hover:text-blue-900 transition flex items-center justify-center gap-2 shadow-sm">
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M15.666 3.888A2.25 2.25 0 0 0 13.5 2.25h-3c-1.03 0-1.9.693-2.166 1.638m7.332 0c.055.194.084.4.084.612v0a.75.75 0 0 1-.75.75H9a.75.75 0 0 1-.75-.75v0c0-.212.03-.418.084-.612m7.332 0c.646.049 1.288.11 1.927.184 1.1.128 1.907 1.077 1.907 2.185V19.5a2.25 2.25 0 0 1-2.25 2.25H6.75A2.25 2.25 0 0 1 4.5 19.5V6.257c0-1.108.806-2.057 1.907-2.185a48.472 48.472 0 0 1 1.927-.184" /></svg><span>Copy to Current</span>
               </button>
            </div>
@@ -151,8 +151,8 @@ interface Visit {
            </div>
 
            <div class="flex flex-wrap gap-2 items-center justify-end">
-              <button *ngIf="editingVisitId && !isViewMode && currentUser?.role === 'admin'" (click)="deleteVisit()" class="border border-red-200 text-red-600 bg-white hover:bg-red-50 px-3 py-1 rounded text-sm font-medium transition">Mark entered-in-error</button>
-              <button *ngIf="editingVisitId && !isViewMode" (click)="resetForm()" class="border border-blue-200 text-blue-600 bg-white hover:bg-blue-50 px-3 py-1 rounded text-sm font-medium transition">New Visit</button>
+              <button type="button" *ngIf="editingVisitId && !isViewMode && currentUser?.role === 'admin'" (click)="deleteVisit()" class="border border-red-200 text-red-600 bg-white hover:bg-red-50 px-3 py-1 rounded text-sm font-medium transition">Mark entered-in-error</button>
+              <button type="button" *ngIf="editingVisitId && !isViewMode" (click)="resetForm()" class="border border-blue-200 text-blue-600 bg-white hover:bg-blue-50 px-3 py-1 rounded text-sm font-medium transition">New Visit</button>
               <div class="text-right flex items-center gap-2" *ngIf="isViewMode">
                   <div class="bg-gray-100 text-gray-700 px-2 py-1 rounded-full text-xs font-bold">VIEW</div>
               </div>
@@ -430,8 +430,8 @@ interface Visit {
                                     <span *ngIf="payment.reason" class="ml-2 text-gray-500 italic">{{ payment.reason }}</span>
                                 </div>
                                 <div class="flex items-center gap-2">
-                                    <button *ngIf="payment.kind === 'payment'" (click)="openReceipt(invoice, payment, true)" class="text-blue-600 hover:underline">Receipt</button>
-                                    <button *ngIf="payment.kind === 'payment'" (click)="refundPayment(payment)" class="text-gray-500 hover:text-red-600 hover:underline">{{ refundForm.paymentId === payment.id ? 'Cancel' : 'Refund' }}</button>
+                                    <button type="button" *ngIf="payment.kind === 'payment'" (click)="openReceipt(invoice, payment, true)" class="text-blue-600 hover:underline">Receipt</button>
+                                    <button type="button" *ngIf="payment.kind === 'payment'" (click)="refundPayment(payment)" class="text-gray-500 hover:text-red-600 hover:underline">{{ refundForm.paymentId === payment.id ? 'Cancel' : 'Refund' }}</button>
                                 </div>
                             </div>
                             <div *ngIf="isRefunding(invoice)"
@@ -444,7 +444,7 @@ interface Visit {
                                     <label class="block text-[11px] max-md:text-xs font-bold text-gray-500 uppercase">Reason (required)</label>
                                     <input [(ngModel)]="refundForm.reason" [ngModelOptions]="{standalone: true}" placeholder="Why is this refunded?" class="w-full border p-1.5 rounded text-sm" />
                                 </div>
-                                <button (click)="refundPayment(refundingPayment(invoice))" class="px-3 py-1.5 text-sm bg-red-600 text-white rounded hover:bg-red-700">Confirm refund</button>
+                                <button type="button" (click)="refundPayment(refundingPayment(invoice))" class="px-3 py-1.5 text-sm bg-red-600 text-white rounded hover:bg-red-700">Confirm refund</button>
                             </div>
                             <div *ngIf="invoice.status !== 'paid' && invoice.status !== 'voided'" class="flex flex-wrap items-end gap-2 pt-2">
                                 <div>
@@ -463,13 +463,13 @@ interface Visit {
                                     <label class="block text-[11px] max-md:text-xs font-bold text-gray-500 uppercase">Reference</label>
                                     <input [(ngModel)]="payFormFor(invoice.id).reference" [ngModelOptions]="{standalone: true}" placeholder="Txn / bill no." class="w-full border p-1.5 rounded text-sm font-mono" />
                                 </div>
-                                <button (click)="recordPayment(invoice)" [disabled]="billingLoading" class="px-4 py-1.5 text-sm bg-blue-600 text-white font-medium rounded hover:bg-blue-700 disabled:opacity-50">Record payment</button>
+                                <button type="button" (click)="recordPayment(invoice)" [disabled]="billingLoading" class="px-4 py-1.5 text-sm bg-blue-600 text-white font-medium rounded hover:bg-blue-700 disabled:opacity-50">Record payment</button>
                             </div>
                             <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
-                                <button (click)="openReceipt(invoice, invoice.payments?.[invoice.payments.length - 1] || null, true)" [disabled]="!invoice.payments?.length" class="text-xs text-blue-600 hover:underline disabled:opacity-40">Print last receipt</button>
+                                <button type="button" (click)="openReceipt(invoice, invoice.payments?.[invoice.payments.length - 1] || null, true)" [disabled]="!invoice.payments?.length" class="text-xs text-blue-600 hover:underline disabled:opacity-40">Print last receipt</button>
                                 <div *ngIf="invoice.status !== 'voided'" class="flex items-center gap-2">
                                     <input [(ngModel)]="voidReason[invoice.id]" [ngModelOptions]="{standalone: true}" placeholder="Void reason" class="border p-1.5 rounded text-xs w-40" />
-                                    <button (click)="voidInvoice(invoice)" [disabled]="!(voidReason[invoice.id] || '').trim()" class="text-xs text-red-600 border border-red-200 hover:bg-red-50 px-2.5 py-1 rounded disabled:opacity-40">Void</button>
+                                    <button type="button" (click)="voidInvoice(invoice)" [disabled]="!(voidReason[invoice.id] || '').trim()" class="text-xs text-red-600 border border-red-200 hover:bg-red-50 px-2.5 py-1 rounded disabled:opacity-40">Void</button>
                                 </div>
                                 <span *ngIf="invoice.status === 'voided'" class="text-xs text-gray-500 italic">Voided: {{ invoice.void_reason }}</span>
                             </div>
@@ -488,11 +488,11 @@ interface Visit {
                             <div>
                                 <input type="number" [(ngModel)]="line.rate" [ngModelOptions]="{standalone: true}" min="0" step="0.01" placeholder="Rate ₹" class="border p-1.5 rounded text-sm font-mono w-28" />
                             </div>
-                            <button (click)="removeChargeLine(i)" class="text-gray-400 hover:text-red-600 text-sm px-2" aria-label="Remove line">✕</button>
+                            <button type="button" (click)="removeChargeLine(i)" class="text-gray-400 hover:text-red-600 text-sm px-2" aria-label="Remove line">✕</button>
                         </div>
                         <div class="flex flex-wrap items-center gap-2">
-                            <button (click)="addChargeLine()" class="text-sm text-blue-600 border border-blue-200 hover:bg-blue-50 px-3 py-1.5 rounded">+ Charge line</button>
-                            <button (click)="createInvoice()" [disabled]="billingLoading || !hasManualChargeLines()" class="px-4 py-1.5 text-sm bg-blue-600 text-white font-medium rounded hover:bg-blue-700 disabled:opacity-50">Create invoice</button>
+                            <button type="button" (click)="addChargeLine()" class="text-sm text-blue-600 border border-blue-200 hover:bg-blue-50 px-3 py-1.5 rounded">+ Charge line</button>
+                            <button type="button" (click)="createInvoice()" [disabled]="billingLoading || !hasManualChargeLines()" class="px-4 py-1.5 text-sm bg-blue-600 text-white font-medium rounded hover:bg-blue-700 disabled:opacity-50">Create invoice</button>
                             <span class="text-[11px] max-md:text-xs text-gray-500">Consultation fee is added once per visit, per clinic settings.</span>
                         </div>
                     </div>
@@ -518,7 +518,7 @@ interface Visit {
             <div class="flex flex-1 md:flex-initial md:ml-auto min-w-0 flex-wrap gap-2 md:gap-3 items-center justify-end">
                <ng-container *ngIf="canEditChart; else noConsult">
                   <!-- Classic Save -->
-                   <button type="submit" (click)="saveVisit()" [disabled]="!visitForm.valid || actionInFlight" class="max-md:min-h-11 max-md:flex-1 max-md:text-sm px-3 md:px-3 xl:px-4 md:max-xl:text-sm py-2 rounded border border-gray-300 text-gray-600 hover:bg-gray-50 hover:text-gray-800 transition disabled:opacity-50 font-medium" [class.max-md:hidden]="editingVisitId">
+                   <button type="button" (click)="saveVisit()" [disabled]="!visitForm.valid || actionInFlight" class="max-md:min-h-11 max-md:flex-1 max-md:text-sm px-3 md:px-3 xl:px-4 md:max-xl:text-sm py-2 rounded border border-gray-300 text-gray-600 hover:bg-gray-50 hover:text-gray-800 transition disabled:opacity-50 font-medium" [class.max-md:hidden]="editingVisitId">
                      {{ 'Save Progress' | t }}
                    </button>
 
@@ -532,7 +532,7 @@ interface Visit {
                      <span>{{ 'Finish & Next' | t }}</span>
                    </button>
 
-                   <button *ngIf="editingVisitId" (click)="saveVisit()" [disabled]="!visitForm.valid" class="max-md:min-h-11 max-md:flex-1 px-6 py-2 rounded bg-primary text-white font-bold hover:brightness-90 transition disabled:opacity-50 shadow-sm">
+                   <button type="button" *ngIf="editingVisitId" (click)="saveVisit()" [disabled]="!visitForm.valid" class="max-md:min-h-11 max-md:flex-1 px-6 py-2 rounded bg-primary text-white font-bold hover:brightness-90 transition disabled:opacity-50 shadow-sm">
                       Update Record
                    </button>
                </ng-container>
@@ -576,7 +576,7 @@ interface Visit {
                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-5 h-5 text-red-700"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z" /></svg>
                     <h3 class="text-base font-bold text-red-800">Prescribing Allergy Alert</h3>
                 </div>
-                <button (click)="cancelAllergyOverride()" class="text-gray-500 hover:text-gray-600" aria-label="Close"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg></button>
+                <button type="button" (click)="cancelAllergyOverride()" class="text-gray-500 hover:text-gray-600" aria-label="Close"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg></button>
             </div>
             <div class="p-6 space-y-4">
                 <p class="text-sm text-gray-700">
@@ -603,10 +603,10 @@ interface Visit {
                 </div>
             </div>
             <div class="bg-gray-50 border-t px-6 py-3 flex justify-between items-center">
-                <button (click)="cancelAllergyOverride()" class="px-4 py-2 text-sm text-gray-600 hover:bg-gray-200 rounded border bg-white">
+                <button type="button" (click)="cancelAllergyOverride()" class="px-4 py-2 text-sm text-gray-600 hover:bg-gray-200 rounded border bg-white">
                     Cancel & Modify Rx
                 </button>
-                <button (click)="confirmAllergyOverride()" 
+                <button type="button" (click)="confirmAllergyOverride()" 
                         [disabled]="!overrideReasonInput.trim()"
                         class="px-5 py-2 text-sm bg-red-600 text-white font-bold rounded hover:bg-red-700 disabled:opacity-50 shadow-sm transition">
                     Acknowledge & Override
@@ -650,8 +650,8 @@ interface Visit {
             <div class="flex justify-between text-gray-600"><span>Balance due</span><span class="font-mono">₹{{ receiptInvoice.balance?.due }}</span></div>
           </div>
           <div class="flex justify-end gap-2">
-            <button (click)="showReceipt = false" class="px-4 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded border">Close</button>
-            <button (click)="printReceipt()" class="px-4 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700">Print</button>
+            <button type="button" (click)="showReceipt = false" class="px-4 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded border">Close</button>
+            <button type="button" (click)="printReceipt()" class="px-4 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700">Print</button>
           </div>
         </div>
       </div>

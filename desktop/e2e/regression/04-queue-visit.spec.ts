@@ -99,6 +99,14 @@ test.describe.serial('Queue + consultation lifecycle', () => {
         expect(body.length).toBeGreaterThan(0);
     });
 
+    test('Enter in a prescription field removes nothing', async () => {
+        const visit = ctx.window.locator('app-visit');
+        const medicine = visit.locator('[data-testid="rx-medicine-0"]');
+        await visit.locator('app-prescription input[aria-label="Dosage"]').first().press('Enter');
+        await visit.locator('[data-testid="diagnosis-input"]').press('Enter');
+        await expect(medicine).toHaveValue('Paracetamol');
+    });
+
     test('end consult returns to queue and clears the Waiting entry', async () => {
         await ctx.window.click('button:has-text("Finish & Exit")');
         await expect(ctx.window.locator('app-queue')).toBeVisible({ timeout: 15000 });

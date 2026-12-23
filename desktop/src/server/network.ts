@@ -16,6 +16,7 @@ import { loadOrCreateTls, TlsMaterial, TlsVault } from './tls';
 import type { ServerAuthStore, SessionPolicy } from './auth-store';
 import type { LoginLimiter } from './rate-limit';
 import type { ServerLock } from './server-lock';
+import type { AccountOptions } from './account-routes';
 import { PUBLIC_DEMO_USERNAME } from './public-demo';
 
 export interface ApiServerOptions {
@@ -29,6 +30,8 @@ export interface ApiServerOptions {
     publicDemo?: { username: string };
     /** The server stores no vault key: only hello and unlock answer until it is unlocked. */
     lock?: ServerLock;
+    /** Password and recovery code changes over the API (NalamDesk Server, which is never plain HTTP to a client). */
+    accounts?: AccountOptions;
     /** Access token lifetime; clients refresh before it ends. */
     accessTokenTtlSec?: number;
     sessionPolicy?: SessionPolicy;

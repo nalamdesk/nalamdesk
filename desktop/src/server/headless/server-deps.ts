@@ -122,7 +122,24 @@ export const deps: CliDeps = {
                 }
             })
             : null;
-        const server = new ApiServer(db, config.staticPath, undefined, services, lock ? { ...network, lock } : network);
+        // Passwords and the recovery code are changed from the admin screens here; the demo keeps its own.
+        const security = vault as unknown as SecurityService;
+        const accounts = network.publicDemo ? undefined : {
+            // A vault with no stored key has nowhere to hold a code until it is confirmed.
+            ...(lock ? {} : {
+                recovery: {
+                    regenerate: () => security.regenerateRecoveryCode(),
+                    confirm: async (code: string) => {
+                        security.acknowledgePendingRecoveryCode(code);
+                        // Cloud backup needs the new code to keep uploading; the change stands without it.
+                        await cloudBackup.addRecoveryCode(code).catch((error) =>
+                            console.error('[Server] Cloud backup did not take the new recovery code:', error));
+                    }
+                }
+            })
+        };
+        const server = new ApiServer(db, config.staticPath, undefined, services,
+            { ...network, ...(lock ? { lock } : {}), ...(accounts ? { accounts } : {}) });
         api = server;
         const version = new ServerVersionService({
             current: serverReleaseVersion(),

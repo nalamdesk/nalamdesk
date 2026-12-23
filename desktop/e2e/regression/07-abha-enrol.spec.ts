@@ -179,6 +179,18 @@ test.describe.serial('ABHA steps after creation, and search by mobile', () => {
         await dialog().getByRole('button', { name: 'Back' }).click();
     });
 
+    test('an ABHA number offers the Aadhaar or ABHA mobile for its code', async () => {
+        const input = dialog().locator('input[placeholder^="name@abdm"]');
+        const via = dialog().locator('[data-testid="abha-code-via"]');
+        await input.fill('asha@sbx');
+        await expect(via).toHaveCount(0);
+        await input.fill('91-0000-0000-0000');
+        await expect(via.getByLabel('ABHA-linked mobile')).toBeChecked();
+        await via.getByLabel('Aadhaar-linked mobile').check();
+        await shot('0-via');
+        await input.fill('');
+    });
+
     test('mobile verification, address choice and email after creation', async () => {
         await dialog().locator('button:has-text("New ID instead")').click();
         const boxes = dialog().locator('[data-testid="abha-consent"] input[type="checkbox"]');

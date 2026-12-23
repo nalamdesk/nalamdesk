@@ -160,7 +160,7 @@ export class AbdmAbhaService {
     private mockLoginTxns = new Map<string, string>();
     // Which login route issued a live transaction, so verification goes to
     // the matching verify route; and the mobile an enrolment was started with.
-    private loginRoutes = new Map<string, 'profile' | 'phr'>();
+    private loginRoutes = new Map<string, 'profile' | 'profile-aadhaar' | 'phr'>();
     private enrolMobiles = new Map<string, string>();
     // The patient's own token from a live login or enrolment, by ABHA
     // address, so the card can be fetched right after. Memory only, never
@@ -411,23 +411,29 @@ export class AbdmAbhaService {
         return { txnId: next, mock };
     }
 
-    /** Starts profile login: sends an OTP for an existing health ID address. */
-    async requestLoginOtp(abhaAddress: string): Promise<{ txnId: string; mock: boolean; hint?: string }> {
+    /**
+     * Starts profile login: sends an OTP for an existing health ID. `via`
+     * 'aadhaar' sends it to the Aadhaar-linked mobile (ABHA number only,
+     * VRFY_ABHA_101); otherwise it goes to the ABHA's mobile.
+     */
+    async requestLoginOtp(abhaAddress: string, via: 'mobile' | 'aadhaar' = 'mobile'): Promise<{ txnId: string; mock: boolean; hint?: string }> {
         const address = String(abhaAddress || '').trim();
         if (!address) throw new Error('Health ID is required.');
         // An ABHA number logs in through the profile route; an ABHA address
-        // through the PHR route. Both send the OTP to the ABHA's mobile.
+        // through the PHR route.
         const snapshot = this.resolveSnapshot();
         const number = formatAbhaNumber(address);
+        const aadhaar = via === 'aadhaar';
+        if (aadhaar && !number) throw new Error('An Aadhaar code needs the 14-digit ABHA number.');
         const route: 'profile' | 'phr' = number ? 'profile' : 'phr';
         const loginId = await this.sealed(number || address, snapshot);
         const { json, mock } = await this.authorized(
             route === 'profile' ? PATHS.loginRequestOtp : PATHS.phrLoginRequestOtp,
             {
-                scope: route === 'profile' ? ['abha-login', 'mobile-verify'] : ['abha-address-login', 'mobile-verify'],
+                scope: route === 'profile' ? ['abha-login', aadhaar ? 'aadhaar-verify' : 'mobile-verify'] : ['abha-address-login', 'mobile-verify'],
                 loginHint: route === 'profile' ? 'abha-number' : 'abha-address',
                 loginId,
-                otpSystem: 'abdm'
+                otpSystem: aadhaar ? 'aadhaar' : 'abdm'
             },
             'POST',
             snapshot
@@ -435,7 +441,7 @@ export class AbdmAbhaService {
         const txnId = String(json?.txnId || json?.txn_id || '');
         if (!txnId) throw new Error('ABDM login did not return a transaction.');
         if (mock) this.mockLoginTxns.set(txnId, address);
-        else this.loginRoutes.set(txnId, route);
+        else this.loginRoutes.set(txnId, aadhaar ? 'profile-aadhaar' : route);
         return mock ? { txnId, mock, hint: MOCK_OTP_HINT } : { txnId, mock };
     }
 
@@ -447,9 +453,10 @@ export class AbdmAbhaService {
         const snapshot = this.resolveSnapshot();
         // ABDM requires RSA-encrypted OTPs on live calls; mock stays plaintext.
         const otpValue = await this.sealed(code, snapshot);
-        const route = this.loginRoutes.get(txnId) || 'profile';
+        const stored = this.loginRoutes.get(txnId) || 'profile';
+        const route: 'profile' | 'phr' = stored === 'phr' ? 'phr' : 'profile';
         const { json, mock } = await this.authorized(route === 'profile' ? PATHS.loginVerify : PATHS.phrLoginVerify, {
-            scope: route === 'profile' ? ['abha-login', 'mobile-verify'] : ['abha-address-login', 'mobile-verify'],
+            scope: route === 'profile' ? ['abha-login', stored === 'profile-aadhaar' ? 'aadhaar-verify' : 'mobile-verify'] : ['abha-address-login', 'mobile-verify'],
             authData: { authMethods: ['otp'], otp: { txnId, otpValue } }
         }, 'POST', snapshot);
         if (mock) {

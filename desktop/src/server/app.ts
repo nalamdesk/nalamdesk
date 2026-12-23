@@ -271,7 +271,7 @@ export class ApiServer {
             case 'abdmAbhaConfirmOtp':
                 return abha.confirmEnrollmentOtp(payload['txnId'], payload['otp']);
             case 'abdmAbhaRequestLoginOtp':
-                return abha.requestLoginOtp(payload['abhaAddress']);
+                return abha.requestLoginOtp(payload['abhaAddress'], payload['via'] === 'aadhaar' ? 'aadhaar' : 'mobile');
             case 'abdmAbhaConfirmLoginOtp':
                 return abha.verifyLoginOtp(payload['txnId'], payload['otp']);
             case 'abdmAbhaContactOtp':

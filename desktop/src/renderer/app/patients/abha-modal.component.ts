@@ -106,6 +106,12 @@ export function abhaErrorMessage(e: unknown, fallback: string): string {
             <label class="block text-sm font-medium text-gray-700 mb-1">Health ID address or ABHA number</label>
             <input [ngModel]="address" (ngModelChange)="onAddressInput($event)" placeholder="name@abdm, name@sbx, or 14-digit ABHA number"
                 class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-blue-500 font-mono">
+            <!-- An ABHA number can be verified with either code (VRFY_ABHA_101 / 201). -->
+            <fieldset *ngIf="numberEntered" class="mt-3 text-sm text-gray-700" data-testid="abha-code-via">
+              <legend class="font-medium mb-1">Send the code to</legend>
+              <label class="flex items-center gap-2 mb-1"><input type="radio" name="abha-code-via" value="mobile" [(ngModel)]="codeVia"> ABHA-linked mobile</label>
+              <label class="flex items-center gap-2"><input type="radio" name="abha-code-via" value="aadhaar" [(ngModel)]="codeVia"> Aadhaar-linked mobile</label>
+            </fieldset>
             <div class="mt-3 flex gap-2">
               <button (click)="lookup()" [disabled]="busy || !address.trim()" class="btn btn-primary btn-sm flex-1">
                 {{ busy ? 'Checking...' : 'Verify' }}
@@ -337,6 +343,7 @@ export class AbhaModalComponent {
     txnId = '';
     otp = '';
     otpMode: OtpMode = 'enroll';
+    codeVia: 'mobile' | 'aadhaar' = 'mobile';
     linkedDone = false;
     /** ABHA number ABDM returned with the last verified code, saved on link. */
     private verifiedNumber: { abhaAddress: string; abhaNumber: string } | null = null;
@@ -371,6 +378,10 @@ export class AbhaModalComponent {
     get consentComplete(): boolean {
         return this.consentTerms && this.consentWorker && this.consentBeneficiary
             && ABHA_DECLARATIONS.every((d, i) => !!this.consentDeclarations[i] === d.required);
+    }
+
+    get numberEntered(): boolean {
+        return isAbhaNumber(this.address);
     }
 
     async lookup(): Promise<void> {
@@ -460,7 +471,8 @@ export class AbhaModalComponent {
         this.error = '';
         try {
             const result = await this.dataService.invoke<any>('abdmAbhaRequestLoginOtp', {
-                abhaAddress: this.verifiedAddress
+                abhaAddress: this.verifiedAddress,
+                ...(this.numberEntered && this.codeVia === 'aadhaar' ? { via: 'aadhaar' } : {})
             });
             this.txnId = result?.txnId || '';
             this.otp = '';

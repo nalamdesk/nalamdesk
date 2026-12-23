@@ -405,6 +405,61 @@ test.describe('M1 ABHA on the ABDM sandbox (manual)', () => {
         }
     });
 
+    test('A11 (Aadhaar): verify by ABHA number with an Aadhaar code (type one code)', async () => {
+        await openPatient();
+        const number = await identifier('abha-number');
+        test.skip(!number, 'The chart has no ABHA number yet: run A12 first.');
+        await openHealthId();
+        await dialog().locator('input[placeholder^="name@abdm"]').fill(number);
+        await dialog().locator('[data-testid="abha-code-via"]').getByLabel('Aadhaar-linked mobile').check();
+        await dialog().getByRole('button', { name: 'Verify', exact: true }).click();
+        await waitForCodeStep('A11 Aadhaar code');
+        say('WAITING: type the code sent to your Aadhaar mobile and press Verify & Continue.');
+        await expect(dialog().locator('text=Health ID Card').or(failure()).first()).toBeVisible({ timeout: HUMAN_MS });
+        if (await failure().isVisible()) await failAfterInspect('A11 Aadhaar verify', await failure().innerText());
+        await expectCardImage('A11 Aadhaar card');
+        say('PASS A11: verified by ABHA number with an Aadhaar code');
+    });
+
+    test('A7: verify an email after an enrolment (Aadhaar code, then the email code)', async () => {
+        await openPatient();
+        await openHealthId();
+        await dialog().locator('button:has-text("New ID instead")').click();
+        const boxes = dialog().locator('[data-testid="abha-consent"] input[type="checkbox"]');
+        await expect(boxes.first()).toBeVisible();
+        for (let i = 0; i < await boxes.count(); i++) {
+            if (await boxes.nth(i).isEnabled()) await boxes.nth(i).check();
+        }
+        say('WAITING: type the Aadhaar number and mobile, then press Send Code.');
+        await waitForCodeStep('A7 Send Code');
+        say('WAITING: type the code and press Verify & Create ID.');
+        await afterEnrolCode();
+        await keepCurrentAddress();
+        await dialog().getByRole('button', { name: 'Verify an email (optional)' }).click({ timeout: 60_000 });
+        say('WAITING: type your email, press Send Code, type the emailed code and press Verify Email.');
+        const verified = dialog().getByText('Email verified:');
+        // An error leaves the same screen for another try; only time runs out.
+        await expect(verified, 'the email is verified (if ABDM sent a link and no code, say so)').toBeVisible({ timeout: HUMAN_MS });
+        say('PASS A7: email verified');
+    });
+
+    test('A5: an expired code is refused (type it when asked, after 11 minutes)', async () => {
+        await openPatient();
+        const address = await identifier('abha-address');
+        test.skip(!address, 'Link an ABHA address to the test patient first (A12).');
+        await openHealthId();
+        await dialog().locator('input[placeholder^="name@abdm"]').fill(address);
+        await dialog().getByRole('button', { name: 'Verify', exact: true }).click();
+        await dialog().locator('button:has-text("Verify with login code instead")').click({ timeout: 60_000 });
+        await waitForCodeStep('A5 login code');
+        say('A code was sent. Do not type it yet: waiting 11 minutes for it to expire.');
+        await new Promise((r) => setTimeout(r, 11 * 60_000));
+        say('WAITING: now type that code and press Verify & Continue.');
+        await expect(dialog().locator('text=Health ID Card').or(failure()).first()).toBeVisible({ timeout: HUMAN_MS });
+        expect(await failure().isVisible(), 'the old code is refused').toBe(true);
+        say(`PASS A5: refused with: ${await failure().innerText()}`);
+    });
+
     test('A13: find an ABHA by mobile, choose it, verify (type mobile and code)', async () => {
         await openPatient();
         await openHealthId();

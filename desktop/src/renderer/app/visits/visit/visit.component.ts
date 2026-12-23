@@ -19,7 +19,7 @@ import { TranslatePipe } from '../../i18n/t.pipe';
 import { I18nService } from '../../i18n/i18n.service';
 import { VitalsFormComponent } from '../vitals/vitals-form.component';
 import { ReasonDialogComponent } from '../../shared/components/reason-dialog/reason-dialog.component';
-import { finalizeRxLines, formatRxIssues, rxLinesKey, sameRxOrder } from '../../../../shared/prescription-order';
+import { finalizeRxLines, formatRxIssues, rxLinesKey, sameRxOrder, isBlankRxLine } from '../../../../shared/prescription-order';
 import { localDateISO } from '../../../../shared/local-date';
 import { LAB_TESTS } from '../../../../shared/lab-catalog';
 
@@ -155,6 +155,8 @@ interface Visit {
            <div class="flex flex-wrap gap-2 items-center justify-end">
               <button type="button" *ngIf="editingVisitId && !isViewMode && currentUser?.role === 'admin'" (click)="deleteVisit()" class="border border-red-200 text-red-600 bg-white hover:bg-red-50 px-3 py-1 rounded text-sm font-medium transition">Mark entered-in-error</button>
               <button type="button" *ngIf="editingVisitId && !isViewMode" (click)="startNewVisit()" class="border border-blue-200 text-blue-600 bg-white hover:bg-blue-50 px-3 py-1 rounded text-sm font-medium transition">New Visit</button>
+              <button type="button" *ngIf="canCorrectVisit" (click)="correctVisit()" data-testid="correct-visit"
+                      class="max-md:min-h-11 border border-blue-200 text-blue-700 bg-white hover:bg-blue-50 px-3 py-1 rounded text-sm font-medium transition">{{ 'Correct this visit' | t }}</button>
               <div class="text-right flex items-center gap-2" *ngIf="isViewMode">
                   <div class="bg-gray-100 text-gray-700 px-2 py-1 rounded-full text-xs font-bold">VIEW</div>
               </div>
@@ -684,30 +686,51 @@ interface Visit {
           </div>
         </div>
       </div>
-      <app-reason-dialog
-        [open]="showVisitErrorDialog"
-        title="Mark visit entered-in-error"
-        message="The visit stays in history with this reason. Active encounters cannot be marked."
-        placeholder="Why was this visit entered in error?"
-        confirmText="Mark entered-in-error"
-        (decided)="onVisitErrorDecided($event)">
-      </app-reason-dialog>
-      <app-reason-dialog
-        [open]="showRxChangeDialog"
-        title="Change a finished prescription"
-        message="The current order is cancelled and a new version is issued under your name. The old version stays in the record."
-        placeholder="Why is the prescription changing?"
-        confirmText="Issue new version"
-        (decided)="onRxChangeDecided($event)">
-      </app-reason-dialog>
-      <app-reason-dialog
-        [open]="showRxCancelDialog"
-        title="Cancel prescription"
-        message="The order stays in the record as cancelled, and its medicines stop showing as current."
-        placeholder="Why is this prescription cancelled?"
-        confirmText="Cancel prescription"
-        (decided)="onRxCancelDecided($event)">
-      </app-reason-dialog>
+    </div>
+
+    <!-- Lifecycle reasons: opened from the chart, not only from a receipt -->
+    <app-reason-dialog
+      [open]="showVisitErrorDialog"
+      title="Mark visit entered-in-error"
+      message="The visit stays in history with this reason. Active encounters cannot be marked."
+      placeholder="Why was this visit entered in error?"
+      confirmText="Mark entered-in-error"
+      (decided)="onVisitErrorDecided($event)">
+    </app-reason-dialog>
+    <app-reason-dialog
+      [open]="showRxChangeDialog"
+      title="Change a finished prescription"
+      message="The current order is cancelled and a new version is issued under your name. The old version stays in the record."
+      placeholder="Why is the prescription changing?"
+      confirmText="Issue new version"
+      (decided)="onRxChangeDecided($event)">
+    </app-reason-dialog>
+    <app-reason-dialog
+      [open]="showRxCancelDialog"
+      title="Cancel prescription"
+      message="The order stays in the record as cancelled, and its medicines stop showing as current."
+      placeholder="Why is this prescription cancelled?"
+      confirmText="Cancel prescription"
+      (decided)="onRxCancelDecided($event)">
+    </app-reason-dialog>
+
+    <!-- Typed medicines are never replaced without asking -->
+    <div *ngIf="rxChoice" class="fixed inset-0 z-[110] flex items-center justify-center bg-black/50 p-4" (keydown.escape)="decideRx('keep')">
+      <div #rxDialog class="w-full max-w-md rounded-lg border border-gray-200 bg-white p-5 shadow-xl" role="alertdialog" aria-modal="true"
+           aria-labelledby="rx-choice-title" aria-describedby="rx-choice-text" data-testid="rx-choice"
+           (keydown.tab)="keepFocus($event, rxDialog)" (keydown.shift.tab)="keepFocus($event, rxDialog)">
+        <h2 id="rx-choice-title" class="text-lg font-bold text-gray-800">{{ 'Medicines already typed' | t }}</h2>
+        <p id="rx-choice-text" class="mt-2 text-sm text-gray-600">{{ 'Add the new medicines to the ones you typed, or replace yours?' | t }}</p>
+        <dl class="mt-3 space-y-2 text-sm">
+          <div><dt class="font-semibold text-gray-700">{{ 'Typed' | t }}</dt><dd class="text-gray-600">{{ medicineNames(rxChoice.typed) }}</dd></div>
+          <div><dt class="font-semibold text-gray-700">{{ 'New' | t }}</dt><dd class="text-gray-600">{{ medicineNames(rxChoice.incoming) }}</dd></div>
+        </dl>
+        <div class="mt-5 flex flex-col gap-2 md:flex-row md:flex-wrap md:justify-end">
+          <button type="button" #keepRxButton (click)="decideRx('keep')" class="min-h-11 md:min-h-0 rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">{{ 'Keep mine' | t }}</button>
+          <button type="button" (click)="decideRx('replace')" class="min-h-11 md:min-h-0 rounded-md border border-red-200 bg-white px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50">{{ 'Replace mine' | t }}</button>
+          <button type="button" (click)="decideRx('add')" class="min-h-11 md:min-h-0 rounded-md bg-primary px-4 py-2 text-sm font-bold text-white hover:brightness-90">{{ 'Add to mine' | t }}</button>
+        </div>
+      </div>
     </div>
   `,
   styles: [`
@@ -800,6 +823,15 @@ export class VisitComponent implements OnInit, OnDestroy {
   showRxChangeDialog = false;
   showRxCancelDialog = false;
   private conditionPresetGeneration = 0;
+  // Medicines waiting for the doctor to say: add to the typed ones, or replace.
+  rxChoice: { typed: any[]; incoming: any[] } | null = null;
+  @ViewChild('keepRxButton') set keepRxButton(button: ElementRef<HTMLButtonElement> | undefined) {
+    button?.nativeElement.focus();
+  }
+  // The finished visit being corrected, so saving shows it again.
+  private correctingVisitId: number | null = null;
+  // Set while "Save and leave" waits for the reason of a prescription change.
+  private afterRxChange: ((saved: boolean) => void) | null = null;
   viewMode = false;
   viewVisitId: number | null = null;
   viewedVisit: Visit | null = null;
@@ -929,6 +961,8 @@ export class VisitComponent implements OnInit, OnDestroy {
     if (!prompt) return;
     this.leavePrompt = null;
     if (choice === 'discard') this.markClean();
+    // Leaving: the corrected visit is not reopened behind the doctor's back.
+    if (choice === 'save') this.correctingVisitId = null;
     const leave = choice === 'save' ? await this.saveBeforeLeaving() : choice === 'discard';
     this.ngZone.run(() => prompt.resolve(leave));
   }
@@ -939,13 +973,16 @@ export class VisitComponent implements OnInit, OnDestroy {
     if (!saved && this.showAllergyOverrideModal) {
       saved = await new Promise<boolean>((done) => { this.afterOverride = done; });
     }
+    if (!saved && this.showRxChangeDialog) {
+      saved = await new Promise<boolean>((done) => { this.afterRxChange = done; });
+    }
     if (!saved) this.saveFailed = true;
     return saved;
   }
 
-  keepFocus(event: Event): void {
+  keepFocus(event: Event, dialog: HTMLElement | undefined = this.leaveDialog?.nativeElement): void {
     const keys = event as KeyboardEvent;
-    const buttons = Array.from(this.leaveDialog?.nativeElement.querySelectorAll('button') ?? []);
+    const buttons = Array.from(dialog?.querySelectorAll('button') ?? []);
     const edge = keys.shiftKey ? buttons[0] : buttons[buttons.length - 1];
     if (document.activeElement !== edge) return;
     keys.preventDefault();
@@ -1037,6 +1074,7 @@ export class VisitComponent implements OnInit, OnDestroy {
       return;
     }
     if (this.isConsulting || this.encounterId || this.activeEncounterReadOnly) return;
+    this.dropPendingMedicines();
     // Charges typed for one visit must never be billed on another.
     if (this.editingVisitId !== visit.id) this.newChargeItems = [];
     this.editingVisitId = visit.id;
@@ -1047,8 +1085,13 @@ export class VisitComponent implements OnInit, OnDestroy {
       examination_notes: visit.examination_notes,
       diagnosis: visit.diagnosis,
       diagnosis_type: visit.diagnosis_type,
-      amount_paid: visit.amount_paid
+      amount_paid: visit.amount_paid,
+      // Every field, so nothing of the visit shown before is saved on this one.
+      allergy_override_reason: visit.allergy_override_reason || '',
+      follow_up_date: visit.follow_up_date || '',
+      investigations: visit.investigations || []
     });
+    this.rememberStoredOverride(visit.allergy_override_reason, visit.prescription);
     void this.loadInvoices();
 
     if (visit.prescription && visit.prescription.length > 0) {
@@ -1066,7 +1109,24 @@ export class VisitComponent implements OnInit, OnDestroy {
     this.showMobileHistory = false;
   }
 
+  get canCorrectVisit(): boolean {
+    return this.isViewMode && !!this.viewedVisit && ['doctor', 'admin'].includes(this.currentUser?.role)
+      && !['entered-in-error', 'cancelled'].includes((this.viewedVisit as any).status);
+  }
+
+  /** From viewing a finished visit to the usual Update Record flow. */
+  correctVisit(): void {
+    const visit = this.viewedVisit;
+    if (!visit || !this.canCorrectVisit) return;
+    this.viewMode = false;
+    this.viewedVisit = null;
+    this.editVisit(visit);
+    this.correctingVisitId = visit.id ?? null;
+  }
+
   resetForm() {
+    this.dropPendingMedicines();
+    this.correctingVisitId = null;
     this.editingVisitId = null;
     this.newChargeItems = [];
     this.editingOriginalPrescription = [];
@@ -1399,6 +1459,12 @@ export class VisitComponent implements OnInit, OnDestroy {
 
   /** Nothing of the previous patient stays on screen while the next one loads. */
   private clearPatient(): void {
+    this.dropPendingMedicines();
+    this.correctingVisitId = null;
+    this.editingVisitId = null;
+    this.editingOriginalPrescription = [];
+    this.visitForm.reset({ amount_paid: 0, prescription: [] });
+    this.currentPrescription = [];
     this.patient = null;
     this.history = [];
     this.patientVitals = null;
@@ -1500,13 +1566,9 @@ export class VisitComponent implements OnInit, OnDestroy {
     const generation = ++this.conditionPresetGeneration;
     try {
       const presets = await this.dataService.invoke<any[]>('getConditionMedPresets', hit.id);
-      if (generation !== this.conditionPresetGeneration) return;
-      if (presets && presets.length > 0) {
-        const lines = presets.map((line) => ({ ...line }));
-        this.currentPrescription = lines;
-        this.visitForm.patchValue({ prescription: lines });
-        this.invalidateStaleOverride(lines);
-      }
+      if (generation !== this.conditionPresetGeneration || !this.canEditChart) return;
+      // The answer can arrive outside Angular (IPC), and may open a dialog.
+      if (presets && presets.length > 0) this.ngZone.run(() => this.offerMedicines(presets));
     } catch (e) {
       if (generation !== this.conditionPresetGeneration) return;
       console.warn('Could not apply condition presets', e);
@@ -1635,8 +1697,15 @@ export class VisitComponent implements OnInit, OnDestroy {
       this.ngZone.run(() => {
         this.saving = false;
         this.markClean(sent);
+        const corrected = this.editingVisitId != null && this.editingVisitId === this.correctingVisitId
+          ? this.editingVisitId : null;
         if (this.editingVisitId) {
           this.resetForm();
+        }
+        if (corrected != null) {
+          this.viewMode = true;
+          this.viewVisitId = corrected;
+          void this.loadData();
         }
         this.savedAt = new Date();
         // Reload history
@@ -1659,12 +1728,19 @@ export class VisitComponent implements OnInit, OnDestroy {
 
   async onRxChangeDecided(reason: string | null): Promise<void> {
     this.showRxChangeDialog = false;
-    if (!reason) return;
+    const waiting = this.afterRxChange;
+    this.afterRxChange = null;
+    if (!reason) {
+      waiting?.(false);
+      return;
+    }
     const visitId = this.editingVisitId;
-    if (await this.executeSaveVisit(reason)) {
+    const saved = await this.executeSaveVisit(reason);
+    if (saved) {
       this.toastService?.success('A new version of the prescription was issued.', 'Prescription changed');
       if (visitId) void this.loadVisitOrders(visitId);
     }
+    waiting?.(saved);
   }
 
   async onRxCancelDecided(reason: string | null): Promise<void> {
@@ -1858,6 +1934,7 @@ export class VisitComponent implements OnInit, OnDestroy {
           this.patientId = nextEncounter.patient_id;
           this.encounterId = nextEncounter.id;
           this.editingVisitId = null;
+          this.dropPendingMedicines();
           this.visitForm.reset({ amount_paid: 0, prescription: [] });
           this.currentPrescription = [];
           this.savedDraft = null;
@@ -1938,11 +2015,50 @@ export class VisitComponent implements OnInit, OnDestroy {
     const last = this.history[0];
     this.visitForm.patchValue({
       diagnosis: last.diagnosis,
-      diagnosis_type: last.diagnosis_type,
-      prescription: last.prescription
+      diagnosis_type: last.diagnosis_type
     });
-    this.currentPrescription = last.prescription || [];
-    this.invalidateStaleOverride(this.currentPrescription);
+    this.offerMedicines(last.prescription || []);
+  }
+
+  medicineNames(lines: any[]): string {
+    return lines.map((line) => line.medicine || line.dosage).join(', ');
+  }
+
+  /** Fills an empty prescription directly; with typed lines, asks first. */
+  private offerMedicines(source: any[]): void {
+    // Copies: typing on these rows must not change the history or the presets.
+    const incoming = source.filter((line) => !isBlankRxLine(line)).map((line) => ({ ...line }));
+    if (incoming.length === 0) return;
+    const typed = (this.currentPrescription || []).filter((line) => !isBlankRxLine(line));
+    if (typed.length === 0) {
+      this.setMedicines(incoming);
+    } else if (rxLinesKey(typed) !== rxLinesKey(incoming)) {
+      this.rxChoice = { typed, incoming };
+    }
+  }
+
+  decideRx(choice: 'keep' | 'add' | 'replace'): void {
+    const pending = this.rxChoice;
+    this.rxChoice = null;
+    if (!pending || choice === 'keep' || !this.canEditChart) return;
+    this.setMedicines(choice === 'add' ? [...pending.typed, ...pending.incoming] : pending.incoming);
+  }
+
+  private setMedicines(lines: any[]): void {
+    this.currentPrescription = lines;
+    this.visitForm.patchValue({ prescription: lines });
+    this.invalidateStaleOverride(lines);
+  }
+
+  /** A preset still loading, or a question still open, belongs to the chart being left. */
+  private dropPendingMedicines(): void {
+    this.conditionPresetGeneration += 1;
+    this.rxChoice = null;
+  }
+
+  /** A stored override reason covers exactly the stored lines, not later edits. */
+  private rememberStoredOverride(reason: unknown, lines: unknown): void {
+    this.overriddenPrescriptionJson = reason ? JSON.stringify(lines || []) : null;
   }
 
   async postponeConsult() {
@@ -2030,6 +2146,8 @@ export class VisitComponent implements OnInit, OnDestroy {
   }
 
   private patchVisitSnapshot(visit: any) {
+    this.dropPendingMedicines();
+    this.rememberStoredOverride(visit.allergy_override_reason, visit.prescription);
     this.viewedVisit = visit;
     this.visitForm.patchValue({
       symptoms: visit.symptoms || '',
@@ -2050,6 +2168,8 @@ export class VisitComponent implements OnInit, OnDestroy {
   }
 
   private patchEncounter(encounter: any) {
+    this.dropPendingMedicines();
+    this.rememberStoredOverride(encounter.allergy_override_reason, encounter.prescription);
     this.visitForm.patchValue({
       symptoms: encounter.symptoms || '',
       examination_notes: encounter.examination_notes || '',

@@ -162,5 +162,19 @@ export const HI: Record<string, string> = {
   'Tap "Add to Home Screen", then "Add".': '"Add to Home Screen" पर टैप करें, फिर "Add" पर।',
   'The installed app keeps its own storage. If it asks for a join code, get a new one from an admin and join inside the installed app.': 'इंस्टॉल किया ऐप अपना अलग स्टोरेज रखता है। अगर वह जॉइन कोड माँगे, तो एडमिन से नया कोड लें और इंस्टॉल किए ऐप के अंदर ही जॉइन करें।',
   'You still need the clinic server and your sign-in. Closing the app can sign you out.': 'क्लिनिक सर्वर और साइन-इन की ज़रूरत फिर भी रहेगी। ऐप बंद करने पर आप साइन आउट हो सकते हैं।',
-  'Close': 'बंद करें'
+  'Close': 'बंद करें',
+  'Correct this visit': 'इस विज़िट को सुधारें',
+  'Medicines already typed': 'पहले से लिखी दवाएँ',
+  'Add the new medicines to the ones you typed, or replace yours?': 'नई दवाएँ आपकी लिखी दवाओं में जोड़ें, या आपकी दवाएँ बदल दें?',
+  'Typed': 'लिखी हुई',
+  'New': 'नई',
+  'Keep mine': 'मेरी ही रखें',
+  'Replace mine': 'मेरी बदल दें',
+  'Add to mine': 'मेरी में जोड़ें',
+  'Open visit': 'विज़िट खोलें',
+  'Medicine': 'दवा',
+  'Dose': 'खुराक',
+  'Frequency': 'कितनी बार',
+  'Duration': 'अवधि',
+  'Instructions': 'निर्देश'
 };

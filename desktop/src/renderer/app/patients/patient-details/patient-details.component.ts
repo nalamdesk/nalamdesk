@@ -759,7 +759,7 @@ import { TranslatePipe } from '../../i18n/t.pipe';
             </div>
 
             <!-- Modal Body (Scrollable) -->
-            <div class="p-8 overflow-y-auto space-y-6 flex-1 font-serif">
+            <div class="p-8 max-md:p-4 overflow-y-auto space-y-6 flex-1 font-serif">
                 <!-- Header Info for Print -->
                 <div class="flex justify-between items-start border-b pb-6 mb-6">
                     <div>
@@ -808,21 +808,23 @@ import { TranslatePipe } from '../../i18n/t.pipe';
                 <!-- Prescription Table -->
                 <div *ngIf="selectedVisit?.prescription?.length">
                     <h4 class="text-xs font-bold text-gray-500 uppercase tracking-widest mb-2 font-sans">Prescription</h4>
-                    <table class="w-full text-sm border-collapse">
+                    <table class="w-full text-sm max-md:text-xs border-collapse">
                         <thead class="bg-gray-50 font-sans text-gray-500 font-bold border-b">
                             <tr>
-                                <th class="text-left py-2 px-2">Medicine</th>
-                                <th class="text-left py-2 px-2">Dosage</th>
-                                <th class="text-left py-2 px-2">Duration</th>
-                                <th class="text-left py-2 px-2">Instr.</th>
+                                <th class="text-left py-2 px-2 max-md:px-1">{{ 'Medicine' | t }}</th>
+                                <th class="text-left py-2 px-2 max-md:px-1">{{ 'Dose' | t }}</th>
+                                <th class="text-left py-2 px-2 max-md:px-1">{{ 'Frequency' | t }}</th>
+                                <th class="text-left py-2 px-2 max-md:px-1">{{ 'Duration' | t }}</th>
+                                <th class="text-left py-2 px-2 max-md:px-1">{{ 'Instructions' | t }}</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y">
                             <tr *ngFor="let item of selectedVisit.prescription">
-                                <td class="py-2 px-2 font-bold text-gray-800">{{ item.medicine }}</td>
-                                <td class="py-2 px-2 text-gray-600">{{ item.frequency }}</td>
-                                <td class="py-2 px-2 text-gray-600">{{ item.duration }}</td>
-                                <td class="py-2 px-2 text-gray-500 italic">{{ item.instructions }}</td>
+                                <td class="py-2 px-2 max-md:px-1 font-bold text-gray-800">{{ item.medicine }}</td>
+                                <td class="py-2 px-2 max-md:px-1 text-gray-600">{{ item.dosage }}</td>
+                                <td class="py-2 px-2 max-md:px-1 text-gray-600">{{ item.frequency }}</td>
+                                <td class="py-2 px-2 max-md:px-1 text-gray-600">{{ item.duration }}</td>
+                                <td class="py-2 px-2 max-md:px-1 text-gray-500 italic">{{ item.instruction || item.instructions }}</td>
                             </tr>
                         </tbody>
                     </table>
@@ -836,9 +838,12 @@ import { TranslatePipe } from '../../i18n/t.pipe';
             </div>
 
             <!-- Modal Footer (Actions) -->
-            <div class="bg-gray-50 border-t px-6 py-4 flex justify-between items-center font-sans">
+            <div class="bg-gray-50 border-t px-6 max-md:px-4 py-4 flex flex-wrap justify-between items-center gap-3 font-sans">
                 <button (click)="closeModal()" class="text-gray-600 hover:text-gray-800 font-medium">Close</button>
-                <div class="flex gap-3">
+                <div class="flex flex-wrap justify-end gap-3 max-md:w-full max-md:gap-2">
+                    <button type="button" *ngIf="canOpenVisit" (click)="openVisit()" data-testid="open-visit" class="px-4 py-2 bg-white border border-gray-300 rounded font-medium hover:bg-gray-100 transition">
+                        {{ 'Open visit' | t }}
+                    </button>
                     <button (click)="exportHealthRecord()" class="px-4 py-2 bg-white border border-gray-300 rounded font-medium hover:bg-gray-100 transition">
                         Export Record
                     </button>
@@ -1739,10 +1744,16 @@ export class PatientDetailsComponent implements OnInit {
         this.selectedVisit = null;
     }
 
-    editVisitFromModal() {
-        if (this.selectedVisit) {
-            this.router.navigate(['/visit', this.selectedVisit.id]);
-        }
+    /** Only doctors and admins can correct a visit, so only they are sent to it. */
+    get canOpenVisit(): boolean {
+        return ['doctor', 'admin'].includes(this.currentUser?.role) && !!this.selectedVisit?.id
+            && this.selectedVisit.status !== 'in-progress';
+    }
+
+    openVisit() {
+        if (!this.canOpenVisit) return;
+        const intent = { visitId: this.selectedVisit.id, mode: 'view' };
+        void this.router.navigate(['/visit', this.patient.id], { queryParams: intent, state: intent });
     }
 
     printVisit() {

@@ -162,5 +162,19 @@ export const TA: Record<string, string> = {
   'Tap "Add to Home Screen", then "Add".': '"Add to Home Screen" என்பதைத் தட்டி, பின்னர் "Add" என்பதைத் தட்டவும்.',
   'The installed app keeps its own storage. If it asks for a join code, get a new one from an admin and join inside the installed app.': 'நிறுவிய செயலி தனது சேமிப்பகத்தைத் தனியாக வைத்திருக்கும். அது இணைப்புக் குறியீட்டைக் கேட்டால், நிர்வாகியிடம் புதிய குறியீட்டைப் பெற்று நிறுவிய செயலிக்குள் இணையவும்.',
   'You still need the clinic server and your sign-in. Closing the app can sign you out.': 'மருத்துவமனை சேவையகமும் உங்கள் உள்நுழைவும் இன்னும் தேவை. செயலியை மூடினால் நீங்கள் வெளியேற்றப்படலாம்.',
-  'Close': 'மூடு'
+  'Close': 'மூடு',
+  'Correct this visit': 'இந்த வருகையைத் திருத்து',
+  'Medicines already typed': 'ஏற்கனவே தட்டச்சு செய்த மருந்துகள்',
+  'Add the new medicines to the ones you typed, or replace yours?': 'புதிய மருந்துகளை நீங்கள் தட்டச்சு செய்தவற்றுடன் சேர்க்கவா, அல்லது உங்களுடையவற்றை மாற்றவா?',
+  'Typed': 'தட்டச்சு செய்தவை',
+  'New': 'புதியவை',
+  'Keep mine': 'என்னுடையதை வைத்திரு',
+  'Replace mine': 'என்னுடையதை மாற்று',
+  'Add to mine': 'என்னுடையதுடன் சேர்',
+  'Open visit': 'வருகையைத் திற',
+  'Medicine': 'மருந்து',
+  'Dose': 'அளவு',
+  'Frequency': 'இடைவெளி',
+  'Duration': 'காலம்',
+  'Instructions': 'அறிவுறுத்தல்கள்'
 };

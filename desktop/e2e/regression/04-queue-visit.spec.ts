@@ -3,7 +3,7 @@
  * register -> queue -> start consult -> vitals -> prescribe -> save -> end.
  */
 import { test, expect } from '@playwright/test';
-import { ADMIN_PASSWORD, gridRow, launchApp, loginViaUI, provisionRoleUsers, registerPatientViaModal, type RegressionApp } from './helpers';
+import { ADMIN_PASSWORD, STAFF_PASSWORD, gridRow, launchApp, loginViaUI, logout, provisionRoleUsers, registerPatientViaModal, type RegressionApp } from './helpers';
 
 test.describe.serial('Queue + consultation lifecycle', () => {
     let ctx: RegressionApp;
@@ -212,5 +212,42 @@ test.describe.serial('Queue + consultation lifecycle', () => {
         } finally {
             await page.setViewportSize({ width: 1440, height: 900 });
         }
+    });
+
+    test('a doctor corrects a finished visit and cancels its prescription', async () => {
+        const page = ctx.window;
+        await logout(page);
+        await loginViaUI(page, 'reg_doctor', STAFF_PASSWORD);
+        const patientId: number = await page.evaluate(async (name: string) => {
+            const found: any[] = await (window as any).electron.db.getPatients(name);
+            return found[0].id;
+        }, patientName);
+        const visitId: number = await page.evaluate(async (id: number) => {
+            const visits: any[] = await (window as any).electron.db.getVisits(id);
+            return visits[0].id;
+        }, patientId);
+        await page.evaluate(([patient, visit]: number[]) => {
+            location.hash = `#/visit/${patient}?visitId=${visit}&mode=view`;
+        }, [patientId, visitId]);
+        const visit = page.locator('app-visit');
+        await expect(visit.locator('[data-testid="rx-medicine-0"]')).toHaveValue('Paracetamol', { timeout: 15000 });
+
+        // Correct this visit: the usual Update Record, with its reason.
+        await visit.getByTestId('correct-visit').click();
+        await visit.locator('app-prescription input[aria-label="Dosage"]').first().fill('650mg');
+        await visit.getByRole('button', { name: 'Update Record' }).click();
+        const reason = visit.locator('app-reason-dialog');
+        await reason.locator('input').fill('Dose was wrong');
+        await reason.getByRole('button', { name: 'Issue new version' }).click();
+        const orders = visit.getByTestId('rx-orders');
+        await expect(orders).toContainText('v2', { timeout: 15000 });
+        await expect(visit.locator('app-prescription input[aria-label="Dosage"]').first()).toHaveValue('650mg');
+
+        await orders.getByRole('button', { name: 'Cancel prescription' }).click();
+        await reason.locator('input').fill('Not needed');
+        await reason.getByRole('button', { name: 'Cancel prescription' }).click();
+        await expect(orders).toContainText('Cancelled', { timeout: 15000 });
+        await expect(orders).not.toContainText('Active');
+        await expect(visit.locator('[data-testid="rx-medicine-0"]')).toHaveValue('');
     });
 });

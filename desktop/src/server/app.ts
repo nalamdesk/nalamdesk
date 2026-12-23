@@ -862,13 +862,13 @@ export class ApiServer {
         const body = (request.body ?? {}) as { recoveryCode?: unknown };
         const code = typeof body.recoveryCode === 'string' ? body.recoveryCode.trim().toUpperCase() : '';
         if (!code || code.length > 128) return reply.code(400).send({ error: 'INVALID_RECOVERY_CODE' });
-        // Counted before the check, so parallel requests cannot outrun the limit.
-        this.unlockLimiter.record(limitKey);
         try {
             await lock.unlock(code);
         } catch (error: any) {
-            if (error?.message === 'INVALID_RECOVERY_CODE') return reply.code(401).send({ error: 'INVALID_RECOVERY_CODE' });
+            // Turned away unchecked, so it costs no try. One runs at a time, so parallel requests gain none.
             if (error?.message === 'UNLOCK_IN_PROGRESS') return reply.code(409).send({ error: 'UNLOCK_IN_PROGRESS' });
+            this.unlockLimiter.record(limitKey);
+            if (error?.message === 'INVALID_RECOVERY_CODE') return reply.code(401).send({ error: 'INVALID_RECOVERY_CODE' });
             console.error('[API Server] Unlock failed:', error);
             return reply.code(500).send({ error: 'UNLOCK_FAILED' });
         }

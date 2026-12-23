@@ -92,6 +92,23 @@ describe('a server that starts locked', () => {
         expect((await unlock(CODE, '10.0.0.10')).statusCode).toBe(200);
     });
 
+    it('costs no try to be turned away while another attempt runs', async () => {
+        let fail!: (error: Error) => void;
+        const slow = new ApiServer(service, root, undefined, undefined,
+            { lock: new ServerLock(() => new Promise<void>((_resolve, reject) => { fail = reject; })) });
+        const attempt = () => slow.inject({ method: 'POST', url: '/api/server/unlock', payload: { recoveryCode: CODE }, remoteAddress: '10.0.0.9' });
+        const first = attempt().then((res) => res);
+        await vi.waitFor(() => expect(fail).toBeDefined());
+        for (let i = 0; i < 8; i++) expect((await attempt()).statusCode).toBe(409);
+        fail(new Error('INVALID_RECOVERY_CODE'));
+        expect((await first).statusCode).toBe(401);
+        const next = attempt().then((res) => res);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        fail(new Error('INVALID_RECOVERY_CODE'));
+        expect((await next).statusCode).toBe(401);
+        await slow.close();
+    });
+
     it('runs one attempt at a time', async () => {
         let release!: () => void;
         const slow = new ServerLock(() => new Promise<void>((resolve) => { release = resolve; }));

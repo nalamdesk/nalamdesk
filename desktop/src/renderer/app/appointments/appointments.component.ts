@@ -52,11 +52,11 @@ interface DayRow {
             <div class="min-w-0 flex-1">
               <div class="font-bold text-gray-800 truncate">{{ r.patient_name || 'Unknown patient' }}</div>
               <div class="text-xs text-gray-500 truncate">{{ r.reason || 'No reason recorded' }}</div>
-              <div *ngIf="r.original_date || r.original_time" class="text-[11px] text-amber-600">
+              <div *ngIf="r.original_date || r.original_time" class="text-[11px] max-md:text-xs text-amber-700">
                 Moved from {{ r.original_date }} {{ r.original_time }}
               </div>
             </div>
-            <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full shrink-0" [ngClass]="statusClass(r.status)">
+            <span class="text-[10px] max-md:text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded-full shrink-0" [ngClass]="statusClass(r.status)">
               {{ r.status }}
             </span>
           </div>
@@ -70,19 +70,19 @@ interface DayRow {
             <button (click)="toggleHistory(r)" class="btn btn-xs btn-ghost text-gray-500">History</button>
           </div>
           <div *ngIf="linkingId === r.id" class="mt-2 border-t border-gray-100 pt-2 text-xs text-gray-600 space-y-1">
-            <div *ngIf="(linkCandidates[r.id] || []).length === 0" class="text-gray-400">No finished, unlinked visits for this patient yet</div>
+            <div *ngIf="(linkCandidates[r.id] || []).length === 0" class="text-gray-500">No finished, unlinked visits for this patient yet</div>
             <div *ngFor="let v of linkCandidates[r.id]" class="flex items-center justify-between gap-2">
               <span>Visit #{{ v.id }} · {{ v.started_at || v.created_at || '' }} · {{ v.diagnosis || 'no diagnosis' }}</span>
               <button (click)="fulfill(r, v)" [disabled]="linkingBusy" class="btn btn-xs btn-primary disabled:opacity-50">Link</button>
             </div>
           </div>
           <div *ngIf="expandedId === r.id" class="mt-2 border-t border-gray-100 pt-2 text-xs text-gray-600 space-y-1">
-            <div *ngIf="(history[r.id] || []).length === 0" class="text-gray-400">No history yet</div>
+            <div *ngIf="(history[r.id] || []).length === 0" class="text-gray-500">No history yet</div>
             <div *ngFor="let h of history[r.id]">
               <span class="font-mono">{{ h.created_at }}</span>
               {{ h.from_status }} → <b>{{ h.to_status }}</b>
               <span *ngIf="h.reason" class="text-gray-500">· {{ h.reason }}</span>
-              <span *ngIf="h.actor_name" class="text-gray-400">· {{ h.actor_name }}</span>
+              <span *ngIf="h.actor_name" class="text-gray-500">· {{ h.actor_name }}</span>
             </div>
             <div *ngIf="r.status_reason" class="text-gray-500">Reason: {{ r.status_reason }}</div>
           </div>
@@ -99,7 +99,7 @@ interface DayRow {
                    class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-blue-500" />
             <div *ngIf="patientHits.length > 0" class="border rounded max-h-32 overflow-y-auto text-sm">
               <button *ngFor="let p of patientHits" (click)="pickPatient(p)" class="block w-full text-left px-3 py-1.5 hover:bg-blue-50">
-                {{ p.name }} <span class="text-gray-400 text-xs">{{ p.mobile }}</span>
+                {{ p.name }} <span class="text-gray-500 text-xs">{{ p.mobile }}</span>
               </button>
             </div>
             <p *ngIf="form.patientId" class="text-xs text-green-700">Patient #{{ form.patientId }} selected</p>

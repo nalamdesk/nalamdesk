@@ -39,7 +39,7 @@ export function followUpLabel(daysUntilDue: number): string {
 
       <div *ngIf="!loading && items.length === 0" class="bg-white rounded-xl border border-gray-200 p-10 text-center text-gray-500" data-testid="follow-ups-empty">
         <p class="font-medium">No follow-ups due this week</p>
-        <p class="text-xs text-gray-400 mt-1">Doctors set "Review after" during a consultation. Those patients show up here when they're due.</p>
+        <p class="text-xs text-gray-500 mt-1">Doctors set "Review after" during a consultation. Those patients show up here when they're due.</p>
       </div>
 
       <ul *ngIf="items.length" class="space-y-2" data-testid="follow-ups-list">

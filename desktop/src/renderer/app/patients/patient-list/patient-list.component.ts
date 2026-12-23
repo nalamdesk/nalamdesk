@@ -106,14 +106,14 @@ import { TranslatePipe } from '../../i18n/t.pipe';
             <div *ngIf="!cardSelectMode" class="mt-2.5 flex items-center gap-1.5">
               <button (click)="$event.stopPropagation(); addToQueue(p)" [disabled]="p.inQueue"
                       class="btn btn-sm flex-1"
-                      [ngClass]="p.inQueue ? 'btn-ghost text-gray-400' : 'btn-primary'">
+                      [ngClass]="p.inQueue ? 'btn-ghost text-gray-500' : 'btn-primary'">
                 {{ p.inQueue ? 'In Queue' : 'Add to Queue' }}
               </button>
               <button (click)="$event.stopPropagation(); editPatient(p)" class="btn btn-sm btn-ghost border border-gray-200">{{ 'Edit' | t }}</button>
-              <button *ngIf="p?.active !== 0" (click)="$event.stopPropagation(); askArchive(p)" class="btn btn-sm btn-ghost border border-amber-200 text-amber-600">{{ 'Archive' | t }}</button>
-              <button *ngIf="p?.active === 0" (click)="$event.stopPropagation(); unarchivePatient(p)" class="btn btn-sm btn-ghost border border-emerald-200 text-emerald-600">{{ 'Restore' | t }}</button>
+              <button *ngIf="p?.active !== 0" (click)="$event.stopPropagation(); askArchive(p)" class="btn btn-sm btn-ghost border border-amber-200 text-amber-700">{{ 'Archive' | t }}</button>
+              <button *ngIf="p?.active === 0" (click)="$event.stopPropagation(); unarchivePatient(p)" class="btn btn-sm btn-ghost border border-emerald-200 text-emerald-700">{{ 'Restore' | t }}</button>
             </div>
-            <div *ngIf="p?.active === 0" class="mt-1.5 text-[11px] text-gray-500">Archived<span *ngIf="p?.archive_reason"> · {{ p.archive_reason }}</span></div>
+            <div *ngIf="p?.active === 0" class="mt-1.5 text-[11px] max-md:text-xs text-gray-500">Archived<span *ngIf="p?.archive_reason"> · {{ p.archive_reason }}</span></div>
           </div>
           <div *ngIf="cardSelectMode && selectedPatients.length > 0" class="sticky bottom-0 flex items-center gap-2 bg-white border border-gray-200 rounded-lg p-2 shadow-lg">
             <button (click)="deleteSelectedPatients()" class="btn btn-sm btn-error flex-1 text-white">Delete ({{ selectedPatients.length }})</button>
@@ -149,7 +149,7 @@ import { TranslatePipe } from '../../i18n/t.pipe';
                                 <span class="font-medium text-gray-800">{{ dup.patient.name }}</span>
                                 <span *ngIf="dup.patient.mrn" class="font-mono text-xs text-gray-500 ml-1">{{ dup.patient.mrn }}</span>
                                 <span class="text-xs text-gray-500 ml-1">{{ dup.patient.mobile }}</span>
-                                <div class="text-[11px] text-gray-500">{{ dup.signals.map(duplicateSignalLabel.bind(this)).join(', ') }}</div>
+                                <div class="text-[11px] max-md:text-xs text-gray-500">{{ dup.signals.map(duplicateSignalLabel.bind(this)).join(', ') }}</div>
                             </div>
                             <button type="button" (click)="goToVisit(dup.patient)"
                                     class="shrink-0 text-xs text-blue-600 border border-blue-200 hover:bg-blue-50 px-2.5 py-1 rounded">Open</button>
@@ -162,37 +162,37 @@ import { TranslatePipe } from '../../i18n/t.pipe';
                             
                             <!-- Name -->
                             <div class="col-span-1">
-                                <label class="block text-sm font-medium text-gray-700">{{ 'Full Name' | t }} <span class="text-red-500">*</span></label>
+                                <label class="block text-sm font-medium text-gray-700">{{ 'Full Name' | t }} <span class="text-red-600">*</span></label>
                                 <input formControlName="name" placeholder="John Doe" 
                                     class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none" 
                                     [class.border-red-500]="isFieldInvalid('name')" [class.bg-red-50]="isFieldInvalid('name')">
-                                <p *ngIf="isFieldInvalid('name')" class="text-xs text-red-500 mt-1">Name is required (min 3 chars, letters only).</p>
+                                <p *ngIf="isFieldInvalid('name')" class="text-xs text-red-600 mt-1">Name is required (min 3 chars, letters only).</p>
                             </div>
 
                             <!-- Mobile -->
                             <div class="col-span-1">
-                                <label class="block text-sm font-medium text-gray-700">{{ 'Mobile Number' | t }} <span class="text-red-500">*</span></label>
+                                <label class="block text-sm font-medium text-gray-700">{{ 'Mobile Number' | t }} <span class="text-red-600">*</span></label>
                                 <input formControlName="mobile" type="tel" inputmode="numeric" maxlength="10" placeholder="9876543210"
                                     class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none"
                                     [class.border-red-500]="isFieldInvalid('mobile')" [class.bg-red-50]="isFieldInvalid('mobile')">
-                                <p *ngIf="isFieldInvalid('mobile')" class="text-xs text-red-500 mt-1">{{ 'Valid 10-digit mobile number required.' | t }}</p>
+                                <p *ngIf="isFieldInvalid('mobile')" class="text-xs text-red-600 mt-1">{{ 'Valid 10-digit mobile number required.' | t }}</p>
                             </div>
 
                             <!-- DOB & Age Row (Stacked on Mobile) -->
                             <div class="flex flex-col md:flex-row gap-4 col-span-1 md:col-span-2 items-start">
                                 <!-- Age -->
                                 <div class="w-full md:w-1/4">
-                                    <label class="block text-sm font-medium text-gray-700">{{ 'Age' | t }} <span class="text-red-500">*</span></label>
+                                    <label class="block text-sm font-medium text-gray-700">{{ 'Age' | t }} <span class="text-red-600">*</span></label>
                                     <input type="number" formControlName="age" min="0" max="110" [placeholder]="'Years' | t"
                                         class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none bg-white"
                                         [class.border-red-500]="isFieldInvalid('age')">
-                                    <p *ngIf="isFieldInvalid('age')" class="text-xs text-red-500 mt-1">Required</p>
-                                    <p *ngIf="!isFieldInvalid('age')" class="text-xs text-gray-400 mt-1">{{ 'A DOB is optional.' | t }}</p>
+                                    <p *ngIf="isFieldInvalid('age')" class="text-xs text-red-600 mt-1">Required</p>
+                                    <p *ngIf="!isFieldInvalid('age')" class="text-xs text-gray-500 mt-1">{{ 'A DOB is optional.' | t }}</p>
                                 </div>
 
                                 <!-- DOB (optional, after Age: most walk-ins know their age, not their DOB) -->
                                 <div class="w-full md:w-1/3 relative">
-                                    <label class="block text-sm font-medium text-gray-700">{{ 'Date of Birth' | t }} <span class="text-gray-400 font-normal">{{ '(optional)' | t }}</span></label>
+                                    <label class="block text-sm font-medium text-gray-700">{{ 'Date of Birth' | t }} <span class="text-gray-500 font-normal">{{ '(optional)' | t }}</span></label>
                                     <app-date-picker 
                                         formControlName="dob" 
                                         [maxDate]="today"
@@ -208,7 +208,7 @@ import { TranslatePipe } from '../../i18n/t.pipe';
 
                                 <!-- Gender -->
                                 <div class="w-full md:w-1/4">
-                                    <label class="block text-sm font-medium text-gray-700">{{ 'Gender' | t }} <span class="text-red-500">*</span></label>
+                                    <label class="block text-sm font-medium text-gray-700">{{ 'Gender' | t }} <span class="text-red-600">*</span></label>
                                     <select formControlName="gender" class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none"
                                             [class.border-red-500]="isFieldInvalid('gender')">
                                         <option value="" disabled>{{ 'Select' | t }}</option>
@@ -217,7 +217,7 @@ import { TranslatePipe } from '../../i18n/t.pipe';
                                         <option value="Other">{{ 'Other' | t }}</option>
                                         <option value="Unknown">{{ 'Unknown / not stated' | t }}</option>
                                     </select>
-                                    <p *ngIf="isFieldInvalid('gender')" class="text-xs text-red-500 mt-1">Required</p>
+                                    <p *ngIf="isFieldInvalid('gender')" class="text-xs text-red-600 mt-1">Required</p>
                                 </div>
 
                             </div>
@@ -229,7 +229,7 @@ import { TranslatePipe } from '../../i18n/t.pipe';
                         <button type="button" (click)="showAdditional = !showAdditional"
                                 class="w-full flex items-center justify-between py-2 text-sm font-bold text-gray-700 border-b mb-3"
                                 [attr.aria-expanded]="showAdditional">
-                            <span>{{ 'Additional details' | t }} <span class="font-normal text-gray-400">{{ '(contact, address, blood group)' | t }}</span></span>
+                            <span>{{ 'Additional details' | t }} <span class="font-normal text-gray-500">{{ '(contact, address, blood group)' | t }}</span></span>
                             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"
                                  class="w-4 h-4 text-gray-500 transition-transform" [class.rotate-180]="showAdditional">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5" />
@@ -250,7 +250,7 @@ import { TranslatePipe } from '../../i18n/t.pipe';
                                 <div class="col-span-1">
                                     <label class="block text-sm font-medium text-gray-700">Email (Optional)</label>
                                     <input type="email" formControlName="email" placeholder="patient@example.com" class="w-full border p-2 rounded">
-                                    <p *ngIf="isFieldInvalid('email')" class="text-xs text-red-500 mt-1">Invalid email format.</p>
+                                    <p *ngIf="isFieldInvalid('email')" class="text-xs text-red-600 mt-1">Invalid email format.</p>
                                 </div>
                                 <div class="col-span-1">
                                     <label class="block text-sm font-medium text-gray-700">ABHA Number (Optional)</label>
@@ -258,7 +258,7 @@ import { TranslatePipe } from '../../i18n/t.pipe';
                                            (ngModelChange)="validateAbhaNumberField()"
                                            class="w-full border p-2 rounded font-mono"
                                            [class.border-red-500]="abhaNumberError">
-                                    <p *ngIf="abhaNumberError" class="text-xs text-red-500 mt-1">{{ abhaNumberError }}</p>
+                                    <p *ngIf="abhaNumberError" class="text-xs text-red-600 mt-1">{{ abhaNumberError }}</p>
                                 </div>
                             </div>
 
@@ -287,7 +287,7 @@ import { TranslatePipe } from '../../i18n/t.pipe';
                                     <input formControlName="zip_code" maxlength="6" inputmode="numeric" placeholder="600000"
                                             class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none"
                                             [class.border-red-500]="isFieldInvalid('zip_code')">
-                                    <p *ngIf="isFieldInvalid('zip_code')" class="text-xs text-red-500 mt-1">Invalid Pincode (6 digits)</p>
+                                    <p *ngIf="isFieldInvalid('zip_code')" class="text-xs text-red-600 mt-1">Invalid Pincode (6 digits)</p>
                                 </div>
                             </div>
                         </div>
@@ -307,7 +307,7 @@ import { TranslatePipe } from '../../i18n/t.pipe';
                                 <input formControlName="emergency_contact_mobile" type="tel" maxlength="10" placeholder="Mobile Number"
                                     class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none"
                                     [class.border-red-500]="isFieldInvalid('emergency_contact_mobile')">
-                                <p *ngIf="isFieldInvalid('emergency_contact_mobile')" class="text-xs text-red-500 mt-1">Invalid Mobile Number</p>
+                                <p *ngIf="isFieldInvalid('emergency_contact_mobile')" class="text-xs text-red-600 mt-1">Invalid Mobile Number</p>
                             </div>
                         </div>
                     </div>
@@ -318,7 +318,7 @@ import { TranslatePipe } from '../../i18n/t.pipe';
             
             <!-- Fixed Footer -->
             <div class="px-6 py-4 border-t bg-gray-50 flex justify-between items-center">
-                <p class="text-xs text-gray-500"><span class="text-red-500">*</span> {{ 'Required Fields' | t }}</p>
+                <p class="text-xs text-gray-500"><span class="text-red-600">*</span> {{ 'Required Fields' | t }}</p>
                 <div class="flex gap-2">
                     <button type="button" (click)="showModal = false" class="px-4 py-2 text-gray-600 hover:bg-gray-200 rounded border bg-white transition-colors">
                         {{ 'Cancel' | t }}

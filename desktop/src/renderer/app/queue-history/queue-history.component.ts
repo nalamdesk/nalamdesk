@@ -123,7 +123,7 @@ export function minutesBetween(from: string | null, to: string | null): number |
                   <td class="font-mono text-sm text-gray-600">{{ sqliteUtc(row.startedAt) | date:'shortTime' }}</td>
                   <td class="font-mono text-sm text-gray-600">
                     {{ sqliteUtc(row.completedAt) | date:'shortTime' }}
-                    <span *ngIf="minutesBetween(row.startedAt, row.completedAt) as mins" class="ml-1 text-xs text-gray-400">({{ mins }} min)</span>
+                    <span *ngIf="minutesBetween(row.startedAt, row.completedAt) as mins" class="ml-1 text-xs text-gray-500">({{ mins }} min)</span>
                   </td>
                   <td class="text-gray-700">{{ row.doctorName || '-' }}</td>
                 </tr>

@@ -73,7 +73,7 @@ import { localDateISO } from '../../../shared/local-date';
              </div>
            </h2>
            
-           <div *ngIf="requests.length === 0" class="text-center py-10 text-gray-400">
+           <div *ngIf="requests.length === 0" class="text-center py-10 text-gray-500">
              <p>No pending requests.</p>
            </div>
 

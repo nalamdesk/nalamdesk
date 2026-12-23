@@ -129,7 +129,7 @@ export function boardBlocks(board: QueueBoard | null): BoardEntry[] {
               [attr.title]="blockTitle(block)"
               [attr.aria-label]="blockTitle(block)">
             {{ block.tokenNo }}
-            <svg *ngIf="block.status === 'completed'" class="absolute right-1 top-1 h-3 w-3 text-emerald-500" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M16.7 5.3a1 1 0 0 1 0 1.4l-8 8a1 1 0 0 1-1.4 0l-4-4a1 1 0 1 1 1.4-1.4L8 12.6l7.3-7.3a1 1 0 0 1 1.4 0Z" clip-rule="evenodd"/></svg>
+            <svg *ngIf="block.status === 'completed'" class="absolute right-1 top-1 h-3 w-3 text-emerald-700" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M16.7 5.3a1 1 0 0 1 0 1.4l-8 8a1 1 0 0 1-1.4 0l-4-4a1 1 0 1 1 1.4-1.4L8 12.6l7.3-7.3a1 1 0 0 1 1.4 0Z" clip-rule="evenodd"/></svg>
             <span *ngIf="block.status === 'waiting' && isUrgent(block)" class="absolute right-1 top-1 h-2 w-2 rounded-full bg-red-500" aria-hidden="true"></span>
           </li>
         </ol>

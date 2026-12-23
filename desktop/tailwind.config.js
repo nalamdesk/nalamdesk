@@ -21,8 +21,8 @@ module.exports = {
     theme: {
         extend: {
             fontFamily: {
-                sans: ['"Inter"', 'sans-serif'],
-                display: ['"Plus Jakarta Sans"', 'sans-serif'],
+                sans: ['"Inter Variable"', '"Inter"', 'sans-serif'],
+                display: ['"Plus Jakarta Sans Variable"', '"Plus Jakarta Sans"', 'sans-serif'],
             },
         },
     },

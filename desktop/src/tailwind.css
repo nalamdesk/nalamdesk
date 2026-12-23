@@ -8,7 +8,7 @@ html,
 body {
     height: 100%;
     margin: 0;
-    font-family: 'Inter', sans-serif;
+    font-family: 'Inter Variable', 'Inter', sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     background-color: theme('colors.base-200');
@@ -21,7 +21,7 @@ h3,
 h4,
 h5,
 h6 {
-    font-family: 'Plus Jakarta Sans', sans-serif;
+    font-family: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', sans-serif;
 }
 
 /* Tamil and Hindi (per-computer language setting): Inter has no Tamil or
@@ -29,11 +29,11 @@ h6 {
    macOS: Tamil Sangam MN, Kohinoor Devanagari; Linux: Noto). */
 html:lang(ta) body,
 html:lang(ta) h1, html:lang(ta) h2, html:lang(ta) h3, html:lang(ta) h4, html:lang(ta) h5, html:lang(ta) h6 {
-    font-family: 'Inter', 'Nirmala UI', 'Tamil Sangam MN', 'Noto Sans Tamil', 'Latha', sans-serif;
+    font-family: 'Inter Variable', 'Inter', 'Nirmala UI', 'Tamil Sangam MN', 'Noto Sans Tamil', 'Latha', sans-serif;
 }
 html:lang(hi) body,
 html:lang(hi) h1, html:lang(hi) h2, html:lang(hi) h3, html:lang(hi) h4, html:lang(hi) h5, html:lang(hi) h6 {
-    font-family: 'Inter', 'Nirmala UI', 'Kohinoor Devanagari', 'Noto Sans Devanagari', 'Mangal', sans-serif;
+    font-family: 'Inter Variable', 'Inter', 'Nirmala UI', 'Kohinoor Devanagari', 'Noto Sans Devanagari', 'Mangal', sans-serif;
 }
 
 /* Custom Scrollbar */
@@ -60,6 +60,26 @@ html:lang(hi) h1, html:lang(hi) h2, html:lang(hi) h3, html:lang(hi) h4, html:lan
 }
 
 /* Custom Scrollbar */
+
+/* Readable small text: at least 4.5:1 on white. Tailwind's default
+   placeholder grey (2.5:1) and daisyUI's status colours as text (1.9 to 3.8:1)
+   are too faint; borders and fills keep the theme colours. */
+input::placeholder,
+textarea::placeholder {
+    color: theme('colors.gray.500');
+}
+
+.badge-outline.badge-success {
+    color: theme('colors.green.700');
+}
+
+.badge-outline.badge-error {
+    color: theme('colors.red.700');
+}
+
+.btn-outline.btn-error:not(:hover) {
+    color: theme('colors.red.700');
+}
 
 @layer utilities {
 
@@ -97,7 +117,7 @@ html:lang(hi) h1, html:lang(hi) h2, html:lang(hi) h3, html:lang(hi) h4, html:lan
     /* blue-50 */
     --ag-odd-row-background-color: #ffffff;
     --ag-background-color: #ffffff;
-    --ag-font-family: 'Inter', sans-serif;
+    --ag-font-family: 'Inter Variable', 'Inter', sans-serif;
     --ag-font-size: 14px;
     /* Increased from 13px */
     --ag-header-foreground-color: #374151;

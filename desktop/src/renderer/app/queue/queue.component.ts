@@ -260,7 +260,7 @@ export class QueueComponent implements OnInit, OnDestroy {
       valueGetter: (params: any) => params.data?.token_no ?? null,
       comparator: (a: any, b: any) => (a ?? Number.MAX_SAFE_INTEGER) - (b ?? Number.MAX_SAFE_INTEGER),
       cellRenderer: (params: any) => params.value == null
-        ? '<span class="text-gray-400">-</span>'
+        ? '<span class="text-gray-500">-</span>'
         : `<span class="font-display font-bold text-lg text-blue-700" data-testid="queue-token">#${this.escHtml(params.value)}</span>`
     },
     {

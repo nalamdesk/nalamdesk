@@ -136,7 +136,7 @@ interface Visit {
                 <h1 class="text-lg md:text-xl font-bold text-gray-800 truncate">
                   {{ headerTitle }}
                 </h1>
-                <span *ngIf="sourceBooking" class="text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-full px-2 py-0.5 whitespace-nowrap"
+                <span *ngIf="sourceBooking" class="text-[11px] max-md:text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-full px-2 py-0.5 whitespace-nowrap"
                       title="Consultation from a scheduled booking">
                   Booked {{ sourceBooking.date }} {{ sourceBooking.time }}
                 </span>
@@ -175,7 +175,7 @@ interface Visit {
                                    class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-red-600 text-white flex items-center gap-1 shadow-sm">
                                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-3.5 h-3.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z" /></svg>
                                  <span>{{ patientSafetyContext.active_allergies.length }} Active {{ patientSafetyContext.active_allergies.length === 1 ? 'Allergy' : 'Allergies' }}</span>
-                                 <span *ngIf="patientSafetyContext.has_life_threatening_allergies" class="ml-1 uppercase text-[10px] bg-red-900 text-red-100 px-1 rounded">High Risk</span>
+                                 <span *ngIf="patientSafetyContext.has_life_threatening_allergies" class="ml-1 uppercase text-[10px] max-md:text-xs bg-red-900 text-red-100 px-1 rounded">High Risk</span>
                              </span>
                              <span *ngIf="patientSafetyContext && !patientSafetyContext.has_active_allergies" 
                                    class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-green-100 text-green-800 flex items-center gap-1">
@@ -188,10 +188,10 @@ interface Visit {
                      <div class="mt-3 pt-3 border-t border-gray-200 grid grid-cols-1 gap-4 md:grid-cols-3 md:gap-0 md:divide-x md:divide-gray-200 text-xs">
                          <!-- Active Allergies List -->
                          <div class="md:pr-4">
-                             <div class="font-bold text-gray-700 uppercase tracking-wider text-[10px] mb-1.5">Known Allergies</div>
+                             <div class="font-bold text-gray-700 uppercase tracking-wider text-[10px] max-md:text-xs mb-1.5">Known Allergies</div>
                              <div *ngIf="patientSafetyContext?.active_allergies?.length; else noActiveAllergies" class="flex flex-wrap gap-1">
                                  <span *ngFor="let a of patientSafetyContext.active_allergies"
-                                       class="px-2 py-0.5 rounded text-[11px] font-semibold bg-red-100 text-red-800 border border-red-200"
+                                       class="px-2 py-0.5 rounded text-[11px] max-md:text-xs font-semibold bg-red-100 text-red-800 border border-red-200"
                                        [title]="(a.reaction ? 'Reaction: ' + a.reaction : '') + (a.criticality ? ' (' + a.criticality + ' criticality)' : '')">
                                      {{ a.substance }}
                                  </span>
@@ -203,10 +203,10 @@ interface Visit {
 
                          <!-- Active Problem List -->
                          <div class="md:px-4">
-                             <div class="font-bold text-gray-700 uppercase tracking-wider text-[10px] mb-1.5">Active Problems</div>
+                             <div class="font-bold text-gray-700 uppercase tracking-wider text-[10px] max-md:text-xs mb-1.5">Active Problems</div>
                              <div *ngIf="patientSafetyContext?.active_conditions?.length; else noActiveConditions" class="flex flex-wrap gap-1">
                                  <span *ngFor="let c of patientSafetyContext.active_conditions"
-                                       class="px-2 py-0.5 rounded text-[11px] font-medium bg-amber-50 text-amber-900 border border-amber-200">
+                                       class="px-2 py-0.5 rounded text-[11px] max-md:text-xs font-medium bg-amber-50 text-amber-900 border border-amber-200">
                                      {{ c.condition_name }}
                                  </span>
                              </div>
@@ -217,11 +217,11 @@ interface Visit {
 
                          <!-- Current Medications -->
                          <div class="md:pl-4">
-                             <div class="font-bold text-gray-700 uppercase tracking-wider text-[10px] mb-1.5">Current Medications</div>
+                             <div class="font-bold text-gray-700 uppercase tracking-wider text-[10px] max-md:text-xs mb-1.5">Current Medications</div>
                              <div *ngIf="patientSafetyContext?.active_medications?.length; else noActiveMeds" class="flex flex-wrap gap-1">
                                  <span *ngFor="let m of patientSafetyContext.active_medications"
-                                       class="px-2 py-0.5 rounded text-[11px] font-medium bg-blue-50 text-blue-900 border border-blue-200">
-                                     {{ m.medicine_name }} <span *ngIf="m.dosage" class="text-[10px] text-blue-700">({{ m.dosage }})</span>
+                                       class="px-2 py-0.5 rounded text-[11px] max-md:text-xs font-medium bg-blue-50 text-blue-900 border border-blue-200">
+                                     {{ m.medicine_name }} <span *ngIf="m.dosage" class="text-[10px] max-md:text-xs text-blue-700">({{ m.dosage }})</span>
                                  </span>
                              </div>
                              <ng-template #noActiveMeds>
@@ -258,7 +258,7 @@ interface Visit {
                                 <span *ngIf="isVitalPresent(patientVitals.pulse)">Pulse: <b>{{ patientVitals.pulse }}</b></span>
                                 <span *ngIf="isVitalPresent(patientVitals.temperature)">Temp: <b>{{ patientVitals.temperature }}</b></span>
                                 <span *ngIf="isVitalPresent(patientVitals.spo2)">SpO2: <b>{{ patientVitals.spo2 }}%</b></span>
-                                <span *ngIf="patientVitals.status === 'amended'" class="text-[10px] bg-blue-200 text-blue-900 px-1.5 py-0.5 rounded font-bold">Amended</span>
+                                <span *ngIf="patientVitals.status === 'amended'" class="text-[10px] max-md:text-xs bg-blue-200 text-blue-900 px-1.5 py-0.5 rounded font-bold">Amended</span>
                             </div>
 
                             <button *ngIf="!hasVitalsToDisplay(patientVitals) && canEditChart" 
@@ -281,7 +281,7 @@ interface Visit {
                     </div>
                     <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
                         <div class="md:col-span-3">
-                             <label class="block text-xs font-bold text-gray-500 uppercase mb-1">Diagnosis <span class="text-red-500">*</span></label>
+                             <label class="block text-xs font-bold text-gray-500 uppercase mb-1">Diagnosis <span class="text-red-600">*</span></label>
                              <app-catalog-typeahead
                                 [value]="visitForm.get('diagnosis')?.value || ''"
                                 [disabled]="!canEditChart"
@@ -292,7 +292,7 @@ interface Visit {
                                 (valueChange)="onDiagnosisTyped($event)"
                                 (picked)="onConditionPicked($event)">
                              </app-catalog-typeahead>
-                             <p *ngIf="visitForm.get('diagnosis')?.invalid && (visitForm.get('diagnosis')?.dirty)" class="text-xs text-red-500 mt-1">Diagnosis is required</p>
+                             <p *ngIf="visitForm.get('diagnosis')?.invalid && (visitForm.get('diagnosis')?.dirty)" class="text-xs text-red-600 mt-1">Diagnosis is required</p>
                         </div>
                         <div class="md:col-span-1">
                              <label class="block text-xs font-bold text-gray-500 uppercase mb-1">Type</label>
@@ -340,7 +340,7 @@ interface Visit {
                         <div class="flex flex-wrap items-center gap-2">
                             <span *ngFor="let t of selectedInvestigations()" class="badge badge-outline gap-1 py-3" [attr.data-testid]="'inv-' + t.code">
                                 {{ t.name }}
-                                <button *ngIf="isLiveConsultation && canEditChart && t.status !== 'resulted'" type="button" class="text-gray-400 hover:text-red-600"
+                                <button *ngIf="isLiveConsultation && canEditChart && t.status !== 'resulted'" type="button" class="text-gray-500 hover:text-red-600"
                                         [attr.aria-label]="'Remove ' + t.name" (click)="removeInvestigation(t.code)">×</button>
                             </span>
                             <select *ngIf="isLiveConsultation && canEditChart" class="select select-bordered select-xs w-56" aria-label="Add investigation"
@@ -390,12 +390,12 @@ interface Visit {
                         <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-gray-50">
                             <div class="flex items-center gap-2">
                                 <span class="font-mono font-bold text-sm text-gray-800">{{ invoice.number }}</span>
-                                <span class="px-2 py-0.5 rounded uppercase text-[10px] font-bold"
-                                      [ngClass]="invoice.status === 'paid' ? 'bg-green-100 text-green-700' : invoice.status === 'voided' ? 'bg-gray-200 text-gray-500' : invoice.status === 'refunded' ? 'bg-red-100 text-red-700' : invoice.status === 'partial' ? 'bg-amber-100 text-amber-700' : 'bg-blue-100 text-blue-700'">{{ invoice.status }}</span>
+                                <span class="px-2 py-0.5 rounded uppercase text-[10px] max-md:text-xs font-bold"
+                                      [ngClass]="invoice.status === 'paid' ? 'bg-green-100 text-green-700' : invoice.status === 'voided' ? 'bg-gray-200 text-gray-600' : invoice.status === 'refunded' ? 'bg-red-100 text-red-700' : invoice.status === 'partial' ? 'bg-amber-100 text-amber-700' : 'bg-blue-100 text-blue-700'">{{ invoice.status }}</span>
                             </div>
                             <div class="text-sm text-gray-600">Total <span class="font-mono font-bold text-gray-800">₹{{ invoice.total }}</span>
                                 · Paid <span class="font-mono text-gray-800">₹{{ invoice.balance?.paid }}</span>
-                                · Due <span class="font-mono font-bold" [ngClass]="invoice.balance?.due > 0 ? 'text-red-600' : 'text-green-600'">₹{{ invoice.balance?.due }}</span></div>
+                                · Due <span class="font-mono font-bold" [ngClass]="invoice.balance?.due > 0 ? 'text-red-600' : 'text-green-700'">₹{{ invoice.balance?.due }}</span></div>
                         </div>
                         <div class="px-4 py-2 text-xs text-gray-600">
                             <div *ngFor="let item of invoice.items" class="flex justify-between py-0.5">
@@ -409,11 +409,11 @@ interface Visit {
                             <div *ngFor="let payment of invoice.payments" class="flex flex-wrap items-center justify-between gap-2 py-1.5 text-xs border-b border-dashed border-gray-100 last:border-0">
                                 <div>
                                     <span class="font-mono font-bold text-gray-700">{{ payment.receipt_no }}</span>
-                                    <span class="ml-2 px-1.5 py-0.5 rounded uppercase text-[10px] font-bold"
+                                    <span class="ml-2 px-1.5 py-0.5 rounded uppercase text-[10px] max-md:text-xs font-bold"
                                           [ngClass]="payment.kind === 'reversal' ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'">{{ payment.kind }}</span>
                                     <span class="ml-2 font-mono">₹{{ payment.amount }}</span>
                                     <span class="ml-2 text-gray-500">{{ payment.method }}<span *ngIf="payment.reference"> · {{ payment.reference }}</span></span>
-                                    <span *ngIf="payment.reason" class="ml-2 text-gray-400 italic">{{ payment.reason }}</span>
+                                    <span *ngIf="payment.reason" class="ml-2 text-gray-500 italic">{{ payment.reason }}</span>
                                 </div>
                                 <div class="flex items-center gap-2">
                                     <button *ngIf="payment.kind === 'payment'" (click)="openReceipt(invoice, payment, true)" class="text-blue-600 hover:underline">Receipt</button>
@@ -423,22 +423,22 @@ interface Visit {
                             <div *ngIf="isRefunding(invoice)"
                                  class="flex flex-wrap items-end gap-2 py-2 bg-red-50/50 rounded px-2 mt-1">
                                 <div>
-                                    <label class="block text-[11px] font-bold text-gray-500 uppercase">Refund amount</label>
+                                    <label class="block text-[11px] max-md:text-xs font-bold text-gray-500 uppercase">Refund amount</label>
                                     <input type="number" [(ngModel)]="refundForm.amount" [ngModelOptions]="{standalone: true}" min="0" step="0.01" class="border p-1.5 rounded text-sm font-mono w-28" />
                                 </div>
                                 <div class="flex-1 min-w-[180px]">
-                                    <label class="block text-[11px] font-bold text-gray-500 uppercase">Reason (required)</label>
+                                    <label class="block text-[11px] max-md:text-xs font-bold text-gray-500 uppercase">Reason (required)</label>
                                     <input [(ngModel)]="refundForm.reason" [ngModelOptions]="{standalone: true}" placeholder="Why is this refunded?" class="w-full border p-1.5 rounded text-sm" />
                                 </div>
                                 <button (click)="refundPayment(refundingPayment(invoice))" class="px-3 py-1.5 text-sm bg-red-600 text-white rounded hover:bg-red-700">Confirm refund</button>
                             </div>
                             <div *ngIf="invoice.status !== 'paid' && invoice.status !== 'voided'" class="flex flex-wrap items-end gap-2 pt-2">
                                 <div>
-                                    <label class="block text-[11px] font-bold text-gray-500 uppercase">Amount</label>
+                                    <label class="block text-[11px] max-md:text-xs font-bold text-gray-500 uppercase">Amount</label>
                                     <input type="number" [(ngModel)]="payFormFor(invoice.id).amount" [ngModelOptions]="{standalone: true}" min="0" step="0.01" placeholder="0.00" class="border p-1.5 rounded text-sm font-mono w-28" />
                                 </div>
                                 <div>
-                                    <label class="block text-[11px] font-bold text-gray-500 uppercase">Method</label>
+                                    <label class="block text-[11px] max-md:text-xs font-bold text-gray-500 uppercase">Method</label>
                                     <select [(ngModel)]="payFormFor(invoice.id).method" [ngModelOptions]="{standalone: true}" class="border p-1.5 rounded text-sm bg-white">
                                         <option value="cash">Cash</option>
                                         <option value="upi">UPI</option>
@@ -446,7 +446,7 @@ interface Visit {
                                     </select>
                                 </div>
                                 <div class="flex-1 min-w-[140px]">
-                                    <label class="block text-[11px] font-bold text-gray-500 uppercase">Reference</label>
+                                    <label class="block text-[11px] max-md:text-xs font-bold text-gray-500 uppercase">Reference</label>
                                     <input [(ngModel)]="payFormFor(invoice.id).reference" [ngModelOptions]="{standalone: true}" placeholder="Txn / bill no." class="w-full border p-1.5 rounded text-sm font-mono" />
                                 </div>
                                 <button (click)="recordPayment(invoice)" [disabled]="billingLoading" class="px-4 py-1.5 text-sm bg-blue-600 text-white font-medium rounded hover:bg-blue-700 disabled:opacity-50">Record payment</button>
@@ -457,7 +457,7 @@ interface Visit {
                                     <input [(ngModel)]="voidReason[invoice.id]" [ngModelOptions]="{standalone: true}" placeholder="Void reason" class="border p-1.5 rounded text-xs w-40" />
                                     <button (click)="voidInvoice(invoice)" [disabled]="!(voidReason[invoice.id] || '').trim()" class="text-xs text-red-600 border border-red-200 hover:bg-red-50 px-2.5 py-1 rounded disabled:opacity-40">Void</button>
                                 </div>
-                                <span *ngIf="invoice.status === 'voided'" class="text-xs text-gray-400 italic">Voided: {{ invoice.void_reason }}</span>
+                                <span *ngIf="invoice.status === 'voided'" class="text-xs text-gray-500 italic">Voided: {{ invoice.void_reason }}</span>
                             </div>
                         </div>
                     </div>
@@ -479,7 +479,7 @@ interface Visit {
                         <div class="flex flex-wrap items-center gap-2">
                             <button (click)="addChargeLine()" class="text-sm text-blue-600 border border-blue-200 hover:bg-blue-50 px-3 py-1.5 rounded">+ Charge line</button>
                             <button (click)="createInvoice()" [disabled]="billingLoading || !hasManualChargeLines()" class="px-4 py-1.5 text-sm bg-blue-600 text-white font-medium rounded hover:bg-blue-700 disabled:opacity-50">Create invoice</button>
-                            <span class="text-[11px] text-gray-400">Consultation fee is added once per visit, per clinic settings.</span>
+                            <span class="text-[11px] max-md:text-xs text-gray-500">Consultation fee is added once per visit, per clinic settings.</span>
                         </div>
                     </div>
                  </div>
@@ -561,7 +561,7 @@ interface Visit {
                     <div *ngFor="let conflict of activeAllergyConflicts" class="p-3 bg-red-50/70 border border-red-200 rounded-lg text-xs space-y-1">
                         <div class="font-bold text-red-900 flex justify-between">
                             <span>Prescribed: {{ conflict.medicine }}</span>
-                            <span class="uppercase px-1.5 py-0.5 rounded bg-red-200 text-red-800 text-[10px]">{{ conflict.criticality }} risk</span>
+                            <span class="uppercase px-1.5 py-0.5 rounded bg-red-200 text-red-800 text-[10px] max-md:text-xs">{{ conflict.criticality }} risk</span>
                         </div>
                         <div class="text-red-700">Patient Allergy: <b>{{ conflict.substance }}</b></div>
                         <div *ngIf="conflict.reaction" class="text-red-600 italic">Reaction: {{ conflict.reaction }}</div>
@@ -569,12 +569,12 @@ interface Visit {
                 </div>
                 <div>
                     <label class="block text-xs font-bold text-gray-700 uppercase mb-1">
-                        Clinical Override Rationale <span class="text-red-500">*</span>
+                        Clinical Override Rationale <span class="text-red-600">*</span>
                     </label>
                     <textarea [(ngModel)]="overrideReasonInput" rows="3" 
                               placeholder="e.g. Desensitization complete, patient tolerated previously, or emergency benefit outweighs risk..."
                               class="w-full border p-2.5 rounded text-sm outline-none focus:ring-2 focus:ring-red-500 border-gray-300"></textarea>
-                    <p class="text-[11px] text-gray-500 mt-1">An override reason is required by clinical safety policy to prescribe this medication.</p>
+                    <p class="text-[11px] max-md:text-xs text-gray-500 mt-1">An override reason is required by clinical safety policy to prescribe this medication.</p>
                 </div>
             </div>
             <div class="bg-gray-50 border-t px-6 py-3 flex justify-between items-center">

@@ -60,7 +60,7 @@ import { LanguagePickerComponent } from '../../i18n/language-picker.component';
                             (click)="copyIp()" 
                             [title]="isCopied ? 'Copied!' : 'Copy Address'">
                         <svg *ngIf="!isCopied" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
-                        <span *ngIf="isCopied" class="text-[10px] font-bold text-green-600">✓</span>
+                        <span *ngIf="isCopied" class="text-[10px] max-md:text-xs font-bold text-green-700">✓</span>
                     </button>
                  </div>
 
@@ -106,13 +106,13 @@ import { LanguagePickerComponent } from '../../i18n/language-picker.component';
               </div>
               <div>
                 <div class="font-bold text-lg leading-tight tracking-tight text-blue-900">NalamDesk</div>
-                <div class="text-xs opacity-50 font-medium tracking-wide">PRACTICE</div>
+                <div class="text-xs text-gray-500 font-medium tracking-wide">PRACTICE</div>
               </div>
             </div>
           </li>
 
           <!-- Navigation Items -->
-          <li class="menu-title px-2 uppercase tracking-wider font-bold text-[11px] opacity-50 mt-2">{{ 'Menu' | t }}</li>
+          <li class="menu-title px-2 uppercase tracking-wider font-bold text-[11px] max-md:text-xs text-gray-500 mt-2">{{ 'Menu' | t }}</li>
           
           <li>
             <a routerLink="/dashboard" routerLinkActive="active" class="group" (click)="closeDrawer()">
@@ -121,7 +121,7 @@ import { LanguagePickerComponent } from '../../i18n/language-picker.component';
             </a>
           </li>
           
-          <li class="menu-title px-2 uppercase tracking-wider font-bold text-[11px] opacity-50 mt-4">{{ 'Patient Management' | t }}</li>
+          <li class="menu-title px-2 uppercase tracking-wider font-bold text-[11px] max-md:text-xs text-gray-500 mt-4">{{ 'Patient Management' | t }}</li>
 
           <li>
             <a routerLink="/queue" routerLinkActive="active" #queueRla="routerLinkActive" class="group" (click)="closeDrawer()">
@@ -174,7 +174,7 @@ import { LanguagePickerComponent } from '../../i18n/language-picker.component';
             </a>
           </li>
 
-           <li class="menu-title px-2 uppercase tracking-wider font-bold text-[11px] opacity-50 mt-4" *ngIf="currentUser?.role === 'admin'">{{ 'System' | t }}</li>
+           <li class="menu-title px-2 uppercase tracking-wider font-bold text-[11px] max-md:text-xs text-gray-500 mt-4" *ngIf="currentUser?.role === 'admin'">{{ 'System' | t }}</li>
 
           <li *ngIf="currentUser?.role === 'admin'">
             <a routerLink="/reports" routerLinkActive="active" class="group" (click)="closeDrawer()">

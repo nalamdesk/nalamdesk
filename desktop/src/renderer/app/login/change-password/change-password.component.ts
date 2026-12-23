@@ -32,7 +32,7 @@ import { AuthService } from '../../services/auth.service';
             <label class="block text-sm font-medium text-gray-700">Confirm New Password</label>
             <input type="password" [(ngModel)]="confirmPassword" name="confirmPassword" required
                    class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 p-2 border">
-            <p *ngIf="password && confirmPassword && password !== confirmPassword" class="text-xs text-red-500 mt-1">
+            <p *ngIf="password && confirmPassword && password !== confirmPassword" class="text-xs text-red-600 mt-1">
                 Passwords do not match
             </p>
           </div>

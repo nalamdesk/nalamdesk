@@ -22,7 +22,7 @@ import { CommonModule } from '@angular/common';
            
         <!-- Close Button (Absolute Top Right) -->
         <button type="button" 
-                class="absolute right-4 top-4 rounded-full p-1 text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors focus:outline-none"
+                class="absolute right-4 top-4 rounded-full p-1 text-gray-500 hover:text-gray-600 hover:bg-gray-100 transition-colors focus:outline-none"
                 (click)="close()">
           <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true">
             <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
@@ -113,7 +113,7 @@ export class UniversalDialogComponent implements OnChanges, OnDestroy {
   get iconTextClass(): string {
     switch (this.type) {
       case 'error': return 'text-red-600';
-      case 'warning': return 'text-amber-600';
+      case 'warning': return 'text-amber-700';
       case 'success': return 'text-green-700';
       default: return 'text-blue-600';
     }

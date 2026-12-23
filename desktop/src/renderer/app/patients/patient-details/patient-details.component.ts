@@ -74,8 +74,8 @@ import { LabResultsPanelComponent } from '../lab-results/lab-results-panel.compo
           <span class="font-medium text-gray-800">{{ patient?.name || 'Loading...' }}</span>
         </div>
         <div class="flex gap-3">
-             <button *ngIf="patient?.active === 0" (click)="unarchivePatient()" class="text-emerald-600 hover:bg-emerald-50 px-3 py-1 rounded text-sm font-medium transition border border-emerald-200">Restore chart</button>
-             <button *ngIf="patient?.active !== 0 && (currentUser?.role === 'admin' || currentUser?.role === 'doctor' || currentUser?.role === 'receptionist')" (click)="askArchivePatient()" class="text-amber-600 hover:bg-amber-50 px-3 py-1 rounded text-sm font-medium transition border border-transparent hover:border-amber-100">Archive chart</button>
+             <button *ngIf="patient?.active === 0" (click)="unarchivePatient()" class="text-emerald-700 hover:bg-emerald-50 px-3 py-1 rounded text-sm font-medium transition border border-emerald-200">Restore chart</button>
+             <button *ngIf="patient?.active !== 0 && (currentUser?.role === 'admin' || currentUser?.role === 'doctor' || currentUser?.role === 'receptionist')" (click)="askArchivePatient()" class="text-amber-700 hover:bg-amber-50 px-3 py-1 rounded text-sm font-medium transition border border-transparent hover:border-amber-100">Archive chart</button>
              <button *ngIf="currentUser?.role === 'admin' || currentUser?.role === 'doctor'" (click)="openMergeModal()" class="text-blue-600 hover:bg-blue-50 px-3 py-1 rounded text-sm font-medium transition border border-blue-200">Merge</button>
              <button *ngIf="currentUser?.role === 'admin' || currentUser?.role === 'doctor'" (click)="startConsult()" [disabled]="startingConsult" class="bg-blue-600 text-white px-6 py-2 rounded hover:bg-blue-700 font-bold shadow-sm flex items-center gap-2 transition disabled:opacity-50">
                 Start Consultation
@@ -98,7 +98,7 @@ import { LabResultsPanelComponent } from '../lab-results/lab-results-panel.compo
                 </div>
                 <h1 class="text-2xl font-bold text-gray-800 mb-1">{{ patient?.name }}</h1>
                 <p class="text-sm text-gray-500 font-medium mb-1">{{ displayAge }} Years / {{ patient?.gender }}</p>
-                <p *ngIf="patient?.mrn" class="text-xs text-gray-400 font-mono mb-4">MRN {{ patient?.mrn }}</p>
+                <p *ngIf="patient?.mrn" class="text-xs text-gray-500 font-mono mb-4">MRN {{ patient?.mrn }}</p>
                 <!-- Absorbed chart banner: read-only pointer to the survivor -->
                 <div *ngIf="patient?.merged_into" class="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">
                     <div class="font-bold text-amber-800 text-xs uppercase tracking-wider mb-1">Merged chart</div>
@@ -120,7 +120,7 @@ import { LabResultsPanelComponent } from '../lab-results/lab-results-panel.compo
                     </div>
                     <div class="flex items-center justify-between gap-3 text-sm" *ngIf="currentUser?.role !== 'nurse'">
                         <span class="text-gray-600 truncate">
-                          <span class="text-xs text-gray-400 mr-1">{{ profileService?.mode() === 'international' ? 'MRN' : 'Health ID' }}</span>
+                          <span class="text-xs text-gray-500 mr-1">{{ profileService?.mode() === 'international' ? 'MRN' : 'Health ID' }}</span>
                           {{ profileService?.mode() === 'international' ? (patient?.mrn || '—') : (patient?.abha_address || 'No health ID linked') }}
                         </span>
                         <button *ngIf="profileService?.mode() !== 'international'" class="text-blue-600 hover:underline font-medium text-xs shrink-0" (click)="showAbhaModal = true">
@@ -144,16 +144,16 @@ import { LabResultsPanelComponent } from '../lab-results/lab-results-panel.compo
                 </div>
                 <div *ngIf="identifiers.length === 0" class="text-xs text-gray-500 mb-3">No identifiers on file beyond the chart MRN.</div>
                 <div *ngFor="let ident of identifiers" class="flex items-center gap-2 py-1.5 border-b border-gray-100 last:border-0 text-sm">
-                    <span class="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
+                    <span class="text-[10px] max-md:text-xs font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
                           [ngClass]="ident.is_primary ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-600'">
                         {{ ident.system }}
                     </span>
                     <span class="font-mono text-gray-800 truncate flex-1" [title]="ident.value">{{ ident.value }}</span>
-                    <span *ngIf="ident.is_primary" class="text-[10px] text-blue-600 font-bold">PRIMARY</span>
+                    <span *ngIf="ident.is_primary" class="text-[10px] max-md:text-xs text-blue-600 font-bold">PRIMARY</span>
                     <button *ngIf="canCurateIdentifiers && ident.system !== 'mrn'"
                             (click)="removeIdentifier(ident.id)"
-                            class="text-gray-400 hover:text-red-600 text-xs shrink-0" title="Remove identifier">Remove</button>
-                    <span *ngIf="ident.system === 'mrn'" class="text-[10px] text-gray-400 shrink-0" title="The clinic MRN is the chart identity and cannot be removed">locked</span>
+                            class="text-gray-500 hover:text-red-600 text-xs shrink-0" title="Remove identifier">Remove</button>
+                    <span *ngIf="ident.system === 'mrn'" class="text-[10px] max-md:text-xs text-gray-500 shrink-0" title="The clinic MRN is the chart identity and cannot be removed">locked</span>
                 </div>
                 <div *ngIf="canCurateIdentifiers" class="mt-3 pt-3 border-t border-gray-100">
                     <div class="grid grid-cols-2 gap-2">
@@ -163,7 +163,7 @@ import { LabResultsPanelComponent } from '../lab-results/lab-results-panel.compo
                         <input [(ngModel)]="identifierForm.value" (ngModelChange)="identifierError = ''"
                                placeholder="Value" class="border p-1.5 rounded text-sm outline-none focus:ring-2 focus:ring-blue-500 font-mono" />
                     </div>
-                    <p *ngIf="identifierError" class="text-xs text-red-500 mt-1">{{ identifierError }}</p>
+                    <p *ngIf="identifierError" class="text-xs text-red-600 mt-1">{{ identifierError }}</p>
                     <div class="mt-2 flex items-center justify-between">
                         <label class="flex items-center gap-1.5 text-xs text-gray-600">
                             <input type="checkbox" [(ngModel)]="identifierForm.isPrimary" class="checkbox checkbox-xs" />
@@ -274,17 +274,17 @@ import { LabResultsPanelComponent } from '../lab-results/lab-results-panel.compo
                                 [class.text-gray-600]="activeTab !== 'allergies'"
                                 class="px-3 py-1.5 rounded-lg text-sm transition flex items-center gap-1.5">
                             <span>Allergies</span>
-                            <span *ngIf="safetyContext?.active_allergies?.length" class="text-[10px] bg-red-100 text-red-700 font-bold px-1.5 py-0.5 rounded-full">
+                            <span *ngIf="safetyContext?.active_allergies?.length" class="text-[10px] max-md:text-xs bg-red-100 text-red-700 font-bold px-1.5 py-0.5 rounded-full">
                                 {{ safetyContext.active_allergies.length }}
                             </span>
-                            <span *ngIf="!safetyContext?.active_allergies?.length" class="text-[10px] text-gray-500">
+                            <span *ngIf="!safetyContext?.active_allergies?.length" class="text-[10px] max-md:text-xs text-gray-500">
                                 ({{ allergies.length }})
                             </span>
                         </button>
                         <button type="button" (click)="activeTab = 'conditions'"
                                 [class.bg-white]="activeTab === 'conditions'"
                                 [class.shadow-sm]="activeTab === 'conditions'"
-                                [class.text-amber-600]="activeTab === 'conditions'"
+                                [class.text-amber-700]="activeTab === 'conditions'"
                                 [class.font-bold]="activeTab === 'conditions'"
                                 [class.text-gray-600]="activeTab !== 'conditions'"
                                 class="px-3 py-1.5 rounded-lg text-sm transition">
@@ -292,7 +292,7 @@ import { LabResultsPanelComponent } from '../lab-results/lab-results-panel.compo
                         </button>
                         <button type="button" (click)="activeTab = 'medications'"                                [class.bg-white]="activeTab === 'medications'"
                                 [class.shadow-sm]="activeTab === 'medications'"
-                                [class.text-green-600]="activeTab === 'medications'"
+                                [class.text-green-700]="activeTab === 'medications'"
                                 [class.font-bold]="activeTab === 'medications'"
                                 [class.text-gray-600]="activeTab !== 'medications'"
                                 class="px-3 py-1.5 rounded-lg text-sm transition">
@@ -323,7 +323,7 @@ import { LabResultsPanelComponent } from '../lab-results/lab-results-panel.compo
                                 [class.text-gray-600]="activeTab !== 'external'"
                                 class="px-3 py-1.5 rounded-lg text-sm transition flex items-center gap-1.5">
                             <span>External</span>
-                            <span *ngIf="externalRecords.length" class="text-[10px] bg-blue-100 text-blue-700 font-bold px-1.5 py-0.5 rounded-full">
+                            <span *ngIf="externalRecords.length" class="text-[10px] max-md:text-xs bg-blue-100 text-blue-700 font-bold px-1.5 py-0.5 rounded-full">
                                 {{ externalRecords.length }}
                             </span>
                         </button>
@@ -384,22 +384,22 @@ import { LabResultsPanelComponent } from '../lab-results/lab-results-panel.compo
                 <div *ngIf="activeTab === 'appointments'" class="flex-1 min-h-0 overflow-y-auto p-4 md:p-6 space-y-4">
                     <div>
                         <h4 class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Upcoming ({{ upcomingAppointments.length }})</h4>
-                        <div *ngIf="upcomingAppointments.length === 0" class="text-xs text-gray-400">No upcoming bookings</div>
+                        <div *ngIf="upcomingAppointments.length === 0" class="text-xs text-gray-500">No upcoming bookings</div>
                         <div *ngFor="let a of upcomingAppointments" class="bg-white rounded-lg border border-gray-200 p-3 mb-2 shadow-sm">
                             <div class="flex items-center justify-between gap-2">
                                 <span class="text-sm font-bold text-gray-800">{{ a.date }} · {{ a.time || '--:--' }}</span>
-                                <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">{{ a.status }}</span>
+                                <span class="text-[10px] max-md:text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">{{ a.status }}</span>
                             </div>
                             <div *ngIf="a.reason" class="text-xs text-gray-500 mt-1 truncate">{{ a.reason }}</div>
                         </div>
                     </div>
                     <div>
                         <h4 class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">History ({{ pastAppointments.length }})</h4>
-                        <div *ngIf="pastAppointments.length === 0" class="text-xs text-gray-400">No past bookings</div>
+                        <div *ngIf="pastAppointments.length === 0" class="text-xs text-gray-500">No past bookings</div>
                         <div *ngFor="let a of pastAppointments" class="bg-gray-50 rounded-lg border border-gray-200 p-3 mb-2">
                             <div class="flex items-center justify-between gap-2">
                                 <span class="text-sm font-semibold text-gray-600">{{ a.date }} · {{ a.time || '--:--' }}</span>
-                                <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-gray-200 text-gray-600">{{ a.status }}</span>
+                                <span class="text-[10px] max-md:text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-gray-200 text-gray-600">{{ a.status }}</span>
                             </div>
                             <div *ngIf="a.reason" class="text-xs text-gray-500 mt-1 truncate">{{ a.reason }}</div>
                         </div>
@@ -447,7 +447,7 @@ import { LabResultsPanelComponent } from '../lab-results/lab-results-panel.compo
                                 {{ consentBusy ? 'Requesting...' : 'Send request' }}
                             </button>
                         </div>
-                        <p class="text-[11px] text-gray-500">The patient approves this in their health app. Records appear here once granted and fetched.</p>
+                        <p class="text-[11px] max-md:text-xs text-gray-500">The patient approves this in their health app. Records appear here once granted and fetched.</p>
                     </div>
 
                     <div *ngIf="externalConsents.length > 0" class="space-y-2">
@@ -458,7 +458,7 @@ import { LabResultsPanelComponent } from '../lab-results/lab-results-panel.compo
                                 <div *ngIf="c.status === 'failed' && c.error" class="text-red-600 truncate">{{ c.error }}</div>
                             </div>
                             <div class="flex items-center gap-2 shrink-0">
-                                <span class="px-2 py-0.5 rounded uppercase text-[10px] font-bold" [ngClass]="consentChipClass(c.status)">{{ c.status }}</span>
+                                <span class="px-2 py-0.5 rounded uppercase text-[10px] max-md:text-xs font-bold" [ngClass]="consentChipClass(c.status)">{{ c.status }}</span>
                                 <button *ngIf="c.status === 'granted' && canMutateSafety" (click)="fetchExternal(c.id)" class="text-blue-600 border border-blue-200 hover:border-blue-400 bg-blue-50 px-2.5 py-1 rounded font-semibold">Fetch</button>
                             </div>
                         </div>
@@ -472,15 +472,15 @@ import { LabResultsPanelComponent } from '../lab-results/lab-results-panel.compo
                     <div *ngFor="let rec of externalRecords" class="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
                         <div class="flex items-start justify-between gap-2">
                             <div class="font-bold text-gray-800 text-sm">{{ rec.parsed?.title || 'Outside record' }}</div>
-                            <div class="text-[11px] text-gray-400 font-mono shrink-0">{{ rec.fetchedAt ? (rec.fetchedAt | date:'shortDate') : '' }}</div>
+                            <div class="text-[11px] max-md:text-xs text-gray-500 font-mono shrink-0">{{ rec.fetchedAt ? (rec.fetchedAt | date:'shortDate') : '' }}</div>
                         </div>
                         <p *ngIf="rec.error" class="text-xs text-amber-700 mt-1">This record could not be read: {{ rec.error }}</p>
                         <div *ngIf="rec.parsed?.diagnoses?.length" class="mt-2">
-                            <div class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Diagnoses</div>
+                            <div class="text-[11px] max-md:text-xs font-bold uppercase tracking-wider text-gray-500">Diagnoses</div>
                             <div *ngFor="let d of rec.parsed.diagnoses" class="text-sm text-gray-700">• {{ d.text }}{{ d.code ? ' (' + d.code + ')' : '' }}</div>
                         </div>
                         <div *ngIf="rec.parsed?.medications?.length" class="mt-2">
-                            <div class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Medications</div>
+                            <div class="text-[11px] max-md:text-xs font-bold uppercase tracking-wider text-gray-500">Medications</div>
                             <div *ngFor="let m of rec.parsed.medications" class="flex items-center justify-between gap-2 py-1 border-b border-gray-50 last:border-0">
                                 <div class="text-sm text-gray-700 min-w-0">
                                     <span class="font-semibold">{{ m.name }}</span>
@@ -490,11 +490,11 @@ import { LabResultsPanelComponent } from '../lab-results/lab-results-panel.compo
                             </div>
                         </div>
                         <div *ngIf="rec.parsed?.observations?.length" class="mt-2">
-                            <div class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Observations</div>
+                            <div class="text-[11px] max-md:text-xs font-bold uppercase tracking-wider text-gray-500">Observations</div>
                             <div *ngFor="let o of rec.parsed.observations" class="text-sm text-gray-700">• {{ o.text }}{{ o.value ? ': ' + o.value : '' }}</div>
                         </div>
                         <div *ngIf="rec.parsed?.allergies?.length" class="mt-2">
-                            <div class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Allergies noted outside</div>
+                            <div class="text-[11px] max-md:text-xs font-bold uppercase tracking-wider text-gray-500">Allergies noted outside</div>
                             <div *ngFor="let a of rec.parsed.allergies" class="text-sm text-red-700">• {{ a.substance }}</div>
                         </div>
                     </div>
@@ -530,20 +530,20 @@ import { LabResultsPanelComponent } from '../lab-results/lab-results-panel.compo
                             
                             <!-- Name -->
                             <div class="col-span-1">
-                                <label class="block text-sm font-medium text-gray-700">Full Name <span class="text-red-500">*</span></label>
+                                <label class="block text-sm font-medium text-gray-700">Full Name <span class="text-red-600">*</span></label>
                                 <input formControlName="name" placeholder="John Doe" 
                                     class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none" 
                                     [class.border-red-500]="isFieldInvalid('name')" [class.bg-red-50]="isFieldInvalid('name')">
-                                <p *ngIf="isFieldInvalid('name')" class="text-xs text-red-500 mt-1">Name is required (min 3 chars, letters only).</p>
+                                <p *ngIf="isFieldInvalid('name')" class="text-xs text-red-600 mt-1">Name is required (min 3 chars, letters only).</p>
                             </div>
 
                             <!-- Mobile -->
                             <div class="col-span-1">
-                                <label class="block text-sm font-medium text-gray-700">Mobile Number <span class="text-red-500">*</span></label>
+                                <label class="block text-sm font-medium text-gray-700">Mobile Number <span class="text-red-600">*</span></label>
                                 <input formControlName="mobile" type="tel" inputmode="numeric" maxlength="10" placeholder="9876543210"
                                     class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none"
                                     [class.border-red-500]="isFieldInvalid('mobile')" [class.bg-red-50]="isFieldInvalid('mobile')">
-                                <p *ngIf="isFieldInvalid('mobile')" class="text-xs text-red-500 mt-1">Valid 10-digit mobile number required.</p>
+                                <p *ngIf="isFieldInvalid('mobile')" class="text-xs text-red-600 mt-1">Valid 10-digit mobile number required.</p>
                             </div>
 
                             <!-- DOB & Age Row -->
@@ -566,16 +566,16 @@ import { LabResultsPanelComponent } from '../lab-results/lab-results-panel.compo
 
                                 <!-- Age -->
                                 <div class="w-1/4">
-                                    <label class="block text-sm font-medium text-gray-700">Age <span class="text-red-500">*</span></label>
+                                    <label class="block text-sm font-medium text-gray-700">Age <span class="text-red-600">*</span></label>
                                     <input type="number" formControlName="age" min="0" max="110" placeholder="30"
                                         class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none bg-gray-50"
                                         [class.border-red-500]="isFieldInvalid('age')">
-                                    <p *ngIf="isFieldInvalid('age')" class="text-xs text-red-500 mt-1">Required</p>
+                                    <p *ngIf="isFieldInvalid('age')" class="text-xs text-red-600 mt-1">Required</p>
                                 </div>
 
                                 <!-- Gender -->
                                 <div class="w-1/4">
-                                    <label class="block text-sm font-medium text-gray-700">Gender <span class="text-red-500">*</span></label>
+                                    <label class="block text-sm font-medium text-gray-700">Gender <span class="text-red-600">*</span></label>
                                     <select formControlName="gender" class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none"
                                             [class.border-red-500]="isFieldInvalid('gender')">
                                         <option value="" disabled>Select</option>
@@ -584,7 +584,7 @@ import { LabResultsPanelComponent } from '../lab-results/lab-results-panel.compo
                                         <option value="Other">Other</option>
                                         <option value="Unknown">Unknown / not stated</option>
                                     </select>
-                                    <p *ngIf="isFieldInvalid('gender')" class="text-xs text-red-500 mt-1">Required</p>
+                                    <p *ngIf="isFieldInvalid('gender')" class="text-xs text-red-600 mt-1">Required</p>
                                 </div>
 
                                 <!-- Blood Group -->
@@ -603,7 +603,7 @@ import { LabResultsPanelComponent } from '../lab-results/lab-results-panel.compo
                             <div class="col-span-2">
                                 <label class="block text-sm font-medium text-gray-700">Email (Optional)</label>
                                 <input type="email" formControlName="email" placeholder="patient@example.com" class="w-full border p-2 rounded">
-                                <p *ngIf="isFieldInvalid('email')" class="text-xs text-red-500 mt-1">Invalid email format.</p>
+                                <p *ngIf="isFieldInvalid('email')" class="text-xs text-red-600 mt-1">Invalid email format.</p>
                             </div>
                         </div>
                     </div>
@@ -613,11 +613,11 @@ import { LabResultsPanelComponent } from '../lab-results/lab-results-panel.compo
                         <h3 class="font-bold text-gray-700 border-b pb-1 mb-3">Address Details</h3>
                         <div class="grid grid-cols-2 gap-4">
                             <div class="col-span-2">
-                                <label class="block text-sm font-medium text-gray-700">Full Address <span class="text-red-500">*</span></label>
+                                <label class="block text-sm font-medium text-gray-700">Full Address <span class="text-red-600">*</span></label>
                                 <textarea formControlName="address" rows="3" placeholder="House No, Street Name, Area"
                                         class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none"
                                         [class.border-red-500]="isFieldInvalid('address')"></textarea>
-                                <p *ngIf="isFieldInvalid('address')" class="text-xs text-red-500 mt-1">Address is required.</p>
+                                <p *ngIf="isFieldInvalid('address')" class="text-xs text-red-600 mt-1">Address is required.</p>
                             </div>
                             
                             <div>
@@ -635,7 +635,7 @@ import { LabResultsPanelComponent } from '../lab-results/lab-results-panel.compo
                                     <input formControlName="zip_code" maxlength="6" inputmode="numeric" placeholder="600000"
                                             class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none"
                                             [class.border-red-500]="isFieldInvalid('zip_code')">
-                                    <p *ngIf="isFieldInvalid('zip_code')" class="text-xs text-red-500 mt-1">Invalid Pincode (6 digits)</p>
+                                    <p *ngIf="isFieldInvalid('zip_code')" class="text-xs text-red-600 mt-1">Invalid Pincode (6 digits)</p>
                                 </div>
                             </div>
                         </div>
@@ -655,7 +655,7 @@ import { LabResultsPanelComponent } from '../lab-results/lab-results-panel.compo
                                 <input formControlName="emergency_contact_mobile" type="tel" maxlength="10" placeholder="Mobile Number"
                                     class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none"
                                     [class.border-red-500]="isFieldInvalid('emergency_contact_mobile')">
-                                <p *ngIf="isFieldInvalid('emergency_contact_mobile')" class="text-xs text-red-500 mt-1">Invalid Mobile Number</p>
+                                <p *ngIf="isFieldInvalid('emergency_contact_mobile')" class="text-xs text-red-600 mt-1">Invalid Mobile Number</p>
                             </div>
                         </div>
                     </div>
@@ -664,7 +664,7 @@ import { LabResultsPanelComponent } from '../lab-results/lab-results-panel.compo
             
             <!-- Fixed Footer -->
             <div class="px-6 py-4 border-t bg-gray-50 flex justify-between items-center">
-                <p class="text-xs text-gray-500"><span class="text-red-500">*</span> Required Fields</p>
+                <p class="text-xs text-gray-500"><span class="text-red-600">*</span> Required Fields</p>
                 <div class="flex gap-2">
                     <button type="button" (click)="showEditModal = false" class="px-4 py-2 text-gray-600 hover:bg-gray-200 rounded border bg-white transition-colors">
                         Cancel
@@ -703,8 +703,8 @@ import { LabResultsPanelComponent } from '../lab-results/lab-results-panel.compo
                         <button *ngFor="let c of mergeCandidates" type="button" (click)="selectMergeCandidate(c.patient)"
                                 class="w-full text-left px-3 py-2 hover:bg-blue-50 flex justify-between items-center gap-2">
                             <span class="text-sm text-gray-800">{{ c.patient.name }}
-                                <span *ngIf="c.patient.mrn" class="font-mono text-xs text-gray-400 ml-1">{{ c.patient.mrn }}</span></span>
-                            <span class="text-[11px] text-gray-500">{{ c.signals.join(', ') }}</span>
+                                <span *ngIf="c.patient.mrn" class="font-mono text-xs text-gray-500 ml-1">{{ c.patient.mrn }}</span></span>
+                            <span class="text-[11px] max-md:text-xs text-gray-500">{{ c.signals.join(', ') }}</span>
                         </button>
                     </div>
                 </div>
@@ -866,7 +866,7 @@ import { LabResultsPanelComponent } from '../lab-results/lab-results-panel.compo
               </div>
               <form [formGroup]="allergyForm" (ngSubmit)="saveAllergy()" class="p-6 space-y-4 overflow-y-auto">
                   <div>
-                      <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Substance / Drug <span class="text-red-500">*</span></label>
+                      <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Substance / Drug <span class="text-red-600">*</span></label>
                       <input formControlName="substance" placeholder="e.g. Penicillin, Peanuts, Aspirin" class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-red-500">
                   </div>
                   <div class="grid grid-cols-2 gap-3">
@@ -912,7 +912,7 @@ import { LabResultsPanelComponent } from '../lab-results/lab-results-panel.compo
               </div>
               <form [formGroup]="conditionForm" (ngSubmit)="saveCondition()" class="p-6 space-y-4 overflow-y-auto">
                   <div>
-                      <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Problem / Condition Name <span class="text-red-500">*</span></label>
+                      <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Problem / Condition Name <span class="text-red-600">*</span></label>
                       <input formControlName="condition_name" placeholder="e.g. Type 2 Diabetes, Essential Hypertension" class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-amber-500">
                   </div>
                   <div class="grid grid-cols-2 gap-3">
@@ -942,7 +942,7 @@ import { LabResultsPanelComponent } from '../lab-results/lab-results-panel.compo
                   </div>
                   <div class="flex justify-end gap-2 pt-2 border-t">
                       <button type="button" (click)="showConditionModal = false" class="px-4 py-2 border rounded text-gray-600 hover:bg-gray-100 text-sm">Cancel</button>
-                      <button type="submit" [disabled]="conditionForm.invalid" class="px-4 py-2 bg-amber-600 text-white font-bold rounded hover:bg-amber-700 text-sm disabled:opacity-50">Save Problem</button>
+                      <button type="submit" [disabled]="conditionForm.invalid" class="px-4 py-2 bg-amber-700 text-white font-bold rounded hover:bg-amber-800 text-sm disabled:opacity-50">Save Problem</button>
                   </div>
               </form>
           </div>
@@ -957,7 +957,7 @@ import { LabResultsPanelComponent } from '../lab-results/lab-results-panel.compo
               </div>
               <form [formGroup]="medicationForm" (ngSubmit)="saveMedication()" class="p-6 space-y-4 overflow-y-auto">
                   <div>
-                      <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Medicine Name <span class="text-red-500">*</span></label>
+                      <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Medicine Name <span class="text-red-600">*</span></label>
                       <input formControlName="medicine_name" placeholder="e.g. Metformin 500mg, Atorvastatin 20mg" class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-green-500">
                   </div>
                   <div class="grid grid-cols-2 gap-3">
@@ -991,7 +991,7 @@ import { LabResultsPanelComponent } from '../lab-results/lab-results-panel.compo
                   </div>
                   <div class="flex justify-end gap-2 pt-2 border-t">
                       <button type="button" (click)="showMedicationModal = false" class="px-4 py-2 border rounded text-gray-600 hover:bg-gray-100 text-sm">Cancel</button>
-                      <button type="submit" [disabled]="medicationForm.invalid" class="px-4 py-2 bg-green-600 text-white font-bold rounded hover:bg-green-700 text-sm disabled:opacity-50">Save Medication</button>
+                      <button type="submit" [disabled]="medicationForm.invalid" class="px-4 py-2 bg-green-700 text-white font-bold rounded hover:bg-green-800 text-sm disabled:opacity-50">Save Medication</button>
                   </div>
               </form>
           </div>
@@ -1048,7 +1048,7 @@ export class PatientDetailsComponent implements OnInit {
             case 'granted': return 'bg-green-100 text-green-700';
             case 'denied':
             case 'failed': return 'bg-red-100 text-red-700';
-            case 'expired': return 'bg-gray-100 text-gray-500';
+            case 'expired': return 'bg-gray-100 text-gray-600';
             default: return 'bg-amber-100 text-amber-800';
         }
     }
@@ -1284,7 +1284,7 @@ export class PatientDetailsComponent implements OnInit {
     private statusChip(text: string, active: boolean, activeClasses: string): string {
         const label = this.escHtml(text || 'active').toUpperCase();
         const classes = active ? activeClasses : 'bg-gray-100 text-gray-600';
-        return `<span class="px-2 py-0.5 rounded uppercase text-[10px] font-bold ${classes}">${label}</span>`;
+        return `<span class="px-2 py-0.5 rounded uppercase text-[10px] max-md:text-xs font-bold ${classes}">${label}</span>`;
     }
 
     private deleteActionHtml(): string {
@@ -1302,7 +1302,7 @@ export class PatientDetailsComponent implements OnInit {
                 const v = params.data;
                 if (!v) return '';
                 const type = v.diagnosis_type
-                    ? `<span class="ml-2 px-1.5 py-0.5 rounded bg-gray-100 text-gray-500 border border-gray-200 text-[10px]">${this.escHtml(v.diagnosis_type)}</span>`
+                    ? `<span class="ml-2 px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 border border-gray-200 text-[10px] max-md:text-xs">${this.escHtml(v.diagnosis_type)}</span>`
                     : '';
                 return `<span class="font-bold text-gray-800">${this.escHtml(v.diagnosis || 'No Diagnosis')}</span>${type}`;
             }
@@ -1355,7 +1355,7 @@ export class PatientDetailsComponent implements OnInit {
                     : c === 'low'
                         ? 'bg-amber-100 text-amber-800 border-amber-200'
                         : 'bg-gray-100 text-gray-700 border-gray-200';
-                return `<span class="px-2 py-0.5 rounded border uppercase text-[10px] font-semibold ${classes}">${this.escHtml(c)}</span>`;
+                return `<span class="px-2 py-0.5 rounded border uppercase text-[10px] max-md:text-xs font-semibold ${classes}">${this.escHtml(c)}</span>`;
             }
         },
         {

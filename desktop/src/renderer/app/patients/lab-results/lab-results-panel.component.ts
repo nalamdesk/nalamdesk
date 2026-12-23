@@ -41,7 +41,7 @@ interface DraftValue extends LabAnalyte { value: string; ref_low: number | null;
               <td class="font-mono" [class.text-red-600]="r.flag === 'H'" [class.text-blue-700]="r.flag === 'L'">
                 {{ r.value_num ?? r.value_text }} {{ r.unit }} <span *ngIf="r.flag" class="font-bold">{{ r.flag }}</span>
               </td>
-              <td class="text-xs text-gray-400"><span *ngIf="r.ref_low != null || r.ref_high != null">ref {{ r.ref_low ?? '' }}–{{ r.ref_high ?? '' }}</span></td>
+              <td class="text-xs text-gray-500"><span *ngIf="r.ref_low != null || r.ref_high != null">ref {{ r.ref_low ?? '' }}–{{ r.ref_high ?? '' }}</span></td>
               <td class="text-xs text-gray-500">{{ trend(r) }}</td>
             </tr>
           </tbody>
@@ -55,7 +55,7 @@ interface DraftValue extends LabAnalyte { value: string; ref_low: number | null;
             <input class="col-span-3 input input-bordered input-sm" [id]="'lab-' + o.id + '-' + i" [name]="'v' + i"
                    [(ngModel)]="d.value" [attr.inputmode]="d.text ? null : 'decimal'" [placeholder]="d.text ? 'Result' : 'Value'" />
             <span class="col-span-1 text-xs text-gray-500">{{ d.unit }}</span>
-            <span *ngIf="!d.text" class="col-span-3 text-xs text-gray-400">ref {{ d.ref_low ?? '' }}–{{ d.ref_high ?? '' }}</span>
+            <span *ngIf="!d.text" class="col-span-3 text-xs text-gray-500">ref {{ d.ref_low ?? '' }}–{{ d.ref_high ?? '' }}</span>
             <span class="col-span-1 text-xs font-bold" [class.text-red-600]="draftFlag(d) === 'H'" [class.text-blue-700]="draftFlag(d) === 'L'">{{ draftFlag(d) }}</span>
           </div>
           <input class="input input-bordered input-sm w-full" name="note" [(ngModel)]="note" placeholder="Note (optional), e.g. lab name or impression" />

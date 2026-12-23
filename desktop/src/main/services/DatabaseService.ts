@@ -2665,30 +2665,64 @@ export class DatabaseService {
         return { date: day, byMethod, nets, collected, invoices, review };
     }
 
+    /** The doctor's fee for this visit, or the clinic's consultation fee when none was entered. */
+    private suggestedFee(visitFee: unknown): number {
+        const fee = Number(visitFee || 0);
+        return fee > 0 ? fee : Number((this.getSettings() as any)?.consultation_fee || 0);
+    }
+
+    private consultationFeeCharged(visitId: number): boolean {
+        return !!this.db.prepare(`SELECT 1 FROM invoice_items i
+            JOIN invoices v ON v.id = i.invoice_id
+            WHERE v.visit_id = ? AND v.status != 'voided' AND i.description = ? LIMIT 1`)
+            .get(visitId, DatabaseService.CONSULTATION_FEE_LINE);
+    }
+
     /**
-     * Creates an invoice for a visit: auto consultation-fee line (configurable
-     * settings.consultation_fee, may be zero; charged once per visit, and again
-     * only if the invoice carrying it was voided) plus caller-supplied lines.
-     * Totals derive from lines; they are never accepted from the caller.
+     * What the billing screens need about a finished visit at this facility,
+     * with its invoices, their lines and payments. No clinical fields.
+     */
+    getBillingVisits(filter: { visitId?: number }) {
+        const visitId = Number(filter?.visitId);
+        if (!Number.isInteger(visitId) || visitId <= 0) throw new Error('visitId is required.');
+        const rows = this.db.prepare(`
+            SELECT v.id AS visit_id, v.date, v.amount_paid, p.id AS patient_id, p.name AS patient_name,
+                   p.age, p.gender, u.name AS doctor_name
+            FROM visits v
+            JOIN patients p ON p.id = v.patient_id
+            LEFT JOIN users u ON u.id = v.doctor_id
+            WHERE v.id = ? AND v.facility_id = ? AND v.status = 'finished'
+        `).all(visitId, this.facilityId()) as any[];
+        return rows.map(({ amount_paid, ...row }) => ({
+            ...row,
+            suggested_fee: this.suggestedFee(amount_paid),
+            fee_charged: this.consultationFeeCharged(row.visit_id),
+            invoices: this.getVisitInvoices(row.visit_id).map((invoice: any) => this.getInvoice(invoice.id))
+        }));
+    }
+
+    /**
+     * Creates an invoice for a visit: a consultation-fee line (the amount the
+     * caller confirms, else the suggested fee; may be zero; charged once per
+     * visit, and again only if the invoice carrying it was voided) plus
+     * caller-supplied lines. Totals derive from lines; they are never accepted
+     * from the caller.
      */
     createInvoice(input: {
         visitId: number; items?: { description: string; quantity?: number; rate?: number }[];
-        discount?: number; tax?: number;
+        discount?: number; tax?: number; consultationFee?: number;
     }, actingUserId?: number) {
         const visitId = Number(input?.visitId);
         if (!Number.isInteger(visitId) || visitId <= 0) throw new Error('visitId is required.');
-        const visit = this.db.prepare('SELECT id, patient_id, status, facility_id FROM visits WHERE id = ?')
+        const visit = this.db.prepare('SELECT id, patient_id, status, facility_id, amount_paid FROM visits WHERE id = ?')
             .get(visitId) as any;
         if (!visit) throw new Error(`Visit #${visitId} not found.`);
         this.assertSameFacility(visit, 'Visit');
         if (visit.status === 'in-progress') throw new Error('Finish the encounter before billing it.');
         const lines = [...(input?.items || [])];
-        const fee = Number((this.getSettings() as any)?.consultation_fee || 0);
-        const charged = fee > 0 && this.db.prepare(`SELECT 1 FROM invoice_items i
-            JOIN invoices v ON v.id = i.invoice_id
-            WHERE v.visit_id = ? AND v.status != 'voided' AND i.description = ? LIMIT 1`)
-            .get(visitId, DatabaseService.CONSULTATION_FEE_LINE);
-        if (fee > 0 && !charged) {
+        const fee = input?.consultationFee != null ? Number(input.consultationFee) : this.suggestedFee(visit.amount_paid);
+        if (!Number.isFinite(fee) || fee < 0) throw new Error('Consultation fee must be a number of zero or more.');
+        if (fee > 0 && !this.consultationFeeCharged(visitId)) {
             lines.unshift({ description: DatabaseService.CONSULTATION_FEE_LINE, quantity: 1, rate: fee });
         }
         if (lines.length === 0) throw new Error('At least one charge line is required.');
@@ -2735,6 +2769,7 @@ export class DatabaseService {
      */
     recordPayment(input: {
         invoiceId: number; amount: number; method?: string; reference?: string; clientKey?: string;
+        expectedDue?: number;
     }, actingUserId?: number) {
         const invoiceId = Number(input?.invoiceId);
         const invoice = this.db.prepare('SELECT id, status, number, facility_id FROM invoices WHERE id = ?')
@@ -2765,6 +2800,10 @@ export class DatabaseService {
             if (!live) throw new Error(`Invoice #${invoiceId} not found.`);
             if (live.status === 'voided') throw new Error('Voided invoices cannot take payments.');
             const balance = this.invoiceBalance(invoiceId);
+            // Two desks on one invoice: the second is told, not charged twice.
+            if (input?.expectedDue != null && Math.abs(balance.due - Number(input.expectedDue)) > 0.009) {
+                throw new Error(`This invoice changed since it was opened. ${balance.due} is due now.`);
+            }
             if (amount > balance.due + 0.009) {
                 throw new Error(`Payment exceeds the amount due (${balance.due}).`);
             }

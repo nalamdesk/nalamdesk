@@ -112,6 +112,11 @@ test.describe('Phone layout', () => {
         await page.locator('app-patient-list').getByRole('button', { name: 'Archive', exact: true }).click();
         await expect(page.locator('app-reason-dialog')).toContainText('Archive chart');
         await page.locator('app-reason-dialog').getByRole('button', { name: 'Cancel' }).click();
+
+        // The desktop app never offers to install itself, even at a phone's width.
+        await page.locator('.navbar .dropdown [role=button]').last().click();
+        await expect(page.getByText('Take a product tour')).toBeVisible();
+        await expect(page.getByTestId('install-menu')).toHaveCount(0);
         await page.setViewportSize({ width: 1440, height: 900 });
     });
 });

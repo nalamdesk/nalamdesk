@@ -122,7 +122,7 @@ export class EventHub {
         const res = reply.raw;
         res.writeHead(200, {
             'content-type': 'text/event-stream; charset=utf-8',
-            'cache-control': 'no-cache, no-transform',
+            'cache-control': 'no-store, no-transform',
             connection: 'keep-alive',
             'x-accel-buffering': 'no'
         });

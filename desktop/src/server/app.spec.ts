@@ -8,6 +8,7 @@ const JWT_SECRET = vi.hoisted(() => {
 
 import * as jwt from 'jsonwebtoken';
 import * as os from 'node:os';
+import * as path from 'node:path';
 import { ApiServer, readableError } from './app';
 import { FideliusService } from '../main/services/FideliusService';
 import { AbdmRelayService } from '../main/services/AbdmRelayService';
@@ -203,6 +204,35 @@ describe('hash SPA fallback', () => {
         const response = await server.inject({ method: 'GET', url: '/patients?editId=5' });
         expect(response.statusCode).toBe(302);
         expect(response.headers.location).toBe('/#/patients?editId=5');
+    });
+});
+
+describe('installing on a phone', () => {
+    let server: ApiServer;
+
+    beforeEach(() => {
+        server = new ApiServer({} as any, path.resolve(__dirname, '../renderer'));
+    });
+
+    afterEach(async () => {
+        await server.close();
+    });
+
+    it('serves the manifest from the root with its content type', async () => {
+        const response = await server.inject({ method: 'GET', url: '/manifest.webmanifest' });
+        expect(response.statusCode).toBe(200);
+        expect(response.headers['content-type']).toContain('application/manifest+json');
+        expect(response.json().name).toBe('NalamDesk');
+    });
+
+    it('tells the browser to keep no API response', async () => {
+        for (const url of ['/api/server/hello', '/api/missing']) {
+            const response = await server.inject({ method: 'GET', url });
+            expect(response.headers['cache-control'], url).toBe('no-store');
+        }
+        const refused = await server.inject({ method: 'POST', url: '/api/ipc/getPatients', payload: {} });
+        expect(refused.statusCode).toBeGreaterThanOrEqual(400);
+        expect(refused.headers['cache-control']).toBe('no-store');
     });
 });
 

@@ -78,7 +78,7 @@ describe('Billing a finished visit', () => {
         expect(row.fee_charged).toBe(true);
         expect(row.invoices[0].items).toMatchObject([{ description: 'Consultation fee', amount: 400 }]);
         expect(row.invoices[0].payments).toMatchObject([{ amount: 100 }]);
-        expect(() => service.createInvoice({ visitId, consultationFee: 400 }, 10)).toThrow('At least one charge line');
+        expect(() => service.createInvoice({ visitId, consultationFee: 400 }, 10)).toThrow('already on an invoice');
     });
 
     it('refuses a second desk paying against a stale balance, but not a retry', () => {
@@ -95,5 +95,51 @@ describe('Billing a finished visit', () => {
         db.prepare('UPDATE visits SET facility_id = 99 WHERE id = ?').run(visitId);
         expect(service.getBillingVisits({ visitId })).toEqual([]);
         expect(() => service.getBillingVisits({} as any)).toThrow('visitId is required');
+    });
+
+    const day = (at = new Date()) =>
+        `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`;
+
+    it('lists one day of finished visits, billed or not, with nothing clinical', () => {
+        const billed = finish({ diagnosis: 'Private finding', examination_notes: 'Private note' });
+        const unbilled = finish();
+        const earlier = finish();
+        db.prepare("UPDATE visits SET date = datetime('now', '-3 days') WHERE id = ?").run(earlier);
+        service.createInvoice({ visitId: billed }, 10);
+
+        const rows: any[] = service.getBillingVisits({ date: day() });
+
+        expect(rows.map((row) => row.visit_id)).toEqual([billed, unbilled]);
+        expect(rows[1]).toMatchObject({ suggested_fee: 300, fee_charged: false, invoices: [] });
+        expect(Object.keys(rows[0]).sort()).toEqual(['age', 'date', 'doctor_name', 'entered_in_error', 'fee_charged',
+            'gender', 'invoices', 'patient_id', 'patient_name', 'suggested_fee', 'visit_id']);
+        expect(JSON.stringify(rows)).not.toContain('Private');
+        expect(() => service.getBillingVisits({ date: '2026-02-30' })).toThrow('real calendar day');
+    });
+
+    it('answers for a set of visits and refuses a bad id', () => {
+        const first = finish();
+        const second = finish();
+        expect(service.getBillingVisits({ visitIds: [second, first] }).map((row: any) => row.visit_id)).toEqual([first, second]);
+        expect(service.getBillingVisits({ visitIds: [] })).toEqual([]);
+        expect(() => service.getBillingVisits({ visitIds: [first, 'x' as any] })).toThrow('visitId is required');
+    });
+
+    it('keeps money taken on a visit entered in error where it can be given back', () => {
+        const paid = finish();
+        const unbilled = finish();
+        const invoice: any = service.createInvoice({ visitId: paid }, 10);
+        service.recordPayment({ invoiceId: invoice.id, amount: 300, method: 'upi' }, 10);
+        service.markVisitEnteredInError(paid, 'wrong patient', 10);
+        service.markVisitEnteredInError(unbilled, 'wrong patient', 10);
+
+        const rows: any[] = service.getBillingVisits({ date: day() });
+
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({ visit_id: paid, entered_in_error: true });
+        // The close names the visit, so its receipt can be opened from a review line.
+        const close = service.getDailyClose(day());
+        expect(close.review).toMatchObject([{ visit_id: paid, invoice_id: invoice.id }]);
+        expect(close.collected).toBe(300);
     });
 });

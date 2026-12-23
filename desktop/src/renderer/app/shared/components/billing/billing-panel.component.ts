@@ -1,11 +1,11 @@
-import { Component, Input, NgZone, OnChanges, ViewEncapsulation } from '@angular/core';
+import { Component, EventEmitter, Input, NgZone, OnChanges, Output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { DataService } from '../../../services/api.service';
 import { DialogService } from '../../services/dialog.service';
 import { ToastService } from '../../services/toast.service';
 import { TranslatePipe } from '../../../i18n/t.pipe';
-import { DialogDirective } from '../../directives/dialog.directive';
+import { PaymentReceiptComponent } from './payment-receipt.component';
 
 export interface PayForm {
   amount: number | null;
@@ -23,7 +23,7 @@ export interface ChargeLine { description: string; quantity: number | null; rate
 @Component({
   selector: 'app-billing-panel',
   standalone: true,
-  imports: [CommonModule, FormsModule, TranslatePipe, DialogDirective],
+  imports: [CommonModule, FormsModule, TranslatePipe, PaymentReceiptComponent],
   template: `
     <div *ngIf="billingLoading && invoices.length === 0" class="text-sm text-gray-500">Loading invoices…</div>
 
@@ -108,7 +108,7 @@ export interface ChargeLine { description: string; quantity: number | null; rate
     <p *ngIf="loadError" class="text-sm text-red-700" role="alert">{{ loadError | t }}
       <button type="button" (click)="load()" class="ml-2 font-semibold text-blue-700 hover:underline">{{ 'Retry' | t }}</button></p>
 
-    <div *ngIf="visit" class="border-t pt-3 mt-1">
+    <div *ngIf="visit && !visit.entered_in_error" class="border-t pt-3 mt-1">
         <div class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">New invoice for this visit</div>
         <div *ngIf="showFee" class="flex flex-wrap items-center gap-2 mb-2" data-testid="fee-line">
             <label class="flex-1 min-w-[180px] text-sm text-gray-700" [for]="'fee-' + visit.visit_id">{{ 'Consultation fee' | t }}</label>
@@ -135,62 +135,15 @@ export interface ChargeLine { description: string; quantity: number | null; rate
         </div>
     </div>
 
-    <!-- Receipt -->
-    <div *ngIf="showReceipt && receiptInvoice" appDialog (appDialogClose)="showReceipt = false" class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 billing-receipt-print">
-      <div class="bg-white rounded-lg shadow-xl w-full max-w-md max-h-[90vh] overflow-y-auto">
-        <div class="p-8 relative">
-          <div *ngIf="receiptReprint" class="absolute inset-0 flex items-center justify-center pointer-events-none">
-            <span class="text-6xl font-black text-gray-200 rotate-[-20deg] tracking-widest">DUPLICATE</span>
-          </div>
-          <div class="text-center border-b pb-4 mb-4">
-            <h2 class="text-xl font-bold text-gray-900">{{ clinicName || 'Clinic' }}</h2>
-            <p class="text-xs text-gray-500">Payment receipt{{ receiptReprint ? ' (reprint)' : '' }}</p>
-          </div>
-          <div class="text-sm space-y-1 mb-4">
-            <div class="flex justify-between"><span class="text-gray-500">Invoice</span><span class="font-mono font-bold">{{ receiptInvoice.number }}</span></div>
-            <div class="flex justify-between"><span class="text-gray-500">Receipt</span><span class="font-mono font-bold">{{ receiptPayment?.receipt_no || '—' }}</span></div>
-            <div class="flex justify-between"><span class="text-gray-500">Patient</span><span class="font-medium">{{ patientName }}</span></div>
-            <div class="flex justify-between"><span class="text-gray-500">Date</span><span>{{ time(receiptPayment?.created_at || receiptInvoice.created_at) | date:'medium' }}</span></div>
-          </div>
-          <table class="w-full text-sm mb-4">
-            <thead><tr class="text-left text-xs text-gray-500 border-b"><th class="py-1">Charge</th><th class="py-1 text-right">Qty</th><th class="py-1 text-right">Amount</th></tr></thead>
-            <tbody>
-              <tr *ngFor="let item of receiptInvoice.items" class="border-b border-gray-100">
-                <td class="py-1">{{ item.description }}</td><td class="py-1 text-right">{{ item.quantity }}</td><td class="py-1 text-right font-mono">₹{{ item.amount }}</td>
-              </tr>
-            </tbody>
-          </table>
-          <div class="text-sm space-y-1 mb-4">
-            <div class="flex justify-between"><span class="text-gray-500">Subtotal</span><span class="font-mono">₹{{ receiptInvoice.subtotal }}</span></div>
-            <div *ngIf="receiptInvoice.discount > 0" class="flex justify-between"><span class="text-gray-500">Discount</span><span class="font-mono">−₹{{ receiptInvoice.discount }}</span></div>
-            <div *ngIf="receiptInvoice.tax > 0" class="flex justify-between"><span class="text-gray-500">Tax</span><span class="font-mono">+₹{{ receiptInvoice.tax }}</span></div>
-            <div class="flex justify-between font-bold text-base border-t pt-1"><span>Total</span><span class="font-mono">₹{{ receiptInvoice.total }}</span></div>
-            <div *ngIf="receiptPayment" class="flex justify-between text-green-700 font-bold"><span>Paid ({{ receiptPayment.method }})</span><span class="font-mono">₹{{ receiptPayment.amount }}</span></div>
-            <div class="flex justify-between text-gray-600"><span>Balance due</span><span class="font-mono">₹{{ receiptInvoice.balance?.due }}</span></div>
-          </div>
-          <div class="flex justify-end gap-2">
-            <button type="button" (click)="showReceipt = false" data-dialog-initial class="px-4 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded border">Close</button>
-            <button type="button" (click)="printReceipt()" class="px-4 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700">Print</button>
-          </div>
-        </div>
-      </div>
-    </div>
-  `,
-  // Global so the rest of the page can be hidden, and only while a receipt is open.
-  encapsulation: ViewEncapsulation.None,
-  styles: [`
-    @media print {
-      body:has(.billing-receipt-print) * { visibility: hidden; }
-      body:has(.billing-receipt-print) .billing-receipt-print,
-      body:has(.billing-receipt-print) .billing-receipt-print * { visibility: visible; }
-      .billing-receipt-print { position: fixed !important; inset: 0 !important; background: white !important; }
-      .billing-receipt-print button { display: none !important; }
-    }
-  `]
+    <app-payment-receipt *ngIf="showReceipt && receiptInvoice" [invoice]="receiptInvoice" [payment]="receiptPayment"
+                         [reprint]="receiptReprint" [patientName]="patientName" [clinicName]="clinicName" (closed)="showReceipt = false"></app-payment-receipt>
+  `
 })
 export class BillingPanelComponent implements OnChanges {
   @Input() visitId: number | null = null;
   @Input() patientName = '';
+  /** Fires after anything that may have moved money, whether it worked or not. */
+  @Output() changed = new EventEmitter<void>();
 
   /** The visit's billing state; null until loaded. */
   visit: any = null;
@@ -209,8 +162,8 @@ export class BillingPanelComponent implements OnChanges {
   showReceipt = false;
   private shownVisitId: number | null = null;
 
-  constructor(private dataService: DataService, private ngZone: NgZone,
-    private dialogService: DialogService, private toastService: ToastService) { }
+  constructor(protected dataService: DataService, protected ngZone: NgZone,
+    protected dialogService: DialogService, protected toastService: ToastService) { }
 
   ngOnChanges(): void {
     if (this.visitId === this.shownVisitId) return;
@@ -299,21 +252,23 @@ export class BillingPanelComponent implements OnChanges {
     this.newChargeItems.splice(index, 1);
   }
 
-  async createInvoice(): Promise<void> {
-    if (!this.visitId || this.billingLoading || !this.canCreate) return;
+  /** The invoice just created, or null when nothing was. */
+  async createInvoice(): Promise<any> {
+    if (!this.visitId || this.billingLoading || !this.canCreate) return null;
     if (this.newChargeItems.some((l) => !l.description.trim() && Number(l.rate) > 0)) {
       await this.dialogService.open({
         title: 'Invoice not created',
         message: 'A charge line has a rate but no description. Describe it or remove it.',
         type: 'error'
       });
-      return;
+      return null;
     }
     const items = this.describedLines
       .map((l) => ({ description: l.description.trim(), quantity: Number(l.quantity) || 1, rate: Number(l.rate) || 0 }));
     this.billingLoading = true;
+    let created: any = null;
     try {
-      await this.dataService.invoke('createInvoice', {
+      created = await this.dataService.invoke('createInvoice', {
         visitId: this.visitId,
         items,
         // What the screen shows is what is billed.
@@ -331,15 +286,18 @@ export class BillingPanelComponent implements OnChanges {
       });
     }
     await this.load();
+    this.changed.emit();
+    return created;
   }
 
   payFormFor(invoiceId: number): PayForm {
     return this.payForm[invoiceId] ?? (this.payForm[invoiceId] = { amount: null, method: 'cash', reference: '' });
   }
 
-  async recordPayment(invoice: any): Promise<void> {
+  /** The payment just recorded, or null when nothing was. */
+  async recordPayment(invoice: any, offerReceipt = true): Promise<any> {
     const form = this.payFormFor(invoice.id);
-    if (form.amount == null || Number(form.amount) <= 0 || this.billingLoading) return;
+    if (form.amount == null || Number(form.amount) <= 0 || this.billingLoading) return null;
     this.billingLoading = true;
     const of = `${Number(form.amount)}|${form.method}|${form.reference.trim()}`;
     if (form.key?.of !== of) form.key = { id: crypto.randomUUID(), of };
@@ -364,10 +322,12 @@ export class BillingPanelComponent implements OnChanges {
       });
     }
     await this.load();
-    if (!payment) return;
+    this.changed.emit();
+    if (!payment || !offerReceipt) return payment;
     // Offer the receipt at once; this first print is not a duplicate.
     const paid = this.invoices.find((i) => i.id === invoice.id);
     if (paid) this.ngZone.run(() => this.openReceipt(paid, payment, false));
+    return payment;
   }
 
   async refundPayment(payment: any): Promise<void> {
@@ -387,6 +347,7 @@ export class BillingPanelComponent implements OnChanges {
       });
       this.toastService.success('Refund recorded.', 'Billing');
       await this.load();
+      this.changed.emit();
     } catch (e) {
       await this.dialogService.open({
         title: 'Refund failed',
@@ -411,6 +372,7 @@ export class BillingPanelComponent implements OnChanges {
       await this.dataService.invoke('voidInvoice', { invoiceId: invoice.id, reason });
       this.toastService.success('Invoice voided.', 'Billing');
       await this.load();
+      this.changed.emit();
     } catch (e) {
       await this.dialogService.open({
         title: 'Void failed',
@@ -433,12 +395,6 @@ export class BillingPanelComponent implements OnChanges {
 
   printReceipt(): void {
     window.print();
-  }
-
-  /** Database times carry no zone and are UTC. */
-  time(value: string | null | undefined): Date | null {
-    if (!value) return null;
-    return new Date(value.includes('T') ? value : `${value.replace(' ', 'T')}Z`);
   }
 
   isRefunding(invoice: any): boolean {

@@ -18,7 +18,6 @@ import { TranslatePipe } from '../i18n/t.pipe';
 import { I18nService } from '../i18n/i18n.service';
 import { canCheckIn } from '../shared/services/appointment-rules';
 import { queuedMessage } from '../shared/services/queue-messages';
-import { DialogDirective } from '../shared/directives/dialog.directive';
 
 /** Local wall-clock greeting. Morning < 12, afternoon < 17, else evening. */
 export function greetingForLocalHour(hour: number): string {
@@ -31,7 +30,7 @@ export function greetingForLocalHour(hour: number): string {
   // ... (template omitted, same as before) 
   selector: 'app-dashboard',
   standalone: true,
-  imports: [CommonModule, QueueBoardComponent, TranslatePipe, DialogDirective],
+  imports: [CommonModule, QueueBoardComponent, TranslatePipe],
   template: `
     <div class="h-full w-full overflow-y-auto p-4 md:p-8">
     <div class="w-full max-w-[1600px] mx-auto">
@@ -264,8 +263,8 @@ export function greetingForLocalHour(hour: number): string {
             </div>
           </div>
 
-          <div *ngIf="canSeeBilling" class="card bg-base-100 shadow-sm border border-base-200 hover:border-primary/30 transition-colors cursor-pointer" (click)="showCloseModal = true"
-               role="button" tabindex="0" (keydown.enter)="showCloseModal = true" (keydown.space)="$event.preventDefault(); showCloseModal = true">
+          <div *ngIf="canSeeBilling" class="card bg-base-100 shadow-sm border border-base-200 hover:border-primary/30 transition-colors cursor-pointer" (click)="goToPayments()" data-testid="collection-card"
+               role="button" tabindex="0" (keydown.enter)="goToPayments()" (keydown.space)="$event.preventDefault(); goToPayments()">
             <div class="card-body flex-row items-center gap-4">
                 <div class="p-3 bg-green-500/10 rounded-xl text-green-600">
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2zM10 8.5h.01M15 12h.01" /></svg>
@@ -278,51 +277,6 @@ export function greetingForLocalHour(hour: number): string {
                 <div class="ml-auto" *ngIf="(dailyClose?.review?.length || 0) > 0">
                     <span class="badge badge-warning gap-1 font-bold">{{ dailyClose.review.length }} review</span>
                 </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Daily close modal: ledger-derived reconciliation -->
-        <div *ngIf="showCloseModal && dailyClose" appDialog (appDialogClose)="showCloseModal = false" class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div class="bg-white rounded-lg shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
-            <div class="px-6 py-4 border-b bg-gray-50 flex justify-between items-center">
-              <div>
-                <h2 class="text-lg font-bold text-gray-800">Daily close — {{ dailyClose.date }}</h2>
-                <p class="text-xs text-gray-500">Derived from payment transactions, not stored totals.</p>
-              </div>
-              <button type="button" (click)="showCloseModal = false" class="dialog-close text-gray-500 hover:text-gray-600" aria-label="Close">
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>
-              </button>
-            </div>
-            <div class="flex-1 overflow-y-auto p-6 space-y-4">
-              <div class="flex items-center justify-between bg-blue-50 border border-blue-200 rounded-lg px-4 py-3">
-                <span class="text-sm font-bold text-gray-700 uppercase tracking-wider">Collected</span>
-                <span class="text-2xl font-mono font-bold text-blue-700">₹{{ dailyClose.collected }}</span>
-              </div>
-              <div>
-                <div class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">By method</div>
-                <div *ngFor="let entry of dailyClose.byMethod" class="flex justify-between text-sm py-1 border-b border-dashed border-gray-100">
-                  <span class="text-gray-600">{{ entry.method }} <span class="text-gray-500">({{ entry.kind }} × {{ entry.count }})</span></span>
-                  <span class="font-mono">{{ entry.kind === 'reversal' ? '−' : '' }}₹{{ entry.total }}</span>
-                </div>
-                <div *ngIf="!dailyClose.byMethod?.length" class="text-sm text-gray-500">No payments recorded today.</div>
-              </div>
-              <div>
-                <div class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Invoices created</div>
-                <div *ngFor="let row of dailyClose.invoices" class="flex justify-between text-sm py-1 border-b border-dashed border-gray-100">
-                  <span class="text-gray-600">{{ row.status }} × {{ row.count }}</span>
-                  <span class="font-mono">₹{{ row.total }}</span>
-                </div>
-                <div *ngIf="!dailyClose.invoices?.length" class="text-sm text-gray-500">None today.</div>
-              </div>
-              <div>
-                <div class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Needs review ({{ dailyClose.review?.length || 0 }})</div>
-                <div *ngFor="let r of dailyClose.review" class="text-xs py-1.5 border-b border-dashed border-gray-100 flex justify-between gap-2">
-                  <span class="text-gray-700">{{ r.receipt_no || '#' + r.id }} · {{ r.kind }} ₹{{ r.amount }} ({{ r.method }}) → {{ r.invoice_number || '#' + r.invoice_id }}<span *ngIf="r.reason" class="text-gray-500"> — {{ r.reason }}</span></span>
-                  <span *ngIf="!r.reference && r.method !== 'cash'" class="text-amber-700 font-bold shrink-0">missing ref</span>
-                </div>
-                <div *ngIf="!dailyClose.review?.length" class="text-sm text-green-700">Clean — nothing to review.</div>
-              </div>
             </div>
           </div>
         </div>
@@ -359,7 +313,6 @@ export class DashboardComponent implements OnInit, OnDestroy {
 
   // Daily close (billing roles)
   dailyClose: any = null;
-  showCloseModal = false;
 
   /** Nurses see today's bookings; checking in belongs to the desk (main enforces it). */
   get canCheckInRole(): boolean {
@@ -695,6 +648,10 @@ export class DashboardComponent implements OnInit, OnDestroy {
 
   goToQueue() {
     void this.router.navigate(['/queue']);
+  }
+
+  goToPayments() {
+    void this.router.navigate(['/payments']);
   }
 
   goToSettings() {

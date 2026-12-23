@@ -7,6 +7,7 @@ import { DoctorPickService } from '../../shared/services/doctor-pick.service';
 import { UnsavedWorkService } from '../../shared/services/unsaved-work.service';
 import { AuthService } from '../../services/auth.service';
 import { QueueCountService } from '../../shared/services/queue-count.service';
+import { BILLING_ROLES } from '../../guards/billing.guard';
 import { resolveShortcut, shortcutList, ShortcutAction, ShortcutInfo } from '../../shared/services/shortcuts';
 import { RuntimeService } from '../../services/runtime.service';
 import { ServerConnectionService } from '../../services/server-connection.service';
@@ -178,6 +179,12 @@ import { DialogDirective } from '../../shared/directives/dialog.directive';
               {{ 'Visits' | t }}
             </a>
           </li>
+          <li *ngIf="canSeeBilling">
+            <a routerLink="/payments" routerLinkActive="active" class="group" (click)="closeDrawer()">
+              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M8 7h8"/><path d="M8 11h8"/><path d="M8 15h5"/></svg>
+              {{ 'Payments' | t }}
+            </a>
+          </li>
 
            <li class="menu-title px-2 uppercase tracking-wider font-bold text-[11px] max-md:text-xs text-gray-500 mt-4" *ngIf="currentUser?.role === 'admin'">{{ 'System' | t }}</li>
 
@@ -296,6 +303,10 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
 
   showShortcuts = false;
   showInstallHelp = false;
+  get canSeeBilling(): boolean {
+    return BILLING_ROLES.includes(this.currentUser?.role);
+  }
+
   readonly shortcuts: ShortcutInfo[] = shortcutList(/Mac/i.test(navigator.platform || navigator.userAgent || ''));
 
   @HostListener('document:keydown', ['$event'])

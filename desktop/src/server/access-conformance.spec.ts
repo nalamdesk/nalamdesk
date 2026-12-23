@@ -93,7 +93,7 @@ describe('LAN access conformance', () => {
     });
 
     it('grants desk billing to doctor and receptionist, never nurses', async () => {
-        for (const method of ['createInvoice', 'recordPayment', 'refundPayment', 'voidInvoice']) {
+        for (const method of ['getBillingVisits', 'createInvoice', 'recordPayment', 'refundPayment', 'voidInvoice']) {
             for (const role of ['doctor', 'receptionist']) {
                 const response = await postIpc(method, role);
                 expect(response.statusCode, `${method}/${role}`).not.toBe(403);

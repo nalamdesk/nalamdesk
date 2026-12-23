@@ -2632,7 +2632,7 @@ export class DatabaseService {
         };
     }
 
-    getDailyClose(date: string) {
+    private calendarDay(date: string): string {
         const raw = String(date || '').slice(0, 10);
         const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
         if (!parts) throw new Error('Date must be YYYY-MM-DD.');
@@ -2641,7 +2641,11 @@ export class DatabaseService {
             || check.getUTCDate() !== Number(parts[3])) {
             throw new Error('Date must be a real calendar day.');
         }
-        const day = raw;
+        return raw;
+    }
+
+    getDailyClose(date: string) {
+        const day = this.calendarDay(date);
         const facilityId = this.facilityId();
         const byMethod = this.db.prepare(`SELECT method, kind,
                 COUNT(*) as count, COALESCE(SUM(amount), 0) as total
@@ -2651,7 +2655,7 @@ export class DatabaseService {
                 COALESCE(SUM(total), 0) as total
             FROM invoices WHERE date(created_at, 'localtime') = ? AND facility_id = ? GROUP BY status`).all(day, facilityId) as any[];
         const review = this.db.prepare(`SELECT p.id, p.receipt_no, p.kind, p.amount, p.method,
-                p.reference, p.reason, p.invoice_id, i.number as invoice_number
+                p.reference, p.reason, p.invoice_id, i.number as invoice_number, i.visit_id
             FROM payments p LEFT JOIN invoices i ON i.id = p.invoice_id
             WHERE date(p.created_at, 'localtime') = ? AND p.facility_id = ?
               AND (p.kind = 'reversal' OR (p.method != 'cash' AND (p.reference IS NULL OR p.reference = '')))
@@ -2679,22 +2683,40 @@ export class DatabaseService {
     }
 
     /**
-     * What the billing screens need about a finished visit at this facility,
-     * with its invoices, their lines and payments. No clinical fields.
+     * What the desk needs to bill finished visits: who, when, the fee and the
+     * invoices. No diagnosis, notes or medicines. Ask for one visit, a set of
+     * visits, or every visit of one clinic-local day. A visit later marked
+     * entered-in-error stays listed while it has invoices, so money taken on it
+     * can still be given back.
      */
-    getBillingVisits(filter: { visitId?: number }) {
-        const visitId = Number(filter?.visitId);
-        if (!Number.isInteger(visitId) || visitId <= 0) throw new Error('visitId is required.');
+    getBillingVisits(filter: { visitId?: number; visitIds?: number[]; date?: string }) {
+        let where: string;
+        let params: (string | number)[];
+        if (filter?.date != null) {
+            where = "date(v.date, 'localtime') = ?";
+            params = [this.calendarDay(filter.date)];
+        } else {
+            const asked = filter?.visitIds ?? [filter?.visitId];
+            const ids = asked.map(Number).filter((id) => Number.isInteger(id) && id > 0);
+            if (ids.length !== asked.length || ids.length > 500) throw new Error('visitId is required.');
+            if (ids.length === 0) return [];
+            where = `v.id IN (${ids.map(() => '?').join(', ')})`;
+            params = ids;
+        }
         const rows = this.db.prepare(`
-            SELECT v.id AS visit_id, v.date, v.amount_paid, p.id AS patient_id, p.name AS patient_name,
+            SELECT v.id AS visit_id, v.date, v.status, v.amount_paid, p.id AS patient_id, p.name AS patient_name,
                    p.age, p.gender, u.name AS doctor_name
             FROM visits v
             JOIN patients p ON p.id = v.patient_id
             LEFT JOIN users u ON u.id = v.doctor_id
-            WHERE v.id = ? AND v.facility_id = ? AND v.status = 'finished'
-        `).all(visitId, this.facilityId()) as any[];
-        return rows.map(({ amount_paid, ...row }) => ({
+            WHERE ${where} AND v.facility_id = ?
+              AND (v.status = 'finished' OR (v.status = 'entered-in-error'
+                   AND EXISTS (SELECT 1 FROM invoices i WHERE i.visit_id = v.id)))
+            ORDER BY v.date, v.id
+        `).all(...params, this.facilityId()) as any[];
+        return rows.map(({ amount_paid, status, ...row }) => ({
             ...row,
+            entered_in_error: status === 'entered-in-error',
             suggested_fee: this.suggestedFee(amount_paid),
             fee_charged: this.consultationFeeCharged(row.visit_id),
             invoices: this.getVisitInvoices(row.visit_id).map((invoice: any) => this.getInvoice(invoice.id))
@@ -2725,7 +2747,12 @@ export class DatabaseService {
         if (fee > 0 && !this.consultationFeeCharged(visitId)) {
             lines.unshift({ description: DatabaseService.CONSULTATION_FEE_LINE, quantity: 1, rate: fee });
         }
-        if (lines.length === 0) throw new Error('At least one charge line is required.');
+        if (lines.length === 0) {
+            // Another desk billed the fee first: say so, not that a line is missing.
+            throw new Error(input?.consultationFee != null && fee > 0
+                ? 'The consultation fee is already on an invoice for this visit.'
+                : 'At least one charge line is required.');
+        }
         const normalized = lines.map((line, index) => {
             const description = String(line?.description || '').trim();
             if (!description) throw new Error(`Charge line ${index + 1} needs a description.`);

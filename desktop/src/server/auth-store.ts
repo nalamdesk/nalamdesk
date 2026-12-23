@@ -53,6 +53,8 @@ export const DEFAULT_SESSION_POLICY: SessionPolicy = {
 };
 
 export const SIGNING_KEY_SECRET = 'session_signing_key';
+/** The self-signed certificate and key, as JSON; see tls.ts. */
+export const TLS_SECRET = 'tls_certificate';
 const DEVICE_TOKEN_PREFIX = 'ndd_';
 const REFRESH_TOKEN_PREFIX = 'ndr_';
 const LAST_SEEN_THROTTLE_MS = 60_000;
@@ -113,6 +115,17 @@ export class ServerAuthStore {
         }
         this.cachedSecrets.set(name, value);
         return value;
+    }
+
+    /** A stored secret, or null. Not cached: a restore may have replaced it. */
+    readSecret(name: string): string | null {
+        return this.db().prepare('SELECT value FROM server_secrets WHERE name = ?').get(name)?.value ?? null;
+    }
+
+    writeSecret(name: string, value: string): void {
+        this.db().prepare('INSERT OR REPLACE INTO server_secrets (name, value, created_at) VALUES (?, ?, ?)')
+            .run(name, value, this.now());
+        this.cachedSecrets.delete(name);
     }
 
     /** Replaces the session signing key: every issued access token stops working. */

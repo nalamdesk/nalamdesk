@@ -21,8 +21,19 @@ export interface TlsMaterial {
     fingerprint256: string;
 }
 
+/** Where the database keeps a copy of the self-signed certificate and its key. */
+export interface TlsVault {
+    read(): string | null;
+    write(value: string): void;
+}
+
 export interface LoadTlsOptions {
     dataDir: string;
+    /**
+     * The encrypted database. Its copy goes into every backup, so a restore on
+     * another computer serves the certificate joined computers already pin.
+     */
+    vault?: TlsVault;
     /** Operator certificate and key (PEM file paths). Both or neither. */
     certFile?: string;
     keyFile?: string;
@@ -52,21 +63,43 @@ export function loadOrCreateTls(options: LoadTlsOptions): TlsMaterial {
     const dir = path.join(options.dataDir, 'tls');
     const certPath = path.join(dir, 'server.crt');
     const keyPath = path.join(dir, 'server.key');
-    if (fs.existsSync(certPath) && fs.existsSync(keyPath)) {
-        const cert = fs.readFileSync(certPath, 'utf8');
-        const key = fs.readFileSync(keyPath, 'utf8');
-        assertKeyMatchesCert(key, cert);
-        return { key, cert, selfSigned: true, fingerprint256: certificateFingerprint(cert) };
-    }
+    const onDisk = fs.existsSync(certPath) && fs.existsSync(keyPath)
+        ? { cert: fs.readFileSync(certPath, 'utf8'), key: fs.readFileSync(keyPath, 'utf8') }
+        : null;
 
-    const generated = generateSelfSignedCertificate({
+    // The database's copy wins: it belongs with the joined computers beside it,
+    // which may have been restored from another installation.
+    const stored = options.vault?.read();
+    const pair = stored ? parseStored(stored) : onDisk ?? generateSelfSignedCertificate({
         hostnames: defaultHostnames(options.hostnames),
         now: options.now
     });
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    fs.writeFileSync(keyPath, generated.key, { mode: 0o600 });
-    fs.writeFileSync(certPath, generated.cert, { mode: 0o644 });
-    return { ...generated, selfSigned: true, fingerprint256: certificateFingerprint(generated.cert) };
+    assertKeyMatchesCert(pair.key, pair.cert);
+
+    // The files stay: an earlier version, after a failed upgrade, reads them.
+    if (onDisk?.cert !== pair.cert || onDisk.key !== pair.key) {
+        fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+        writeFile(keyPath, pair.key, 0o600);
+        writeFile(certPath, pair.cert, 0o644);
+    }
+    if (!stored) options.vault?.write(JSON.stringify({ cert: pair.cert, key: pair.key }));
+    return { key: pair.key, cert: pair.cert, selfSigned: true, fingerprint256: certificateFingerprint(pair.cert) };
+}
+
+function parseStored(value: string): { cert: string; key: string } {
+    const parsed = JSON.parse(value) as { cert?: unknown; key?: unknown };
+    if (typeof parsed.cert !== 'string' || typeof parsed.key !== 'string') {
+        throw new Error('The TLS certificate kept in the database is damaged.');
+    }
+    return { cert: parsed.cert, key: parsed.key };
+}
+
+/** Replaces a file in one step, so a stopped server never leaves half a key. */
+function writeFile(file: string, content: string, mode: number): void {
+    const temp = `${file}.tmp`;
+    fs.rmSync(temp, { force: true });
+    fs.writeFileSync(temp, content, { mode });
+    fs.renameSync(temp, file);
 }
 
 function assertKeyMatchesCert(keyPem: string, certPem: string): void {

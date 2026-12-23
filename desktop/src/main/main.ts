@@ -940,7 +940,7 @@ handleGuardedDb('db:getPracticeReport', (_, input) => {
     return invokeDbMethod(databaseService, 'getPracticeReport', [input], user.id);
 });
 // Investigations: Cedar decides (v60 investigations, v61 pharmacy stock).
-for (const method of ['getLabOrders', 'saveLabResults', 'cancelLabOrder',
+for (const method of ['getLabOrders', 'saveLabResults', 'cancelLabOrder', 'markLabResultsEnteredInError',
     'getStock', 'receiveStock', 'adjustStock', 'setReorderLevel', 'getDispensePlan', 'dispenseVisit'] as const) {
     handleGuardedDb(`db:${method}`, (_, input) => {
         const user = sessionService.getUser();

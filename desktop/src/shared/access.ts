@@ -56,7 +56,7 @@ export const METHOD_CATALOG: CatalogGroup[] = [
             'getDashboardStats', 'getDoctors', 'getAppointments', 'getAppointmentsByPatient', 'saveAppointment', 'transitionAppointment', 'getAppointmentHistory', 'getAppointmentByVisit', 'detectConflicts', 'checkInAppointment', 'fulfillAppointment',
             'updateAppointmentRequestStatus', 'getAppointmentRequests',
             'getFollowUps', 'closeFollowUp',
-            'getLabOrders', 'saveLabResults', 'cancelLabOrder'
+            'getLabOrders', 'saveLabResults', 'cancelLabOrder', 'markLabResultsEnteredInError'
         ]
     },
     {

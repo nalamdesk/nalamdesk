@@ -58,4 +58,16 @@ describe('LabResultsPanelComponent', () => {
         expect(make(vi.fn(), 'nurse').canRecord).toBe(true);
         expect(make(vi.fn(), 'nurse').canCancel).toBe(false);
     });
+
+    it('marks results entered in error only with a reason', async () => {
+        const invoke = vi.fn(async () => []);
+        const c = make(invoke);
+        c.erroring = { id: 5, test_name: 'CBC' };
+        await c.onErrorDecided(null);
+        expect(invoke).not.toHaveBeenCalled();
+        c.erroring = { id: 5, test_name: 'CBC' };
+        await c.onErrorDecided(' Wrong patient ');
+        expect(invoke).toHaveBeenCalledWith('markLabResultsEnteredInError', { orderId: 5, reason: 'Wrong patient' });
+        expect(c.erroring).toBeNull();
+    });
 });

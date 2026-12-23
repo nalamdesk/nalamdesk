@@ -20,6 +20,12 @@ const CONNECT_ERRORS: Record<string, string> = {
   ALREADY_SET_UP: 'This computer already holds a clinic vault, so it cannot also join a server.'
 };
 
+/** A recovery code in the app's own form: four groups of eight, in capitals. */
+function asWritten(code: string): string {
+  const hex = code.replace(/[\s-]/g, '').toUpperCase();
+  return /^[0-9A-F]{32}$/.test(hex) ? hex.match(/.{8}/g)!.join('-') : code;
+}
+
 export function connectErrorMessage(error?: string): string {
   return (error && CONNECT_ERRORS[error]) || 'Could not connect. Try again or ask your admin for a new code.';
 }
@@ -386,6 +392,8 @@ export class SetupComponent implements OnInit {
       const result = await bridge.downloadCopy({ recoveryCode: this.restoreRecoveryCode, versionId });
       if (!result.ok) throw new Error(result.error);
       this.ngZone.run(() => {
+        // The cloud takes the code however it was typed; restoring needs it as the app wrote it.
+        this.restoreRecoveryCode = asWritten(this.restoreRecoveryCode);
         this.localBackups = [{
           name: result.value.name, path: result.value.path, createdTime: new Date(),
           size: this.cloudCopies?.find((copy) => copy.versionId === versionId)?.bytes ?? 0,

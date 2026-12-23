@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import '@angular/compiler';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { SetupComponent } from './setup.component';
@@ -249,6 +249,20 @@ describe('SetupComponent local restore', () => {
         await value.restoreLocal('/b/x.ndbackup');
         expect(value.restoreError).toContain('missing recovery metadata');
         delete (window as any).electron;
+    });
+});
+
+describe('SetupComponent cloud restore', () => {
+    afterEach(() => { delete (window as any).electron; });
+
+    it('restores a downloaded copy with a code that was typed loosely', async () => {
+        const downloadCopy = vi.fn(async () => ({ ok: true, value: { name: 'copy.ndbackup', path: '/tmp/copy.ndbackup' } }));
+        (window as any).electron = { cloudBackup: { downloadCopy } };
+        const component = new SetupComponent({} as any, {} as any, { run: (fn: () => void) => fn() } as any);
+        component.restoreRecoveryCode = 'aabbccdd 00112233-44556677 8899aabb';
+        await component.downloadCloudCopy('v1');
+        expect(component.restoreRecoveryCode).toBe('AABBCCDD-00112233-44556677-8899AABB');
+        expect(component.localBackups[0]!.path).toBe('/tmp/copy.ndbackup');
     });
 });
 

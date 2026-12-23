@@ -66,9 +66,10 @@ It is off until an administrator turns it on.
   until copies made with it have expired: each copy opens with the code that was
   current when it was made.
 
-The upload runs after the daily backup. If the computer was off then, it runs a
-few minutes after the app is next opened. Backups made while quitting are not
-uploaded.
+The upload runs after the daily backup. Once NalamDesk has confirmed the
+clinic, **Back up to cloud now** sends a copy at once. If the computer was off at
+the daily time, the upload runs a few minutes after the app is next opened.
+Backups made while quitting are not uploaded.
 
 ### Restoring on a new computer
 On the Welcome screen choose **Restore from the cloud**, enter the recovery

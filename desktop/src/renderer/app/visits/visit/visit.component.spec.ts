@@ -1364,7 +1364,7 @@ describe('VisitComponent', () => {
             component.visitForm = { value: { prescription: [{ ...LINE, dosage: '650mg' }] } } as any;
             component.patient = { name: 'Meena' };
             await component.printPrescription();
-            expect(mockPdfService.generatePrescription).toHaveBeenCalledWith(expect.anything(), component.patient, expect.anything(), { provisional: false });
+            expect(mockPdfService.generatePrescription).toHaveBeenCalledWith(expect.anything(), component.patient, expect.anything(), { provisional: false, unsaved: true });
         });
 
         it('marks a print from an open consultation as provisional', async () => {

@@ -259,6 +259,10 @@ on this server afterwards does not bring the old keys back; on another computer
 it does, so run `new-keys` again there. Also run
 `nalamdesk-server recovery new`.
 
+A clinic that leaves hosting by switching its old computer back on, without
+restoring the hosted backup, still has the keys it took to hosting. Run
+`new-keys` there.
+
 ## Phones
 
 Staff can use NalamDesk in a phone's browser and add it to the home screen.

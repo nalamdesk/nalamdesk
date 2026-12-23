@@ -173,8 +173,11 @@ export const deps: CliDeps = {
     },
     replaceKeys(database, config) {
         replaceServerKeys(new ServerAuthStore(() => (database as any).rawDb()));
-        // It names the old certificate until the server starts again.
-        fs.rmSync(path.join(config.dataDir, SERVING_STATE_FILE), { force: true });
+        // The record names the old certificate until the server starts again. The
+        // files go too: an older backup restored before then would be served them.
+        for (const file of [SERVING_STATE_FILE, path.join('tls', 'server.crt'), path.join('tls', 'server.key')]) {
+            fs.rmSync(path.join(config.dataDir, file), { force: true });
+        }
     },
     createDeviceAdmin(database, config) {
         const store = new ServerAuthStore(() => (database as any).rawDb());

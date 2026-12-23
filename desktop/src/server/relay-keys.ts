@@ -49,15 +49,17 @@ export function ensureRelayKeys(store: ServerAuthStore, options: { hosted: boole
 
 /**
  * For when an old backup and its recovery code may be in other hands: a new
- * certificate at the next start, new relay keys if it had any, and every
- * access token ends.
+ * certificate at the next start, new relay keys if it had any, and everyone
+ * is signed out.
  */
 export function replaceServerKeys(store: ServerAuthStore, now: number = Date.now()): void {
-    const hadRelayKeys = !!readRelayKeys(store);
-    store.writeSecret(TLS_SECRET, NEW_CERTIFICATE);
-    if (hadRelayKeys) newRelayKeys(store);
-    store.rotateSigningKey();
-    store.writeSecret(KEYS_REPLACED_SECRET, String(now));
+    store.transaction(() => {
+        const hadRelayKeys = !!readRelayKeys(store);
+        store.writeSecret(TLS_SECRET, NEW_CERTIFICATE);
+        if (hadRelayKeys) newRelayKeys(store);
+        store.endAllAccess('keys_replaced');
+        store.writeSecret(KEYS_REPLACED_SECRET, String(now));
+    });
 }
 
 /**
@@ -68,10 +70,12 @@ export function replaceServerKeys(store: ServerAuthStore, now: number = Date.now
 export function forgetKeysForHosting(store: ServerAuthStore, now: number = Date.now()): void {
     if (store.readSecret(TLS_SECRET) === NEW_CERTIFICATE
         && !store.readSecret(RELAY_SSH_SECRET) && !store.readSecret(RELAY_TLS_SECRET)) return;
-    store.writeSecret(TLS_SECRET, NEW_CERTIFICATE);
-    store.deleteSecret(RELAY_SSH_SECRET);
-    store.deleteSecret(RELAY_TLS_SECRET);
-    store.writeSecret(KEYS_REPLACED_SECRET, String(now));
+    store.transaction(() => {
+        store.writeSecret(TLS_SECRET, NEW_CERTIFICATE);
+        store.deleteSecret(RELAY_SSH_SECRET);
+        store.deleteSecret(RELAY_TLS_SECRET);
+        store.writeSecret(KEYS_REPLACED_SECRET, String(now));
+    });
 }
 
 export interface ReplacedKeys {

@@ -98,6 +98,26 @@ describe('the keys of a server', () => {
             expect(readRelayKeys(store)).toBeNull();
         });
 
+        it('ends every session, not only the access tokens', () => {
+            database.prepare(`INSERT INTO server_sessions (id, user_id, refresh_hash, credential_stamp, created_at, last_used_at, expires_at, absolute_expires_at)
+                VALUES ('s1', 1, 'h', 'p', 1, 1, 9e15, 9e15)`).run();
+            replaceServerKeys(store, 2000);
+            expect(database.prepare('SELECT revoked_at, revoked_reason FROM server_sessions').get())
+                .toMatchObject({ revoked_at: expect.any(Number), revoked_reason: 'keys_replaced' });
+        });
+
+        it('changes nothing when it cannot finish', () => {
+            const keys = ensureRelayKeys(store, { hosted: false });
+            const before = serve();
+            database.exec('ALTER TABLE join_codes RENAME TO join_codes_away');
+
+            expect(() => replaceServerKeys(store, 2000)).toThrow();
+
+            expect(readRelayKeys(store)).toEqual(keys);
+            expect(serve().fingerprint256).toBe(before.fingerprint256);
+            expect(replacedKeys(database)).toBeNull();
+        });
+
         it('replaces relay keys that exist', () => {
             const keys = ensureRelayKeys(store, { hosted: false });
             replaceServerKeys(store);

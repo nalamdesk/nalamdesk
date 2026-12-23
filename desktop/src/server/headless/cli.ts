@@ -798,7 +798,7 @@ async function cmdNewKeys(args: ParsedArgs, config: ServerConfig, io: CliIO, dep
     assertVaultExists(config, deps);
     const running = runningServerPid(config, deps.openLockDatabase);
     if (running) throw new Error(`Stop the server (pid ${running}) before replacing its keys.`);
-    const warning = 'Every computer that joined this server by its own certificate must join again, and everyone is signed out.';
+    const warning = 'Computers that joined by this server\'s own certificate must join again, and everyone is signed out.';
     if (!args.flags.has('yes')) {
         if (!io.interactive) throw new Error(`${warning} Add --yes to go on.`);
         io.out(warning);

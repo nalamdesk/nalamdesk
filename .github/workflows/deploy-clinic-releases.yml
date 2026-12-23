@@ -99,6 +99,9 @@ jobs:
         run: |
           [[ "$HOST" =~ ^[a-z][a-z0-9]{0,9}$ ]] || { echo "::error::not a host letter"; exit 1; }
           suffix=$([ "$HOST" = a ] || echo "-$HOST")
+          # CDK names the alert subscription after the address without its
+          # punctuation, which the secret's own masking does not cover.
+          [ -z "$ALERT_EMAIL" ] || echo "::add-mask::${ALERT_EMAIL//[^a-zA-Z0-9]/}"
           stack="NalamdeskClinics-$STAGE$suffix"
           args=(-c "stage=$STAGE" -c "host=$HOST" -c "zoneName=$ZONE_NAME" -c "alertEmail=$ALERT_EMAIL" -c "testClinics=$TEST_CLINICS")
           aws_read() { ../../.github/scripts/as-lookup-role.sh aws "$@"; }

@@ -244,6 +244,10 @@ in Session Manager's command history, so keep join codes short-lived.
   itself, which takes about half an hour on a small machine. It then creates
   each of `demoClinics` or restores it from S3 (at its recorded version). The workflow then floods the first one and times the
   second (`scripts/load-test.mjs`). CPU credits are `standard`, so it never bills for extra CPU.
+- **Already up:** a later deploy applies the new host scripts to the running
+  server in place (an SSM association runs `host/apply.sh`), moves its clinics to
+  the new commit, and with `proveUpgrades` tries the upgrade cases on the two
+  demo clinics (`host/prove-upgrades.sh`). The results are in the run's summary.
 - **stopAt:** the server backs up every clinic to S3 and terminates itself. Its
   disk and public IP go with it. The workflow refuses `up` after this time, and
   removes the rest of the stack on 30 and 31 December.

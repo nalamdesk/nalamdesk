@@ -9,7 +9,7 @@ import {
 } from '../shared/join-code';
 import { checkClientProtocol, PROTOCOL_VERSION } from '../shared/protocol';
 import { generateSelfSignedCertificate, loadOrCreateTls } from './tls';
-import { LoginLimiter, SlidingWindowLimiter } from './rate-limit';
+import { addressKey, LoginLimiter, SlidingWindowLimiter } from './rate-limit';
 import { EventHub, topicsForMethod } from './events';
 import { buildNetworkOptions, generateJoinSecret, joinFingerprint, NO_PIN_FINGERPRINT } from './network';
 
@@ -152,6 +152,16 @@ describe('login limiter', () => {
         expect(limiter.check('k')).toEqual({ allowed: false, retryAfterSec: 1 });
         now = 101;
         expect(limiter.check('k').allowed).toBe(true);
+    });
+
+    it('keys IPv4 by address and IPv6 by /64', () => {
+        expect(addressKey('10.0.0.7')).toBe('10.0.0.7');
+        expect(addressKey('::ffff:10.0.0.7')).toBe('10.0.0.7');
+        expect(addressKey('2001:DB8:0:1::5')).toBe('2001:db8:0:1::/64');
+        expect(addressKey('2001:0db8:0000:0001:aa:bb:cc:dd')).toBe('2001:db8:0:1::/64');
+        expect(addressKey('2001:db8:0:2::5')).not.toBe(addressKey('2001:db8:0:1::5'));
+        expect(addressKey('fe80::1%eth0')).toBe('fe80:0:0:0::/64');
+        expect(addressKey('::1')).toBe('0:0:0:0::/64');
     });
 });
 

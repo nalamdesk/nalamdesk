@@ -26,7 +26,7 @@ import { auditContext } from '../main/services/AuditContext';
 import { AuthStoreNotReady, DEFAULT_SESSION_POLICY, JoinedDevice, ServerAuthStore, ServerSession, SIGNING_KEY_SECRET } from './auth-store';
 import { EventHub } from './events';
 import { ApiServerOptions, DEFAULT_JOIN_CODE_TTL_MS, issueJoinCode, joinFingerprint } from './network';
-import { LoginLimiter, SlidingWindowLimiter } from './rate-limit';
+import { addressKey, LoginLimiter, SlidingWindowLimiter } from './rate-limit';
 import { OFF_IN_PUBLIC_DEMO } from './public-demo';
 import { parseJoinCode, fingerprintPrefix } from '../shared/join-code';
 import {
@@ -372,6 +372,7 @@ export class ApiServer {
     private readonly loginLimiter: LoginLimiter;
     private readonly joinIpLimiter: SlidingWindowLimiter;
     private readonly joinFailureLimiter: SlidingWindowLimiter;
+    private readonly joinAlertLimiter: SlidingWindowLimiter;
     private readonly accessTtlSec: number;
     /** Live events stream for clients; the desktop also publishes here. */
     readonly events: EventHub;
@@ -389,6 +390,7 @@ export class ApiServer {
         this.loginLimiter = options.loginLimiter ?? new LoginLimiter({ now: this.now });
         this.joinIpLimiter = new SlidingWindowLimiter(10, 15 * 60_000, this.now);
         this.joinFailureLimiter = new SlidingWindowLimiter(20, 15 * 60_000, this.now);
+        this.joinAlertLimiter = new SlidingWindowLimiter(1, 15 * 60_000, this.now);
         this.accessTtlSec = options.accessTokenTtlSec
             ?? (options.requireDevice ? SERVER_ACCESS_TTL_SEC : LEGACY_ACCESS_TTL_SEC);
         this.events = new EventHub({ now: this.now });
@@ -830,7 +832,8 @@ export class ApiServer {
     // Join: a computer trades a one-time code from an admin for a device credential.
     private async handleJoin(request: FastifyRequest, reply: FastifyReply) {
         const ip = request.ip;
-        const limited = this.joinIpLimiter.check(ip);
+        const address = addressKey(ip);
+        const limited = this.joinIpLimiter.check(address);
         if (!limited.allowed) {
             return reply.code(429).header('retry-after', String(limited.retryAfterSec)).send({ error: 'TOO_MANY_ATTEMPTS' });
         }
@@ -839,14 +842,19 @@ export class ApiServer {
         const parsed = typeof body.code === 'string' ? parseJoinCode(body.code) : null;
         const deviceName = typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 100) : 'Unnamed computer';
         const fail = (status: number, error: string) => {
-            this.joinIpLimiter.record(ip);
+            this.joinIpLimiter.record(address);
+            // Tell the admin about repeated failures, but leave outstanding
+            // codes alone: anyone who can reach the server can send wrong
+            // codes, so voiding would let a stranger block every join. The
+            // per-address limit, the 40-bit secret and its short life are
+            // what stop guessing.
             this.joinFailureLimiter.record('all');
             if (!this.joinFailureLimiter.check('all').allowed) {
-                // Too many wrong codes across the network: void every
-                // outstanding code so guessing cannot succeed.
-                const voided = store.revokeOutstandingJoinCodes();
                 this.joinFailureLimiter.reset('all');
-                this.audit('JOIN_CODES_VOIDED', null, `Voided ${voided} outstanding join code(s) after repeated wrong attempts`);
+                if (this.joinAlertLimiter.check('all').allowed) {
+                    this.joinAlertLimiter.record('all');
+                    this.audit('JOIN_ATTEMPTS_FAILED', null, 'Repeated failed attempts to join a computer');
+                }
             }
             return reply.code(status).send({ error });
         };

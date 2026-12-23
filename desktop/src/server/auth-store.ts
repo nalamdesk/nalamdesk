@@ -169,13 +169,6 @@ export class ServerAuthStore {
         })();
     }
 
-    /** Revokes every outstanding join code, e.g. after repeated wrong guesses. */
-    revokeOutstandingJoinCodes(): number {
-        return Number(this.db().prepare(`
-            UPDATE join_codes SET revoked_at = ? WHERE used_at IS NULL AND revoked_at IS NULL AND expires_at > ?
-        `).run(this.now(), this.now()).changes ?? 0);
-    }
-
     // --- Joined computers -------------------------------------------------
 
     /** Resolves a device credential to an active computer, or null. */

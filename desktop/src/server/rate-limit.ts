@@ -8,6 +8,25 @@ export type LimitVerdict = { allowed: true } | { allowed: false; retryAfterSec: 
 
 const MAX_TRACKED_KEYS = 10_000;
 
+/**
+ * The key an address is limited under. One IPv6 user usually holds a whole
+ * /64, so its addresses share a key; IPv4 (also when mapped) keys by address.
+ */
+export function addressKey(ip: string): string {
+    const address = ip.toLowerCase().replace(/%.*$/, '');
+    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(address);
+    if (mapped) return mapped[1];
+    if (!address.includes(':')) return address;
+    const [head, tail] = address.split('::');
+    const groups = head ? head.split(':') : [];
+    if (tail !== undefined) {
+        const end = tail ? tail.split(':') : [];
+        while (groups.length + end.length < 8) groups.push('0');
+        groups.push(...end);
+    }
+    return `${groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, '')).join(':')}::/64`;
+}
+
 /** Counts events per key in a sliding window and refuses past a limit. */
 export class SlidingWindowLimiter {
     private readonly hits = new Map<string, number[]>();

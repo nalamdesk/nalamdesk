@@ -259,7 +259,9 @@ export function createCloudBackup(
  * Turning cloud backup on takes the recovery code, so a transport without TLS
  * must not carry these (the desktop offers them over IPC only).
  */
-export function createCloudBackupMethods(cloud: CloudBackupService, backups: BackupOperations): Record<string, ClinicMethod> {
+export function createCloudBackupMethods(
+    cloud: CloudBackupService, backups: BackupOperations, db: Pick<DatabaseService, 'logAudit'>
+): Record<string, ClinicMethod> {
     return {
         cloudBackupStatus: {
             access: 'admin',
@@ -270,16 +272,24 @@ export function createCloudBackupMethods(cloud: CloudBackupService, backups: Bac
         cloudBackupEnable: {
             access: 'admin',
             selfFenced: true,
-            async run(args) {
+            async run(args, user) {
                 const body = input(args);
                 const status = await cloud.enable({
                     recoveryCode: body['recoveryCode'], clinicName: body['clinicName'], phone: body['phone']
                 });
+                db.logAudit('CLOUD_BACKUP_ON', 'vault', 0, user.id, 'Turned cloud backup on');
                 // The first copy goes now, not at the next scheduled time.
                 if (status.status === 'active') void backups.performBackup().catch(() => undefined);
                 return status;
             }
         },
-        cloudBackupDisable: { access: 'admin', run: () => cloud.disable() }
+        cloudBackupDisable: {
+            access: 'admin',
+            run(_args, user) {
+                const status = cloud.disable();
+                db.logAudit('CLOUD_BACKUP_OFF', 'vault', 0, user.id, 'Turned cloud backup off');
+                return status;
+            }
+        }
     };
 }

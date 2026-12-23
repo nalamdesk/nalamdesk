@@ -95,7 +95,7 @@ export const deps: CliDeps = {
             server.registerServiceMethods(
                 {
                     ...createCloudMethods(db, services), ...createBackupMethods(backups), ...createVersionMethods(version),
-                    ...createCloudBackupMethods(cloudBackup, backups)
+                    ...createCloudBackupMethods(cloudBackup, backups, db)
                 },
                 backupScheduleFollower(backups)
             );

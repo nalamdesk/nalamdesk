@@ -1861,7 +1861,7 @@ for (const [channel, name] of BACKUP_IPC_CHANNELS) {
 apiServer.registerServiceMethods({ ...cloudMethods, ...backupMethods }, backupScheduleFollower(backupService));
 
 // Over IPC only: turning it on sends the recovery code, and the desktop's LAN API has no TLS.
-const cloudBackupMethods = createCloudBackupMethods(cloudBackup, backupService);
+const cloudBackupMethods = createCloudBackupMethods(cloudBackup, backupService, databaseService);
 for (const [channel, name] of CLOUD_BACKUP_IPC_CHANNELS) {
     const method = cloudBackupMethods[name]!;
     ipcMain.handle(channel, async (_event, ...args) => {

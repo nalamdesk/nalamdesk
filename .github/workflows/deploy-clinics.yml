@@ -131,6 +131,7 @@ jobs:
             echo "demo_clinics=$(jq -r '.demoClinics | join(",")' test-run.json)"
             echo "public_demo=$(jq -r '.publicDemo // ""' test-run.json)"
             echo "zones=$(jq -r '.availabilityZones | join(" ")' test-run.json)"
+            echo "prove=$(jq -r '.proveUpgrades // false' test-run.json)"
           } >> "$GITHUB_OUTPUT"
 
       - name: Setup Node.js
@@ -157,6 +158,7 @@ jobs:
           mask-aws-account-id: true
 
       - name: Deploy or remove the host
+        id: deploy
         working-directory: ./cloud/clinics
         shell: bash
         env:
@@ -166,9 +168,11 @@ jobs:
           DEMO_CLINICS: ${{ steps.request.outputs.demo_clinics }}
           PUBLIC_DEMO: ${{ steps.request.outputs.public_demo }}
           ZONES: ${{ steps.request.outputs.zones }}
+          PROVE: ${{ steps.request.outputs.prove }}
         run: |
+          echo "started=$(date -u +%s)" >> "$GITHUB_OUTPUT"
           args=(-c "stage=$STAGE" -c "zoneName=$ZONE_NAME" -c "stopAt=$STOP_AT" -c "instanceType=$INSTANCE_TYPE" \
-            -c "demoClinics=$DEMO_CLINICS" -c "publicDemo=$PUBLIC_DEMO" -c "sourceRef=$GITHUB_SHA")
+            -c "demoClinics=$DEMO_CLINICS" -c "publicDemo=$PUBLIC_DEMO" -c "sourceRef=$GITHUB_SHA" -c "proveUpgrades=$PROVE")
           if [ "$ACTION" != up ]; then
             # The demo's front door goes first; without a server it has nothing to show.
             if [ -n "$PUBLIC_DEMO" ]; then
@@ -192,6 +196,39 @@ jobs:
             echo "::warning::No $INSTANCE_TYPE capacity in $az"
           done
           echo "::error::No zone had $INSTANCE_TYPE capacity"
+          exit 1
+
+      # A server that was already there takes up the new scripts now, and moves
+      # its clinics to this commit; the next steps want that to be over.
+      - name: Wait for the host to apply the scripts
+        if: steps.request.outputs.action == 'up'
+        shell: bash
+        env:
+          STARTED: ${{ steps.deploy.outputs.started }}
+        run: |
+          stack="NalamdeskClinics-$STAGE"
+          instance=$(jq -r --arg stack "$stack" '.[$stack].InstanceId' "$RUNNER_TEMP/outputs.json")
+          association=$(jq -r --arg stack "$stack" '.[$stack].ApplyAssociationId' "$RUNNER_TEMP/outputs.json")
+          aws_read() { .github/scripts/as-lookup-role.sh aws "$@" 2>/dev/null; }
+          for attempt in $(seq 1 140); do
+            read -r execution status created <<< "$(aws_read ssm describe-association-executions --association-id "$association" \
+              --query 'sort_by(AssociationExecutions, &CreatedTime)[-1].[ExecutionId, Status, CreatedTime]' --output text)"
+            # An earlier deploy's run does not count; the same commit again starts none.
+            if [ -z "${created:-}" ] || [ "$(date -u -d "$created" +%s)" -lt "$STARTED" ]; then
+              if [ "$attempt" -ge 20 ]; then echo "Nothing new to apply."; exit 0; fi
+            elif [ "$status" = Success ] || [ "$status" = Failed ]; then
+              command=$(aws_read ssm describe-association-execution-targets --association-id "$association" --execution-id "$execution" \
+                --query 'AssociationExecutionTargets[0].OutputSource.OutputSourceId' --output text)
+              output=$(aws_read ssm get-command-invocation --command-id "$command" --instance-id "$instance" \
+                --query StandardOutputContent --output text)
+              echo "$output"
+              { echo "### What the host did"; echo '```'; echo "$output"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+              [ "$status" = Success ] || { echo "::error::the host did not apply the scripts or a case failed"; exit 1; }
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "::error::the host did not finish applying the scripts"
           exit 1
 
       # First boot downloads the images. It builds any it cannot download,

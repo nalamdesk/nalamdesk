@@ -46,7 +46,7 @@ const releases = new ClinicReleasesStack(app, releasesStackName(stage, host), {
 const clinics = new ClinicsStack(app, stackName(stage, host), {
     env,
     backups: backups.bucket,
-    test: stopAt ? { stopAt, demoClinics: context('demoClinics')?.split(',') } : undefined,
+    test: stopAt ? { stopAt, demoClinics: context('demoClinics')?.split(','), proveUpgrades: context('proveUpgrades') === 'true' } : undefined,
     publicDemo,
     sourceRef: context('sourceRef'),
     availabilityZone: context('availabilityZone'),

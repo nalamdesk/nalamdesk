@@ -132,6 +132,25 @@ describe('ClinicsStack test host', () => {
         expect(instance.Properties.BlockDeviceMappings[0].Ebs.DeleteOnTermination).not.toBe(false);
     });
 
+    it('applies each deploy\'s host files to the running server, in place', () => {
+        template.hasResourceProperties('AWS::SSM::Association', { Name: 'AWS-RunShellScript' });
+        const [association] = Object.values(template.findResources('AWS::SSM::Association')) as any[];
+        const commands = JSON.stringify(association.Properties.Parameters.commands);
+        expect(commands).toContain(`# deploy ${'a'.repeat(40)}`);
+        expect(commands).toContain('cloud-init status --wait');
+        expect(commands).toContain('apply.sh');
+        expect(commands).not.toContain('--prove');
+    });
+
+    it('tries the upgrade cases only when asked to', () => {
+        const proving = synth('a', { sourceRef: 'a'.repeat(40), test: { stopAt: '2026-12-30T18:00:00Z', proveUpgrades: true } });
+        expect(JSON.stringify(proving.findResources('AWS::SSM::Association'))).toContain('apply.sh\\\" --prove');
+    });
+
+    it('leaves a host that stays to its operator', () => {
+        synth('a').resourceCountIs('AWS::SSM::Association', 0);
+    });
+
     it('rejects a stop time it cannot read', () => {
         expect(() => synth('a', { test: { stopAt: 'soon' } })).toThrow('stopAt');
     });

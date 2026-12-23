@@ -10,6 +10,7 @@ import type * as s3 from 'aws-cdk-lib/aws-s3';
 import { BucketDeployment, Source } from 'aws-cdk-lib/aws-s3-deployment';
 import * as sns from 'aws-cdk-lib/aws-sns';
 import { EmailSubscription } from 'aws-cdk-lib/aws-sns-subscriptions';
+import * as ssm from 'aws-cdk-lib/aws-ssm';
 import { StringParameter } from 'aws-cdk-lib/aws-ssm';
 import type { Construct } from 'constructs';
 import { clinicDomain, clinicParameters, coreParam, type Stage } from './contract.js';
@@ -57,6 +58,8 @@ export interface ClinicsStackProps extends StackProps {
         stopAt: string;
         /** Clinics the host creates (or restores) by itself. */
         demoClinics?: string[];
+        /** After each deploy, try the upgrade cases on the demo clinics. */
+        proveUpgrades?: boolean;
     };
     /** A clinic anyone may try, served only through DemoEdgeStack's CloudFront distribution. */
     publicDemo?: string;
@@ -216,7 +219,8 @@ export class ClinicsStack extends Stack {
             publicIp = address.attrPublicIp;
         }
 
-        if (!test) this.snapshotDaily(stage, host, snapshotTag);
+        if (test) this.applyHostFiles(stage, instance, bucket, props.sourceRef, !!test.proveUpgrades).node.addDependency(hostFiles, role);
+        else this.snapshotDaily(stage, host, snapshotTag);
 
         // *.<domain> points at the first host. Clinics on any other host get their
         // own record from `npm run clinic -- add`, which wins over the wildcard.
@@ -238,6 +242,34 @@ export class ClinicsStack extends Stack {
         new CfnOutput(this, 'AvailabilityZone', { value: this.zone });
         new CfnOutput(this, 'ClinicDomain', { value: domain, description: 'A clinic is https://<clinic>.<this>' });
         new CfnOutput(this, 'BackupBucket', { value: bucket.bucketName });
+    }
+
+    /**
+     * The user data never changes, so a deploy alone leaves a running server on
+     * its old scripts. A test host applies them after each deploy, in place. A
+     * host that stays does so only when an operator asks (`update-host`).
+     */
+    private applyHostFiles(stage: Stage, instance: ec2.Instance, bucket: s3.IBucket, sourceRef: string | undefined, prove: boolean): ssm.CfnAssociation {
+        const association = new ssm.CfnAssociation(this, 'ApplyHostFiles', {
+            name: 'AWS-RunShellScript',
+            associationName: `nalamdesk-${stage}-apply-host-files`,
+            targets: [{ key: 'InstanceIds', values: [instance.instanceId] }],
+            parameters: {
+                commands: [
+                    // Changes with each commit, which is what makes it run again.
+                    `# deploy ${sourceRef ?? 'release'}`,
+                    'set -eu',
+                    // A new server is still running its first boot.
+                    'cloud-init status --wait >/dev/null 2>&1 || true',
+                    'dir=$(mktemp -d /var/tmp/nalamdesk-host.XXXXXX)',
+                    `aws s3 cp --recursive --only-show-errors --region ${this.region} s3://${bucket.bucketName}/host/ "$dir/"`,
+                    `bash "$dir/apply.sh"${prove ? ' --prove' : ''}`
+                ],
+                executionTimeout: ['3600']
+            }
+        });
+        new CfnOutput(this, 'ApplyAssociationId', { value: association.attrAssociationId });
+        return association;
     }
 
     /** Daily snapshots of the data volume, kept 7 days. */

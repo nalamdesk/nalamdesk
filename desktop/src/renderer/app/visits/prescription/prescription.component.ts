@@ -248,10 +248,11 @@ export class PrescriptionComponent {
   }
 
   onMedicineTyped(index: number, name: string) {
-    // A name typed over a picked one no longer matches the catalog row.
+    // A name typed over a picked one no longer matches the catalog row, and
+    // the strength belonged to that medicine.
     const current = this.items()[index];
     const unlinked = current?.medicine_id != null && name !== current.medicine
-      ? { medicine_id: null, generic_name: null, brand_name: null }
+      ? { medicine_id: null, generic_name: null, brand_name: null, dosage: '' }
       : {};
     this.patchLine(index, { medicine: name, ...unlinked });
   }
@@ -346,13 +347,17 @@ export class PrescriptionComponent {
   }
 
   onMedicinePicked(index: number, hit: any) {
+    // Never carry one medicine's strength to another. A dose typed for this
+    // medicine, or before any was picked, stays.
+    const linked = this.items()[index]?.medicine_id;
+    const dosage = linked != null && linked !== hit.id ? '' : this.items()[index]?.dosage ?? '';
     this.patchLine(index, {
       medicine: hit.name,
       medicine_id: hit.id ?? null,
       generic_name: hit.generic_name || null,
       brand_name: hit.brand_name || null,
       form: hit.form || this.items()[index]?.form || 'Tab',
-      dosage: hit.dosage ?? this.items()[index]?.dosage ?? '',
+      dosage: hit.dosage || dosage,
       route: hit.route || this.items()[index]?.route || 'Oral',
       frequency: hit.frequency || this.items()[index]?.frequency || '1-0-1',
       duration: hit.duration || this.items()[index]?.duration || '3 days',

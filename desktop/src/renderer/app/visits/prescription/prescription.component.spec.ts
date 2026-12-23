@@ -220,5 +220,48 @@ describe('PrescriptionComponent', () => {
         component.onLastFieldEnter(0, enter());
         expect(component.items().length).toBe(2);
     });
+
+    describe('strength when the medicine changes', () => {
+        const glycomet = { id: 1, name: 'Glycomet 500', dosage: '500mg' };
+        const amlodipine = { id: 2, name: 'Amlodipine', dosage: null };
+
+        it('does not carry over to a medicine picked in its place', () => {
+            component.onMedicinePicked(0, glycomet);
+            component.onMedicinePicked(0, amlodipine);
+            expect(component.items()[0].dosage).toBe('');
+        });
+
+        it('is cleared as soon as the picked name is typed over', () => {
+            component.onMedicinePicked(0, glycomet);
+            component.onMedicineTyped(0, 'Amlo');
+            expect(component.items()[0].dosage).toBe('');
+            component.onMedicinePicked(0, amlodipine);
+            expect(component.items()[0].dosage).toBe('');
+        });
+
+        it('is cleared on a stored line whose medicine is changed', () => {
+            component.initialData = [{ medicine: 'Glycomet 500', medicine_id: 1, dosage: '500mg' }];
+            component.onMedicineTyped(0, 'Ibuprofen');
+            expect(component.items()[0].dosage).toBe('');
+        });
+
+        it('comes from the new medicine when the catalog has one', () => {
+            component.onMedicinePicked(0, glycomet);
+            component.onMedicinePicked(0, { id: 3, name: 'Amlopress 5', dosage: '5mg' });
+            expect(component.items()[0].dosage).toBe('5mg');
+        });
+
+        it('keeps a dose typed for the same medicine, or before one was picked', () => {
+            component.onMedicinePicked(0, amlodipine);
+            component.items.set([{ ...component.items()[0], dosage: '10mg' }]);
+            component.onMedicinePicked(0, amlodipine);
+            expect(component.items()[0].dosage).toBe('10mg');
+
+            component.items.set([{ medicine: '', dosage: '650mg' }]);
+            component.onMedicineTyped(0, 'Para');
+            component.onMedicinePicked(0, { id: 4, name: 'Paracetamol', dosage: '' });
+            expect(component.items()[0].dosage).toBe('650mg');
+        });
+    });
 });
 

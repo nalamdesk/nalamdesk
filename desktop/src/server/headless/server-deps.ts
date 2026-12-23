@@ -28,6 +28,7 @@ import type { CliDeps } from './cli';
 import { CLINIC_KEY_PROVIDER, type ServerConfig } from './config';
 import { ServerLock } from '../server-lock';
 import { createOffsiteTarget } from './offsite';
+import { RemoteAccess } from '../remote/remote-access';
 
 // dist/server/server/headless → the package root, where releases stamp build-identity.json.
 const packageRoot = path.join(__dirname, '..', '..', '..', '..');
@@ -89,6 +90,7 @@ export const deps: CliDeps = {
         });
         // Cloud pairing, the mailbox, ABDM and scheduled backups run here (#196).
         let api: ApiServer | null = null;
+        let remoteAccess: RemoteAccess | null = null;
         const services = createClinicServices({
             db,
             keyStore: store,
@@ -109,6 +111,7 @@ export const deps: CliDeps = {
             if (network.publicDemo) return;
             services.start();
             version.start();
+            remoteAccess?.start();
         };
         // With no stored key, nothing opens the database until the clinic unlocks it.
         const lock = startsLocked
@@ -151,6 +154,16 @@ export const deps: CliDeps = {
         const server = new ApiServer(db, config.staticPath, undefined, services,
             { ...network, ...(lock ? { lock } : {}), ...(accounts ? { accounts } : {}) });
         api = server;
+        // Off until `remote-access on`; the demo keeps to itself.
+        if (!network.publicDemo) {
+            remoteAccess = new RemoteAccess({
+                dataDir: config.dataDir,
+                store: secrets,
+                hosted: process.env['NALAMDESK_HOSTED'] === '1',
+                accept: (socket) => server.acceptRelayConnection(socket),
+                audit: (action, details) => db.logAudit(action, 'server', 0, null, details)
+            });
+        }
         const version = new ServerVersionService({
             current: serverReleaseVersion(),
             dataDir: config.dataDir,
@@ -183,6 +196,7 @@ export const deps: CliDeps = {
             close: async () => {
                 services.stop();
                 version.stop();
+                remoteAccess?.stop();
                 backups.stopSchedules();
                 await server.close();
             }

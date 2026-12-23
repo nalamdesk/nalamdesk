@@ -5,8 +5,9 @@ Anyone can run a relay; anything that follows this page is compatible. The
 relay carries sealed bytes: TLS runs from the app to the NalamDesk Server, and
 the relay never holds a key that could open it.
 
-The relay is in [`remote-relay/`](../../remote-relay/); the connector is not
-built yet. This page is what both are written against.
+The relay is in [`remote-relay/`](../../remote-relay/) and the connector in
+[`desktop/src/server/remote/`](../../desktop/src/server/remote/). This page is
+what both are written against.
 
 ## Parts
 

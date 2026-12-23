@@ -272,6 +272,11 @@ export class ServerAuthStore {
         return this.getDeviceKey(id) === publicKeySha256 ? 'unchanged' : 'refused';
     }
 
+    /** Whether a joined computer that was not removed holds this key. */
+    hasDeviceKey(publicKeySha256: string): boolean {
+        return !!this.db().prepare('SELECT 1 FROM joined_devices WHERE public_key_sha256 = ? AND revoked_at IS NULL').get(publicKeySha256);
+    }
+
     /** SHA-256 of the computer's public key, or null before it registered one. */
     getDeviceKey(id: string): string | null {
         return this.db().prepare('SELECT public_key_sha256 FROM joined_devices WHERE id = ? AND revoked_at IS NULL').get(id)?.public_key_sha256 ?? null;

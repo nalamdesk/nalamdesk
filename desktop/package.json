@@ -102,6 +102,7 @@
     "fflate": "^0.8.3",
     "jsonwebtoken": "^9.0.3",
     "mqtt": "^5.16.0",
+    "ssh2": "^2.0.0",
     "tslib": "^2.3.0"
   },
   "devDependencies": {
@@ -124,6 +125,7 @@
     "@types/better-sqlite3": "^7.6.13",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/qrcode": "^1.5.5",
+    "@types/ssh2": "^1.15.6",
     "@vitest/coverage-v8": "^4.0.18",
     "@vitest/ui": "^4.0.17",
     "ag-grid-angular": "32.3.3",

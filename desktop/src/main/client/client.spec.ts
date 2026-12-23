@@ -248,7 +248,8 @@ describe('client mode against a real NalamDesk Server', () => {
         expect((await send(good, null)).status).toBe(401);
         expect((await send('not a key', joined.connection.deviceToken)).status).toBe(400);
         expect((await send(rsa, joined.connection.deviceToken)).status).toBe(400);
-        (server as any).fastify.server.prependListener('secureConnection', (socket: object) => markRelayConnection(socket, '203.0.113.9'));
+        (server as any).fastify.server.prependListener('secureConnection',
+            (socket: object) => markRelayConnection(socket, '203.0.113.9', devicePublicKeyHash(good)));
         expect((await send(good, joined.connection.deviceToken)).status).toBe(403);
     });
 

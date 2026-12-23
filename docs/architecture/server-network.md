@@ -71,16 +71,44 @@ through the relay; they keep working on the clinic network. No screen or
 command issues links yet: that comes with the app's support for joining
 through the relay.
 
+## Remote access
+
+Off until an admin turns it on. Then computers that joined this server can
+reach it from anywhere, through a relay
+([protocol](remote-access-relay.md)). The clinic changes nothing on its router.
+
+```
+nalamdesk-server remote-access on <relay address>
+nalamdesk-server remote-access status
+nalamdesk-server remote-access off
+```
+
+A running server applies each within a few seconds. `status` shows the name the
+relay gives the clinic, which a relay with an approved list needs from you.
+There is no screen for it yet, and the app cannot yet connect through a relay.
+NalamDesk runs no public relay yet.
+
+- The settings are in `remote-access.json` in the data directory, not in the
+  database, so a backup restored elsewhere starts with remote access off.
+- The server ends the visitor's TLS itself (`src/server/remote/`), with a
+  certificate and key of their own, TLS 1.3 only.
+- A visitor proves the key of a joined computer, or of a waiting join link,
+  within 10 seconds, or the connection closes before any HTTP. Every request
+  must then come from that computer: its device credential is refused over
+  another computer's connection. A computer with no key of its own cannot
+  connect; it gets one the next time it starts on the clinic network.
+- A removed computer is refused at once and disconnected within seconds.
+- A server we host (`NALAMDESK_HOSTED=1`) and the public demo have none.
+
 ## Relay connections
 
-Connections that arrive through the remote-access relay are marked on the
-socket with `markRelayConnection` (`src/server/client-origin.ts`). Read the
-visitor through `clientOrigin(request)`, never `request.ip`: forwarded headers
-are ignored on marked sockets, they never count as local for
-`STRICT_ADMIN_IP`, and the address appears as `relay:<address>` because only
-the relay vouches for it. Failed sign-ins through the relay are limited per
-joined computer. The mark also carries the hash of the key the visitor proved
-in TLS. Nothing marks connections yet; the connector will.
+Connections that arrive through the relay are marked on the socket with
+`markRelayConnection` (`src/server/client-origin.ts`), with the hash of the key
+the visitor proved. Read the visitor through `clientOrigin(request)`, never
+`request.ip`: forwarded headers are ignored on marked sockets, they never count
+as local for `STRICT_ADMIN_IP`, and the address appears as `relay:<address>`
+because only the relay vouches for it. Failed sign-ins through the relay are
+limited per joined computer.
 
 ## Sessions
 

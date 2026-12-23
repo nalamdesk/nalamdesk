@@ -1417,6 +1417,36 @@ handleGuardedDb('db:abdmAbhaRequestLoginOtp', (_, payload) => {
     const args = payload || {};
     return abdmAbhaService.verifyLoginOtp(args.txnId, args.otp);
 });
+handleGuardedDb('db:abdmAbhaContactOtp', (_, payload) => {
+    requireAbdmDeskRole(sessionService.getUser());
+    const args = payload || {};
+    return abdmAbhaService.requestContactOtp(args.txnId, args.kind === 'email' ? 'email' : 'mobile', args.value);
+});
+handleGuardedDb('db:abdmAbhaVerifyContact', (_, payload) => {
+    requireAbdmDeskRole(sessionService.getUser());
+    const args = payload || {};
+    return abdmAbhaService.verifyContactOtp(args.txnId, args.kind === 'email' ? 'email' : 'mobile', args.otp);
+});
+handleGuardedDb('db:abdmAbhaSuggest', (_, payload) => {
+    requireAbdmDeskRole(sessionService.getUser());
+    const args = payload || {};
+    return abdmAbhaService.suggestAbhaAddresses(args.txnId);
+});
+handleGuardedDb('db:abdmAbhaSetAddress', (_, payload) => {
+    requireAbdmDeskRole(sessionService.getUser());
+    const args = payload || {};
+    return abdmAbhaService.setEnrolAbhaAddress(args.txnId, args.abhaAddress, args.previous);
+});
+handleGuardedDb('db:abdmAbhaFindByMobile', (_, payload) => {
+    requireAbdmDeskRole(sessionService.getUser());
+    const args = payload || {};
+    return abdmAbhaService.findByMobile(args.mobile);
+});
+handleGuardedDb('db:abdmAbhaFoundOtp', (_, payload) => {
+    requireAbdmDeskRole(sessionService.getUser());
+    const args = payload || {};
+    return abdmAbhaService.requestFoundOtp(args.txnId, Number(args.index));
+});
 handleGuardedDb('db:abdmHiuGetPublicKey', () => {
     requireAbdmDeskRole(sessionService.getUser());
     return hiuService.ensureKeypair();

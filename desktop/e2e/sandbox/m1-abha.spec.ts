@@ -103,6 +103,26 @@ test.describe('M1 ABHA on the ABDM sandbox (manual)', () => {
         await codeInput().fill('');
     }
 
+    /** After the enrolment code: the card, the mobile step (A6), the address step (A9) or an error. */
+    async function afterEnrolCode() {
+        const card = dialog().locator('text=Health ID Card');
+        const skip = dialog().getByRole('button', { name: 'Skip' });
+        const address = dialog().locator('[data-testid="abha-new-address"]');
+        await expect(card.or(skip).or(address).or(failure()).first()).toBeVisible({ timeout: HUMAN_MS });
+        if (await failure().isVisible() && !await address.isVisible()) await failAfterInspect('enrolment verify', await failure().innerText());
+        if (await skip.isVisible()) {
+            say('PASS A6 (screen): a mobile not on the ABHA is offered for verification');
+            say('WAITING: verify that mobile with its code, or press Skip.');
+            await expect(address).toBeVisible({ timeout: HUMAN_MS });
+        }
+    }
+
+    /** Leaves the address step, if shown, without changing the address. */
+    async function keepCurrentAddress() {
+        const keep = dialog().getByRole('button', { name: 'Keep current address' });
+        if (await keep.isVisible()) await keep.click({ timeout: 60_000 });
+    }
+
     async function signIn() {
         // Logged in once the app leaves the login (and any password-change) screen.
         const atLogin = () => w.evaluate(() => /^#\/(login|setup|change-password|recover)/.test(location.hash) || location.hash === '' || location.hash === '#/');
@@ -242,23 +262,10 @@ test.describe('M1 ABHA on the ABDM sandbox (manual)', () => {
         // A3 part 2: the person types the OTP and presses Verify & Create ID.
         say('WAITING: type the OTP and press Verify & Create ID.');
         const card = dialog().locator('text=Health ID Card');
-        const verify = dialog().locator('button:has-text("Verify")');
-        // Settles on the card, an error, or (after a verify finished) the OTP
-        // step again with nothing to show: the known no-address gap.
-        let sawVerifying = false;
-        let outcome = '';
-        for (const deadline = Date.now() + HUMAN_MS; Date.now() < deadline && !outcome;) {
-            if (await card.isVisible()) outcome = 'card';
-            else if (await error.isVisible()) outcome = 'error';
-            else if (/Verifying/.test(await verify.innerText().catch(() => ''))) sawVerifying = true;
-            else if (sawVerifying) outcome = 'nothing';
-            if (!outcome) await new Promise((r) => setTimeout(r, 200));
-        }
-        if (outcome === 'error') await failAfterInspect('A3 Verify', await error.innerText());
-        if (outcome === 'nothing') {
-            await failAfterInspect('A3 Verify', 'no card was shown: ABDM returned no ABHA address (known gap: ABHA number without address).');
-        }
-        expect(outcome, 'timed out waiting for the OTP to be verified').toBe('card');
+        await afterEnrolCode();
+        await keepCurrentAddress();
+        await expect(card.or(error).first()).toBeVisible({ timeout: 60_000 });
+        if (await error.isVisible()) await failAfterInspect('A3 card', await error.innerText());
         const address = await dialog().locator('p.font-mono.text-blue-700').innerText();
         expect(address.trim().length, 'an ABHA address is shown').toBeGreaterThan(3);
         await expectCardImage('A3 card');
@@ -383,6 +390,23 @@ test.describe('M1 ABHA on the ABDM sandbox (manual)', () => {
         }
     });
 
+    test('A13: find an ABHA by mobile, choose it, verify (type mobile and code)', async () => {
+        await openPatient();
+        await openHealthId();
+        await dialog().locator('[data-testid="abha-find-open"]').click();
+        say('WAITING: type your ABHA-linked mobile number and press Search.');
+        const accounts = dialog().locator('[data-testid="abha-found"] input[type="radio"]');
+        await expect(accounts.first().or(failure()).first()).toBeVisible({ timeout: HUMAN_MS });
+        if (await failure().isVisible()) await failAfterInspect('A13 search', await failure().innerText());
+        await expect(dialog().getByRole('button', { name: 'Send OTP' }), 'no silent pick').toHaveCount(0);
+        say(`PASS A13 step 1: ${await accounts.count()} ABHA(s) listed, none preselected`);
+        say('WAITING: choose your ABHA, press Send OTP, type the code and press Verify & Continue.');
+        await expect(dialog().locator('text=Health ID Card').or(failure()).first()).toBeVisible({ timeout: HUMAN_MS });
+        if (await failure().isVisible()) await failAfterInspect('A13 verify', await failure().innerText());
+        await expectCardImage('A13 card');
+        say('PASS A13: chosen ABHA verified by mobile code');
+    });
+
     test('A4 and A8: wrong enrolment code, then an Aadhaar that already has an ABHA', async () => {
         const countPatients = () => w.evaluate(async (name: string) => (await (window as any).electron.db.getPatients(name)).length, PATIENT);
         await openPatient();
@@ -401,7 +425,31 @@ test.describe('M1 ABHA on the ABDM sandbox (manual)', () => {
         say('PASS A4 (enrolment): a wrong code gives an error and no ABHA');
 
         say('WAITING: now type the real code and press Verify & Create ID.');
-        await expect(dialog().locator('text=Health ID Card')).toBeVisible({ timeout: HUMAN_MS });
+        await afterEnrolCode();
+
+        // A10 then A9, on the same transaction: no further code is needed.
+        const input = dialog().locator('[data-testid="abha-new-address"]');
+        let changed = false;
+        if (await input.isVisible()) {
+            const use = dialog().getByRole('button', { name: 'Use this address' });
+            const taken = dialog().locator('[data-testid="abha-taken"]');
+            const card = dialog().locator('text=Health ID Card');
+            const suggestions = dialog().locator('[data-testid="abha-suggestions"] button');
+            await input.fill('testuser');
+            await use.click();
+            await expect(taken.or(card).or(failure()).first()).toBeVisible({ timeout: 60_000 });
+            if (await taken.isVisible()) say('PASS A10: a taken address is refused, and another can be picked');
+            else if (await failure().isVisible()) say(`A10: ABDM answered: ${await failure().innerText()}`);
+            else { changed = true; say('A10 not shown: ABDM accepted the address tried'); }
+            if (!changed) {
+                expect(await suggestions.count(), 'at least three suggestions').toBeGreaterThanOrEqual(3);
+                await suggestions.first().click();
+                await use.click();
+                await expect(card.or(taken).or(failure()).first()).toBeVisible({ timeout: 60_000 });
+                if (!await card.isVisible()) await failAfterInspect('A9', await failure().innerText().catch(() => 'the suggestion was refused'));
+                say('PASS A9: a suggested address was created');
+            }
+        }
         await expectCardImage('A8 card');
         await dialog().locator('button:has-text("Link to Patient")').click();
         await expect(dialog()).toHaveCount(0, { timeout: 30_000 });

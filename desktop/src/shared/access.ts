@@ -92,6 +92,7 @@ export const METHOD_CATALOG: CatalogGroup[] = [
         methods: [
             'abdmAbhaLookup', 'abdmAbhaRequestOtp', 'abdmAbhaConfirmOtp',
             'abdmAbhaRequestLoginOtp', 'abdmAbhaConfirmLoginOtp', 'abdmAbhaCard',
+            'abdmAbhaContactOtp', 'abdmAbhaVerifyContact', 'abdmAbhaSuggest', 'abdmAbhaSetAddress', 'abdmAbhaFindByMobile', 'abdmAbhaFoundOtp',
             'abdmLinkAbha', 'findPatientByAbha', 'abdmGetShareTokens',
             'abdmAcceptShareToken', 'abdmAcceptShareTokenAndCheckIn',
             'abdmGetInbox', 'abdmAckInbox', 'abdmGetConfig',

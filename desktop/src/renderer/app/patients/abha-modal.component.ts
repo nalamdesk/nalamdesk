@@ -7,8 +7,21 @@ import {
     ABHA_DECLARATIONS, ABHA_TERMS_TEXT, ABHA_TERMS_TITLE, abhaBeneficiaryConfirmation, abhaWorkerConfirmation
 } from '../../../shared/abha-consent';
 
-type AbhaStep = 'lookup' | 'enroll' | 'otp' | 'card';
-type OtpMode = 'enroll' | 'login';
+type AbhaStep = 'lookup' | 'find' | 'enroll' | 'otp' | 'contact' | 'address' | 'card';
+type OtpMode = 'enroll' | 'login' | 'found';
+type ContactKind = 'mobile' | 'email';
+
+const NOT_FOUND_BY_MOBILE = 'ABHA details not found. We did not find any ABHA number linked to this mobile number. Please use an ABHA-linked mobile number.';
+
+/** NHA's rules for a chosen ABHA address (CRT_ABHA_112), checked on the whole address. */
+export function abhaAddressRules(local: string, suffix: string): { text: string; met: boolean }[] {
+    const length = (local + suffix).length;
+    return [
+        { text: `8 to 18 characters, including ${suffix}`, met: !!local && length >= 8 && length <= 18 },
+        { text: 'Letters and numbers, with at most one dot and one underscore', met: /^[A-Za-z0-9._]+$/.test(local) && local.split('.').length <= 2 && local.split('_').length <= 2 },
+        { text: 'No dot or underscore at the start or end', met: !!local && !/^[._]|[._]$/.test(local) }
+    ];
+}
 
 /** A 14-digit ABHA number, with or without hyphens or spaces. */
 export function isAbhaNumber(value: string): boolean {
@@ -110,6 +123,38 @@ export function abhaErrorMessage(e: unknown, fallback: string): string {
             <p *ngIf="lookupMiss" class="mt-3 text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3">
               No health ID found with that address. Check the spelling, or create a new one.
             </p>
+            <button (click)="openFind()" class="btn btn-ghost btn-sm mt-2 w-full" data-testid="abha-find-open">Forgot it? Find by mobile number</button>
+          </div>
+
+          <!-- Find a forgotten ABHA by mobile: every match is listed, staff choose (VRFY_ABHA_302). -->
+          <div *ngIf="step === 'find'">
+            <label class="block text-sm font-medium text-gray-700 mb-1">ABHA-linked mobile number</label>
+            <input [ngModel]="findMobile" (ngModelChange)="onFindMobileInput($event)" placeholder="10-digit mobile number" maxlength="14"
+                inputmode="numeric" data-testid="abha-find-mobile" class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-blue-500 font-mono">
+            <div class="mt-3 flex gap-2">
+              <button (click)="findByMobile()" [disabled]="busy || !findMobile.trim()" class="btn btn-primary btn-sm flex-1">
+                {{ busy && !found.length ? 'Searching...' : 'Search' }}
+              </button>
+              <button (click)="step = 'lookup'" class="btn btn-ghost btn-sm">Back</button>
+            </div>
+            <fieldset *ngIf="found.length" class="mt-4 space-y-2" data-testid="abha-found">
+              <legend class="text-sm font-medium text-gray-700 mb-1">Choose the patient's ABHA</legend>
+              <label *ngFor="let account of found" class="flex items-start gap-2 p-3 rounded-lg border cursor-pointer text-sm"
+                  [ngClass]="foundChoice === account.index ? 'border-blue-500 bg-blue-50' : 'border-gray-200'">
+                <input type="radio" name="abha-found" [value]="account.index" [(ngModel)]="foundChoice" class="mt-1">
+                <span>
+                  <span class="block font-medium text-gray-900">{{ account.name }}</span>
+                  <span class="block font-mono text-xs text-gray-500">{{ account.abhaNumber }} {{ account.abhaAddress }}</span>
+                </span>
+              </label>
+              <button *ngIf="foundChoice !== null" (click)="requestFoundOtp()" [disabled]="busy" class="btn btn-primary btn-sm w-full">
+                {{ busy ? 'Sending...' : 'Send OTP' }}
+              </button>
+            </fieldset>
+            <div *ngIf="findMiss" class="mt-3 text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3">
+              <p>{{ notFoundByMobile }}</p>
+              <button (click)="step = 'enroll'" class="btn btn-ghost btn-sm mt-2">Create a new ABHA</button>
+            </div>
           </div>
 
           <!-- Step 2: enrollment details -->
@@ -159,9 +204,63 @@ export function abhaErrorMessage(e: unknown, fallback: string): string {
                 class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-blue-500 font-mono tracking-widest text-center text-lg">
             <div class="mt-3 flex gap-2">
               <button (click)="confirmOtp()" [disabled]="busy || otp.trim().length !== 6" class="btn btn-primary btn-sm flex-1">
-                {{ busy ? 'Verifying...' : (otpMode === 'login' ? 'Verify & Continue' : 'Verify & Create ID') }}
+                {{ busy ? 'Verifying...' : (otpMode === 'enroll' ? 'Verify & Create ID' : 'Verify & Continue') }}
               </button>
-              <button (click)="step = otpMode === 'login' ? 'lookup' : 'enroll'" class="btn btn-ghost btn-sm">Back</button>
+              <button (click)="step = otpMode === 'login' ? 'lookup' : otpMode === 'found' ? 'find' : 'enroll'" class="btn btn-ghost btn-sm">Back</button>
+            </div>
+          </div>
+
+          <!-- After creation: the patient's own mobile, when it is not the Aadhaar one (CRT_ABHA_109). -->
+          <div *ngIf="step === 'contact'">
+            <p class="text-sm text-gray-700 mb-3">The ABHA is created. This mobile number is not on it yet: verify it so the patient gets ABHA messages there.</p>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Mobile number</label>
+            <input [ngModel]="contactValue" (ngModelChange)="onContactInput($event)" maxlength="14" inputmode="numeric" data-testid="abha-contact"
+                class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-blue-500 font-mono">
+            <input *ngIf="contactTxn" [(ngModel)]="contactOtp" maxlength="6" inputmode="numeric" placeholder="6-digit code"
+                aria-label="Mobile verification code" data-testid="abha-contact-otp"
+                class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-blue-500 font-mono tracking-widest text-center text-lg mt-3">
+            <div class="mt-3 flex gap-2">
+              <button *ngIf="!contactTxn" (click)="sendContactOtp('mobile')" [disabled]="busy || !contactValue.trim()" class="btn btn-primary btn-sm flex-1">
+                {{ busy ? 'Sending...' : 'Send Code' }}
+              </button>
+              <button *ngIf="contactTxn" (click)="verifyContact('mobile')" [disabled]="busy || contactOtp.trim().length !== 6" class="btn btn-primary btn-sm flex-1">
+                {{ busy ? 'Verifying...' : 'Verify Mobile' }}
+              </button>
+              <button (click)="openAddressStep()" [disabled]="busy" class="btn btn-ghost btn-sm">Skip</button>
+            </div>
+          </div>
+
+          <!-- After creation: choose the ABHA address (CRT_ABHA_112). -->
+          <div *ngIf="step === 'address' && enrolled">
+            <p *ngIf="enrolled.abhaAddress" class="text-sm text-gray-700 mb-3">
+              Current address: <span class="font-mono text-blue-700">{{ enrolled.abhaAddress }}</span>
+            </p>
+            <div *ngIf="suggestions.length" class="mb-3" data-testid="abha-suggestions">
+              <p class="text-sm font-medium text-gray-700 mb-1">Suggestions</p>
+              <div class="flex flex-wrap gap-2">
+                <button *ngFor="let name of suggestions" (click)="onAddressChoice(name)" type="button" class="btn btn-sm font-mono"
+                    [ngClass]="newAddress === name ? 'btn-primary' : 'btn-outline'">{{ name }}</button>
+              </div>
+            </div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Or type an address</label>
+            <div class="flex items-center gap-2">
+              <input [ngModel]="newAddress" (ngModelChange)="onAddressChoice($event)" autocapitalize="off" spellcheck="false" data-testid="abha-new-address"
+                  class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-blue-500 font-mono">
+              <span class="text-sm font-mono text-gray-500">{{ addressSuffix }}</span>
+            </div>
+            <ul class="mt-2 text-xs" data-testid="abha-rules">
+              <li *ngFor="let rule of addressRules" [ngClass]="rule.met ? 'text-green-700' : newAddress ? 'text-red-700' : 'text-gray-500'">
+                {{ rule.met ? '✓' : '•' }} {{ rule.text }}
+              </li>
+            </ul>
+            <div *ngIf="addressTaken" class="mt-3 text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3" data-testid="abha-taken">
+              ABHA address already exists. Type or pick a different one{{ enrolled.abhaAddress ? ', or keep the current address' : '' }}.
+            </div>
+            <div class="mt-3 flex gap-2">
+              <button (click)="useNewAddress()" [disabled]="busy || !addressValid" class="btn btn-primary btn-sm flex-1">
+                {{ busy ? 'Saving...' : 'Use this address' }}
+              </button>
+              <button *ngIf="enrolled.abhaAddress" (click)="keepAddress()" [disabled]="busy" class="btn btn-ghost btn-sm">Keep current address</button>
             </div>
           </div>
 
@@ -170,6 +269,7 @@ export function abhaErrorMessage(e: unknown, fallback: string): string {
             <div class="rounded-lg border border-gray-200 bg-gray-50 p-5 text-center">
               <p class="text-xs font-bold uppercase tracking-widest text-gray-500">Health ID Card</p>
               <p class="text-xl font-bold text-gray-900 mt-2">{{ card.name || patientName }}</p>
+              <p *ngIf="card.abhaNumber" class="font-mono text-gray-900 mt-1" data-testid="abha-number">{{ card.abhaNumber }}</p>
               <p class="font-mono text-blue-700 mt-1">{{ card.abhaAddress }}</p>
               <p *ngIf="card.dateOfBirth || card.gender" class="text-xs text-gray-500 mt-2">
                 {{ card.dateOfBirth || '' }}{{ card.dateOfBirth && card.gender ? ' • ' : '' }}{{ card.gender || '' }}
@@ -182,6 +282,24 @@ export function abhaErrorMessage(e: unknown, fallback: string): string {
               <button (click)="printCard()" class="btn btn-outline btn-sm flex-1">Print Card</button>
               <button (click)="downloadCard()" class="btn btn-outline btn-sm flex-1">Save PDF</button>
               <button (click)="close.emit()" class="btn btn-ghost btn-sm">Done</button>
+            </div>
+            <!-- Email on the new ABHA; optional. -->
+            <div *ngIf="enrolled" class="mt-4 border-t pt-3 no-print" data-testid="abha-email">
+              <p *ngIf="emailVerified" class="text-sm text-green-700 bg-green-50 border border-green-200 rounded-lg p-3">Email verified: {{ emailVerified }}</p>
+              <button *ngIf="!emailVerified && !emailOpen" (click)="openEmail()" class="btn btn-ghost btn-sm w-full">Verify an email (optional)</button>
+              <div *ngIf="!emailVerified && emailOpen">
+                <label class="block text-sm font-medium text-gray-700 mb-1">Email</label>
+                <input [ngModel]="contactValue" (ngModelChange)="onContactInput($event)" type="email" placeholder="patient@example.com"
+                    class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-blue-500">
+                <input *ngIf="contactTxn" [(ngModel)]="contactOtp" maxlength="6" inputmode="numeric" placeholder="6-digit code" aria-label="Email verification code"
+                    class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-blue-500 font-mono tracking-widest text-center text-lg mt-3">
+                <button *ngIf="!contactTxn" (click)="sendContactOtp('email')" [disabled]="busy || !contactValue.trim()" class="btn btn-outline btn-sm mt-3 w-full">
+                  {{ busy ? 'Sending...' : 'Send Code' }}
+                </button>
+                <button *ngIf="contactTxn" (click)="verifyContact('email')" [disabled]="busy || contactOtp.trim().length !== 6" class="btn btn-primary btn-sm mt-3 w-full">
+                  {{ busy ? 'Verifying...' : 'Verify Email' }}
+                </button>
+              </div>
             </div>
           </div>
 
@@ -222,7 +340,23 @@ export class AbhaModalComponent {
     linkedDone = false;
     /** ABHA number ABDM returned with the last verified code, saved on link. */
     private verifiedNumber: { abhaAddress: string; abhaNumber: string } | null = null;
-    card: { abhaAddress: string; name: string; gender?: string; dateOfBirth?: string; imageBase64?: string; mimeType?: string } | null = null;
+    readonly notFoundByMobile = NOT_FOUND_BY_MOBILE;
+    findMobile = '';
+    found: { index: number; name: string; abhaNumber: string; abhaAddress: string }[] = [];
+    foundChoice: number | null = null;
+    findMiss = false;
+    private findTxn = '';
+    /** The ABHA just created: set only on a live enrolment, which allows the steps after it. */
+    enrolled: { abhaAddress: string; name: string; txnId: string } | null = null;
+    contactValue = '';
+    contactOtp = '';
+    contactTxn = '';
+    emailOpen = false;
+    emailVerified = '';
+    suggestions: string[] = [];
+    newAddress = '';
+    addressTaken = false;
+    card: { abhaNumber?: string; abhaAddress: string; name: string; gender?: string; dateOfBirth?: string; imageBase64?: string; mimeType?: string } | null = null;
 
     constructor(private dataService: DataService) { }
 
@@ -345,7 +479,7 @@ export class AbhaModalComponent {
         this.busy = true;
         this.error = '';
         try {
-            const method = this.otpMode === 'login' ? 'abdmAbhaConfirmLoginOtp' : 'abdmAbhaConfirmOtp';
+            const method = this.otpMode === 'enroll' ? 'abdmAbhaConfirmOtp' : 'abdmAbhaConfirmLoginOtp';
             const result = await this.dataService.invoke<any>(method, {
                 txnId: this.txnId,
                 otp: this.otp.trim()
@@ -353,12 +487,208 @@ export class AbhaModalComponent {
             this.noteMock(result);
             this.verifiedNumber = result?.abhaNumber
                 ? { abhaAddress: result.abhaAddress, abhaNumber: result.abhaNumber } : null;
+            this.enrolled = null;
+            if (this.otpMode === 'enroll' && result?.txnId) {
+                this.enrolled = { abhaAddress: result.abhaAddress || '', name: result.name || '', txnId: result.txnId };
+                this.resetContact(result.verifyMobile ? this.mobile.trim() : '');
+                if (result.verifyMobile) {
+                    this.step = 'contact';
+                } else {
+                    this.busy = false;
+                    await this.openAddressStep();
+                }
+                return;
+            }
             await this.showCard(result?.abhaAddress || '', result?.name || '');
         } catch (e) {
             this.error = abhaErrorMessage(e, 'Verification failed.');
         } finally {
             this.busy = false;
         }
+    }
+
+    openFind(): void {
+        this.step = 'find';
+        this.error = '';
+        this.onFindMobileInput(this.findMobile);
+    }
+
+    onFindMobileInput(next: string): void {
+        this.findMobile = next;
+        // A list found for another number must not stay choosable.
+        this.found = [];
+        this.foundChoice = null;
+        this.findMiss = false;
+        this.findTxn = '';
+    }
+
+    async findByMobile(): Promise<void> {
+        if (this.busy) return;
+        this.onFindMobileInput(this.findMobile);
+        this.error = '';
+        const typed = this.findMobile.trim();
+        if (!/^\d{10}$/.test(typed.replace(/\s/g, ''))) {
+            this.error = 'Please enter a valid mobile number.';
+            return;
+        }
+        this.busy = true;
+        try {
+            const result = await this.dataService.invoke<any>('abdmAbhaFindByMobile', { mobile: typed.replace(/\s/g, '') });
+            // The number was edited while ABDM was answering.
+            if (this.findMobile.trim() !== typed) return;
+            this.found = result?.accounts || [];
+            this.findTxn = result?.txnId || '';
+            this.findMiss = !this.found.length;
+            this.noteMock(result);
+        } catch (e) {
+            this.error = abhaErrorMessage(e, 'Could not search.');
+        } finally {
+            this.busy = false;
+        }
+    }
+
+    async requestFoundOtp(): Promise<void> {
+        if (this.busy || this.foundChoice === null) return;
+        this.busy = true;
+        this.error = '';
+        try {
+            const result = await this.dataService.invoke<any>('abdmAbhaFoundOtp', { txnId: this.findTxn, index: this.foundChoice });
+            this.txnId = result?.txnId || '';
+            this.otp = '';
+            this.otpMode = 'found';
+            this.step = 'otp';
+            this.noteMock(result);
+        } catch (e) {
+            this.error = abhaErrorMessage(e, 'Could not send the code.');
+        } finally {
+            this.busy = false;
+        }
+    }
+
+    private resetContact(value: string): void {
+        this.contactValue = value;
+        this.contactOtp = '';
+        this.contactTxn = '';
+        this.emailOpen = false;
+        this.emailVerified = '';
+    }
+
+    onContactInput(next: string): void {
+        this.contactValue = next;
+        // A code belongs to the number or email it was sent to.
+        this.contactTxn = '';
+        this.contactOtp = '';
+    }
+
+    openEmail(): void {
+        this.resetContact('');
+        this.emailOpen = true;
+        this.error = '';
+    }
+
+    async sendContactOtp(kind: ContactKind): Promise<void> {
+        if (this.busy || !this.enrolled || !this.contactValue.trim()) return;
+        this.busy = true;
+        this.error = '';
+        try {
+            const result = await this.dataService.invoke<any>('abdmAbhaContactOtp', { txnId: this.enrolled.txnId, kind, value: this.contactValue.trim() });
+            this.contactTxn = result?.txnId || this.enrolled.txnId;
+            this.contactOtp = '';
+            this.noteMock(result);
+        } catch (e) {
+            this.error = abhaErrorMessage(e, 'Could not send the code.');
+        } finally {
+            this.busy = false;
+        }
+    }
+
+    async verifyContact(kind: ContactKind): Promise<void> {
+        if (this.busy || !this.contactTxn || this.contactOtp.trim().length !== 6) return;
+        this.busy = true;
+        this.error = '';
+        let verified = false;
+        try {
+            const result = await this.dataService.invoke<any>('abdmAbhaVerifyContact', { txnId: this.contactTxn, kind, otp: this.contactOtp.trim() });
+            this.noteMock(result);
+            verified = true;
+        } catch (e) {
+            // The transaction stays: the same screen takes the code again.
+            this.error = abhaErrorMessage(e, 'Verification failed.');
+        } finally {
+            this.busy = false;
+        }
+        if (!verified) return;
+        if (kind === 'email') this.emailVerified = this.contactValue.trim();
+        else await this.openAddressStep();
+    }
+
+    get addressSuffix(): string {
+        const current = this.enrolled?.abhaAddress || '';
+        return current.includes('@') ? current.slice(current.indexOf('@')) : '@sbx';
+    }
+
+    get addressRules(): { text: string; met: boolean }[] {
+        return abhaAddressRules(this.newAddress, this.addressSuffix);
+    }
+
+    get addressValid(): boolean {
+        return this.addressRules.every((r) => r.met);
+    }
+
+    onAddressChoice(next: string): void {
+        this.newAddress = String(next || '').trim().split('@')[0];
+        this.addressTaken = false;
+    }
+
+    async openAddressStep(): Promise<void> {
+        if (this.busy || !this.enrolled) return;
+        this.step = 'address';
+        this.error = '';
+        this.onAddressChoice('');
+        this.suggestions = [];
+        this.busy = true;
+        try {
+            const result = await this.dataService.invoke<any>('abdmAbhaSuggest', { txnId: this.enrolled.txnId });
+            this.suggestions = (result?.suggestions || []).map((name: string) => name.split('@')[0]).slice(0, 6);
+        } catch (e) {
+            // Suggestions are a convenience; a typed address still works.
+            this.error = abhaErrorMessage(e, 'Could not load suggestions.');
+        } finally {
+            this.busy = false;
+        }
+    }
+
+    async useNewAddress(): Promise<void> {
+        if (this.busy || !this.enrolled || !this.addressValid) return;
+        this.busy = true;
+        this.error = '';
+        this.addressTaken = false;
+        try {
+            const result = await this.dataService.invoke<any>('abdmAbhaSetAddress', {
+                txnId: this.enrolled.txnId,
+                abhaAddress: this.newAddress + this.addressSuffix,
+                previous: this.enrolled.abhaAddress
+            });
+            this.noteMock(result);
+            const abhaAddress = result?.abhaAddress || this.newAddress + this.addressSuffix;
+            if (this.verifiedNumber) this.verifiedNumber = { ...this.verifiedNumber, abhaAddress };
+            this.enrolled = { ...this.enrolled, abhaAddress };
+        } catch (e) {
+            const message = abhaErrorMessage(e, 'Could not save the address.');
+            if (/already (exist|in use|taken)|not available/i.test(message)) this.addressTaken = true;
+            else this.error = message;
+            return;
+        } finally {
+            this.busy = false;
+        }
+        await this.keepAddress();
+    }
+
+    /** Goes to the card with the address as it now stands. */
+    async keepAddress(): Promise<void> {
+        if (this.busy || !this.enrolled) return;
+        this.resetContact('');
+        await this.showCard(this.enrolled.abhaAddress, this.enrolled.name);
     }
 
     async showCard(abhaAddress: string, name: string): Promise<void> {
@@ -368,6 +698,7 @@ export class AbhaModalComponent {
         try {
             const card = await this.dataService.invoke<any>('abdmAbhaCard', { abhaAddress });
             this.card = {
+                ...(this.verifiedNumber?.abhaAddress === abhaAddress ? { abhaNumber: this.verifiedNumber.abhaNumber } : {}),
                 abhaAddress,
                 name: card?.name || name || '',
                 gender: card?.gender,

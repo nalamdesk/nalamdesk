@@ -182,8 +182,10 @@ Why this shape:
   bootstrap execution role, which the account admin controls.
 - **Core before relay and NalamBook.** Both read Core's table, bucket and IoT names
   from Parameter Store at deploy time. An unchanged Core deploy is a no-op.
-- **One job, three parts.** A manual run can pick `all`, `relay` or
+- **One job, three parts.** A manual run can pick `all`, `core`, `relay` or
   `booking`; a merge deploys all of them, and an unchanged stack is a no-op.
+  `core` alone is enough for private backup, and needs none of the hand-made
+  parameters.
 - **No cancelling.** Deploys of one stage queue; a cancelled CloudFormation
   update would roll back half way.
 - **Health is checked, not assumed.** A revision can show Active while the

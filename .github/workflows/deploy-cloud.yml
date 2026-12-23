@@ -26,9 +26,9 @@ on:
         options: [sandbox, production]
         default: sandbox
       stacks:
-        description: all deploys Core, relay and NalamBook; relay or booking deploys only that one
+        description: all deploys Core, relay and NalamBook; core, relay or booking deploys only that one
         type: choice
-        options: [all, relay, booking]
+        options: [all, core, relay, booking]
         default: all
 
 # One deploy per stage at a time, and never cancel one half way: a cancelled
@@ -56,7 +56,7 @@ jobs:
     env:
       STAGE: ${{ inputs.stage || 'sandbox' }}
       # A push has no inputs, so it deploys everything.
-      DEPLOY_CORE: ${{ !inputs.stacks || inputs.stacks == 'all' }}
+      DEPLOY_CORE: ${{ !inputs.stacks || inputs.stacks == 'all' || inputs.stacks == 'core' }}
       DEPLOY_RELAY: ${{ !inputs.stacks || inputs.stacks == 'all' || inputs.stacks == 'relay' }}
       DEPLOY_BOOKING: ${{ !inputs.stacks || inputs.stacks == 'all' || inputs.stacks == 'booking' }}
       ZONE_NAME: ${{ vars.NALAMDESK_ZONE_NAME }}

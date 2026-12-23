@@ -9,20 +9,19 @@ import { ReasonDialogComponent } from '../../shared/components/reason-dialog/rea
 import { SharedTableComponent } from '../../shared/components/table/table.component';
 import { ViewToggleComponent, CompactView, restoreCompactView, persistCompactView } from '../../shared/components/view-toggle/view-toggle.component';
 import { ColDef } from 'ag-grid-community';
+import { TranslatePipe } from '../../i18n/t.pipe';
 
 @Component({
   selector: 'app-visit-list',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, SharedTableComponent, ViewToggleComponent, ReasonDialogComponent],
+  imports: [TranslatePipe, CommonModule, FormsModule, RouterModule, SharedTableComponent, ViewToggleComponent, ReasonDialogComponent],
   template: `
     <div class="h-full bg-gray-100 p-4 md:p-6 flex flex-col overflow-x-auto overflow-y-hidden">
       <div class="w-full">
-        <div class="flex justify-between items-center mb-4">
-            <h1 class="text-2xl font-bold text-gray-800">Recent Visits</h1>
-            <div class="flex items-center gap-2">
-              <app-view-toggle class="md:hidden" [value]="mobileView" (valueChange)="setMobileView($event)" label="Visits view"></app-view-toggle>
-              <a routerLink="/patients" class="text-blue-600 hover:text-blue-800 font-medium">Find Patient →</a>
-            </div>
+        <div class="flex flex-wrap items-center gap-2 mb-4">
+            <h1 class="mr-auto text-2xl font-bold text-gray-800">{{ 'Recent Visits' | t }}</h1>
+            <a routerLink="/patients" class="order-none md:order-last inline-flex items-center max-md:min-h-11 text-blue-600 hover:text-blue-800 font-medium">{{ 'Find Patient' | t }} →</a>
+            <div class="w-full md:hidden"><app-view-toggle class="inline-block" [value]="mobileView" (valueChange)="setMobileView($event)" label="Visits view"></app-view-toggle></div>
         </div>
 
         <div class="mb-4 relative max-w-md">

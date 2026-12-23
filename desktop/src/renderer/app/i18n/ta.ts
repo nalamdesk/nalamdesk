@@ -137,5 +137,18 @@ export const TA: Record<string, string> = {
   'Priority': 'முன்னுரிமை',
   'Routine': 'வழக்கமானது',
   'Cannot start consultation': 'ஆலோசனையைத் தொடங்க முடியாது',
-  'Only a doctor or an admin can start a consultation.': 'மருத்துவர் அல்லது நிர்வாகி மட்டுமே ஆலோசனையைத் தொடங்க முடியும்.'
+  'Only a doctor or an admin can start a consultation.': 'மருத்துவர் அல்லது நிர்வாகி மட்டுமே ஆலோசனையைத் தொடங்க முடியும்.',
+  'Cards': 'அட்டைகள்',
+  'Grid': 'அட்டவணை',
+  'Waiting-room display': 'காத்திருப்பு அறைத் திரை',
+  'Add to Queue': 'வரிசையில் சேர்',
+  'More actions': 'மேலும் செயல்கள்',
+  'Restore chart': 'பதிவேட்டை மீட்டமை',
+  'Archive chart': 'பதிவேட்டைக் காப்பகப்படுத்து',
+  'Merge': 'இணை',
+  'Start Consultation': 'ஆலோசனையைத் தொடங்கு',
+  'Find Patient': 'நோயாளரைத் தேடு',
+  'Users': 'பயனர்கள்',
+  'Manage roles': 'பொறுப்புகளை நிர்வகி',
+  '+ Add User': '+ பயனரைச் சேர்'
 };

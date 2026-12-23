@@ -72,16 +72,16 @@ export const bloodPressurePairValidator: ValidatorFn = (control: AbstractControl
         </div>
 
         <form [formGroup]="vitalsForm" (ngSubmit)="saveVitals()">
-            <div class="grid grid-cols-2 gap-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Height (cm)</label>
-                    <input type="number" formControlName="height" placeholder="e.g. 170" class="w-full border p-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+                    <label for="vf-height" class="block text-sm font-medium text-gray-700 mb-1">Height (cm)</label>
+                    <input id="vf-height" inputmode="decimal" type="number" formControlName="height" placeholder="e.g. 170" class="w-full border p-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
                     <p *ngIf="vitalsForm.get('height')?.errors?.['min'] || vitalsForm.get('height')?.errors?.['max']" class="text-xs text-red-600 mt-1">20 - 300 cm</p>
                 </div>
                 <div>
                     <div class="flex justify-between items-center mb-1">
-                        <label class="block text-sm font-medium text-gray-700">Weight</label>
+                        <label for="vf-weight" class="block text-sm font-medium text-gray-700">Weight</label>
                         <div class="inline-flex rounded-md shadow-sm text-xs" role="group">
                             <button type="button" (click)="toggleWeightUnit('kg')" 
                                     [class.bg-blue-600]="weightUnit === 'kg'" [class.text-white]="weightUnit === 'kg'"
@@ -93,7 +93,7 @@ export const bloodPressurePairValidator: ValidatorFn = (control: AbstractControl
                                     class="px-2 py-0.5 rounded-r border-t border-b border-r border-gray-300 font-medium transition">lbs</button>
                         </div>
                     </div>
-                    <input type="number" step="0.1" formControlName="weight" [placeholder]="weightUnit === 'kg' ? 'e.g. 70' : 'e.g. 154'" class="w-full border p-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+                    <input id="vf-weight" inputmode="decimal" type="number" step="0.1" formControlName="weight" [placeholder]="weightUnit === 'kg' ? 'e.g. 70' : 'e.g. 154'" class="w-full border p-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
                     <p *ngIf="vitalsForm.get('weight')?.errors?.['min'] || vitalsForm.get('weight')?.errors?.['max']" class="text-xs text-red-600 mt-1">
                         {{ weightUnit === 'kg' ? '0.5 - 500 kg' : '1.1 - 1100 lbs' }}
                     </p>
@@ -101,11 +101,11 @@ export const bloodPressurePairValidator: ValidatorFn = (control: AbstractControl
 
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">BMI (kg/m²)</label>
-                    <input type="text" [value]="bmi" disabled class="w-full border p-2 rounded-lg bg-gray-100 text-gray-700 font-mono">
+                    <input type="text" aria-label="BMI" [value]="bmi" disabled class="w-full border p-2 rounded-lg bg-gray-100 text-gray-700 font-mono">
                 </div>
                 <div>
                     <div class="flex justify-between items-center mb-1">
-                        <label class="block text-sm font-medium text-gray-700">Temperature</label>
+                        <label for="vf-temperature" class="block text-sm font-medium text-gray-700">Temperature</label>
                         <div class="inline-flex rounded-md shadow-sm text-xs" role="group">
                             <button type="button" (click)="toggleTempUnit('°F')" 
                                     [class.bg-blue-600]="tempUnit === '°F'" [class.text-white]="tempUnit === '°F'"
@@ -117,48 +117,48 @@ export const bloodPressurePairValidator: ValidatorFn = (control: AbstractControl
                                     class="px-2 py-0.5 rounded-r border-t border-b border-r border-gray-300 font-medium transition">°C</button>
                         </div>
                     </div>
-                    <input type="number" step="0.1" formControlName="temperature" [placeholder]="tempUnit === '°F' ? 'e.g. 98.6' : 'e.g. 37.0'" class="w-full border p-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+                    <input id="vf-temperature" inputmode="decimal" type="number" step="0.1" formControlName="temperature" [placeholder]="tempUnit === '°F' ? 'e.g. 98.6' : 'e.g. 37.0'" class="w-full border p-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
                     <p *ngIf="vitalsForm.get('temperature')?.errors?.['min'] || vitalsForm.get('temperature')?.errors?.['max']" class="text-xs text-red-600 mt-1">
                         {{ tempUnit === '°F' ? '50 - 115 °F' : '10 - 46.2 °C' }}
                     </p>
                 </div>
 
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Systolic BP (mmHg)</label>
-                    <input type="number" formControlName="systolic_bp" placeholder="e.g. 120" class="w-full border p-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+                    <label for="vf-systolic_bp" class="block text-sm font-medium text-gray-700 mb-1">Systolic BP (mmHg)</label>
+                    <input id="vf-systolic_bp" inputmode="numeric" type="number" formControlName="systolic_bp" placeholder="e.g. 120" class="w-full border p-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
                     <p *ngIf="vitalsForm.get('systolic_bp')?.errors?.['min'] || vitalsForm.get('systolic_bp')?.errors?.['max']" class="text-xs text-red-600 mt-1">50 - 300 mmHg</p>
                 </div>
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Diastolic BP (mmHg)</label>
-                    <input type="number" formControlName="diastolic_bp" placeholder="e.g. 80" class="w-full border p-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+                    <label for="vf-diastolic_bp" class="block text-sm font-medium text-gray-700 mb-1">Diastolic BP (mmHg)</label>
+                    <input id="vf-diastolic_bp" inputmode="numeric" type="number" formControlName="diastolic_bp" placeholder="e.g. 80" class="w-full border p-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
                     <p *ngIf="vitalsForm.get('diastolic_bp')?.errors?.['min'] || vitalsForm.get('diastolic_bp')?.errors?.['max']" class="text-xs text-red-600 mt-1">30 - 200 mmHg</p>
                 </div>
 
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Pulse (bpm)</label>
-                    <input type="number" formControlName="pulse" placeholder="e.g. 72" class="w-full border p-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+                    <label for="vf-pulse" class="block text-sm font-medium text-gray-700 mb-1">Pulse (bpm)</label>
+                    <input id="vf-pulse" inputmode="numeric" type="number" formControlName="pulse" placeholder="e.g. 72" class="w-full border p-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
                     <p *ngIf="vitalsForm.get('pulse')?.errors?.['min'] || vitalsForm.get('pulse')?.errors?.['max']" class="text-xs text-red-600 mt-1">30 - 250 bpm</p>
                 </div>
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">SpO2 (%)</label>
-                    <input type="number" formControlName="spo2" placeholder="e.g. 98" class="w-full border p-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+                    <label for="vf-spo2" class="block text-sm font-medium text-gray-700 mb-1">SpO2 (%)</label>
+                    <input id="vf-spo2" inputmode="numeric" type="number" formControlName="spo2" placeholder="e.g. 98" class="w-full border p-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
                     <p *ngIf="vitalsForm.get('spo2')?.errors?.['min'] || vitalsForm.get('spo2')?.errors?.['max']" class="text-xs text-red-600 mt-1">50 - 100 %</p>
                 </div>
 
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Respiratory Rate (bpm)</label>
-                    <input type="number" formControlName="respiratory_rate" placeholder="e.g. 16" class="w-full border p-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+                    <label for="vf-respiratory_rate" class="block text-sm font-medium text-gray-700 mb-1">Respiratory Rate (bpm)</label>
+                    <input id="vf-respiratory_rate" inputmode="numeric" type="number" formControlName="respiratory_rate" placeholder="e.g. 16" class="w-full border p-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
                     <p *ngIf="vitalsForm.get('respiratory_rate')?.errors?.['min'] || vitalsForm.get('respiratory_rate')?.errors?.['max']" class="text-xs text-red-600 mt-1">8 - 60 bpm</p>
                 </div>
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Effective Date & Time</label>
-                    <input type="datetime-local" formControlName="effective_time" class="w-full border p-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-xs">
+                    <label for="vf-effective_time" class="block text-sm font-medium text-gray-700 mb-1">Effective Date & Time</label>
+                    <input id="vf-effective_time" type="datetime-local" formControlName="effective_time" class="w-full border p-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-xs">
                 </div>
 
                 <!-- Amendment Reason when amending -->
-                <div *ngIf="isAmending" class="col-span-2">
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Amendment Reason <span class="text-red-600">*</span></label>
-                    <input type="text" formControlName="amendment_reason" placeholder="e.g. Re-measured resting BP after 15 mins" class="w-full border p-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+                <div *ngIf="isAmending" class="sm:col-span-2">
+                    <label for="vf-amendment_reason" class="block text-sm font-medium text-gray-700 mb-1">Amendment Reason <span class="text-red-600">*</span></label>
+                    <input id="vf-amendment_reason" type="text" formControlName="amendment_reason" placeholder="e.g. Re-measured resting BP after 15 mins" class="w-full border p-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
                 </div>
             </div>
 

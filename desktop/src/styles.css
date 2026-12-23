@@ -12758,6 +12758,10 @@ html:has(.drawer-toggle:checked) {
   top: 1rem;
 }
 
+.top-full {
+  top: 100%;
+}
+
 .z-10 {
   z-index: 10;
 }
@@ -12808,6 +12812,14 @@ html:has(.drawer-toggle:checked) {
 
 .order-first {
   order: -9999;
+}
+
+.order-last {
+  order: 9999;
+}
+
+.order-none {
+  order: 0;
 }
 
 .col-span-1 {
@@ -12923,6 +12935,10 @@ html:has(.drawer-toggle:checked) {
 
 .mr-3 {
   margin-right: 0.75rem;
+}
+
+.mr-auto {
+  margin-right: auto;
 }
 
 .mt-0\.5 {
@@ -13082,6 +13098,10 @@ html:has(.drawer-toggle:checked) {
 
 .h-96 {
   height: 24rem;
+}
+
+.h-\[100dvh\] {
+  height: 100dvh;
 }
 
 .h-\[140\%\] {
@@ -13448,6 +13468,14 @@ html:has(.drawer-toggle:checked) {
   flex-shrink: 0;
 }
 
+.grow {
+  flex-grow: 1;
+}
+
+.grow-\[999\] {
+  flex-grow: 999;
+}
+
 .basis-48 {
   flex-basis: 12rem;
 }
@@ -13793,6 +13821,10 @@ html:has(.drawer-toggle:checked) {
 
 .whitespace-pre-line {
   white-space: pre-line;
+}
+
+.break-words {
+  overflow-wrap: break-word;
 }
 
 .break-all {
@@ -14444,6 +14476,10 @@ html:has(.drawer-toggle:checked) {
 .object-cover {
   -o-object-fit: cover;
      object-fit: cover;
+}
+
+.p-0 {
+  padding: 0px;
 }
 
 .p-1 {
@@ -15507,6 +15543,38 @@ textarea::placeholder {
   }
 }
 
+/* Phones: every control is a comfortable touch target and fields use 16px text,
+   which stops iPhones zooming into them. From 768px the desktop density stays.
+   AG Grid draws its own controls. */
+
+@media screen and (max-width: 767px) {
+  button:not(.ag-root-wrapper *),
+    select:not(.ag-root-wrapper *),
+    textarea:not(.ag-root-wrapper *),
+    input:not([type='checkbox'], [type='radio'], [type='hidden'], [type='range'], .ag-root-wrapper *),
+    [role='menuitem'],
+    [role='tab'],
+    label:has(> input[type='checkbox'], > input[type='radio']) {
+    min-height: 44px;
+  }
+
+  button:not(.ag-root-wrapper *) {
+    min-width: 44px;
+  }
+
+  input:not([type='checkbox'], [type='radio'], .ag-root-wrapper *),
+    select:not(.ag-root-wrapper *),
+    textarea:not(.ag-root-wrapper *) {
+    font-size: 16px !important;
+  }
+}
+
+/* Checkboxes stay square; the theme rounds the small ones into radio buttons. */
+
+.checkbox {
+  border-radius: 4px;
+}
+
 @keyframes fade-in-up {
   from {
     opacity: 0;
@@ -16084,6 +16152,10 @@ textarea::placeholder {
 }
 
 @media not all and (min-width: 768px) {
+  .max-md\:top-3\.5 {
+    top: 0.875rem;
+  }
+
   .max-md\:hidden {
     display: none;
   }
@@ -16108,6 +16180,14 @@ textarea::placeholder {
 }
 
 @media (min-width: 640px) {
+  .sm\:order-none {
+    order: 0;
+  }
+
+  .sm\:col-span-2 {
+    grid-column: span 2 / span 2;
+  }
+
   .sm\:mx-0 {
     margin-left: 0px;
     margin-right: 0px;
@@ -16138,12 +16218,16 @@ textarea::placeholder {
     height: 2.5rem;
   }
 
-  .sm\:w-10 {
-    width: 2.5rem;
+  .sm\:h-auto {
+    height: auto;
   }
 
-  .sm\:w-64 {
-    width: 16rem;
+  .sm\:max-h-\[90vh\] {
+    max-height: 90vh;
+  }
+
+  .sm\:w-10 {
+    width: 2.5rem;
   }
 
   .sm\:w-auto {
@@ -16162,6 +16246,10 @@ textarea::placeholder {
     flex: none;
   }
 
+  .sm\:grid-cols-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .sm\:flex-row {
     flex-direction: row;
   }
@@ -16172,6 +16260,14 @@ textarea::placeholder {
 
   .sm\:justify-end {
     justify-content: flex-end;
+  }
+
+  .sm\:rounded-lg {
+    border-radius: 0.5rem;
+  }
+
+  .sm\:p-4 {
+    padding: 1rem;
   }
 
   .sm\:p-6 {
@@ -16187,6 +16283,11 @@ textarea::placeholder {
     padding-right: 1.5rem;
   }
 
+  .sm\:py-4 {
+    padding-top: 1rem;
+    padding-bottom: 1rem;
+  }
+
   .sm\:text-left {
     text-align: left;
   }
@@ -16199,6 +16300,10 @@ textarea::placeholder {
 
   .md\:relative {
     position: relative;
+  }
+
+  .md\:order-last {
+    order: 9999;
   }
 
   .md\:order-none {
@@ -16237,8 +16342,16 @@ textarea::placeholder {
     margin-bottom: 0.5rem;
   }
 
+  .md\:mb-6 {
+    margin-bottom: 1.5rem;
+  }
+
   .md\:ml-auto {
     margin-left: auto;
+  }
+
+  .md\:mr-auto {
+    margin-right: auto;
   }
 
   .md\:block {
@@ -16285,12 +16398,20 @@ textarea::placeholder {
     width: 12rem;
   }
 
+  .md\:w-64 {
+    width: 16rem;
+  }
+
   .md\:w-auto {
     width: auto;
   }
 
   .md\:flex-initial {
     flex: 0 1 auto;
+  }
+
+  .md\:grow-0 {
+    flex-grow: 0;
   }
 
   .md\:translate-x-0 {
@@ -16324,6 +16445,10 @@ textarea::placeholder {
 
   .md\:flex-wrap {
     flex-wrap: wrap;
+  }
+
+  .md\:flex-nowrap {
+    flex-wrap: nowrap;
   }
 
   .md\:items-center {

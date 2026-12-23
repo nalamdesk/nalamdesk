@@ -68,18 +68,18 @@ import { TranslatePipe } from '../../i18n/t.pipe';
     template: `
     <div class="min-h-screen bg-gray-50 flex flex-col">
       <!-- Header / Breadcrumbs -->
-      <div class="bg-white border-b px-4 md:px-6 py-3 flex justify-between items-center sticky top-0 z-10">
-        <div class="flex items-center gap-2 text-sm text-gray-500">
-          <span class="hover:text-blue-600 cursor-pointer" (click)="goBack()">Patients</span>
+      <div class="bg-white border-b px-4 md:px-6 py-3 flex flex-wrap justify-between items-center gap-2 sticky top-0 z-10">
+        <div class="flex w-full md:w-auto min-w-0 items-center gap-2 text-sm text-gray-500">
+          <button type="button" class="shrink-0 hover:text-blue-600" (click)="goBack()">{{ 'Patients' | t }}</button>
           <span>/</span>
-          <span class="font-medium text-gray-800">{{ patient?.name || 'Loading...' }}</span>
+          <span class="min-w-0 truncate font-medium text-gray-800">{{ patient?.name || 'Loading...' }}</span>
         </div>
-        <div class="flex gap-3">
-             <button *ngIf="patient?.active === 0" (click)="unarchivePatient()" class="text-emerald-700 hover:bg-emerald-50 px-3 py-1 rounded text-sm font-medium transition border border-emerald-200">Restore chart</button>
-             <button *ngIf="patient?.active !== 0 && (currentUser?.role === 'admin' || currentUser?.role === 'doctor' || currentUser?.role === 'receptionist')" (click)="askArchivePatient()" class="text-amber-700 hover:bg-amber-50 px-3 py-1 rounded text-sm font-medium transition border border-transparent hover:border-amber-100">Archive chart</button>
-             <button *ngIf="currentUser?.role === 'admin' || currentUser?.role === 'doctor'" (click)="openMergeModal()" class="text-blue-600 hover:bg-blue-50 px-3 py-1 rounded text-sm font-medium transition border border-blue-200">Merge</button>
-             <button *ngIf="currentUser?.role === 'admin' || currentUser?.role === 'doctor'" (click)="startConsult()" [disabled]="startingConsult" class="bg-blue-600 text-white px-6 py-2 rounded hover:bg-blue-700 font-bold shadow-sm flex items-center gap-2 transition disabled:opacity-50">
-                Start Consultation
+        <div class="flex w-full md:w-auto flex-wrap gap-2 md:gap-3">
+             <button *ngIf="patient?.active === 0" (click)="unarchivePatient()" class="text-emerald-700 hover:bg-emerald-50 px-3 py-1 rounded text-sm font-medium transition border border-emerald-200">{{ 'Restore chart' | t }}</button>
+             <button *ngIf="patient?.active !== 0 && (currentUser?.role === 'admin' || currentUser?.role === 'doctor' || currentUser?.role === 'receptionist')" (click)="askArchivePatient()" class="text-amber-700 hover:bg-amber-50 px-3 py-1 rounded text-sm font-medium transition border border-transparent hover:border-amber-100">{{ 'Archive chart' | t }}</button>
+             <button *ngIf="currentUser?.role === 'admin' || currentUser?.role === 'doctor'" (click)="openMergeModal()" class="text-blue-600 hover:bg-blue-50 px-3 py-1 rounded text-sm font-medium transition border border-blue-200">{{ 'Merge' | t }}</button>
+             <button *ngIf="currentUser?.role === 'admin' || currentUser?.role === 'doctor'" (click)="startConsult()" [disabled]="startingConsult" class="order-first w-full justify-center md:order-none md:w-auto bg-blue-600 text-white px-6 py-2 rounded hover:bg-blue-700 font-bold shadow-sm flex items-center gap-2 transition disabled:opacity-50">
+                {{ 'Start Consultation' | t }}
              </button>
         </div>
       </div>
@@ -97,7 +97,7 @@ import { TranslatePipe } from '../../i18n/t.pipe';
                     </div>
                     <button class="text-gray-500 hover:text-blue-600 font-bold text-sm" (click)="openEditModal()">EDIT</button>
                 </div>
-                <h1 class="text-2xl font-bold text-gray-800 mb-1">{{ patient?.name }}</h1>
+                <h1 class="text-2xl font-bold text-gray-800 mb-1 break-words">{{ patient?.name }}</h1>
                 <p class="text-sm text-gray-500 font-medium mb-1">{{ displayAge }} Years / {{ patient?.gender }}</p>
                 <p *ngIf="patient?.mrn" class="text-xs text-gray-500 font-mono mb-4">MRN {{ patient?.mrn }}</p>
                 <!-- Absorbed chart banner: read-only pointer to the survivor -->

@@ -25,17 +25,17 @@ import { TranslatePipe } from '../../i18n/t.pipe';
   template: `
     <div class="h-full bg-gray-100 p-4 md:p-6 flex flex-col overflow-hidden">
       <div class="w-full">
-        <div class="flex justify-between items-center mb-6">
-          <h1 class="text-2xl font-bold text-gray-800">{{ 'Patients' | t }}</h1>
-          <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2 mb-4 md:mb-6">
+          <h1 class="grow-[999] md:grow-0 md:mr-auto text-2xl font-bold text-gray-800">{{ 'Patients' | t }}</h1>
+          <button (click)="openAddModal()" class="grow md:grow-0 md:order-last bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 transition shadow-sm">
+            {{ '+ Add Patient' | t }}
+          </button>
+          <div class="flex w-full md:w-auto flex-wrap items-center justify-between gap-2">
             <app-view-toggle class="md:hidden" [value]="mobileView" (valueChange)="setMobileView($event)" label="Patients view"></app-view-toggle>
             <label class="flex items-center gap-1.5 text-xs text-gray-600 border border-gray-200 bg-white rounded px-2.5 py-2 cursor-pointer hover:bg-gray-50">
               <input type="checkbox" [checked]="showArchived" (change)="toggleArchived()" class="checkbox checkbox-xs" />
               {{ 'Show archived' | t }}
             </label>
-            <button (click)="openAddModal()" class="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 transition shadow-sm">
-              {{ '+ Add Patient' | t }}
-            </button>
           </div>
         </div>
 
@@ -103,15 +103,29 @@ import { TranslatePipe } from '../../i18n/t.pipe';
               </div>
               <span *ngIf="p.inQueue" class="badge badge-sm badge-primary shrink-0">{{ 'In Queue' | t }}</span>
             </div>
-            <div *ngIf="!cardSelectMode" class="mt-2.5 flex items-center gap-1.5">
+            <div *ngIf="!cardSelectMode" class="mt-2.5 flex items-center gap-2">
               <button (click)="$event.stopPropagation(); addToQueue(p)" [disabled]="p.inQueue"
                       class="btn btn-sm flex-1"
                       [ngClass]="p.inQueue ? 'btn-ghost text-gray-500' : 'btn-primary'">
-                {{ p.inQueue ? 'In Queue' : 'Add to Queue' }}
+                {{ (p.inQueue ? 'In Queue' : 'Add to Queue') | t }}
               </button>
               <button (click)="$event.stopPropagation(); editPatient(p)" class="btn btn-sm btn-ghost border border-gray-200">{{ 'Edit' | t }}</button>
-              <button *ngIf="p?.active !== 0" (click)="$event.stopPropagation(); askArchive(p)" class="btn btn-sm btn-ghost border border-amber-200 text-amber-700">{{ 'Archive' | t }}</button>
-              <button *ngIf="p?.active === 0" (click)="$event.stopPropagation(); unarchivePatient(p)" class="btn btn-sm btn-ghost border border-emerald-200 text-emerald-700">{{ 'Restore' | t }}</button>
+              <div class="relative" (keydown.escape)="openCardMenu = null">
+                <button type="button" (click)="$event.stopPropagation(); openCardMenu = openCardMenu === p.id ? null : p.id"
+                        class="btn btn-sm btn-ghost btn-square border border-gray-200" aria-haspopup="true" [attr.aria-expanded]="openCardMenu === p.id"
+                        [attr.aria-label]="('More actions' | t) + ' ' + p.name" data-testid="patient-more">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
+                </button>
+                <ng-container *ngIf="openCardMenu === p.id">
+                  <div class="fixed inset-0 z-30" (click)="$event.stopPropagation(); openCardMenu = null"></div>
+                  <div class="absolute right-0 top-full z-40 mt-1 w-44 rounded-lg border border-gray-200 bg-white p-1 shadow-lg">
+                    <button *ngIf="p?.active !== 0" type="button" (click)="$event.stopPropagation(); openCardMenu = null; askArchive(p)"
+                            class="w-full rounded px-3 py-2.5 text-left text-sm font-medium text-amber-700 hover:bg-amber-50">{{ 'Archive' | t }}</button>
+                    <button *ngIf="p?.active === 0" type="button" (click)="$event.stopPropagation(); openCardMenu = null; unarchivePatient(p)"
+                            class="w-full rounded px-3 py-2.5 text-left text-sm font-medium text-emerald-700 hover:bg-emerald-50">{{ 'Restore' | t }}</button>
+                  </div>
+                </ng-container>
+              </div>
             </div>
             <div *ngIf="p?.active === 0" class="mt-1.5 text-[11px] max-md:text-xs text-gray-500">Archived<span *ngIf="p?.archive_reason"> · {{ p.archive_reason }}</span></div>
           </div>
@@ -123,19 +137,19 @@ import { TranslatePipe } from '../../i18n/t.pipe';
       </div>
 
       <!-- Add Patient Modal (Responsive) -->
-      <div *ngIf="showModal" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
+      <div *ngIf="showModal" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-0 sm:p-4"
            role="dialog" aria-modal="true" aria-label="Patient registration">
           <!-- Width fixed -> Max Width Responsive -->
-          <div class="bg-white rounded-lg w-full max-w-3xl max-h-[90vh] shadow-xl flex flex-col overflow-hidden">
+          <div class="bg-white w-full max-w-3xl h-[100dvh] sm:h-auto sm:max-h-[90vh] sm:rounded-lg shadow-xl flex flex-col overflow-hidden">
             
             <!-- Fixed Header -->
-            <div class="px-6 py-4 border-b bg-gray-50 flex justify-between items-center">
+            <div class="px-4 sm:px-6 py-3 sm:py-4 border-b bg-gray-50 flex justify-between items-center gap-2">
                 <h2 class="text-xl font-bold text-gray-800">{{ (isEditMode ? 'Edit Patient Details' : 'New Patient Registration') | t }}</h2>
                 <button (click)="showModal = false" class="text-gray-500 hover:text-gray-600" aria-label="Close"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg></button>
             </div>
 
             <!-- Scrollable Body -->
-            <div class="flex-1 overflow-y-auto p-6">
+            <div class="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6">
                 <form [formGroup]="patientForm" id="patientForm" (ngSubmit)="savePatient(!isEditMode)">
                     <!-- Possible-duplicate warning: non-blocking, opens the chart -->
                     <div *ngIf="duplicateCandidates.length > 0"
@@ -162,8 +176,8 @@ import { TranslatePipe } from '../../i18n/t.pipe';
                             
                             <!-- Name -->
                             <div class="col-span-1">
-                                <label class="block text-sm font-medium text-gray-700">{{ 'Full Name' | t }} <span class="text-red-600">*</span></label>
-                                <input formControlName="name" placeholder="John Doe" 
+                                <label for="pf-name" class="block text-sm font-medium text-gray-700">{{ 'Full Name' | t }} <span class="text-red-600">*</span></label>
+                                <input id="pf-name" #nameField formControlName="name" placeholder="John Doe" 
                                     class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none" 
                                     [class.border-red-500]="isFieldInvalid('name')" [class.bg-red-50]="isFieldInvalid('name')">
                                 <p *ngIf="isFieldInvalid('name')" class="text-xs text-red-600 mt-1">Name is required (min 3 chars, letters only).</p>
@@ -171,8 +185,8 @@ import { TranslatePipe } from '../../i18n/t.pipe';
 
                             <!-- Mobile -->
                             <div class="col-span-1">
-                                <label class="block text-sm font-medium text-gray-700">{{ 'Mobile Number' | t }} <span class="text-red-600">*</span></label>
-                                <input formControlName="mobile" type="tel" inputmode="numeric" maxlength="10" placeholder="9876543210"
+                                <label for="pf-mobile" class="block text-sm font-medium text-gray-700">{{ 'Mobile Number' | t }} <span class="text-red-600">*</span></label>
+                                <input id="pf-mobile" formControlName="mobile" type="tel" inputmode="numeric" maxlength="10" placeholder="9876543210"
                                     class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none"
                                     [class.border-red-500]="isFieldInvalid('mobile')" [class.bg-red-50]="isFieldInvalid('mobile')">
                                 <p *ngIf="isFieldInvalid('mobile')" class="text-xs text-red-600 mt-1">{{ 'Valid 10-digit mobile number required.' | t }}</p>
@@ -182,8 +196,8 @@ import { TranslatePipe } from '../../i18n/t.pipe';
                             <div class="flex flex-col md:flex-row gap-4 col-span-1 md:col-span-2 items-start">
                                 <!-- Age -->
                                 <div class="w-full md:w-1/4">
-                                    <label class="block text-sm font-medium text-gray-700">{{ 'Age' | t }} <span class="text-red-600">*</span></label>
-                                    <input type="number" formControlName="age" min="0" max="110" [placeholder]="'Years' | t"
+                                    <label for="pf-age" class="block text-sm font-medium text-gray-700">{{ 'Age' | t }} <span class="text-red-600">*</span></label>
+                                    <input id="pf-age" type="number" inputmode="numeric" formControlName="age" min="0" max="110" [placeholder]="'Years' | t"
                                         class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none bg-white"
                                         [class.border-red-500]="isFieldInvalid('age')">
                                     <p *ngIf="isFieldInvalid('age')" class="text-xs text-red-600 mt-1">Required</p>
@@ -208,8 +222,8 @@ import { TranslatePipe } from '../../i18n/t.pipe';
 
                                 <!-- Gender -->
                                 <div class="w-full md:w-1/4">
-                                    <label class="block text-sm font-medium text-gray-700">{{ 'Gender' | t }} <span class="text-red-600">*</span></label>
-                                    <select formControlName="gender" class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none"
+                                    <label for="pf-gender" class="block text-sm font-medium text-gray-700">{{ 'Gender' | t }} <span class="text-red-600">*</span></label>
+                                    <select id="pf-gender" formControlName="gender" class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none"
                                             [class.border-red-500]="isFieldInvalid('gender')">
                                         <option value="" disabled>{{ 'Select' | t }}</option>
                                         <option value="Male">{{ 'Male' | t }}</option>
@@ -238,8 +252,8 @@ import { TranslatePipe } from '../../i18n/t.pipe';
                         <div *ngIf="showAdditional">
                             <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
                                 <div class="col-span-1">
-                                    <label class="block text-sm font-medium text-gray-700">Blood Group</label>
-                                    <select formControlName="blood_group" class="w-full border p-2 rounded">
+                                    <label for="pf-blood_group" class="block text-sm font-medium text-gray-700">Blood Group</label>
+                                    <select id="pf-blood_group" formControlName="blood_group" class="w-full border p-2 rounded">
                                         <option value="">-</option>
                                         <option value="A+">A+</option> <option value="A-">A-</option>
                                         <option value="B+">B+</option> <option value="B-">B-</option>
@@ -248,13 +262,13 @@ import { TranslatePipe } from '../../i18n/t.pipe';
                                     </select>
                                 </div>
                                 <div class="col-span-1">
-                                    <label class="block text-sm font-medium text-gray-700">Email (Optional)</label>
-                                    <input type="email" formControlName="email" placeholder="patient@example.com" class="w-full border p-2 rounded">
+                                    <label for="pf-email" class="block text-sm font-medium text-gray-700">Email (Optional)</label>
+                                    <input id="pf-email" type="email" formControlName="email" placeholder="patient@example.com" class="w-full border p-2 rounded">
                                     <p *ngIf="isFieldInvalid('email')" class="text-xs text-red-600 mt-1">Invalid email format.</p>
                                 </div>
                                 <div class="col-span-1">
-                                    <label class="block text-sm font-medium text-gray-700">ABHA Number (Optional)</label>
-                                    <input formControlName="abha_number" placeholder="XX-XXXX-XXXX-XXXX"
+                                    <label for="pf-abha_number" class="block text-sm font-medium text-gray-700">ABHA Number (Optional)</label>
+                                    <input id="pf-abha_number" formControlName="abha_number" placeholder="XX-XXXX-XXXX-XXXX"
                                            (ngModelChange)="validateAbhaNumberField()"
                                            class="w-full border p-2 rounded font-mono"
                                            [class.border-red-500]="abhaNumberError">
@@ -267,24 +281,24 @@ import { TranslatePipe } from '../../i18n/t.pipe';
                         <h3 class="font-bold text-gray-700 border-b pb-1 mb-3">Address</h3>
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <div class="col-span-1 md:col-span-2">
-                                <label class="block text-sm font-medium text-gray-700">Full Address (Optional)</label>
-                                <textarea formControlName="address" rows="3" placeholder="House No, Street Name, Area"
+                                <label for="pf-address" class="block text-sm font-medium text-gray-700">Full Address (Optional)</label>
+                                <textarea id="pf-address" formControlName="address" rows="3" placeholder="House No, Street Name, Area"
                                         class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none"></textarea>
                             </div>
                             
                             <div>
-                                <label class="block text-sm font-medium text-gray-700">City</label>
-                                <input formControlName="city" placeholder="City" class="w-full border p-2 rounded">
+                                <label for="pf-city" class="block text-sm font-medium text-gray-700">City</label>
+                                <input id="pf-city" formControlName="city" placeholder="City" class="w-full border p-2 rounded">
                             </div>
                             
                             <div class="flex gap-2">
                                 <div class="w-1/2">
-                                    <label class="block text-sm font-medium text-gray-700">State</label>
-                                    <input formControlName="state" class="w-full border p-2 rounded">
+                                    <label for="pf-state" class="block text-sm font-medium text-gray-700">State</label>
+                                    <input id="pf-state" formControlName="state" class="w-full border p-2 rounded">
                                 </div>
                                 <div class="w-1/2">
-                                    <label class="block text-sm font-medium text-gray-700">Pincode</label>
-                                    <input formControlName="zip_code" maxlength="6" inputmode="numeric" placeholder="600000"
+                                    <label for="pf-zip_code" class="block text-sm font-medium text-gray-700">Pincode</label>
+                                    <input id="pf-zip_code" formControlName="zip_code" maxlength="6" inputmode="numeric" placeholder="600000"
                                             class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none"
                                             [class.border-red-500]="isFieldInvalid('zip_code')">
                                     <p *ngIf="isFieldInvalid('zip_code')" class="text-xs text-red-600 mt-1">Invalid Pincode (6 digits)</p>
@@ -298,13 +312,13 @@ import { TranslatePipe } from '../../i18n/t.pipe';
                         <h3 class="font-bold text-gray-700 border-b pb-1 mb-3">Emergency contact</h3>
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <div>
-                                <label class="block text-sm font-medium text-gray-700">Contact Name</label>
-                                <input formControlName="emergency_contact_name" placeholder="Relative Name" class="w-full border p-2 rounded">
+                                <label for="pf-emergency_contact_name" class="block text-sm font-medium text-gray-700">Contact Name</label>
+                                <input id="pf-emergency_contact_name" formControlName="emergency_contact_name" placeholder="Relative Name" class="w-full border p-2 rounded">
                             </div>
 
                             <div>
-                                <label class="block text-sm font-medium text-gray-700">Emergency Mobile</label>
-                                <input formControlName="emergency_contact_mobile" type="tel" maxlength="10" placeholder="Mobile Number"
+                                <label for="pf-emergency_contact_mobile" class="block text-sm font-medium text-gray-700">Emergency Mobile</label>
+                                <input id="pf-emergency_contact_mobile" formControlName="emergency_contact_mobile" type="tel" inputmode="numeric" maxlength="10" placeholder="Mobile Number"
                                     class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none"
                                     [class.border-red-500]="isFieldInvalid('emergency_contact_mobile')">
                                 <p *ngIf="isFieldInvalid('emergency_contact_mobile')" class="text-xs text-red-600 mt-1">Invalid Mobile Number</p>
@@ -317,21 +331,21 @@ import { TranslatePipe } from '../../i18n/t.pipe';
             </div>
             
             <!-- Fixed Footer -->
-            <div class="px-6 py-4 border-t bg-gray-50 flex justify-between items-center">
+            <div class="px-4 sm:px-6 py-3 sm:py-4 border-t bg-gray-50 flex flex-wrap justify-between items-center gap-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
                 <p class="text-xs text-gray-500"><span class="text-red-600">*</span> {{ 'Required Fields' | t }}</p>
-                <div class="flex gap-2">
-                    <button type="button" (click)="showModal = false" class="px-4 py-2 text-gray-600 hover:bg-gray-200 rounded border bg-white transition-colors">
+                <div class="flex w-full sm:w-auto flex-wrap gap-2">
+                    <button type="button" (click)="showModal = false" class="flex-1 sm:flex-none px-4 py-2 text-gray-600 hover:bg-gray-200 rounded border bg-white transition-colors">
                         {{ 'Cancel' | t }}
                     </button>
                     <button *ngIf="!isEditMode" type="button" (click)="savePatient(false)"
                             [disabled]="patientForm.invalid"
-                            class="px-4 py-2 text-blue-700 border border-blue-200 hover:bg-blue-50 rounded font-medium transition-colors disabled:opacity-50">
+                            class="flex-1 sm:flex-none px-4 py-2 text-blue-700 border border-blue-200 hover:bg-blue-50 rounded font-medium transition-colors disabled:opacity-50">
                         {{ 'Save only' | t }}
                     </button>
                     <!-- form attribute links this button to the form above; Enter submits here -->
                     <button type="submit" form="patientForm"
                             [disabled]="patientForm.invalid"
-                            class="px-6 py-2 bg-blue-600 text-white font-medium rounded hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed shadow transition-colors">
+                            class="order-first w-full sm:order-none sm:w-auto px-6 py-2 bg-blue-600 text-white font-medium rounded hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed shadow transition-colors">
                         {{ (isEditMode ? 'Update Patient' : 'Save & Add to Queue') | t }}
                     </button>
                 </div>
@@ -360,6 +374,11 @@ export class PatientListComponent implements OnInit {
   searchQuery = '';
   showModal = false;
   @ViewChild('searchBox') searchBox?: ElementRef<HTMLInputElement>;
+  /** The registration dialog opens ready to type. */
+  @ViewChild('nameField') set nameField(field: ElementRef<HTMLInputElement> | undefined) {
+    field?.nativeElement.focus();
+  }
+  openCardMenu: number | null = null;
   // Narrow-viewport layout override; desktop always uses the grid.
   mobileView: CompactView = 'cards';
   private static readonly MOBILE_VIEW_KEY = 'nalamdesk.patients.mobileView';

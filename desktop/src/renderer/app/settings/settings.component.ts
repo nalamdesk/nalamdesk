@@ -21,6 +21,7 @@ import { ToastService } from '../shared/services/toast.service';
 import { METHOD_CATALOG, ROLE_TEMPLATES, HANDLER_GATED_ACTIONS } from '../../../shared/access';
 import { AppUpdateService } from '../services/update.service';
 import { ServerConnectionService } from '../services/server-connection.service';
+import { TranslatePipe } from '../i18n/t.pipe';
 
 /** A backup file on the NalamDesk Server, as `backupList` describes it. */
 export interface ServerBackup {
@@ -34,7 +35,7 @@ export interface ServerBackup {
 @Component({
   selector: 'app-settings',
   standalone: true,
-  imports: [CommonModule, FormsModule, SharedTableComponent, ActionRendererComponent, DatePickerComponent, CatalogSettingsComponent, CloudLinkComponent, JoinedComputersComponent, FacilitiesAdminComponent, ServerVersionComponent],
+  imports: [TranslatePipe, CommonModule, FormsModule, SharedTableComponent, ActionRendererComponent, DatePickerComponent, CatalogSettingsComponent, CloudLinkComponent, JoinedComputersComponent, FacilitiesAdminComponent, ServerVersionComponent],
   templateUrl: './settings.component.html',
   styles: [`
     :host { display: block; height: 100%; }

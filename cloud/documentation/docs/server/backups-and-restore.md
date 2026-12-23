@@ -60,6 +60,36 @@ offers it.
 Restart the server after changing the target. `nalamdesk-server status`
 shows the target in use.
 
+## Private cloud backup
+
+Where your release offers it, the server can also upload each daily backup to
+NalamDesk Cloud. Only the recovery code opens a copy; NalamDesk does not have
+it. An admin turns it on in **Settings > Data & Backup**, or on the server:
+
+```sh
+sudo nalamdesk-server cloud-backup enable --clinic-name "Asha Clinic" --phone "+91 90000 00001"
+sudo nalamdesk-server cloud-backup status
+sudo nalamdesk-server cloud-backup disable
+```
+
+`enable` asks for the recovery code (or reads `NALAMDESK_RECOVERY_CODE_FILE`).
+NalamDesk confirms a new clinic by phone before the first upload. The newest
+copy is kept, and older ones for 30 days.
+
+To recover on a new server, with nothing but the recovery code:
+
+```sh
+sudo nalamdesk-server cloud-backup download --out /tmp/clinic.ndbackup
+sudo nalamdesk-server import /tmp/clinic.ndbackup
+sudo nalamdesk-server cloud-backup enable --clinic-name "Asha Clinic" --phone "+91 90000 00001"
+```
+
+The last step makes the new server the one that uploads.
+
+To replace the recovery code, run `sudo nalamdesk-server recovery new`. Cloud
+backup takes up the new code when you confirm it. Copies made earlier still
+open only with the earlier code.
+
 ## Restore a backup
 
 Stop the server, then:

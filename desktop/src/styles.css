@@ -12038,6 +12038,10 @@ details.collapse summary::-webkit-details-marker {
   }
 }
 
+.artboard.\!phone {
+  width: 320px !important;
+}
+
 .artboard.phone {
   width: 320px;
 }

@@ -7,7 +7,7 @@ import * as crypto from 'node:crypto';
 export const SIGNING_LABEL = 'nalamdesk-req-v1';
 
 /** Which cloud service a request is for; a signature for one fails at the other. */
-export type Audience = 'relay' | 'booking';
+export type Audience = 'relay' | 'booking' | 'backup';
 
 export interface SignInput {
     privateKey: crypto.KeyObject;

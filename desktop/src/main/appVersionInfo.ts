@@ -8,6 +8,7 @@ export interface BuildIdentity {
     /** NalamDesk Cloud addresses for this release (#154). */
     relayUrl?: string | null;
     bookingApiUrl?: string | null;
+    backupApiUrl?: string | null;
 }
 
 export interface AppVersionInfo {

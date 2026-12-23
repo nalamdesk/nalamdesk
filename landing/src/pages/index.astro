@@ -172,7 +172,7 @@ const dhis = 'https://abdm.gov.in/DHIS';
       </div>
       <div class="reveal border-t border-line py-9 transition-colors hover:bg-wash/60 md:px-2">
         <h2 class="max-w-xl font-display text-[26px] font-bold leading-snug md:text-[30px]">The vault lives on hardware you control.</h2>
-        <p class="mt-2.5 max-w-2xl text-[15px] leading-relaxed text-slate2">With the desktop app or your own server, the database is fully encrypted on your hardware, never on ours. A server unlocks with a key file, systemd credentials, a TPM, Windows DPAPI, your KMS or a typed passphrase, plus an offline recovery code. No password reset, by design.</p>
+        <p class="mt-2.5 max-w-2xl text-[15px] leading-relaxed text-slate2">With the desktop app or your own server, the database is fully encrypted on your hardware. If you turn on private cloud backup in the desktop app, we store a copy that is encrypted before it leaves your computer and opens only with your recovery code, which we do not have. A server unlocks with a key file, systemd credentials, a TPM, Windows DPAPI, your KMS or a typed passphrase, plus an offline recovery code. No password reset, by design.</p>
       </div>
       <div class="reveal border-t border-line py-9 transition-colors hover:bg-wash/60 md:px-2">
         <h2 class="max-w-xl font-display text-[26px] font-bold leading-snug md:text-[30px]">Roles keep the floor calm.</h2>
@@ -220,7 +220,7 @@ const dhis = 'https://abdm.gov.in/DHIS';
         {
           "@type": "Question",
           "name": "Is my data safe?",
-          "acceptedAnswer": { "@type": "Answer", "text": "With the desktop app or your own NalamDesk Server, records live encrypted on your hardware and nothing clinical goes to NalamDesk Cloud. The hosted service, coming soon, will keep records on servers we operate." }
+          "acceptedAnswer": { "@type": "Answer", "text": "With the desktop app or your own NalamDesk Server, records live encrypted on your hardware. Nothing clinical goes to NalamDesk Cloud unless you turn on private backup in the desktop app, and that copy is encrypted before it leaves your computer and opens only with your recovery code. The hosted service, coming soon, will keep records on servers we operate." }
         },
         {
           "@type": "Question",
@@ -250,7 +250,7 @@ const dhis = 'https://abdm.gov.in/DHIS';
       <div class="mt-2 divide-y divide-line border-y border-line">
         <details class="group py-4">
           <summary class="cursor-pointer list-none text-[15px] font-semibold before:mr-2 before:content-['+'] group-open:before:content-['–']">Is my data safe?</summary>
-          <p class="mt-2 text-[14.5px] leading-relaxed text-slate2">With the desktop app or your own NalamDesk Server, records live encrypted on your hardware and nothing clinical goes to NalamDesk Cloud. The hosted service, coming soon, will keep records on servers we operate.</p>
+          <p class="mt-2 text-[14.5px] leading-relaxed text-slate2">With the desktop app or your own NalamDesk Server, records live encrypted on your hardware. Nothing clinical goes to NalamDesk Cloud unless you turn on private backup in the desktop app, and that copy is encrypted before it leaves your computer and opens only with your recovery code. The hosted service, coming soon, will keep records on servers we operate.</p>
         </details>
         <details class="group py-4">
           <summary class="cursor-pointer list-none text-[15px] font-semibold before:mr-2 before:content-['+'] group-open:before:content-['–']">Can I work without internet?</summary>

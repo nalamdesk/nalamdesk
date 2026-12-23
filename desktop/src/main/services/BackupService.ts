@@ -2,6 +2,7 @@ import { CronJob } from 'cron';
 import { DatabaseService } from './DatabaseService';
 import { SecurityService, type SecurityConfigV3 } from './SecurityService';
 import { MIGRATIONS } from '../schema/migrations';
+import { closeAccessAfterRestore, removedComputers, type RemovedComputer } from '../../server/auth-store';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -409,6 +410,8 @@ export class BackupService {
         fs.mkdirSync(stageDirectory, { recursive: true });
         let validator: SecurityService | undefined;
         let liveDatabaseClosed = false;
+        // Computers removed since the backup was made must stay removed.
+        let removed: RemovedComputer[] = [];
         let preRestoreSnapshot: {
             destination: string; metadata: PortableMetadata; schemaVersion: number;
         } | undefined;
@@ -447,6 +450,7 @@ export class BackupService {
                 };
             }
             if (this.securityService.getDb()) {
+                removed = removedComputers(this.securityService.getDb());
                 this.securityService.closeDb();
                 liveDatabaseClosed = true;
             }
@@ -472,6 +476,7 @@ export class BackupService {
             journal.phase = 'live-files-replaced'; this.saveJournal(journal);
             await this.securityService.initializeDevice(targetDatabase, this.userDataPath);
             this.dbService.setDb(this.securityService.getDb());
+            if (this.securityService.getDb()) closeAccessAfterRestore(this.securityService.getDb(), removed);
             this.options.onRestoreCommitted();
             journal.phase = 'activated'; this.saveJournal(journal);
             try { this.step('restore-after-activation'); this.cleanup(journal); }

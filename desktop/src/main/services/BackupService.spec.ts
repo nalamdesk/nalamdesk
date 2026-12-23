@@ -7,6 +7,7 @@ import { CronJob } from 'cron';
 import type { SecurityService, SecurityConfigV3 } from './SecurityService';
 import { DatabaseService } from './DatabaseService';
 import { MIGRATIONS } from '../schema/migrations';
+import { TestDatabase } from '../testing/TestDatabase';
 
 const cron = vi.hoisted(() => ({ start: vi.fn(), stop: vi.fn() }));
 vi.mock('cron', () => ({ CronJob: vi.fn(function CronJob() { return { start: cron.start, stop: cron.stop }; }) }));
@@ -305,6 +306,8 @@ describe('BackupService recoverable bundles', () => {
         });
     });
 
+    /** A mocked database handle with none of the server's tables. */
+    const noTables = () => ({ get: () => undefined });
     function database(snapshotSource: string): DatabaseService {
         return {
             backupDatabase: vi.fn(async (destination: string) => fs.copyFileSync(snapshotSource, destination)),
@@ -415,6 +418,33 @@ describe('BackupService recoverable bundles', () => {
         expect(committed).toHaveBeenCalledOnce();
     });
 
+    it('carries removed computers from the live database into the restored one', async () => {
+        await createBundle();
+        const { service, live, db } = targetService({ existing: true });
+        const vaultDatabase = async () => {
+            const raw = new TestDatabase();
+            const migrated = new DatabaseService();
+            migrated.setDb(raw);
+            await migrated.migrate({ skipBackup: true });
+            return raw;
+        };
+        const current = await vaultDatabase();
+        current.exec(`INSERT INTO joined_devices (id, name, credential_hash, joined_at, revoked_at)
+            VALUES ('lost', 'Lost laptop', 'hash', 1, 2)`);
+        const restored = await vaultDatabase();
+        let open: TestDatabase = current;
+        (live.getDb as any).mockImplementation(() => open);
+        (live.initializeDevice as any).mockImplementation(async () => { open = restored; });
+        (live as any).getPortableVaultMetadata = vi.fn(() => portable);
+
+        await service.restoreLocalBackup(bundle, 'correct-code');
+
+        expect(restored.prepare('SELECT id, revoked_at FROM joined_devices').all()).toEqual([
+            expect.objectContaining({ id: 'lost', revoked_at: 2 })
+        ]);
+        expect(db.setDb).toHaveBeenCalledWith(restored);
+    });
+
     it('rejects an incorrect recovery code without touching live files', async () => {
         await createBundle();
         const { service, dbPath, userData, live } = targetService({ existing: true });
@@ -488,7 +518,7 @@ describe('BackupService recoverable bundles', () => {
         const live = {
             getDbPath: vi.fn(() => dbPath),
             getPortableVaultMetadata: vi.fn(() => portable),
-            getDb: vi.fn(() => ({ pragma: vi.fn(() => schemaVersion) })),
+            getDb: vi.fn(() => ({ prepare: noTables, pragma: vi.fn(() => schemaVersion) })),
             closeDb: vi.fn(),
             initializeDevice: vi.fn(async () => ({}))
         } as unknown as SecurityService;
@@ -521,7 +551,7 @@ describe('BackupService recoverable bundles', () => {
         const live = {
             getDbPath: vi.fn(() => dbPath),
             getPortableVaultMetadata: vi.fn(() => portable),
-            getDb: vi.fn(() => ({ pragma: vi.fn(() => 6) })),
+            getDb: vi.fn(() => ({ prepare: noTables, pragma: vi.fn(() => 6) })),
             closeDb: vi.fn(),
             initializeDevice: vi.fn(async () => ({}))
         } as unknown as SecurityService;
@@ -559,7 +589,7 @@ describe('BackupService recoverable bundles', () => {
         const live = {
             getDbPath: vi.fn(() => dbPath),
             getPortableVaultMetadata: vi.fn(() => portable),
-            getDb: vi.fn(() => ({ pragma: vi.fn(() => 6) })),
+            getDb: vi.fn(() => ({ prepare: noTables, pragma: vi.fn(() => 6) })),
             closeDb: vi.fn(),
             initializeDevice: vi.fn(async () => ({}))
         } as unknown as SecurityService;
@@ -586,7 +616,7 @@ describe('BackupService recoverable bundles', () => {
         const live = {
             getDbPath: vi.fn(() => dbPath),
             getPortableVaultMetadata: vi.fn(() => portable),
-            getDb: vi.fn(() => ({ pragma: vi.fn(() => 6) })),
+            getDb: vi.fn(() => ({ prepare: noTables, pragma: vi.fn(() => 6) })),
             closeDb: vi.fn(),
             initializeDevice: vi.fn(async () => ({}))
         } as unknown as SecurityService;
@@ -609,7 +639,7 @@ describe('BackupService recoverable bundles', () => {
         fs.mkdirSync(userData, { recursive: true });
         fs.writeFileSync(dbPath, 'encrypted-old-live-data');
         fs.writeFileSync(path.join(userData, 'security.json'), JSON.stringify(liveConfig()));
-        let open: { pragma: ReturnType<typeof vi.fn> } | null = { pragma: vi.fn(() => 6) };
+        let open: { prepare: typeof noTables; pragma: ReturnType<typeof vi.fn> } | null = { prepare: noTables, pragma: vi.fn(() => 6) };
         const live = {
             getDbPath: vi.fn(() => dbPath),
             getPortableVaultMetadata: vi.fn(() => portable),

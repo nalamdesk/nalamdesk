@@ -316,6 +316,59 @@ export class ServerAuthStore {
     }
 }
 
+// --- Restore -------------------------------------------------------------
+
+/** A computer an admin removed, carried across a restore so it stays removed. */
+export interface RemovedComputer {
+    id: string;
+    name: string;
+    credential_hash: string;
+    joined_at: number;
+    join_ip: string | null;
+    last_seen_at: number | null;
+    last_ip: string | null;
+    revoked_at: number;
+    revoked_by: number | null;
+}
+
+/** A backup from before computers could join has none of these tables. */
+function hasTable(db: SqlHandle, name: string): boolean {
+    return !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name);
+}
+
+/** Read from the live database just before a restore replaces it. */
+export function removedComputers(db: SqlHandle): RemovedComputer[] {
+    if (!hasTable(db, 'joined_devices')) return [];
+    return db.prepare(`
+        SELECT id, name, credential_hash, joined_at, join_ip, last_seen_at, last_ip, revoked_at, revoked_by
+        FROM joined_devices WHERE revoked_at IS NOT NULL
+    `).all() as RemovedComputer[];
+}
+
+/**
+ * A restored database remembers an earlier day: computers removed since then
+ * would be joined again, and signed-out sessions and used join codes would
+ * work again. Removals are carried over (also for computers the backup never
+ * saw, so restoring another backup later cannot bring one back), every
+ * session and waiting join code ends, and the session signing key is replaced.
+ */
+export function closeAccessAfterRestore(db: SqlHandle, removed: RemovedComputer[], now: number = Date.now()): void {
+    if (!hasTable(db, 'joined_devices')) return;
+    db.transaction(() => {
+        const keep = db.prepare(`
+            INSERT INTO joined_devices (id, name, credential_hash, joined_at, join_ip, last_seen_at, last_ip, revoked_at, revoked_by)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET revoked_at = excluded.revoked_at, revoked_by = excluded.revoked_by
+        `);
+        for (const d of removed) {
+            keep.run(d.id, d.name, d.credential_hash, d.joined_at, d.join_ip, d.last_seen_at, d.last_ip, d.revoked_at, d.revoked_by);
+        }
+        db.prepare("UPDATE server_sessions SET revoked_at = ?, revoked_reason = 'restored' WHERE revoked_at IS NULL").run(now);
+        db.prepare('UPDATE join_codes SET revoked_at = ? WHERE revoked_at IS NULL AND used_at IS NULL').run(now);
+        db.prepare('DELETE FROM server_secrets WHERE name = ?').run(SIGNING_KEY_SECRET);
+    })();
+}
+
 function toDevice(row: any): JoinedDevice {
     return {
         id: row.id,

@@ -12842,6 +12842,10 @@ html:has(.drawer-toggle:checked) {
   z-index: 9999;
 }
 
+.order-first {
+  order: -9999;
+}
+
 .col-span-1 {
   grid-column: span 1 / span 1;
 }
@@ -16194,6 +16198,10 @@ textarea::placeholder {
     position: relative;
   }
 
+  .md\:order-none {
+    order: 0;
+  }
+
   .md\:col-span-1 {
     grid-column: span 1 / span 1;
   }
@@ -16250,6 +16258,10 @@ textarea::placeholder {
     height: 100%;
   }
 
+  .md\:min-h-0 {
+    min-height: 0px;
+  }
+
   .md\:min-h-20 {
     min-height: 5rem;
   }
@@ -16303,8 +16315,16 @@ textarea::placeholder {
     flex-direction: row;
   }
 
+  .md\:flex-wrap {
+    flex-wrap: wrap;
+  }
+
   .md\:items-center {
     align-items: center;
+  }
+
+  .md\:justify-end {
+    justify-content: flex-end;
   }
 
   .md\:gap-0 {

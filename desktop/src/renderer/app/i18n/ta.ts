@@ -122,4 +122,14 @@ export const TA: Record<string, string> = {
     "Finish & Exit": "முடித்து வெளியேறு",
     "Finish & Next": "முடித்து அடுத்தவர்",
     "More": "மேலும்",
+  'Saving': 'சேமிக்கப்படுகிறது',
+  'Unsaved changes': 'சேமிக்கப்படாத மாற்றங்கள்',
+  'Saved at {time}': '{time} மணிக்குச் சேமிக்கப்பட்டது',
+  'Not saved': 'சேமிக்கப்படவில்லை',
+  'Retry': 'மீண்டும் முயற்சி',
+  'The notes on this screen have not been saved.': 'இந்தத் திரையில் உள்ள குறிப்புகள் சேமிக்கப்படவில்லை.',
+  'Your session has ended. The notes on this screen are not saved, and leaving will clear them.': 'உங்கள் அமர்வு முடிந்துவிட்டது. இந்தத் திரையில் உள்ள குறிப்புகள் சேமிக்கப்படவில்லை, வெளியேறினால் அவை அழிந்துவிடும்.',
+  'Stay': 'இங்கேயே இரு',
+  'Save and leave': 'சேமித்து வெளியேறு',
+  'Leave without saving': 'சேமிக்காமல் வெளியேறு'
 };

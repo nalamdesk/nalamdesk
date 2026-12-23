@@ -169,6 +169,17 @@ describe('the desktop client against the backup API', () => {
         expect(await restore(next.service, CODE_A)).toBe('from the new computer');
     });
 
+    it('says when a request lapsed, and turning it on again sends a new one', async () => {
+        const clinic = computer(CODE_A);
+        await enable(clinic.service, CODE_A);
+        cloud.clock.now += 8 * 24 * 60 * 60 * 1000;
+        await expect(clinic.service.uploadFile(backupFile('late'))).rejects.toThrow('did not confirm this clinic in time');
+        expect(await enable(clinic.service, CODE_A)).toMatchObject({ status: 'pending', lastError: null });
+        await approveAll();
+        expect(await clinic.service.uploadFile(backupFile('approved'))).toBe(true);
+        expect(await cloud.store.listClinics()).toHaveLength(1);
+    });
+
     it('turns off without touching what is stored', async () => {
         const clinic = computer(CODE_A);
         await enable(clinic.service, CODE_A);

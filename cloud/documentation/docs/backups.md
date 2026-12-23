@@ -54,9 +54,13 @@ It is off until an administrator turns it on.
   backups arrive, their size and the app version.
 - **Turning it on:** enter the clinic name, a phone number and the current
   recovery code. NalamDesk calls to confirm the clinic before the first upload.
+  A request not confirmed within 7 days lapses. Turn cloud backup off and on
+  again to send a new one.
 - **How long copies are kept:** the newest copy is kept; older ones for 30
   days. Turning it off stops uploads and leaves stored copies. Ask
   `hello@nalamdesk.com` to delete them.
+- **Space:** each clinic's stored copies can take up to 40 GB together, and one
+  file up to 1 GB.
 - **After a new recovery code,** cloud backup takes it up when you confirm the
   code. If it could not, the card asks you to enter it. Keep the previous code
   until copies made with it have expired: each copy opens with the code that was

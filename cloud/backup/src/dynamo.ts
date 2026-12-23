@@ -1,22 +1,27 @@
 import { DynamoDBClient, GetItemCommand, PutItemCommand, ScanCommand, TransactWriteItemsCommand, UpdateItemCommand, type AttributeValue } from '@aws-sdk/client-dynamodb';
+import { BACKUP_LIMITS } from './limits.js';
 import type { BackupClinic, BackupKey, BackupStore, ClinicStatus } from './ports.js';
 
 type Client = Pick<DynamoDBClient, 'send'>;
 type Item = Record<string, AttributeValue>;
 
 // One table, keyed by `pk`: clinic#<backupId>, key#<keyId>, and expiring
-// nonce#... and count#... rows (`ttl`).
+// nonce#... and count#... rows (`ttl`). A clinic waiting for approval and its
+// keys expire too.
 
 const S = (value: string) => ({ S: value });
 const N = (value: number) => ({ N: String(value) });
+const ttl = (ms: number) => N(Math.floor(ms / 1000));
 
 const clinicItem = (clinic: BackupClinic): Item => ({
     pk: S(`clinic#${clinic.backupId}`), backupId: S(clinic.backupId), status: S(clinic.status), clinicName: S(clinic.clinicName),
-    phone: S(clinic.phone), createdAt: N(clinic.createdAt), uploadKeyId: S(clinic.uploadKeyId), restoreKeys: N(clinic.restoreKeys)
+    phone: S(clinic.phone), createdAt: N(clinic.createdAt), uploadKeyId: S(clinic.uploadKeyId), restoreKeys: N(clinic.restoreKeys),
+    ...(clinic.status === 'pending' ? { ttl: ttl(clinic.createdAt + BACKUP_LIMITS.pendingDays * 24 * 60 * 60 * 1000) } : {})
 });
 
 const keyItem = (key: BackupKey): Item => ({
-    pk: S(`key#${key.keyId}`), backupId: S(key.backupId), role: S(key.role), publicKey: S(key.publicKey), createdAt: N(key.createdAt)
+    pk: S(`key#${key.keyId}`), backupId: S(key.backupId), role: S(key.role), publicKey: S(key.publicKey), createdAt: N(key.createdAt),
+    ...(key.expiresAt ? { ttl: ttl(key.expiresAt) } : {})
 });
 
 export function toClinic(item: Item | undefined): BackupClinic | null {
@@ -53,9 +58,19 @@ export class DynamoBackupStore implements BackupStore {
     async getClinic(backupId: string) { return toClinic(await this.get(`clinic#${backupId}`)); }
 
     async createClinic(clinic: BackupClinic, keys: BackupKey[]): Promise<boolean> {
-        const put = (Item: Item) => ({ Put: { TableName: this.tableName, Item, ConditionExpression: 'attribute_not_exists(pk)' } });
         try {
-            await this.client.send(new TransactWriteItemsCommand({ TransactItems: [put(clinicItem(clinic)), ...keys.map((key) => put(keyItem(key)))] }));
+            await this.client.send(new TransactWriteItemsCommand({ TransactItems: [
+                { Put: {
+                    TableName: this.tableName, Item: clinicItem(clinic),
+                    ConditionExpression: 'attribute_not_exists(pk) OR #s = :pending',
+                    ExpressionAttributeNames: { '#s': 'status' }, ExpressionAttributeValues: { ':pending': S('pending') }
+                } },
+                ...keys.map((key) => ({ Put: {
+                    TableName: this.tableName, Item: keyItem(key),
+                    ConditionExpression: 'attribute_not_exists(pk) OR backupId = :b',
+                    ExpressionAttributeValues: { ':b': S(clinic.backupId) }
+                } }))
+            ] }));
             return true;
         } catch (error) {
             if (conditionFailed(error)) return false;
@@ -104,17 +119,40 @@ export class DynamoBackupStore implements BackupStore {
     }
 
     async setStatus(backupId: string, status: ClinicStatus, at: number): Promise<boolean> {
+        const approving = status === 'active';
         try {
             await this.client.send(new UpdateItemCommand({
                 TableName: this.tableName, Key: { pk: S(`clinic#${backupId}`) },
-                UpdateExpression: 'SET #s = :s, decidedAt = :at', ConditionExpression: 'attribute_exists(pk)',
-                ExpressionAttributeNames: { '#s': 'status' }, ExpressionAttributeValues: { ':s': S(status), ':at': N(at) }
+                UpdateExpression: `SET #s = :s, decidedAt = :at${approving ? ' REMOVE #ttl' : ''}`,
+                ConditionExpression: 'attribute_exists(pk)',
+                ExpressionAttributeNames: { '#s': 'status', ...(approving ? { '#ttl': 'ttl' } : {}) },
+                ExpressionAttributeValues: { ':s': S(status), ':at': N(at) }
             }));
-            return true;
         } catch (error) {
             if (conditionFailed(error)) return false;
             throw error;
         }
+        if (approving) await this.keepKeys(backupId);
+        return true;
+    }
+
+    /** Stops an approved clinic's keys expiring. Run by staff, so a scan is fine. */
+    private async keepKeys(backupId: string): Promise<void> {
+        let start: Item | undefined;
+        do {
+            const page = await this.client.send(new ScanCommand({
+                TableName: this.tableName, FilterExpression: 'begins_with(pk, :p) AND backupId = :b',
+                ExpressionAttributeValues: { ':p': S('key#'), ':b': S(backupId) },
+                ...(start ? { ExclusiveStartKey: start } : {})
+            }));
+            for (const item of page.Items ?? []) {
+                await this.client.send(new UpdateItemCommand({
+                    TableName: this.tableName, Key: { pk: item['pk']! },
+                    UpdateExpression: 'REMOVE #ttl', ExpressionAttributeNames: { '#ttl': 'ttl' }
+                }));
+            }
+            start = page.LastEvaluatedKey;
+        } while (start);
     }
 
     async recordUpload(backupId: string, at: number, bytes: number): Promise<void> {

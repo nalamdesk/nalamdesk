@@ -4,6 +4,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { bodySha256, ed25519PublicKey, SIGNATURE_HEADERS, verifyCanonical } from '@nalamdesk/cloud-shared';
 import { BACKUP_LIMITS } from './limits.js';
 import { stdoutLogger, type BackupLogger } from './log.js';
+import { addressKey } from './address.js';
 import type { BackupClinic, BackupKey, BackupStorage, BackupStore } from './ports.js';
 import { backupMessages, keyId, objectKey } from './protocol.js';
 
@@ -20,6 +21,9 @@ const PUBLIC_KEY = /^[A-Za-z0-9+/]{43}=$/;
 const SHA256_BASE64 = /^[A-Za-z0-9+/]{43}=$/;
 const NONCE = /^[A-Za-z0-9_-]{16,64}$/;
 const KEY_ID = /^[0-9a-f]{64}$/;
+const UPLOAD_ID = /^[A-Za-z0-9._~+/=-]{1,1024}$/;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const pendingMs = BACKUP_LIMITS.pendingDays * DAY_MS;
 // Matches what the apps allow: a name as typed, without control characters.
 const clean = (value: unknown, max: number): string =>
     typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max) : '';
@@ -57,7 +61,8 @@ interface Signed {
 /**
  * The private backup API (cloud/backup/README.md). It never sees a backup's
  * contents: files go straight from the clinic to the bucket, already encrypted,
- * through a short-lived link for exactly those bytes.
+ * through a short-lived link for exactly those bytes. The clinic then asks for
+ * the upload to be kept, which the service does once.
  */
 export function createBackupApp(deps: BackupDeps): Hono {
     const app = new Hono();
@@ -65,6 +70,12 @@ export function createBackupApp(deps: BackupDeps): Hono {
     const now = deps.nowMs ?? Date.now;
     const day = () => new Date(now()).toISOString().slice(0, 10);
     const hour = () => new Date(now()).toISOString().slice(0, 13);
+    const week = () => Math.floor(now() / (7 * DAY_MS));
+    /** A sign-up nobody approved in time. It counts for nothing from then on. */
+    const lapsed = (clinic: BackupClinic) => clinic.status === 'pending' && now() - clinic.createdAt > pendingMs;
+    const overQuota = async (clinic: BackupClinic, adding: number) =>
+        (await deps.storage.listCopies(objectKey(clinic.backupId))).reduce((sum, copy) => sum + copy.bytes, adding)
+            > BACKUP_LIMITS.maxStoredBytes;
 
     app.use('*', async (c, next) => {
         await next();
@@ -95,6 +106,7 @@ export function createBackupApp(deps: BackupDeps): Hono {
         if (!await deps.store.useNonce(id, nonce, 15 * 60)) return refuse(c, 401, 'replay');
         const clinic = await deps.store.getClinic(key.backupId);
         if (!clinic) return refuse(c, 401, 'unknown_key');
+        if (lapsed(clinic)) return refuse(c, 401, 'lapsed');
         return { key, clinic, body };
     }
 
@@ -125,42 +137,46 @@ export function createBackupApp(deps: BackupDeps): Hono {
             !verifyMessage(uploadPublicKey, message, input['uploadSignature'])) return refuse(c, 401, 'bad_signature');
 
         // CloudFront's viewer function sets this; the client cannot.
-        const ip = c.req.header('x-nd-viewer-ip') || 'unknown';
-        const ipKey = crypto.createHash('sha256').update(ip).digest('hex').slice(0, 32);
+        const ipKey = crypto.createHash('sha256').update(addressKey(c.req.header('x-nd-viewer-ip'))).digest('hex').slice(0, 32);
         if (await deps.store.count(`enrol#${ipKey}#${hour()}`, 2 * 3600) > BACKUP_LIMITS.enrolPerIpPerHour ||
             await deps.store.count(`enrol#${ipKey}#${day()}`, 2 * 86400) > BACKUP_LIMITS.enrolPerIpPerDay) {
             return refuse(c, 429, 'rate_limited');
         }
 
-        const uploadKey = (backupId: string): BackupKey =>
-            ({ keyId: keyId(uploadPublicKey), backupId, role: 'upload', publicKey: uploadPublicKey, createdAt: now() });
-
         // Holding the recovery code proves this is the same clinic.
         const known = await deps.store.getKey(keyId(restorePublicKey));
-        if (known) {
-            if (known.role !== 'restore') return refuse(c, 409, 'key_in_use');
-            const clinic = await deps.store.getClinic(known.backupId);
-            if (!clinic) return refuse(c, 409, 'key_in_use');
-            if (clinic.status === 'revoked') return refuse(c, 403, 'revoked');
-            if (!await deps.store.setUploadKey(clinic.backupId, uploadKey(clinic.backupId))) return refuse(c, 409, 'key_in_use');
-            log({ route: 'enrol', backupId: clinic.backupId, status: 200, code: 'reattached' });
-            return c.json(summary({ ...clinic, uploadKeyId: keyId(uploadPublicKey) }, keyId(uploadPublicKey)));
+        if (known && known.role !== 'restore') return refuse(c, 409, 'key_in_use');
+        const existing = known ? await deps.store.getClinic(known.backupId) : null;
+        if (existing && !lapsed(existing)) {
+            if (existing.status === 'revoked') return refuse(c, 403, 'revoked');
+            const replacement: BackupKey = {
+                keyId: keyId(uploadPublicKey), backupId: existing.backupId, role: 'upload', publicKey: uploadPublicKey, createdAt: now(),
+                ...(existing.status === 'pending' ? { expiresAt: existing.createdAt + pendingMs } : {})
+            };
+            if (!await deps.store.setUploadKey(existing.backupId, replacement)) return refuse(c, 409, 'key_in_use');
+            log({ route: 'enrol', backupId: existing.backupId, status: 200, code: 'reattached' });
+            return c.json(summary({ ...existing, uploadKeyId: replacement.keyId }, replacement.keyId));
         }
 
-        const clinics = await deps.store.listClinics();
-        if (clinics.length >= BACKUP_LIMITS.maxClinics ||
-            (!deps.autoApprove && clinics.filter((clinic) => clinic.status === 'pending').length >= BACKUP_LIMITS.maxPending)) {
+        // A new folder, or a lapsed request asked for again.
+        if (await deps.store.count(`new#${ipKey}#${week()}`, 14 * 86400) > BACKUP_LIMITS.newClinicsPerIpPerWeek) {
+            return refuse(c, 429, 'rate_limited');
+        }
+        const live = (await deps.store.listClinics()).filter((clinic) => clinic.status !== 'revoked' && !lapsed(clinic));
+        if (live.length >= BACKUP_LIMITS.maxClinics ||
+            (!deps.autoApprove && live.filter((clinic) => clinic.status === 'pending').length >= BACKUP_LIMITS.maxPending)) {
             log({ route: 'enrol', status: 503, code: 'full' });
             return refuse(c, 503, 'full');
         }
-        const backupId = crypto.randomBytes(16).toString('hex');
+        const backupId = known?.backupId ?? crypto.randomBytes(16).toString('hex');
         const clinic: BackupClinic = {
             backupId, status: deps.autoApprove ? 'active' : 'pending', clinicName, phone,
             createdAt: now(), uploadKeyId: keyId(uploadPublicKey), restoreKeys: 1
         };
+        const expires = clinic.status === 'pending' ? { expiresAt: clinic.createdAt + pendingMs } : {};
         const created = await deps.store.createClinic(clinic, [
-            { keyId: keyId(restorePublicKey), backupId, role: 'restore', publicKey: restorePublicKey, createdAt: now() },
-            uploadKey(backupId)
+            { keyId: keyId(restorePublicKey), backupId, role: 'restore', publicKey: restorePublicKey, createdAt: now(), ...expires },
+            { keyId: keyId(uploadPublicKey), backupId, role: 'upload', publicKey: uploadPublicKey, createdAt: now(), ...expires }
         ]);
         if (!created) return refuse(c, 409, 'key_in_use');
         log({ route: 'enrol', backupId, status: 201 });
@@ -174,24 +190,51 @@ export function createBackupApp(deps: BackupDeps): Hono {
     });
 
     // ---- Upload (the computer's own key) ----
-    app.post('/backup/uploads', async (c) => {
+    async function uploader(c: Context): Promise<Signed | Response> {
         const request = await signed(c, 'upload');
         if (request instanceof Response) return request;
         const { key, clinic } = request;
         if (clinic.status !== 'active') return refuse(c, 403, clinic.status === 'pending' ? 'pending' : 'revoked');
         if (clinic.uploadKeyId !== key.keyId) return refuse(c, 403, 'replaced');
+        return request;
+    }
+
+    app.post('/backup/uploads', async (c) => {
+        const request = await uploader(c);
+        if (request instanceof Response) return request;
+        const { clinic } = request;
         const input = await readJson(request.body);
         const size = Number(input?.['size']);
         const sha256 = String(input?.['sha256'] ?? '');
         if (!Number.isSafeInteger(size) || size < 1 || !SHA256_BASE64.test(sha256)) return refuse(c, 400, 'bad_request');
         if (size > BACKUP_LIMITS.maxUploadBytes) return refuse(c, 413, 'too_large', { maxBytes: BACKUP_LIMITS.maxUploadBytes });
+        if (await overQuota(clinic, size)) return refuse(c, 413, 'storage_full');
         if (await deps.store.count(`up#${clinic.backupId}#${day()}`, 2 * 86400) > BACKUP_LIMITS.uploadsPerDay) {
             return refuse(c, 429, 'daily_limit');
         }
-        const upload = await deps.storage.presignPut(objectKey(clinic.backupId), size, sha256, BACKUP_LIMITS.uploadUrlSeconds);
-        await deps.store.recordUpload(clinic.backupId, now(), size);
+        const upload = await deps.storage.startUpload(objectKey(clinic.backupId), size, sha256, BACKUP_LIMITS.uploadUrlSeconds);
         log({ route: 'upload', backupId: clinic.backupId, status: 200 });
         return c.json(upload);
+    });
+
+    // The clinic has sent the bytes; keep them as one copy.
+    app.post('/backup/uploads/complete', async (c) => {
+        const request = await uploader(c);
+        if (request instanceof Response) return request;
+        const { clinic } = request;
+        const uploadId = String((await readJson(request.body))?.['uploadId'] ?? '');
+        if (!UPLOAD_ID.test(uploadId)) return refuse(c, 400, 'bad_request');
+        // The key is this clinic's own, so another clinic's upload ID finds nothing.
+        const part = await deps.storage.uploadedPart(objectKey(clinic.backupId), uploadId);
+        if (!part) return refuse(c, 404, 'no_such_upload');
+        // Uploads started before the space filled up are counted again here.
+        if (await overQuota(clinic, part.bytes)) return refuse(c, 413, 'storage_full');
+        const once = crypto.createHash('sha256').update(uploadId).digest('hex');
+        if (!await deps.store.useNonce(`done#${clinic.backupId}`, once, 2 * 86400)) return refuse(c, 404, 'no_such_upload');
+        await deps.storage.completeUpload(objectKey(clinic.backupId), uploadId, part);
+        await deps.store.recordUpload(clinic.backupId, now(), part.bytes);
+        log({ route: 'complete', backupId: clinic.backupId, status: 200 });
+        return c.json({ ok: true, bytes: part.bytes });
     });
 
     // ---- A new recovery code for the same folder ----
@@ -208,9 +251,10 @@ export function createBackupApp(deps: BackupDeps): Hono {
             backupMessages.addCode({ backupId: clinic.backupId, restorePublicKey, timestamp }), input?.['restoreSignature'])) {
             return refuse(c, 400, 'bad_request');
         }
-        const added = await deps.store.addRestoreKey(
-            { keyId: keyId(restorePublicKey), backupId: clinic.backupId, role: 'restore', publicKey: restorePublicKey, createdAt: now() },
-            BACKUP_LIMITS.maxRestoreKeys);
+        const added = await deps.store.addRestoreKey({
+            keyId: keyId(restorePublicKey), backupId: clinic.backupId, role: 'restore', publicKey: restorePublicKey, createdAt: now(),
+            ...(clinic.status === 'pending' ? { expiresAt: clinic.createdAt + pendingMs } : {})
+        }, BACKUP_LIMITS.maxRestoreKeys);
         if (!added) return refuse(c, 409, 'code_not_added');
         log({ route: 'code', backupId: clinic.backupId, status: 200 });
         return c.json({ ok: true });

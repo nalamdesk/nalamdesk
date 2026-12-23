@@ -1393,4 +1393,138 @@ describe('VisitComponent', () => {
             expect(component.visitOrders).toEqual([]);
         });
     });
+
+    describe('past visits and Finish & Print', () => {
+        const line = { medicine: 'Amoxicillin', form: 'Cap', dosage: '500mg', route: 'Oral', frequency: '1-0-1', duration: '5 days', instruction: 'After Food' };
+        const order = { rx_number: 'RX-1', status: 'active', items: [line] };
+        let printOrderPdf: ReturnType<typeof vi.fn>;
+        let answers: Record<string, () => Promise<unknown>>;
+
+        const calls = (method: string) => mockDataService.invoke.mock.calls.filter((call: any[]) => call[0] === method).length;
+
+        beforeEach(() => {
+            printOrderPdf = vi.fn().mockResolvedValue(undefined);
+            mockPdfService.generateOrderPrescription = printOrderPdf;
+            const value: any = { diagnosis: 'Fever', prescription: [line], allergy_override_reason: '' };
+            component.visitForm = {
+                value, valid: true, invalid: false, enable: vi.fn(), disable: vi.fn(), reset: vi.fn(),
+                patchValue: vi.fn((next: any) => Object.assign(value, next)), get: vi.fn(() => ({ value: '' }))
+            } as any;
+            component.patientId = 1;
+            component.patient = { id: 1, name: 'Meena' };
+            component.encounterId = 7;
+            component.isConsulting = true;
+            component.chartWritable = true;
+            component.currentPrescription = [line];
+            answers = {
+                completeConsultation: () => Promise.resolve({ id: 7 }),
+                getVisitPrescriptions: () => Promise.resolve([order]),
+                recordPrescriptionPrint: () => Promise.resolve({ ...order, copy_number: 1 })
+            };
+            mockDataService.invoke.mockImplementation((method: string) => answers[method]?.() ?? Promise.resolve(null));
+        });
+
+        it('opens and closes past visits without touching today\'s chart', () => {
+            const visits = [{ id: 2 }, { id: 1 }] as any[];
+            expect(component.isVisitOpen(visits[0], 0)).toBe(true);
+            expect(component.isVisitOpen(visits[1], 1)).toBe(false);
+            component.toggleVisit(visits[1], 1);
+            expect(component.isVisitOpen(visits[0], 0)).toBe(true);
+            expect(component.isVisitOpen(visits[1], 1)).toBe(true);
+            component.toggleVisit(visits[0], 0);
+            expect(component.isVisitOpen(visits[0], 0)).toBe(false);
+            expect(component.visitForm.patchValue).not.toHaveBeenCalled();
+            expect(mockDataService.invoke).not.toHaveBeenCalled();
+        });
+
+        it('offers to open a past visit only outside a consultation', () => {
+            expect(component.canOpenVisit({ id: 2 } as any)).toBe(false);
+            component.isConsulting = false;
+            component.encounterId = null;
+            expect(component.canOpenVisit({ id: 2 } as any)).toBe(true);
+            component.editingVisitId = 2;
+            expect(component.canOpenVisit({ id: 2 } as any)).toBe(false);
+        });
+
+        it('prints the stored prescription once the visit is finished', async () => {
+            await component.finishAndPrint();
+
+            expect(calls('completeConsultation')).toBe(1);
+            expect(calls('recordPrescriptionPrint')).toBe(1);
+            expect(printOrderPdf).toHaveBeenCalledTimes(1);
+            expect(mockPdfService.generatePrescription).not.toHaveBeenCalled();
+            expect(component.finished).toEqual({ visitId: 7, print: 'done' });
+            expect(component.canEditChart).toBe(false);
+        });
+
+        it('runs the allergy check first and prints only after the reason is given', async () => {
+            component.patientSafetyContext = { active_allergies: [{ substance: 'Penicillin' }] };
+
+            await component.finishAndPrint();
+            expect(component.showAllergyOverrideModal).toBe(true);
+            expect(calls('completeConsultation')).toBe(0);
+            expect(printOrderPdf).not.toHaveBeenCalled();
+
+            component.overrideReasonInput = 'Tolerated before';
+            component.confirmAllergyOverride();
+            await vi.waitFor(() => expect(component.finished?.print).toBe('done'));
+            expect(calls('completeConsultation')).toBe(1);
+            expect(printOrderPdf).toHaveBeenCalledTimes(1);
+        });
+
+        it('prints nothing when the visit could not be finished', async () => {
+            vi.spyOn(console, 'error').mockImplementation(() => undefined);
+            answers['completeConsultation'] = () => Promise.reject(new Error('Offline'));
+
+            await component.finishAndPrint();
+
+            expect(component.finished).toBeNull();
+            expect(calls('getVisitPrescriptions')).toBe(0);
+            expect(printOrderPdf).not.toHaveBeenCalled();
+            expect(component.encounterId).toBe(7);
+        });
+
+        it('keeps the visit finished and lets a failed print be retried', async () => {
+            vi.spyOn(console, 'error').mockImplementation(() => undefined);
+            answers['recordPrescriptionPrint'] = () => Promise.reject(new Error('Printer'));
+
+            await component.finishAndPrint();
+            expect(component.finished).toEqual({ visitId: 7, print: 'failed' });
+
+            answers['recordPrescriptionPrint'] = () => Promise.resolve(order);
+            await component.printFinished(7);
+            expect(component.finished).toEqual({ visitId: 7, print: 'done' });
+            expect(calls('completeConsultation')).toBe(1);
+        });
+
+        it('moves on to the next patient or the queue only when asked', async () => {
+            await component.finishAndPrint();
+            expect(mockRouter.navigate).not.toHaveBeenCalled();
+            expect(calls('beginNextConsultation')).toBe(0);
+
+            await component.leaveFinished('next');
+            expect(calls('beginNextConsultation')).toBe(1);
+            expect(component.finished).toBeNull();
+
+            await component.finishAndPrint();
+            component.finished = { visitId: 7, print: 'done' };
+            await component.leaveFinished('queue');
+            expect(mockRouter.navigate).toHaveBeenLastCalledWith(['/queue']);
+            expect(calls('beginNextConsultation')).toBe(1);
+        });
+
+        it('prints the finished visit when it has no medicines', async () => {
+            component.visitForm.value.prescription = [];
+            component.currentPrescription = [];
+            answers['getVisitPrescriptions'] = () => Promise.resolve([]);
+            answers['getVisits'] = () => Promise.resolve([{ id: 7, diagnosis: 'Fever', date: '2026-12-23', prescription: [] }]);
+
+            await component.finishAndPrint();
+
+            expect(calls('recordPrescriptionPrint')).toBe(0);
+            expect(mockPdfService.generatePrescription).toHaveBeenCalledWith(
+                expect.objectContaining({ id: 7 }), component.patient, expect.anything(), {});
+            expect(component.finished?.print).toBe('done');
+        });
+    });
 });

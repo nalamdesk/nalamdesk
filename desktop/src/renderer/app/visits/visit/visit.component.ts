@@ -128,7 +128,7 @@ interface Visit {
         </div>
         
         <!-- Header: who is being treated stays on screen -->
-        <div class="flex-none min-h-16 py-2 border-b flex flex-wrap items-center justify-between px-4 md:px-8 bg-white z-20 gap-x-3 gap-y-2">
+        <div class="flex-none min-h-16 py-2 border-b flex flex-wrap items-center justify-between px-4 2xl:px-8 bg-white z-20 gap-x-3 gap-y-2">
            <div class="flex flex-1 basis-48 min-w-0 items-center gap-2 md:gap-3">
                <button type="button" (click)="showMobileHistory = !showMobileHistory" class="md:hidden btn btn-ghost btn-square min-h-11 h-11 w-11"
                        [attr.aria-label]="'Patient history' | t" [title]="'Patient history' | t" [attr.aria-expanded]="showMobileHistory">
@@ -170,7 +170,7 @@ interface Visit {
         </div>
 
         <!-- Allergy status, always in view -->
-        <div *ngIf="patient" class="flex-none max-h-20 overflow-y-auto border-b px-4 md:px-8 py-1.5 text-xs" data-testid="consult-allergy-line"
+        <div *ngIf="patient" class="flex-none max-h-20 overflow-y-auto border-b px-4 2xl:px-8 py-1.5 text-xs" data-testid="consult-allergy-line"
              [ngClass]="patientSafetyContext?.has_active_allergies ? 'bg-red-50 border-red-200 text-red-800 font-bold' : patientSafetyContext ? 'bg-white text-gray-600' : 'bg-amber-50 border-amber-200 text-amber-900 font-semibold'">
           <ng-container *ngIf="patientSafetyContext?.has_active_allergies">{{ 'Allergies' | t }}: {{ allergySubstances }}</ng-container>
           <ng-container *ngIf="patientSafetyContext && !patientSafetyContext.has_active_allergies">{{ 'No allergies recorded' | t }}</ng-container>
@@ -180,7 +180,7 @@ interface Visit {
 
         <!-- SCROLLABLE DOCUMENT BODY -->
         <div #chartScroll class="flex-1 min-h-0 overflow-y-auto bg-gray-50/50" data-testid="consult-scroll">
-           <div class="w-full px-4 md:px-8 py-4 md:py-8">
+           <div class="w-full px-4 2xl:px-8 py-4 md:py-8">
               <form [formGroup]="visitForm" class="space-y-6">
                  
                  <!-- PATIENT CLINICAL SAFETY CONTEXT BANNER -->
@@ -253,7 +253,7 @@ interface Visit {
                  </div>
 
                  <!-- SECTION 1: SUBJECTIVE -->
-                 <div class="bg-white p-4 md:p-6 rounded-lg shadow-sm border border-gray-200">
+                 <div class="bg-white p-4 2xl:p-6 rounded-lg shadow-sm border border-gray-200">
                     <div class="flex items-center gap-3 mb-4 text-gray-800">
                         <div class="w-8 h-8 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center font-bold text-sm">S</div>
                         <h3 class="text-lg font-bold">Subjective</h3>
@@ -263,7 +263,7 @@ interface Visit {
                  </div>
 
                  <!-- SECTION 2: OBJECTIVE -->
-                 <div class="bg-white p-4 md:p-6 rounded-lg shadow-sm border border-gray-200">
+                 <div class="bg-white p-4 2xl:p-6 rounded-lg shadow-sm border border-gray-200">
                     <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-4 gap-2">
                         <div class="flex items-center gap-3 text-gray-800">
                             <div class="w-8 h-8 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-sm">O</div>
@@ -295,7 +295,7 @@ interface Visit {
                  </div>
 
                  <!-- SECTION 3: ASSESSMENT -->
-                 <div class="bg-white p-4 md:p-6 rounded-lg shadow-sm border border-gray-200">
+                 <div class="bg-white p-4 2xl:p-6 rounded-lg shadow-sm border border-gray-200">
                     <div class="flex items-center gap-3 mb-4 text-gray-800">
                         <div class="w-8 h-8 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-sm">A</div>
                         <h3 class="text-lg font-bold">Assessment</h3>
@@ -343,7 +343,7 @@ interface Visit {
                  </div>
 
                  <!-- SECTION 4: PLAN (Rx) -->
-                 <div class="bg-white p-4 md:p-6 rounded-lg shadow-sm border border-gray-200">
+                 <div class="bg-white p-4 2xl:p-6 rounded-lg shadow-sm border border-gray-200">
                     <div class="flex items-center gap-3 mb-4 text-gray-800">
                         <div class="w-8 h-8 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-sm">P</div>
                         <h3 class="text-lg font-bold">Plan & Rx</h3>
@@ -396,7 +396,7 @@ interface Visit {
                  </div>
                  
                  <!-- SECTION 5: BILLING -->
-                 <div *ngIf="canBill && billingVisitId" class="bg-white p-4 md:p-6 rounded-lg shadow-sm border border-gray-200">
+                 <div *ngIf="canBill && billingVisitId" class="bg-white p-4 2xl:p-6 rounded-lg shadow-sm border border-gray-200">
                     <div class="flex items-center gap-3 mb-4 text-gray-800">
                         <div class="w-8 h-8 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-sm">₹</div>
                         <h3 class="text-lg font-bold">Billing</h3>
@@ -506,7 +506,7 @@ interface Visit {
         </div>
 
         <!-- STICKY FOOTER ACTION BAR -->
-        <div class="flex-none bg-white border-t px-3 md:px-4 xl:px-8 flex flex-wrap items-center justify-between z-30 gap-2 md:gap-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:min-h-20" data-testid="consult-actions">
+        <div class="flex-none bg-white border-t px-3 md:px-4 2xl:px-8 flex flex-wrap items-center justify-between z-30 gap-2 md:gap-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:min-h-20" data-testid="consult-actions">
             <div class="flex gap-3" [class.max-md:hidden]="isLiveConsultation">
                <button *ngIf="isViewMode" type="button" (click)="downloadVisitPdf()" [disabled]="!viewedVisit" class="max-md:min-h-11 px-4 py-2 rounded bg-gray-800 text-white hover:bg-gray-900 font-medium transition disabled:opacity-50">
                  Download PDF
@@ -752,6 +752,7 @@ export class VisitComponent implements OnInit, OnDestroy {
   leavePrompt: { canSave: boolean; answer: Promise<boolean>; resolve: (leave: boolean) => void } | null = null;
   private afterOverride: ((saved: boolean) => void) | null = null;
   @ViewChild('leaveDialog') leaveDialog?: ElementRef<HTMLElement>;
+  @ViewChild(PrescriptionComponent) prescriptionTable?: PrescriptionComponent;
   @ViewChild('stayButton') set stayButton(button: ElementRef<HTMLButtonElement> | undefined) {
     button?.nativeElement.focus();
   }
@@ -1808,6 +1809,7 @@ export class VisitComponent implements OnInit, OnDestroy {
   private async prescriptionReady(): Promise<boolean> {
     const issues = this.prescriptionIssues();
     if (!issues) return true;
+    this.prescriptionTable?.revealIssues();
     await this.dialogService?.open({ title: 'Prescription incomplete', message: issues, type: 'warning' });
     return false;
   }

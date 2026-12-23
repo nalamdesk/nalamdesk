@@ -97,7 +97,9 @@ jobs:
           # holds the API port while dumping core, which hangs the next launches.
           xvfb-run -a timeout --kill-after=15 25 node_modules/.bin/electron dist/main/main.js > /tmp/preflight.log 2>&1 || code=$?
           tail -30 /tmp/preflight.log
-          if [ $code -ne 124 ]; then echo "app exited early (code=$code)"; exit 1; fi
+          # 124: stopped at 25s. 137: still shutting down 15s later, so it was
+          # killed; timeout signals the GPU process too, which can stall the quit.
+          if [ $code -ne 124 ] && [ $code -ne 137 ]; then echo "app exited early (code=$code)"; exit 1; fi
           grep -q "BrowserWindow created" /tmp/preflight.log || { echo "no window created within 25s"; exit 1; }
 
       - name: Run regression suite

@@ -195,8 +195,15 @@ const OID_ECDSA_SHA256 = '1.2.840.10045.4.3.2';
 const OID_CN = '2.5.4.3';
 const OID_O = '2.5.4.10';
 
-export function generateSelfSignedCertificate(options: { hostnames: string[]; now?: Date; commonName?: string }) {
-    const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+export function generateSelfSignedCertificate(options: {
+    hostnames: string[]; now?: Date; commonName?: string;
+    /** Renews the certificate of this key (PEM), which clients pin. */
+    key?: string;
+}) {
+    const privateKey = options.key
+        ? crypto.createPrivateKey(options.key)
+        : crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey;
+    const publicKey = crypto.createPublicKey(privateKey);
     const notBefore = new Date((options.now ?? new Date()).getTime() - 60 * 60 * 1000);
     const notAfter = new Date(notBefore);
     notAfter.setUTCFullYear(notAfter.getUTCFullYear() + SELF_SIGNED_YEARS);

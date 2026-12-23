@@ -32,7 +32,9 @@ wins over different files in `tls/`. The files stay for earlier versions.
    all zeros means "not pinned: verify against system CAs".
 3. The client calls `POST /api/devices/join { code, name }` and gets
    `{ deviceId, deviceToken, tls: { selfSigned, fingerprint256 } }`. It keeps
-   the token and, for a self-signed certificate, pins the full fingerprint.
+   the token and, for a self-signed certificate, the certificate. Later
+   connections must present its public key, so the server can renew the
+   certificate with the same key.
 4. Every later request sends `X-NalamDesk-Device: <deviceToken>`.
 
 Wrong codes are limited per address (10 per 15 minutes; an IPv6 /64 counts as

@@ -1,4 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import * as net from 'node:net';
+import * as tls from 'node:tls';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -199,8 +201,56 @@ describe('client mode against a real NalamDesk Server', () => {
     it('refuses a pinned connection when the server certificate changes', async () => {
         await startServer();
         const other = generateSelfSignedCertificate({ hostnames: ['127.0.0.1'] });
-        const transport = createPinnedTransport({ serverUrl, pinnedCert: other.cert, fingerprint256: certificateFingerprint(other.cert) });
-        await expect(transport.request({ method: 'GET', path: '/api/server/hello', headers: {} })).rejects.toThrow();
+        const transport = createPinnedTransport({ serverUrl, pinnedCert: other.cert });
+        await expect(transport.request({ method: 'GET', path: '/api/server/hello', headers: {} }))
+            .rejects.toThrow('CERTIFICATE_PIN_MISMATCH');
+    });
+
+    it('sends nothing to a server with another key', async () => {
+        const impostor = generateSelfSignedCertificate({ hostnames: ['127.0.0.1'] });
+        const received: string[] = [];
+        const other = tls.createServer({ key: impostor.key, cert: impostor.cert }, (socket) => {
+            socket.on('data', (chunk) => received.push(chunk.toString()));
+            socket.on('error', () => undefined);
+        });
+        await new Promise<void>((resolve) => other.listen(0, '127.0.0.1', resolve));
+        try {
+            const address = `https://127.0.0.1:${(other.address() as net.AddressInfo).port}`;
+            const transport = createPinnedTransport({ serverUrl: address, pinnedCert: cert, deviceToken: 'ndd_secret.value' });
+            await expect(transport.request({ method: 'POST', path: '/api/auth/login', headers: {}, body: '{"password":"x"}' }))
+                .rejects.toThrow('CERTIFICATE_PIN_MISMATCH');
+            await expect(transport.stream({ method: 'GET', path: '/api/events', headers: {} }, () => undefined, new AbortController().signal))
+                .rejects.toThrow('CERTIFICATE_PIN_MISMATCH');
+            await new Promise((resolve) => setTimeout(resolve, 100));
+            expect(received).toEqual([]);
+        } finally {
+            other.close();
+        }
+    });
+
+    it('keeps trusting a renewed or expired certificate of the pinned key', async () => {
+        const first = generateSelfSignedCertificate({ hostnames: ['127.0.0.1'], now: new Date('2015-01-01') });
+        const renewed = generateSelfSignedCertificate({ hostnames: ['127.0.0.1'], key: first.key });
+        expect(certificateFingerprint(renewed.cert)).not.toBe(certificateFingerprint(first.cert));
+        ({ cert, key } = renewed);
+        fingerprint = certificateFingerprint(cert);
+        await startServer();
+        // Joined before the renewal: the old certificate, long expired, is what was saved.
+        const transport = createPinnedTransport({ serverUrl, pinnedCert: first.cert });
+        const res = await transport.request({ method: 'GET', path: '/api/server/hello', headers: {} });
+        expect(res.status).toBe(200);
+    });
+
+    it('gives up on a server that never finishes the TLS handshake', async () => {
+        const silent = net.createServer((socket) => socket.on('error', () => undefined));
+        await new Promise<void>((resolve) => silent.listen(0, '127.0.0.1', resolve));
+        try {
+            const address = `https://127.0.0.1:${(silent.address() as net.AddressInfo).port}`;
+            const transport = createPinnedTransport({ serverUrl: address, pinnedCert: cert, timeoutMs: 200 });
+            await expect(transport.request({ method: 'GET', path: '/api/server/hello', headers: {} })).rejects.toThrow('TIMEOUT');
+        } finally {
+            silent.close();
+        }
     });
 
     it('reports bad input and unreachable servers', async () => {

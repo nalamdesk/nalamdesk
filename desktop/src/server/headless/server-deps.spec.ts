@@ -3,9 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // The order the real server starts its parts in; everything behind them is a stand-in.
 const order: string[] = [];
 let listenError: Error | null = null;
+let serverOptions: { lock?: { unlock(code: string): Promise<void>; locked: boolean } } = {};
 
 vi.mock('../app', () => ({
     ApiServer: class {
+        constructor(..._args: unknown[]) { serverOptions = (_args[4] ?? {}) as typeof serverOptions; }
         events = { publish: () => { } };
         registerServiceMethods() { }
         async start() {
@@ -39,7 +41,7 @@ vi.mock('./serving-state', () => ({
     writeServingState: () => { }
 }));
 vi.mock('../../main/services/BackupService', () => ({
-    BackupService: class { setCloudTarget() { } initAutomatedBackup() { } stopSchedules() { } }
+    BackupService: class { setCloudTarget() { } initAutomatedBackup() { order.push('scheduling backups'); } stopSchedules() { } }
 }));
 vi.mock('../../main/services/DatabaseService', () => ({ DatabaseService: class { } }));
 vi.mock('../../main/services/SecurityService', () => ({ SecurityService: class { } }));
@@ -48,9 +50,9 @@ vi.mock('better-sqlite3-multiple-ciphers', () => ({ default: class { } }));
 
 const { deps } = await import('./server-deps');
 
-const start = () => deps.startServer(
-    {} as never, {} as never, {} as never,
-    { dataDir: '/unused', port: 0, host: '127.0.0.1' } as never,
+const start = (provider = 'key-file', vault: object = {}, database: object = {}) => deps.startServer(
+    vault as never, database as never, {} as never,
+    { dataDir: '/unused', dbPath: '/unused/db', port: 0, host: '127.0.0.1', keyProvider: { provider } } as never,
     { out: () => { } } as never
 );
 
@@ -62,12 +64,44 @@ describe('startServer', () => {
 
     it('collects cloud messages and looks for releases only once it is answering', async () => {
         await (await start()).close();
-        expect(order).toEqual(['answering', 'collecting messages', 'checking for releases']);
+        expect(order).toEqual(['scheduling backups', 'answering', 'collecting messages', 'checking for releases']);
+        expect(serverOptions.lock).toBeUndefined();
+    });
+
+    it('with no stored key, leaves the database alone until the clinic unlocks it', async () => {
+        const opened: string[] = [];
+        const vault = {
+            unlockWithRecoveryCode: async (code: string) => { opened.push(`unlock ${code}`); },
+            getDb: () => 'handle',
+            closeDb: () => opened.push('closed')
+        };
+        const database = { setDb: (db: string) => opened.push(`set ${db}`), migrate: async () => { opened.push('migrated'); } };
+        const server = await start('clinic', vault, database);
+        expect(order).toEqual(['answering']);
+        expect(opened).toEqual([]);
+
+        await serverOptions.lock!.unlock('CODE');
+        expect(opened).toEqual(['unlock CODE', 'set handle', 'migrated']);
+        expect(order).toEqual(['answering', 'scheduling backups', 'collecting messages', 'checking for releases']);
+        expect(serverOptions.lock!.locked).toBe(false);
+        await server.close();
+    });
+
+    it('stays locked when the database cannot be brought up to date', async () => {
+        let closed = 0;
+        const vault = { unlockWithRecoveryCode: async () => { }, getDb: () => ({}), closeDb: () => { closed++; } };
+        const database = { setDb: () => { }, migrate: async () => { throw new Error('MIGRATION_FAILED'); } };
+        await start('clinic', vault, database);
+
+        await expect(serverOptions.lock!.unlock('CODE')).rejects.toThrow('MIGRATION_FAILED');
+        expect(serverOptions.lock!.locked).toBe(true);
+        expect(closed).toBe(1);
+        expect(order).toEqual(['answering']);
     });
 
     it('takes no message when it cannot start answering', async () => {
         listenError = new Error('EADDRINUSE');
         await expect(start()).rejects.toThrow('EADDRINUSE');
-        expect(order).toEqual([]);
+        expect(order).toEqual(['scheduling backups']);
     });
 });

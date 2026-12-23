@@ -268,6 +268,34 @@ export class SecurityService {
         }
     }
 
+    /**
+     * Opens the vault with the recovery code alone, for a server that stores
+     * no key for it. The key stays in memory and nothing on disk changes.
+     */
+    async unlockWithRecoveryCode(recoveryCode: string, dbPath: string, userDataPath: string): Promise<void> {
+        this.configurePaths(dbPath, userDataPath);
+        this.reconcileSetupJournal();
+        this.reconcileMigrationJournal();
+        const config = this.loadConfigV3();
+        this.validateRecoveryEnvelope(config.recovery);
+        let dek: Buffer;
+        try {
+            dek = await this.unwrapRecovery(config.recovery, recoveryCode, config.vaultId, config.keyVersion);
+        } catch {
+            throw new Error('INVALID_RECOVERY_CODE');
+        }
+        try {
+            this.initDb(dbPath, dek);
+            this.bindVault(config.vaultId, config.keyVersion, false);
+        } catch (error) {
+            this.closeDb();
+            dek.fill(0);
+            throw error;
+        }
+        this.dek = dek;
+        this.unlockedSlotId = RECOVERY_SLOT_ID;
+    }
+
     /** One-time compatibility path. The legacy secret is never retained in v3. */
     async migrateLegacy(legacySecret: string, dbPath: string, userDataPath: string): Promise<VaultUnlockResult> {
         this.configurePaths(dbPath, userDataPath);

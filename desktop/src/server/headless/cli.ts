@@ -26,7 +26,7 @@ import type { KeySlotSummary } from '../../main/services/SecurityService';
 import type { CloudBackupStatus, CloudCopy } from '../../main/cloud/CloudBackupService';
 import { createOffsiteTarget } from './offsite';
 import { PUBLIC_DEMO_USERNAME } from '../public-demo';
-import { KEY_PROVIDERS, loadServerConfig, readSecretFromEnv, type KeyProviderConfig, type ServerConfig } from './config';
+import { CLINIC_KEY_PROVIDER, KEY_PROVIDERS, loadServerConfig, readSecretFromEnv, type KeyProviderConfig, type ServerConfig } from './config';
 
 /**
  * `nalamdesk-server` commands (ADR 0001, #192). Everything the CLI touches is
@@ -212,7 +212,8 @@ Options:
 
 Environment:
   NALAMDESK_DATA_DIR, NALAMDESK_HOST, NALAMDESK_PORT, NALAMDESK_STATIC_PATH,
-  NALAMDESK_KEY_PROVIDER (key-file | passphrase | systemd-creds | tpm | dpapi | kms),
+  NALAMDESK_KEY_PROVIDER (key-file | passphrase | systemd-creds | tpm | dpapi | kms, or
+    clinic: the server stores no key and starts locked until the recovery code unlocks it),
   NALAMDESK_KEY_FILE, NALAMDESK_PASSPHRASE_FILE or NALAMDESK_PASSPHRASE,
   NALAMDESK_CREDENTIAL_NAME, NALAMDESK_CREDENTIAL_PATH, NALAMDESK_DPAPI_BLOB,
   NALAMDESK_KEY_COMMAND,
@@ -242,6 +243,20 @@ function credentialUnitLine(name: string, credentialPath: string): string {
     return path.dirname(credentialPath) === DEFAULT_CREDSTORE_DIR && path.basename(credentialPath) === name
         ? `LoadCredentialEncrypted=${name}`
         : `LoadCredentialEncrypted=${name}:${credentialPath}`;
+}
+
+const CLINIC_HOLDS_KEY = 'This server stores no key for its vault (NALAMDESK_KEY_PROVIDER=clinic), so this command cannot open it. ' +
+    '`start` serves it locked until the recovery code unlocks it.';
+
+/** Stands in for the key store a clinic-held vault does not have. */
+export const NO_STORED_KEY: DeviceKeyStore = {
+    status: () => ({ available: false, provider: CLINIC_KEY_PROVIDER, message: CLINIC_HOLDS_KEY }),
+    protect: () => { throw new Error(CLINIC_HOLDS_KEY); },
+    unprotect: () => { throw new Error(CLINIC_HOLDS_KEY); }
+};
+
+function assertKeyIsStored(config: ServerConfig): void {
+    if (config.keyProvider.provider === CLINIC_KEY_PROVIDER) throw new Error(CLINIC_HOLDS_KEY);
 }
 
 function assertAvailable(store: DeviceKeyStore): DeviceKeyStore {
@@ -294,6 +309,8 @@ async function buildKeyStore(provider: KeyProviderConfig, io: CliIO, exec: KeyEx
         }
         case KMS_PROVIDER:
             return assertAvailable(new KeyCommandStore(provider.command, { exec }));
+        case CLINIC_KEY_PROVIDER:
+            throw new Error(CLINIC_HOLDS_KEY);
     }
 }
 
@@ -386,6 +403,7 @@ async function confirmRecovery(vault: CliVault, io: CliIO, onConfirmed?: (code: 
 }
 
 async function cmdInit(args: ParsedArgs, config: ServerConfig, io: CliIO, deps: CliDeps): Promise<number> {
+    assertKeyIsStored(config);
     fs.mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
     try {
         assertNoVault(config, deps);
@@ -457,6 +475,7 @@ async function cmdImport(args: ParsedArgs, config: ServerConfig, io: CliIO, deps
         io.err('Usage: nalamdesk-server import <backup.ndbackup>');
         return 2;
     }
+    assertKeyIsStored(config);
     const resolvedBackup = path.resolve(backupPath);
     assertReadable(resolvedBackup);
     fs.mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
@@ -530,19 +549,32 @@ async function prepareDemoClinic(config: ServerConfig, io: CliIO, deps: CliDeps)
     io.out('Created the public demo clinic.');
 }
 
+/** The vault of a server that stores no key: left closed until the clinic unlocks it. */
+function lockedVault(config: ServerConfig, deps: CliDeps): { vault: CliVault; database: CliDatabase; store: DeviceKeyStore } {
+    const vault = deps.createVault(NO_STORED_KEY);
+    vault.reconcileProvisioning(config.dbPath, config.dataDir);
+    if (!vault.isSetup(config.dataDir).isSetup) throw new Error('This server has no vault yet.');
+    return { vault, database: deps.createDatabase(), store: NO_STORED_KEY };
+}
+
 async function cmdStart(config: ServerConfig, io: CliIO, deps: CliDeps): Promise<number> {
+    const startsLocked = config.keyProvider.provider === CLINIC_KEY_PROVIDER;
+    // The demo makes its own clinic with a key on disk.
+    if (startsLocked && io.env['NALAMDESK_DEMO'] === '1') throw new Error('NALAMDESK_DEMO cannot be used with NALAMDESK_KEY_PROVIDER=clinic.');
     if (io.env['NALAMDESK_DEMO'] === '1') fs.mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
     if (!fs.existsSync(config.dataDir)) throw new Error('This server has no vault yet. Run `nalamdesk-server init` first.');
     // Held before the vault opens, so a restore never runs under this server.
     const lock = acquireRunLock(config, deps.openLockDatabase);
     try {
         if (io.env['NALAMDESK_DEMO'] === '1') await prepareDemoClinic(config, io, deps);
-        const { vault, database, store } = await unlock(config, io, deps);
-        if (vault.getPendingRecoveryCode()) {
+        const { vault, database, store } = startsLocked ? lockedVault(config, deps) : await unlock(config, io, deps);
+        // A locked vault cannot say whether its code was confirmed.
+        if (!startsLocked && vault.getPendingRecoveryCode()) {
             io.err('Warning: the recovery code has not been confirmed. Run `nalamdesk-server recovery confirm`.');
         }
         const server = await deps.startServer(vault, database, store, config, io);
         io.out(`NalamDesk Server listening on ${config.host}:${config.port} (data: ${config.dataDir}).`);
+        if (startsLocked) io.out('Locked: this server stores no key. It opens when the clinic unlocks it with its recovery code.');
         await deps.waitForShutdown();
         io.out('Shutting down...');
         await server.close();

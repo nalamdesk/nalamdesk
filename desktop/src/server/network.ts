@@ -12,6 +12,7 @@ import { base32Encode, formatJoinCode, JOIN_SECRET_LENGTH } from '../shared/join
 import { loadOrCreateTls, TlsMaterial } from './tls';
 import type { ServerAuthStore, SessionPolicy } from './auth-store';
 import type { LoginLimiter } from './rate-limit';
+import type { ServerLock } from './server-lock';
 import { PUBLIC_DEMO_USERNAME } from './public-demo';
 
 export interface ApiServerOptions {
@@ -23,6 +24,8 @@ export interface ApiServerOptions {
     requireDevice?: boolean;
     /** The public demo: sign-in with no password, as this user only. */
     publicDemo?: { username: string };
+    /** The server stores no vault key: only hello and unlock answer until it is unlocked. */
+    lock?: ServerLock;
     /** Access token lifetime; clients refresh before it ends. */
     accessTokenTtlSec?: number;
     sessionPolicy?: SessionPolicy;

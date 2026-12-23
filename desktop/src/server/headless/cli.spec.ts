@@ -227,6 +227,34 @@ describe('nalamdesk-server CLI', () => {
         expect(audits).toEqual([expect.stringMatching(/^RECOVERY_CODE_NEW: /)]);
     });
 
+    it('start with no stored key leaves the vault closed, and other commands cannot open it', async () => {
+        const clinic = { ...env, NALAMDESK_KEY_PROVIDER: 'clinic' };
+        fs.mkdirSync(path.join(directory, 'data'), { recursive: true });
+        const empty = makeIo(clinic);
+        expect(await runCli(['start'], empty.io, deps)).toBe(1);
+        expect(empty.err.join()).toMatch(/no vault yet/);
+
+        await initialise();
+        const initializeDevice = vi.spyOn(FakeVault.prototype, 'initializeDevice');
+        const { io, out, err } = makeIo(clinic);
+        expect(await runCli(['start'], io, deps)).toBe(0);
+        expect(started).toEqual({ port: 3999, closed: true });
+        expect(out.join('\n')).toMatch(/Locked: this server stores no key/);
+        expect(initializeDevice).not.toHaveBeenCalled();
+        // The unconfirmed recovery code cannot be read from a locked vault.
+        expect(err).toEqual([]);
+
+        for (const command of [['key', 'list'], ['join-code'], ['devices', 'list'], ['init']]) {
+            const refused = makeIo(clinic);
+            expect(await runCli(command, refused.io, deps), command.join(' ')).toBe(1);
+            expect(refused.err.join(), command.join(' ')).toMatch(/stores no key for its vault/);
+        }
+        const demo = makeIo({ ...clinic, NALAMDESK_DEMO: '1' });
+        expect(await runCli(['start'], demo.io, deps)).toBe(1);
+        expect(demo.err.join()).toMatch(/cannot be used with/);
+        initializeDevice.mockRestore();
+    });
+
     it('parses commands, flags and --flag=value', () => {
         const args = parseArgs(['key', 'add', '--provider', 'key-file', '--label=Rack 2', '--force']);
         expect(args.positional).toEqual(['key', 'add']);

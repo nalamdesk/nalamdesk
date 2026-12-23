@@ -21,7 +21,8 @@ import { ServerAuthStore } from '../auth-store';
 import { buildNetworkOptions, issueJoinCode } from '../network';
 import { describeServingState, pinOptions, readServingState, servingStateFrom, writeServingState } from './serving-state';
 import type { CliDeps } from './cli';
-import type { ServerConfig } from './config';
+import { CLINIC_KEY_PROVIDER, type ServerConfig } from './config';
+import { ServerLock } from '../server-lock';
 import { createOffsiteTarget } from './offsite';
 
 // dist/server/server/headless → the package root, where releases stamp build-identity.json.
@@ -83,7 +84,35 @@ export const deps: CliDeps = {
         if (network.publicDemo && !db.isPublicDemo()) {
             throw new Error('NALAMDESK_DEMO is set, but this vault holds a real clinic. Nothing is served.');
         }
-        const server = new ApiServer(db, config.staticPath, undefined, services, network);
+        // Messages are deleted from the cloud once collected, so this waits for an
+        // open vault and a server that answers: a version that cannot start takes none.
+        const startCollecting = () => {
+            if (network.publicDemo) return;
+            services.start();
+            version.start();
+        };
+        // With no stored key, nothing opens the database until the clinic unlocks it.
+        const lock = config.keyProvider.provider === CLINIC_KEY_PROVIDER
+            ? new ServerLock(async (recoveryCode) => {
+                const security = vault as unknown as SecurityService;
+                await security.unlockWithRecoveryCode(recoveryCode, config.dbPath, config.dataDir);
+                try {
+                    db.setDb(security.getDb());
+                    await db.migrate();
+                } catch (error) {
+                    security.closeDb();
+                    throw error;
+                }
+                // The vault is open by now: a schedule or service that fails to start must not undo that.
+                try {
+                    backups.initAutomatedBackup();
+                    startCollecting();
+                } catch (error) {
+                    console.error('[Server] Unlocked, but background work did not start:', error);
+                }
+            })
+            : null;
+        const server = new ApiServer(db, config.staticPath, undefined, services, lock ? { ...network, lock } : network);
         api = server;
         const version = new ServerVersionService({
             current: serverReleaseVersion(),
@@ -100,15 +129,10 @@ export const deps: CliDeps = {
                 backupScheduleFollower(backups)
             );
             backups.setCloudTarget(cloudBackup);
-            backups.initAutomatedBackup();
+            if (!lock) backups.initAutomatedBackup();
         }
         await server.start(config.port, config.host);
-        // Only once it answers: collecting messages deletes them from the cloud,
-        // so a version that cannot start must never take one.
-        if (!network.publicDemo) {
-            services.start();
-            version.start();
-        }
+        if (!lock) startCollecting();
         // join-code reads this, so codes pin what clients will actually see.
         writeServingState(config.dataDir, servingStateFrom(network));
         if (network.behindProxy) {

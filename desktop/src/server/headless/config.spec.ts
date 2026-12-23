@@ -121,6 +121,7 @@ describe('loadServerConfig', () => {
         expect(() => readConfigFile('/d.json', readFile)).toThrow(/JSON object/);
         expect(() => readConfigFile('/e.json', readFile)).toThrow(/could not read/);
         expect(() => loadServerConfig({ env: { NALAMDESK_PORT: '70000' } })).toThrow(/port between/);
+        expect(loadServerConfig({ env: { NALAMDESK_KEY_PROVIDER: 'clinic' } }).keyProvider).toEqual({ provider: 'clinic' });
         expect(() => loadServerConfig({ env: { NALAMDESK_KEY_PROVIDER: 'hsm' } })).toThrow(/unknown key provider "hsm"/);
         expect(() => loadServerConfig({ env: { NALAMDESK_KEY_PROVIDER: 'kms' } })).toThrow(/needs a key command/);
     });

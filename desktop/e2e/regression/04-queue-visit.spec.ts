@@ -139,4 +139,37 @@ test.describe.serial('Queue + consultation lifecycle', () => {
         await item.getByRole('button', { name: 'Done' }).click();
         await expect(ctx.window.getByTestId('follow-ups-empty')).toBeVisible({ timeout: 15000 });
     });
+
+    test('Finish & Next shows the next patient at the top of a phone screen', async () => {
+        const names = [`Handover One ${Date.now()}`, `Handover Two ${Date.now()}`];
+        const page = ctx.window;
+        await page.evaluate(async (patients: string[]) => {
+            const api = (window as any).electron.db;
+            for (const [i, name] of patients.entries()) {
+                const saved: any = await api.savePatient({ name, mobile: `900000010${i}`, age: 30 + i, gender: 'Female' });
+                await api.addToQueue({ patientId: Number(saved.lastInsertRowid), priority: 1 });
+            }
+        }, names);
+        await page.setViewportSize({ width: 390, height: 844 });
+        try {
+            await page.evaluate(() => { location.hash = '#/queue'; });
+            await page.locator('app-queue button:visible', { hasText: 'Start Consult' }).first().click();
+            const heading = page.getByTestId('consult-patient-name');
+            await expect(heading).toHaveText(names[0], { timeout: 15000 });
+            await page.locator('[data-testid="diagnosis-input"]').fill('Handover check');
+            await page.getByTestId('consult-scroll').evaluate((el: HTMLElement) => el.scrollTo({ top: el.scrollHeight }));
+            await expect(heading).toBeInViewport();
+
+            await page.getByRole('button', { name: 'Finish & Next' }).click();
+
+            await expect(heading).toHaveText(names[1], { timeout: 15000 });
+            await expect(heading).toBeInViewport();
+            await expect(page.getByRole('button', { name: 'Finish & Next' })).toBeInViewport();
+            await expect(page.getByTestId('consult-announcement')).toHaveText(`Now consulting ${names[1]}`);
+            expect(await page.getByTestId('consult-scroll').evaluate((el: HTMLElement) => el.scrollTop)).toBe(0);
+            await expect(page.locator('app-visit')).not.toContainText(names[0]);
+        } finally {
+            await page.setViewportSize({ width: 1440, height: 900 });
+        }
+    });
 });

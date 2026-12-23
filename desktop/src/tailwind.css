@@ -81,6 +81,60 @@ textarea::placeholder {
     color: theme('colors.red.700');
 }
 
+/* The consultation is bounded to the screen: only the chart scrolls, so the
+   patient's name and the finish buttons stay in view. Other pages keep
+   scrolling as a document. */
+@media screen {
+    app-root:has(app-visit) {
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+        height: 100dvh;
+        overflow: hidden;
+    }
+
+    app-root:has(app-visit) app-main-layout {
+        display: flex;
+        flex-direction: column;
+        flex: 1 1 0;
+        min-height: 0;
+    }
+
+    app-root:has(app-visit) .drawer {
+        flex: 1 1 0;
+        min-height: 0;
+        grid-template-rows: minmax(0, 1fr);
+    }
+
+    app-root:has(app-visit) .drawer-content {
+        height: 100%;
+        min-height: 0;
+        overflow: hidden;
+    }
+
+    app-root:has(app-visit) .drawer-content > .navbar {
+        flex: none;
+    }
+
+    app-root:has(app-visit) .drawer-content > main {
+        height: auto;
+        min-height: 0;
+    }
+
+    app-root:has(app-visit) app-visit {
+        display: flex;
+        flex-direction: column;
+        flex: 1 1 0;
+        min-height: 0;
+    }
+}
+
+@media screen and (min-width: 1024px) {
+    app-root:has(app-visit) .drawer-side {
+        height: 100%;
+    }
+}
+
 @layer utilities {
 
     /* Used by dropdown menus (e.g. avatar menu) */

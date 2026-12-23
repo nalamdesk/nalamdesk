@@ -12738,6 +12738,10 @@ html:has(.drawer-toggle:checked) {
   bottom: 1rem;
 }
 
+.bottom-full {
+  bottom: 100%;
+}
+
 .left-0 {
   left: 0px;
 }
@@ -13048,6 +13052,10 @@ html:has(.drawer-toggle:checked) {
   height: 2.5rem;
 }
 
+.h-11 {
+  height: 2.75rem;
+}
+
 .h-12 {
   height: 3rem;
 }
@@ -13066,10 +13074,6 @@ html:has(.drawer-toggle:checked) {
 
 .h-2\.5 {
   height: 0.625rem;
-}
-
-.h-24 {
-  height: 6rem;
 }
 
 .h-3 {
@@ -13132,6 +13136,10 @@ html:has(.drawer-toggle:checked) {
   height: 100%;
 }
 
+.max-h-20 {
+  max-height: 5rem;
+}
+
 .max-h-32 {
   max-height: 8rem;
 }
@@ -13192,12 +13200,12 @@ html:has(.drawer-toggle:checked) {
   min-height: 0px;
 }
 
-.min-h-16 {
-  min-height: 4rem;
+.min-h-11 {
+  min-height: 2.75rem;
 }
 
-.min-h-20 {
-  min-height: 5rem;
+.min-h-16 {
+  min-height: 4rem;
 }
 
 .min-h-\[200px\] {
@@ -13242,6 +13250,10 @@ html:has(.drawer-toggle:checked) {
 
 .w-10 {
   width: 2.5rem;
+}
+
+.w-11 {
+  width: 2.75rem;
 }
 
 .w-12 {
@@ -13368,6 +13380,10 @@ html:has(.drawer-toggle:checked) {
   min-width: 0px;
 }
 
+.min-w-11 {
+  min-width: 2.75rem;
+}
+
 .min-w-\[12rem\] {
   min-width: 12rem;
 }
@@ -13462,6 +13478,10 @@ html:has(.drawer-toggle:checked) {
 
 .shrink-0 {
   flex-shrink: 0;
+}
+
+.basis-48 {
+  flex-basis: 12rem;
 }
 
 .border-collapse {
@@ -13677,6 +13697,11 @@ html:has(.drawer-toggle:checked) {
 .gap-x-2 {
   -moz-column-gap: 0.5rem;
        column-gap: 0.5rem;
+}
+
+.gap-x-3 {
+  -moz-column-gap: 0.75rem;
+       column-gap: 0.75rem;
 }
 
 .gap-x-4 {
@@ -14593,6 +14618,10 @@ html:has(.drawer-toggle:checked) {
   padding-bottom: 1.5rem;
 }
 
+.pb-\[calc\(0\.75rem\+env\(safe-area-inset-bottom\)\)\] {
+  padding-bottom: calc(0.75rem + env(safe-area-inset-bottom));
+}
+
 .pl-10 {
   padding-left: 2.5rem;
 }
@@ -15421,6 +15450,61 @@ textarea::placeholder {
   color: #b91c1c;
 }
 
+/* The consultation is bounded to the screen: only the chart scrolls, so the
+   patient's name and the finish buttons stay in view. Other pages keep
+   scrolling as a document. */
+
+@media screen {
+  app-root:has(app-visit) {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  app-root:has(app-visit) app-main-layout {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  app-root:has(app-visit) .drawer {
+    flex: 1 1 0;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  app-root:has(app-visit) .drawer-content {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  app-root:has(app-visit) .drawer-content > .navbar {
+    flex: none;
+  }
+
+  app-root:has(app-visit) .drawer-content > main {
+    height: auto;
+    min-height: 0;
+  }
+
+  app-root:has(app-visit) app-visit {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-height: 0;
+  }
+}
+
+@media screen and (min-width: 1024px) {
+  app-root:has(app-visit) .drawer-side {
+    height: 100%;
+  }
+}
+
 @keyframes fade-in-up {
   from {
     opacity: 0;
@@ -15866,6 +15950,11 @@ textarea::placeholder {
   --tw-shadow: var(--tw-shadow-colored);
 }
 
+.hover\:brightness-90:hover {
+  --tw-brightness: brightness(.9);
+  filter: var(--tw-blur) var(--tw-brightness) var(--tw-contrast) var(--tw-grayscale) var(--tw-hue-rotate) var(--tw-invert) var(--tw-saturate) var(--tw-sepia) var(--tw-drop-shadow);
+}
+
 .focus\:border-blue-500:focus {
   --tw-border-opacity: 1;
   border-color: rgb(59 130 246 / var(--tw-border-opacity, 1));
@@ -15914,6 +16003,17 @@ textarea::placeholder {
 
 .focus\:ring-offset-2:focus {
   --tw-ring-offset-width: 2px;
+}
+
+.focus-visible\:ring-2:focus-visible {
+  --tw-ring-offset-shadow: var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);
+  --tw-ring-shadow: var(--tw-ring-inset) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color);
+  box-shadow: var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow, 0 0 #0000);
+}
+
+.focus-visible\:ring-blue-500:focus-visible {
+  --tw-ring-opacity: 1;
+  --tw-ring-color: rgb(59 130 246 / var(--tw-ring-opacity, 1));
 }
 
 .disabled\:cursor-not-allowed:disabled {
@@ -15977,6 +16077,23 @@ textarea::placeholder {
 }
 
 @media not all and (min-width: 768px) {
+  .max-md\:hidden {
+    display: none;
+  }
+
+  .max-md\:min-h-11 {
+    min-height: 2.75rem;
+  }
+
+  .max-md\:flex-1 {
+    flex: 1 1 0%;
+  }
+
+  .max-md\:text-sm {
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+  }
+
   .max-md\:text-xs {
     font-size: 0.75rem;
     line-height: 1rem;
@@ -16109,6 +16226,10 @@ textarea::placeholder {
     margin-bottom: 0.5rem;
   }
 
+  .md\:ml-auto {
+    margin-left: auto;
+  }
+
   .md\:block {
     display: block;
   }
@@ -16129,6 +16250,10 @@ textarea::placeholder {
     height: 100%;
   }
 
+  .md\:min-h-20 {
+    min-height: 5rem;
+  }
+
   .md\:w-1\/3 {
     width: 33.333333%;
   }
@@ -16145,8 +16270,8 @@ textarea::placeholder {
     width: auto;
   }
 
-  .md\:flex-none {
-    flex: none;
+  .md\:flex-initial {
+    flex: 0 1 auto;
   }
 
   .md\:translate-x-0 {
@@ -16182,12 +16307,12 @@ textarea::placeholder {
     align-items: center;
   }
 
-  .md\:justify-start {
-    justify-content: flex-start;
-  }
-
   .md\:gap-0 {
     gap: 0px;
+  }
+
+  .md\:gap-3 {
+    gap: 0.75rem;
   }
 
   .md\:gap-4 {
@@ -16241,6 +16366,11 @@ textarea::placeholder {
     padding: 2rem;
   }
 
+  .md\:px-3 {
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+  }
+
   .md\:px-4 {
     padding-left: 1rem;
     padding-right: 1rem;
@@ -16254,6 +16384,11 @@ textarea::placeholder {
   .md\:px-8 {
     padding-left: 2rem;
     padding-right: 2rem;
+  }
+
+  .md\:py-8 {
+    padding-top: 2rem;
+    padding-bottom: 2rem;
   }
 
   .md\:pb-8 {
@@ -16297,6 +16432,13 @@ textarea::placeholder {
     --tw-shadow-colored: 0 0 #0000;
     box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
   }
+
+  @media not all and (min-width: 1280px) {
+    .md\:max-xl\:text-sm {
+      font-size: 0.875rem;
+      line-height: 1.25rem;
+    }
+  }
 }
 
 @media (min-width: 1024px) {
@@ -16325,6 +16467,23 @@ textarea::placeholder {
   }
 
   .lg\:px-8 {
+    padding-left: 2rem;
+    padding-right: 2rem;
+  }
+}
+
+@media (min-width: 1280px) {
+  .xl\:px-4 {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+
+  .xl\:px-6 {
+    padding-left: 1.5rem;
+    padding-right: 1.5rem;
+  }
+
+  .xl\:px-8 {
     padding-left: 2rem;
     padding-right: 2rem;
   }

@@ -137,5 +137,18 @@ export const HI: Record<string, string> = {
   'Priority': 'प्राथमिकता',
   'Routine': 'सामान्य',
   'Cannot start consultation': 'परामर्श शुरू नहीं हो सकता',
-  'Only a doctor or an admin can start a consultation.': 'केवल डॉक्टर या एडमिन ही परामर्श शुरू कर सकते हैं।'
+  'Only a doctor or an admin can start a consultation.': 'केवल डॉक्टर या एडमिन ही परामर्श शुरू कर सकते हैं।',
+  'Cards': 'कार्ड',
+  'Grid': 'तालिका',
+  'Waiting-room display': 'प्रतीक्षा कक्ष स्क्रीन',
+  'Add to Queue': 'कतार में जोड़ें',
+  'More actions': 'और कार्रवाइयाँ',
+  'Restore chart': 'चार्ट बहाल करें',
+  'Archive chart': 'चार्ट संग्रहित करें',
+  'Merge': 'मिलाएँ',
+  'Start Consultation': 'परामर्श शुरू करें',
+  'Find Patient': 'मरीज़ खोजें',
+  'Users': 'उपयोगकर्ता',
+  'Manage roles': 'भूमिकाएँ प्रबंधित करें',
+  '+ Add User': '+ उपयोगकर्ता जोड़ें'
 };

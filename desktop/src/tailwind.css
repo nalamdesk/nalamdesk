@@ -135,6 +135,36 @@ textarea::placeholder {
     }
 }
 
+/* Phones: every control is a comfortable touch target and fields use 16px text,
+   which stops iPhones zooming into them. From 768px the desktop density stays.
+   AG Grid draws its own controls. */
+@media screen and (max-width: 767px) {
+    button:not(.ag-root-wrapper *),
+    select:not(.ag-root-wrapper *),
+    textarea:not(.ag-root-wrapper *),
+    input:not([type='checkbox'], [type='radio'], [type='hidden'], [type='range'], .ag-root-wrapper *),
+    [role='menuitem'],
+    [role='tab'],
+    label:has(> input[type='checkbox'], > input[type='radio']) {
+        min-height: 44px;
+    }
+
+    button:not(.ag-root-wrapper *) {
+        min-width: 44px;
+    }
+
+    input:not([type='checkbox'], [type='radio'], .ag-root-wrapper *),
+    select:not(.ag-root-wrapper *),
+    textarea:not(.ag-root-wrapper *) {
+        font-size: 16px !important;
+    }
+}
+
+/* Checkboxes stay square; the theme rounds the small ones into radio buttons. */
+.checkbox {
+    border-radius: 4px;
+}
+
 @layer utilities {
 
     /* Used by dropdown menus (e.g. avatar menu) */

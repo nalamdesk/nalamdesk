@@ -17,6 +17,7 @@ import { ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
           (input)="onInput($event)"
           (focus)="togglePicker()"
           placeholder="{{ placeholder }}"
+          [attr.aria-label]="placeholder"
           class="w-full border p-2 pl-10 rounded focus:ring-2 focus:ring-blue-500 outline-none bg-white text-gray-700 font-medium"
           [class.border-red-500]="hasError"
         >

@@ -30,18 +30,18 @@ import { I18nService } from '../i18n/i18n.service';
         <!-- Header: Queue is top-level nav (sidebar + breadcrumb), so no back
              button. Subline is operational counts, not marketing copy. -->
         <div class="flex flex-wrap items-end justify-between gap-2 mb-4">
-          <div>
+          <div class="w-full md:w-auto">
             <h1 class="text-2xl font-bold text-gray-800">{{ 'Patient Queue' | t }}</h1>
             <p class="text-sm text-gray-600">{{ '{waiting} waiting · {consult} in consultation' | t:{ waiting: waitingCount(), consult: inConsultCount() } }}</p>
           </div>
-          <div class="flex items-center gap-2 w-full sm:w-auto">
-            <button type="button" (click)="openDisplay()" class="btn btn-sm btn-outline whitespace-nowrap"
-                    title="Show token numbers on a waiting-room screen">Waiting-room display</button>
-            <div class="relative flex-1 sm:flex-none">
+          <div class="flex flex-wrap items-center justify-between gap-2 w-full md:w-auto">
+            <button type="button" (click)="openDisplay()" class="btn btn-sm btn-outline whitespace-nowrap order-last md:order-none"
+                    title="Show token numbers on a waiting-room screen">{{ 'Waiting-room display' | t }}</button>
+            <div class="relative w-full md:w-auto">
               <input type="text" [(ngModel)]="searchTerm" [placeholder]="'Search name, mobile, urgency…' | t"
                      aria-label="Search queue"
-                     class="w-full sm:w-64 pl-9 pr-3 py-1.5 text-sm border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
-              <span class="absolute left-2.5 top-2 text-gray-400">
+                     class="w-full md:w-64 pl-9 pr-3 py-1.5 text-sm border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+              <span class="absolute left-2.5 top-2 max-md:top-3.5 text-gray-400">
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" /></svg>
               </span>
             </div>
@@ -92,8 +92,8 @@ import { I18nService } from '../i18n/i18n.service';
             <div class="text-xs text-gray-500">{{ '{age} years' | t:{ age: item.age } }} • {{ item.gender | t }}</div>
             <div *ngIf="item.has_abnormal_vitals" class="badge badge-error badge-outline gap-1 text-xs mt-1 font-semibold">{{ 'Abnormal Vitals' | t }}</div>
             <div *ngIf="item.triage_notes" class="text-xs text-gray-500 italic mt-1">{{ item.triage_notes }}</div>
-            <div class="mt-2.5 flex items-center gap-1.5">
-              <button *ngIf="primaryAction() === 'consult'" (click)="startConsult(item)" class="btn btn-primary btn-sm flex-1">{{ item.active_encounter_id ? 'Resume Consult' : 'Start Consult' }}</button>
+            <div class="mt-2.5 flex items-center gap-2">
+              <button *ngIf="primaryAction() === 'consult'" (click)="startConsult(item)" class="btn btn-primary btn-sm flex-1">{{ (item.active_encounter_id ? 'Resume Consult' : 'Start Consult') | t }}</button>
               <button *ngIf="primaryAction() === 'vitals'" (click)="openVitals(item)" class="btn btn-primary btn-sm flex-1">{{ 'Record vitals' | t }}</button>
               <button (click)="openRowMenu(item, $event)" class="btn btn-ghost btn-sm btn-square border border-gray-200 ml-auto" [attr.aria-label]="'More actions for ' + item.patient_name">
                 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>

@@ -42,6 +42,11 @@ that a clinic moving back gets new ones.
    connections must present its public key, so the server can renew the
    certificate with the same key.
 4. Every later request sends `X-NalamDesk-Device: <deviceToken>`.
+5. The app also has a key pair of its own (EC P-256). It sends the public half
+   with the join, and at every start to `POST /api/devices/key` with its
+   device token, so computers joined earlier register one too. The server keeps
+   its SHA-256; the first key stays. Keys are only taken on the clinic network,
+   never through a relay. Browsers have none.
 
 Wrong codes are limited per address (10 per 15 minutes; an IPv6 /64 counts as
 one address). They never cancel a code that is waiting to be used, so a

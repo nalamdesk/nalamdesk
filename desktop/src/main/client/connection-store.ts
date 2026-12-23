@@ -16,6 +16,8 @@ export interface ServerConnection {
     pinnedCert: string | null;
     fingerprint256: string | null;
     joinedAt: number;
+    /** This computer's private key (PEM), sealed on disk like the device token. */
+    deviceKey?: string;
 }
 
 export interface SecretCipher {
@@ -24,9 +26,11 @@ export interface SecretCipher {
     decrypt(sealed: string): string;
 }
 
-interface StoredConnection extends Omit<ServerConnection, 'deviceToken'> {
+// Stays version 1: an older app, which rejects other versions, ignores the key.
+interface StoredConnection extends Omit<ServerConnection, 'deviceToken' | 'deviceKey'> {
     version: 1;
     sealedDeviceToken: string;
+    sealedDeviceKey?: string;
 }
 
 export function connectionPath(userDataPath: string): string {
@@ -40,8 +44,11 @@ export function hasServerConnection(userDataPath: string): boolean {
 
 export function saveServerConnection(userDataPath: string, connection: ServerConnection, cipher: SecretCipher): void {
     if (!cipher.available()) throw new Error('SECURE_STORAGE_UNAVAILABLE');
-    const { deviceToken, ...rest } = connection;
-    const stored: StoredConnection = { version: 1, ...rest, sealedDeviceToken: cipher.encrypt(deviceToken) };
+    const { deviceToken, deviceKey, ...rest } = connection;
+    const stored: StoredConnection = {
+        version: 1, ...rest, sealedDeviceToken: cipher.encrypt(deviceToken),
+        ...(deviceKey ? { sealedDeviceKey: cipher.encrypt(deviceKey) } : {})
+    };
     fs.mkdirSync(userDataPath, { recursive: true });
     const target = connectionPath(userDataPath);
     const temp = `${target}.tmp`;
@@ -57,8 +64,11 @@ export function loadServerConnection(userDataPath: string, cipher: SecretCipher)
         return null;
     }
     if (stored?.version !== 1 || typeof stored.serverUrl !== 'string' || typeof stored.sealedDeviceToken !== 'string') return null;
-    const { version: _version, sealedDeviceToken, ...rest } = stored;
-    return { ...rest, deviceToken: cipher.decrypt(sealedDeviceToken) };
+    const { version: _version, sealedDeviceToken, sealedDeviceKey, ...rest } = stored;
+    return {
+        ...rest, deviceToken: cipher.decrypt(sealedDeviceToken),
+        ...(sealedDeviceKey ? { deviceKey: cipher.decrypt(sealedDeviceKey) } : {})
+    };
 }
 
 export function forgetServerConnection(userDataPath: string): void {

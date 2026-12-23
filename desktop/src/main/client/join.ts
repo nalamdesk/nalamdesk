@@ -5,6 +5,7 @@
 import { joinCodeIsPinned, joinCodeMatchesFingerprint, parseJoinCode } from '../../shared/join-code';
 import { checkServerHello, type ServerHello, type ServerTransport } from '../../shared/server-client';
 import { PROTOCOL_HEADER, PROTOCOL_VERSION } from '../../shared/protocol';
+import { createDeviceKey, devicePublicKey } from '../../shared/device-key';
 import { createPinnedTransport, fetchPeerCertificate, normalizeServerUrl, type PeerCertificate } from './pinned-transport';
 import type { ServerConnection } from './connection-store';
 
@@ -86,13 +87,14 @@ export async function joinServer(input: JoinInput, deps: JoinDeps = {}): Promise
     const hello = await sayHello(transport);
     if (typeof hello === 'string') return { ok: false, error: hello };
 
+    const deviceKey = createDeviceKey();
     let res;
     try {
         res = await transport.request({
             method: 'POST',
             path: '/api/devices/join',
             headers: { 'content-type': 'application/json', [PROTOCOL_HEADER]: String(PROTOCOL_VERSION) },
-            body: JSON.stringify({ code, name: deviceName })
+            body: JSON.stringify({ code, name: deviceName, publicKey: devicePublicKey(deviceKey) })
         });
     } catch {
         return { ok: false, error: 'UNREACHABLE' };
@@ -113,7 +115,8 @@ export async function joinServer(input: JoinInput, deps: JoinDeps = {}): Promise
             deviceToken: body.deviceToken,
             pinnedCert: pinned?.pem ?? null,
             fingerprint256: pinned?.fingerprint256 ?? null,
-            joinedAt: (deps.now ?? Date.now)()
+            joinedAt: (deps.now ?? Date.now)(),
+            deviceKey
         }
     };
 }

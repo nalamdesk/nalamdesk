@@ -27,6 +27,7 @@ import { AuthStoreNotReady, DEFAULT_SESSION_POLICY, JoinedDevice, ServerAuthStor
 import { EventHub } from './events';
 import { ApiServerOptions, DEFAULT_JOIN_CODE_TTL_MS, issueJoinCode, joinFingerprint } from './network';
 import { clientOrigin } from './client-origin';
+import { devicePublicKeyHash } from '../shared/device-key';
 import { LoginLimiter, SlidingWindowLimiter } from './rate-limit';
 import { OFF_IN_PUBLIC_DEMO } from './public-demo';
 import type { ServerLock } from './server-lock';
@@ -562,6 +563,7 @@ export class ApiServer {
             this.fastify.post('/api/demo/session', this.handleDemoSession.bind(this));
         } else {
             this.fastify.post('/api/devices/join', this.handleJoin.bind(this));
+            this.fastify.post('/api/devices/key', this.handleDeviceKey.bind(this));
             this.fastify.post('/api/auth/login', this.handleLogin.bind(this));
         }
         this.fastify.post('/api/auth/refresh', this.handleRefresh.bind(this));
@@ -906,7 +908,7 @@ export class ApiServer {
             return reply.code(429).header('retry-after', String(limited.retryAfterSec)).send({ error: 'TOO_MANY_ATTEMPTS' });
         }
         const store = this.requireStore();
-        const body = (request.body ?? {}) as { code?: unknown; name?: unknown };
+        const body = (request.body ?? {}) as { code?: unknown; name?: unknown; publicKey?: unknown };
         const parsed = typeof body.code === 'string' ? parseJoinCode(body.code) : null;
         const deviceName = typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 100) : 'Unnamed computer';
         const fail = (status: number, error: string) => {
@@ -930,7 +932,10 @@ export class ApiServer {
         if (parsed.fingerprintPrefix !== fingerprintPrefix(joinFingerprint(this.options))) {
             return fail(400, 'WRONG_SERVER');
         }
-        const joined = store.redeemJoinCode(parsed.secret, { deviceName, ip });
+        // Older clients send no key and register one later.
+        const publicKeySha256 = body.publicKey === undefined ? null : devicePublicKeyHash(body.publicKey);
+        if (body.publicKey !== undefined && !publicKeySha256) return reply.code(400).send({ error: 'INVALID_KEY' });
+        const joined = store.redeemJoinCode(parsed.secret, { deviceName, ip, publicKeySha256 });
         if (!joined) return fail(401, 'INVALID_CODE');
         this.audit('DEVICE_JOIN', null, `Computer "${joined.device.name}" joined from ${ip}`, joined.device.id);
         return {
@@ -943,6 +948,24 @@ export class ApiServer {
                 ? { selfSigned: this.options.tls.selfSigned, fingerprint256: this.options.tls.fingerprint256 }
                 : null
         };
+    }
+
+    /**
+     * A computer that joined before computers had keys registers one with its
+     * credential. Only on the clinic network: over the relay the key is what
+     * proves the computer, so a credential alone must not set it.
+     */
+    private async handleDeviceKey(request: FastifyRequest, reply: FastifyReply) {
+        if (clientOrigin(request).viaRelay) return reply.code(403).send({ error: 'CLINIC_NETWORK_ONLY' });
+        const store = this.requireStore();
+        const device = this.resolveDevice(request);
+        if (!device) return reply.code(401).send({ error: 'DEVICE_NOT_JOINED' });
+        const hash = devicePublicKeyHash(((request.body ?? {}) as { publicKey?: unknown }).publicKey);
+        if (!hash) return reply.code(400).send({ error: 'INVALID_KEY' });
+        const outcome = store.registerDeviceKey(device.id, hash);
+        if (outcome === 'refused') return reply.code(409).send({ error: 'KEY_ALREADY_SET' });
+        if (outcome === 'registered') this.audit('DEVICE_KEY', null, `Computer "${device.name}" registered its key`, device.id);
+        return { registered: true };
     }
 
     private async handleRefresh(request: FastifyRequest, reply: FastifyReply) {

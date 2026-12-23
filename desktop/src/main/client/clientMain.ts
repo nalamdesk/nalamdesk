@@ -10,7 +10,8 @@ import { autoUpdater } from 'electron-updater';
 import log from 'electron-log';
 import { getDevUiProxyUrl, isDevRuntime } from '../../shared/runtime-config';
 import { configureUserDataPath, safeStorageCipher } from './electron-env';
-import { forgetServerConnection, loadServerConnection, type ServerConnection } from './connection-store';
+import { forgetServerConnection, loadServerConnection, saveServerConnection, type ServerConnection } from './connection-store';
+import { registerDeviceKey } from './register-device-key';
 import { createPinnedTransport } from './pinned-transport';
 import { preferLinuxGnomeLibsecret } from '../linuxKeyring';
 import type { ServerTransport } from '../../shared/server-client';
@@ -46,6 +47,19 @@ function openConnection(): void {
         pinnedCert: connection?.pinnedCert ?? null,
         deviceToken: connection?.deviceToken ?? null
     });
+}
+
+async function registerKey(): Promise<void> {
+    if (!connection) return;
+    try {
+        const outcome = await registerDeviceKey(connection, transport, (next) => {
+            saveServerConnection(userDataPath, next, safeStorageCipher);
+            connection = next;
+        });
+        if (outcome === 'refused') log.warn('[Client] The server holds another key for this computer. Join again to use remote access.');
+    } catch (e) {
+        log.warn(`[Client] Could not save this computer's key: ${(e as Error).message}`);
+    }
 }
 
 const streams = new ClientStreams(() => transport);
@@ -200,6 +214,7 @@ if (app.requestSingleInstanceLock()) {
         // The UI checks for updates at launch and offers the update.
         await createWindow();
         void warnIfServerIsOlder();
+        void registerKey();
     });
     app.on('window-all-closed', () => app.quit());
     app.on('activate', () => {

@@ -2236,6 +2236,19 @@ export const MIGRATIONS = [
                 grantRoleMethods(db, { admin: methods, doctor: methods, nurse: methods });
             }
         }
+    },
+    {
+        version: 67,
+        up: (db: any) => {
+            // Each joined computer's own public key, by its SHA-256. Remote
+            // access will ask the computer to prove this key before it reaches
+            // the server; it is registered over the clinic network.
+            try {
+                db.exec(`ALTER TABLE joined_devices ADD COLUMN public_key_sha256 TEXT`);
+            } catch (e) {
+                if (!/duplicate column/i.test((e as Error).message)) throw e;
+            }
+        }
     }
 ];
 

@@ -234,7 +234,8 @@ Clinic computers talk to the server over HTTPS. Choose one of these:
   (`NALAMDESK_HOST=127.0.0.1`), or keep it on a private Docker network, so
   only the proxy can reach it.
 - **Neither:** the server makes a self-signed certificate once, in
-  `<dataDir>/tls/`. Clinic computers trust it through the join code, which
+  `<dataDir>/tls/` and copied into the encrypted database, so a restored
+  backup keeps it. Clinic computers trust it through the join code, which
   carries part of the certificate fingerprint. List any extra names or IPs
   that clients use in `NALAMDESK_PUBLIC_HOSTNAMES`, for example
   `nalamdesk.clinic.lan,192.168.1.20`.

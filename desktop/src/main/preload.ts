@@ -54,6 +54,7 @@ contextBridge.exposeInMainWorld('electron', {
         getLabOrders: (patientId: number) => ipcRenderer.invoke('db:getLabOrders', patientId),
         saveLabResults: (input: any) => ipcRenderer.invoke('db:saveLabResults', input),
         cancelLabOrder: (input: { orderId: number; reason: string }) => ipcRenderer.invoke('db:cancelLabOrder', input),
+        markLabResultsEnteredInError: (input: { orderId: number; reason: string }) => ipcRenderer.invoke('db:markLabResultsEnteredInError', input),
         getStock: () => ipcRenderer.invoke('db:getStock'),
         receiveStock: (input: any) => ipcRenderer.invoke('db:receiveStock', input),
         adjustStock: (input: any) => ipcRenderer.invoke('db:adjustStock', input),

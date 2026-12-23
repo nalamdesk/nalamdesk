@@ -1895,8 +1895,30 @@ export class VisitComponent implements OnInit, OnDestroy {
       await this.prescriptionReady();
       return false;
     }
+    if (!String(this.visitForm.value?.diagnosis ?? '').trim() && !(await this.finishWithoutDiagnosis(manageActionLock))) {
+      return false;
+    }
 
     return this.verifyAllergySafety(() => this.executeCompleteConsult(manageActionLock));
+  }
+
+  /** A missing diagnosis is pointed out, and the doctor decides. */
+  private async finishWithoutDiagnosis(manageActionLock: boolean): Promise<boolean> {
+    if (!this.dialogService) return true;
+    const say = (text: string) => this.i18n?.t(text) ?? text;
+    // Nothing else may start a finish while the question is open.
+    if (manageActionLock) this.actionInFlight = true;
+    const finish = await this.dialogService.open({
+      title: say('No diagnosis recorded'),
+      message: say('Finish this consultation without a diagnosis?'),
+      type: 'confirm',
+      confirmText: say('Finish without diagnosis'),
+      cancelText: say('Add diagnosis')
+    });
+    if (manageActionLock) this.actionInFlight = false;
+    // The dialog hands focus back to the button that opened it; the box comes after.
+    if (!finish) setTimeout(() => document.querySelector<HTMLElement>('[data-testid="diagnosis-input"]')?.focus(), 50);
+    return finish;
   }
 
   private async executeCompleteConsult(manageActionLock: boolean): Promise<boolean> {

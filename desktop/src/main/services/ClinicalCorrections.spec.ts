@@ -140,4 +140,27 @@ describe('Vitals, lab results and visit corrections', () => {
         const rows = db.prepare("SELECT details FROM audit_logs WHERE action = 'VISIT_CORRECT'").all() as any[];
         expect(rows.map((r) => r.details)).toEqual(['Changed on a finished visit: diagnosis']);
     });
+
+    it('takes wrong lab values off the chart, keeps them on record and reopens the test', () => {
+        db.prepare("INSERT INTO patients (id, uuid, name) VALUES (2, 'p-2', 'Bala')").run();
+        finish({ investigations: [{ code: 'CBC', name: 'CBC' }] });
+        const order = service.getLabOrders(1)[0];
+        const values = [{ analyte_code: 'HB', analyte_name: 'Hb', value: '6' }];
+        service.saveLabResults({ orderId: order.id, values, note: 'City Lab' }, 10);
+
+        expect(() => service.markLabResultsEnteredInError({ orderId: order.id }, 10)).toThrow('reason');
+        const marked = service.markLabResultsEnteredInError({ orderId: order.id, reason: 'Another patient\'s report' }, 10);
+
+        expect(marked).toMatchObject({ status: 'ordered', result_note: null, resulted_at: null, results: [] });
+        expect(marked.errors).toEqual([expect.objectContaining({ reason: 'Another patient\'s report', marked_by_name: 'Dr House' })]);
+        expect(JSON.stringify(marked.errors)).not.toContain('HB');
+        const kept = db.prepare('SELECT * FROM lab_result_errors').get() as any;
+        expect(kept.result_note).toBe('City Lab');
+        expect(JSON.parse(kept.results_json)).toMatchObject([{ analyte_code: 'HB', value_num: 6 }]);
+        expect(db.prepare("SELECT action FROM audit_logs WHERE table_name = 'lab_results' ORDER BY id DESC").get())
+            .toMatchObject({ action: 'ENTERED_IN_ERROR' });
+        expect(() => service.markLabResultsEnteredInError({ orderId: order.id, reason: 'again' }, 10)).toThrow('no results');
+        // The right report can be entered afterwards.
+        expect(service.saveLabResults({ orderId: order.id, values }, 10).status).toBe('resulted');
+    });
 });

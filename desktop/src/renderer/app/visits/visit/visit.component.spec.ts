@@ -1459,4 +1459,48 @@ describe('VisitComponent', () => {
             expect(component.finished?.print).toBe('done');
         });
     });
+
+    describe('finishing without a diagnosis', () => {
+        let dialog: { open: ReturnType<typeof vi.fn> };
+        let consult: VisitComponent;
+        const completed = () => mockDataService.invoke.mock.calls.filter((call: any[]) => call[0] === 'completeConsultation');
+
+        beforeEach(() => {
+            dialog = { open: vi.fn() };
+            consult = new VisitComponent(mockRoute, mockRouter, mockFb, mockNgZone, mockPdfService, mockDataService,
+                mockAuthService, undefined, dialog as any);
+            consult.patientId = 1;
+            consult.encounterId = 7;
+            consult.visitForm = { value: { diagnosis: '  ' }, invalid: false, valid: true, markAllAsTouched: vi.fn() } as any;
+        });
+
+        it('asks first, and finishes when the doctor says so', async () => {
+            dialog.open.mockResolvedValue(true);
+            await consult.endConsult();
+            expect(dialog.open).toHaveBeenCalledWith(expect.objectContaining({
+                title: 'No diagnosis recorded', confirmText: 'Finish without diagnosis', cancelText: 'Add diagnosis'
+            }));
+            expect(completed()).toHaveLength(1);
+        });
+
+        it('keeps the consultation open to add one, and ignores a second press meanwhile', async () => {
+            let answer!: (value: boolean) => void;
+            dialog.open.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+            const first = consult.endConsult();
+            const second = consult.endConsult();
+            answer(false);
+            await Promise.all([first, second]);
+            expect(dialog.open).toHaveBeenCalledTimes(1);
+            expect(completed()).toHaveLength(0);
+            expect(consult.actionInFlight).toBe(false);
+            expect(mockRouter.navigate).not.toHaveBeenCalledWith(['/queue']);
+        });
+
+        it('does not ask when a diagnosis is there', async () => {
+            consult.visitForm = { value: { diagnosis: 'Fever' }, invalid: false, valid: true, markAllAsTouched: vi.fn() } as any;
+            await consult.endConsult();
+            expect(dialog.open).not.toHaveBeenCalled();
+            expect(completed()).toHaveLength(1);
+        });
+    });
 });

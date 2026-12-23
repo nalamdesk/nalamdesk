@@ -7,8 +7,11 @@ set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 
 install -d -m 755 /etc/nalamdesk /etc/nalamdesk/caddy /opt/nalamdesk-host
-# What clinics without a version record have been running.
-previous_image=$(sed -n 's/^SERVER_IMAGE=//p' /etc/nalamdesk/host.env 2>/dev/null || true)
+# What clinics without a version record have been running. Kept until they are
+# recorded, so that a run that stops part way does not forget it.
+previous=/etc/nalamdesk/unrecorded-image
+[ -s "$previous" ] || sed -n 's/^SERVER_IMAGE=//p' /etc/nalamdesk/host.env > "$previous" 2>/dev/null || true
+previous_image=$(cat "$previous")
 install -m 600 "$HERE/host.env" /etc/nalamdesk/host.env
 # shellcheck source=/dev/null
 . /etc/nalamdesk/host.env
@@ -42,6 +45,7 @@ install -d -m 755 "$DATA_ROOT/clinics" "$DATA_ROOT/versions"
 # Before the new units, which need each clinic's record, and before any download
 # moves a tag such as latest.
 /opt/nalamdesk-host/nalamdesk-host record-versions "$previous_image"
+rm -f "$previous"
 
 install -m 644 "$HERE"/nalamdesk-clinic@.service "$HERE"/nalamdesk-caddy.service \
     "$HERE"/nalamdesk-imds-block.service "$HERE"/nalamdesk-offsite.service "$HERE"/nalamdesk-offsite.timer \

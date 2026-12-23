@@ -18,6 +18,7 @@ key() { printf '%s' "$1" | tr '/:@' '___'; }
 digest_of() { case "$1" in *@sha256:*) echo "\${1#*@sha256:}" ;; *) printf '%s' "$1" | sha256sum | cut -d' ' -f1 ;; esac; }
 mkdir -p "$STUB_DIR/images"
 case "$1" in
+  tag) touch "$STUB_DIR/images/$(key "$3")" ;;
   pull)
     ref="\${@: -1}"
     [ -f "$STUB_DIR/no-pull" ] && exit 1
@@ -422,6 +423,17 @@ describe('a version for each clinic', () => {
             fs.writeFileSync(path.join(dir, 'stubs', 'local-build'), '');
             expect(run('record-versions').status).toBe(0);
             expect(fs.readFileSync(versionFile('sunrise'), 'utf8')).toBe(`CLINIC_VERSION=0.0.15\nSERVER_IMAGE=${built}\n`);
+        });
+
+        it('gives an image the host built under a local name its commit\'s published name', () => {
+            const commit = 'e'.repeat(40);
+            fs.writeFileSync(path.join(dir, 'stubs', 'running-ref'), `nalamdesk-server:${commit}`);
+            fs.writeFileSync(path.join(dir, 'stubs', 'local-build'), '');
+            const result = run('record-versions');
+            expect(result.stderr).toBe('');
+            expect(result.status).toBe(0);
+            expect(log()).toContain(`docker tag sha256:abc ${IMAGES}:commit-${commit}`);
+            expect(fs.readFileSync(versionFile('sunrise'), 'utf8')).toBe(`CLINIC_VERSION=0.0.15\nSERVER_IMAGE=${IMAGES}:commit-${commit}\n`);
         });
     });
 

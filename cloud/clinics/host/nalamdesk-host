@@ -1064,6 +1064,18 @@ cmd_demo_setup() {
     echo "Public demo '$PUBLIC_DEMO' started."
 }
 
+# A test host from before images were published built its own, named only
+# nalamdesk-server:<commit>. It is given that commit's published name, which a
+# record can hold and a new server can download or build again. Prints the name.
+published_name() {
+    local ref=$1 image=$2
+    if [[ "$ref" =~ ^nalamdesk-server:([0-9a-f]{40})$ ]]; then
+        ref="$SERVER_REPO:commit-${BASH_REMATCH[1]}"
+        "$DOCKER" tag "$image" "$ref"
+    fi
+    echo "$ref"
+}
+
 # For each clinic without a record, the version it runs now, so that recording
 # upgrades nobody. $1 is the image the host used before this update.
 cmd_record_versions() {
@@ -1076,9 +1088,11 @@ cmd_record_versions() {
         fi
         if ref=$("$DOCKER" inspect -f '{{.Config.Image}}' "nd-$id" 2>/dev/null) && [ -n "$ref" ]; then
             current=$("$DOCKER" inspect -f '{{.Image}}' "nd-$id")
+            ref=$(published_name "$ref" "$current")
             image=$(pinned_image "$ref" "$current")
         else
             ref=${previous:-$SERVER_IMAGE}
+            ref=$(published_name "$ref" "$ref")
             ensure_image "$ref"
             image=$(pinned_image "$ref")
         fi

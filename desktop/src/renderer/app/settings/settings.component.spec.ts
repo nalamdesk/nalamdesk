@@ -1361,7 +1361,7 @@ describe('SettingsComponent Validation', () => {
                 expect(actor.cellRenderer({ value: 'Dr A' })).toContain('Dr A');
                 expect(actor.cellRenderer({ value: '' })).toContain('Unknown');
                 expect(action.cellRenderer({ value: 'UPDATE x' })).toContain('text-blue-600');
-                expect(action.cellRenderer({ value: 'INSERT x' })).toContain('text-green-600');
+                expect(action.cellRenderer({ value: 'INSERT x' })).toContain('text-green-700');
                 expect(action.cellRenderer({ value: 'DELETE x' })).toContain('text-red-600');
                 expect(action.cellRenderer({ value: 'other' })).toContain('text-gray-600');
             });

@@ -56,7 +56,7 @@ export function minutesBetween(from: string | null, to: string | null): number |
         <div class="mb-5 flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 class="font-display text-2xl font-bold text-gray-800">Queue history</h1>
-            <p class="text-sm text-gray-500">Consultations completed each day, by token number.</p>
+            <p class="text-sm text-gray-600">Consultations completed each day, by token number.</p>
           </div>
           <div class="flex items-center gap-1.5">
             <button (click)="step(-1)" class="btn btn-sm btn-ghost btn-square border border-gray-300 bg-white" aria-label="Previous day" data-testid="history-prev">

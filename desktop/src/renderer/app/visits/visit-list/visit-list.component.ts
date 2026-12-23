@@ -68,7 +68,7 @@ import { ColDef } from 'ag-grid-community';
             </button>
             <span *ngIf="cardSelectMode" class="text-xs text-gray-500">{{ selectedVisits.length }} selected</span>
           </div>
-          <div *ngIf="visibleVisits().length === 0" class="text-center text-sm text-gray-500 py-8">No visits found</div>
+          <div *ngIf="visibleVisits().length === 0" class="text-center text-sm text-gray-600 py-8">No visits found</div>
           <div *ngFor="let v of visibleVisits()" (click)="onCardTap(v)"
                class="bg-white rounded-lg border border-gray-200 p-3 shadow-sm"
                [ngClass]="isCardSelected(v) ? 'ring-2 ring-blue-500 border-blue-500' : ''">

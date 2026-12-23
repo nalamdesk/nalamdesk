@@ -73,14 +73,14 @@ export function boardBlocks(board: QueueBoard | null): BoardEntry[] {
         <ng-container *ngIf="now; else idle">
           <div class="relative mt-3 font-display text-7xl md:text-8xl font-bold leading-none tracking-tight" data-testid="board-current-token">#{{ now.tokenNo ?? '-' }}</div>
           <div class="relative mt-3 text-lg font-semibold truncate" data-testid="board-current-name">{{ now.patientName }}</div>
-          <div class="relative text-sm text-white/80">
+          <div class="relative text-sm text-white/95">
             <span *ngIf="now.doctorName">with {{ now.doctorName }}</span>
             <span *ngIf="now.doctorName && now.startedAt"> · </span>
             <span *ngIf="now.startedAt">since {{ sqliteUtc(now.startedAt) | date:'shortTime' }}</span>
           </div>
           <div *ngIf="board!.current.length > 1" class="relative mt-4 flex flex-wrap gap-2">
             <span *ngFor="let other of board!.current.slice(1)" class="rounded-full bg-white/15 px-3 py-1 text-sm font-semibold">
-              #{{ other.tokenNo ?? '-' }}<span *ngIf="other.doctorName" class="font-normal text-white/80"> · {{ other.doctorName }}</span>
+              #{{ other.tokenNo ?? '-' }}<span *ngIf="other.doctorName" class="font-normal text-white/95"> · {{ other.doctorName }}</span>
             </span>
           </div>
         </ng-container>
@@ -91,12 +91,12 @@ export function boardBlocks(board: QueueBoard | null): BoardEntry[] {
 
         <div class="relative mt-6 flex items-end justify-between gap-4 border-t border-white/20 pt-4">
           <div class="min-w-0">
-            <div class="text-xs font-semibold uppercase tracking-wider text-white/80">Up next</div>
+            <div class="text-xs font-semibold uppercase tracking-wider text-white/95">Up next</div>
             <div class="font-display text-3xl font-bold" data-testid="board-next-token">{{ next ? '#' + (next.tokenNo ?? '-') : 'None waiting' }}</div>
-            <div *ngIf="next" class="text-sm text-white/80 truncate">{{ next.patientName }}</div>
+            <div *ngIf="next" class="text-sm text-white/95 truncate">{{ next.patientName }}</div>
           </div>
           <div class="text-right shrink-0">
-            <div class="text-xs font-semibold uppercase tracking-wider text-white/80">Waiting</div>
+            <div class="text-xs font-semibold uppercase tracking-wider text-white/95">Waiting</div>
             <div class="font-display text-3xl font-bold" data-testid="board-waiting-count">{{ board?.waiting?.length || 0 }}</div>
           </div>
         </div>

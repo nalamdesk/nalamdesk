@@ -19,7 +19,7 @@ import { ToastService } from '../shared/services/toast.service';
     <div class="h-full bg-gray-100 p-4 md:p-8 flex flex-col overflow-hidden">
       <div class="w-full max-w-xl">
         <h1 class="text-2xl font-bold text-gray-800">My Profile</h1>
-        <p class="text-sm text-gray-500 mb-4">Signed in as {{ userName }}</p>
+        <p class="text-sm text-gray-600 mb-4">Signed in as {{ userName }}</p>
         <div class="bg-white rounded-lg border border-gray-200 shadow-sm p-4 md:p-6">
           <h2 class="text-lg font-bold text-gray-800 mb-4">Change login password</h2>
           <div class="form-control mb-3">

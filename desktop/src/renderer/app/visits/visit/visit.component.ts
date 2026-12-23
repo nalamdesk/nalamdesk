@@ -238,7 +238,7 @@ interface Visit {
                         <h3 class="text-lg font-bold">Subjective</h3>
                     </div>
                     <textarea formControlName="symptoms" rows="3" placeholder="Chief complaints, history of present illness..." 
-                        class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition text-gray-700 placeholder-gray-400"></textarea>
+                        class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition text-gray-700 placeholder-gray-500"></textarea>
                  </div>
 
                  <!-- SECTION 2: OBJECTIVE -->
@@ -270,7 +270,7 @@ interface Visit {
                         </div>
                     </div>
                     <textarea formControlName="examination_notes" rows="3" placeholder="Physical exam findings, labs, observations..." 
-                        class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition text-gray-700 placeholder-gray-400"></textarea>
+                        class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition text-gray-700 placeholder-gray-500"></textarea>
                  </div>
 
                  <!-- SECTION 3: ASSESSMENT -->

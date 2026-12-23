@@ -44,7 +44,7 @@ interface DayRow {
       </div>
 
       <div class="flex-1 overflow-y-auto space-y-2 pb-4">
-        <div *ngIf="rows.length === 0" class="text-center text-sm text-gray-500 py-8">No bookings for this day</div>
+        <div *ngIf="rows.length === 0" class="text-center text-sm text-gray-600 py-8">No bookings for this day</div>
         <div *ngFor="let r of rows" class="bg-white rounded-lg border border-gray-200 p-3 shadow-sm">
           <div class="flex items-center gap-3">
             <div class="text-sm font-mono font-bold text-gray-700 w-12 shrink-0">{{ r.time || '--:--' }}</div>

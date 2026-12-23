@@ -144,7 +144,7 @@ export function greetingForLocalHour(hour: number): string {
                 </div>
                 
                 <div class="relative z-10">
-                     <div class="font-medium tracking-wide text-xs uppercase opacity-80 mb-1">{{ 'Quick Action' | t }}</div>
+                     <div class="font-medium tracking-wide text-xs uppercase opacity-95 mb-1">{{ 'Quick Action' | t }}</div>
                      <h3 class="text-2xl font-bold mb-4">{{ 'New Visit' | t }}</h3>
                      <button class="btn btn-sm btn-circle bg-white/20 hover:bg-white/30 text-white border-0">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3" /></svg>

@@ -83,6 +83,22 @@ test.describe.serial('UI navigation — all modules', () => {
         });
     }
 
+    test('the bundled fonts load and are used', async () => {
+        await gotoHash(ctx.window, '#/patients');
+        const fonts = await ctx.window.evaluate(async () => {
+            await (document as any).fonts.ready;
+            return {
+                loaded: [...(document as any).fonts].filter((f: any) => f.status === 'loaded').map((f: any) => f.family.replace(/["']/g, '')),
+                body: getComputedStyle(document.body).fontFamily,
+                heading: getComputedStyle(document.querySelector('h1, h2')!).fontFamily,
+            };
+        });
+        expect(fonts.loaded).toContain('Inter Variable');
+        expect(fonts.loaded).toContain('Plus Jakarta Sans Variable');
+        expect(fonts.body).toMatch(/^["']?Inter Variable/);
+        expect(fonts.heading).toMatch(/^["']?Plus Jakarta Sans Variable/);
+    });
+
     test('patient detail route renders', async () => {
         await gotoHash(ctx.window, `#/patients/${seededPatientId}`);
         await expect(ctx.window.locator('app-patient-details')).toBeVisible({ timeout: 15000 });

@@ -85,7 +85,7 @@ import { TranslatePipe } from '../../i18n/t.pipe';
             </button>
             <span *ngIf="cardSelectMode" class="text-xs text-gray-500">{{ selectedPatients.length }} selected</span>
           </div>
-          <div *ngIf="gridData.length === 0" class="text-center text-sm text-gray-500 py-8">{{ 'No patients found' | t }}</div>
+          <div *ngIf="gridData.length === 0" class="text-center text-sm text-gray-600 py-8">{{ 'No patients found' | t }}</div>
           <div *ngFor="let p of gridData" (click)="onCardTap(p)"
                class="bg-white rounded-lg border border-gray-200 p-3 shadow-sm"
                [ngClass]="isCardSelected(p) ? 'ring-2 ring-blue-500 border-blue-500' : ''">

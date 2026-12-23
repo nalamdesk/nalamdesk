@@ -260,6 +260,17 @@ Use made-up patient data only. To sign in, read
 join code, open a Session Manager shell and run
 `sudo /opt/nalamdesk-host/nalamdesk-host join-code demo-clinic`.
 
+### Many clinics at once
+
+The **Test host with many clinics** workflow (`clinic-scale-test.yml`, run by
+hand) runs `scale-test/run.sh` on the test host that is already up. It gives one
+demo clinic two years of made-up records and restores it from S3, then runs
+busy clinics beside the host's own, in containers capped like a clinic's, and
+reports response times, memory and CPU. The host is not changed and the other
+clinics and the public demo are not restarted. Nothing it starts is backed up or
+survives the run, and it stops early if the public demo slows down or memory
+runs short.
+
 ## Public demo
 
 `-c publicDemo=demo` (`publicDemo` in `test-run.json`) adds a clinic anyone may

@@ -20,7 +20,9 @@ async function problems(root = 'app-root'): Promise<string[]> {
             if (!box.width || !box.height || style.visibility === 'hidden' || el.closest('.hidden')) continue;
             const name = `${el.tagName.toLowerCase()} "${(el.innerText || el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.id || '').trim().slice(0, 30)}"`;
             if (box.right > window.innerWidth + 1 || box.left < -1) found.push(`${name} overflows (${Math.round(box.left)}..${Math.round(box.right)})`);
-            if (type !== 'checkbox' && type !== 'radio' && box.height < 43.5) found.push(`${name} is ${Math.round(box.height)}px tall`);
+            // Layout height: a button that has just appeared is still scaled by
+            // DaisyUI's pop animation, which getBoundingClientRect includes.
+            if (type !== 'checkbox' && type !== 'radio' && el.offsetHeight < 44) found.push(`${name} is ${el.offsetHeight}px tall`);
         }
         // A dialog that scrolls sideways is hiding something.
         for (const box of Array.from(document.querySelectorAll<HTMLElement>(`${selector} .overflow-y-auto`))) {

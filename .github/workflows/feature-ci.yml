@@ -96,7 +96,9 @@ jobs:
       - name: Start the Docker image
         run: |
           docker build -t nalamdesk-relay .
-          docker run -d --name relay -e NALAMDESK_RELAY_DOMAIN=relay.example.org nalamdesk-relay
+          # The network and port as the README has them.
+          docker network create --ipv6 relay-net
+          docker run -d --name relay --network relay-net -p 443:443 -e NALAMDESK_RELAY_DOMAIN=relay.example.org nalamdesk-relay
           for i in $(seq 30); do
             [ "$(docker inspect -f '{{.State.Health.Status}}' relay)" = healthy ] && break
             sleep 2

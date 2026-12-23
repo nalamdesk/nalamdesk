@@ -23,7 +23,8 @@ The relay limits connections per source address, so Docker must pass real
 addresses through. On a network without IPv6, Docker forwards IPv6 connections
 itself and they all appear to come from one address, where a few could use up
 the limits for everyone. Rootless Docker and Docker Desktop can do the same for
-IPv4. If you cannot use a network as above, publish no AAAA record.
+IPv4. If you cannot use a network as above, publish no AAAA record. An older
+Docker may also ask for `--subnet` with an IPv6 range.
 
 Or with Node 22:
 

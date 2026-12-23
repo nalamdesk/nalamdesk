@@ -4,9 +4,20 @@ Carries connections to a clinic's NalamDesk Server without being able to read
 them. The protocol is in
 [remote-access-relay.md](../docs/architecture/remote-access-relay.md).
 
-No NalamDesk Server connects to a relay yet: the connector is still to be built.
-
 ## Run it
+
+With Docker, from this folder:
+
+```
+docker build -t nalamdesk-relay .
+docker run -d --restart unless-stopped -p 443:443 -v relay-data:/var/lib/nalamdesk-relay \
+  -e NALAMDESK_RELAY_DOMAIN=relay.example.org nalamdesk-relay
+```
+
+The address a clinic needs is in `docker logs`. To approve a clinic, add its
+label to the `approved` file in the volume.
+
+Or with Node 22:
 
 ```
 npm ci && npm run build

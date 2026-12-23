@@ -197,7 +197,8 @@ export function resolveDbMethodArgs(method: string, args: unknown[], actingUserI
             return [Number(payload['patientId'] ?? args[0])];
         }
         case 'saveLabResults':
-        case 'cancelLabOrder': {
+        case 'cancelLabOrder':
+        case 'markLabResultsEnteredInError': {
             return [payloadObject(args[0]), actingUserId];
         }
         case 'getFollowUps': {

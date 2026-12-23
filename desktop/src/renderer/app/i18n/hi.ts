@@ -297,4 +297,13 @@ export const HI: Record<string, string> = {
     'No payments yet.': 'अभी कोई भुगतान नहीं।',
     'Nothing to collect.': 'वसूलने को कुछ नहीं।',
     'Payments could not be loaded.': 'भुगतान लोड नहीं हो सके।',
+    'Mark results of {test} entered in error': '{test} के नतीजे गलत प्रविष्टि के रूप में चिह्नित करें',
+    'The values leave this chart and are kept on record. The test goes back to awaiting results.': 'ये मान इस चार्ट से हट जाएँगे और रिकॉर्ड में रहेंगे। जाँच फिर से नतीजे की प्रतीक्षा में चली जाएगी।',
+    'e.g. The report belongs to another patient': 'जैसे: रिपोर्ट किसी और मरीज़ की है',
+    'Mark entered in error': 'गलत प्रविष्टि चिह्नित करें',
+    'Results entered in error on {date} by {name}: {reason}': '{date} को {name} ने नतीजे गलत प्रविष्टि चिह्नित किए: {reason}',
+    'No diagnosis recorded': 'कोई निदान दर्ज नहीं',
+    'Finish this consultation without a diagnosis?': 'क्या बिना निदान के यह परामर्श पूरा करें?',
+    'Finish without diagnosis': 'बिना निदान के पूरा करें',
+    'Add diagnosis': 'निदान जोड़ें',
 };

@@ -2209,6 +2209,33 @@ export const MIGRATIONS = [
             const methods = ['getBillingVisits'];
             grantRoleMethods(db, { doctor: methods, receptionist: methods, admin: methods });
         }
+    },
+    {
+        version: 66,
+        up: (db: any) => {
+            // Lab values typed on the wrong chart leave lab_results but stay on
+            // record here, so nothing that reads results can show them again.
+            db.exec(`
+                CREATE TABLE IF NOT EXISTS lab_result_errors (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    order_id INTEGER NOT NULL,
+                    patient_id INTEGER NOT NULL,
+                    reason TEXT NOT NULL,
+                    marked_by INTEGER,
+                    marked_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    results_json TEXT NOT NULL,
+                    result_note TEXT,
+                    resulted_by INTEGER,
+                    resulted_at DATETIME
+                )
+            `);
+            db.exec('CREATE INDEX IF NOT EXISTS idx_lab_result_errors_patient ON lab_result_errors(patient_id, order_id)');
+            if (tableExists(db, 'roles')) {
+                // Whoever can type results in can take them back out.
+                const methods = ['markLabResultsEnteredInError'];
+                grantRoleMethods(db, { admin: methods, doctor: methods, nurse: methods });
+            }
+        }
     }
 ];
 

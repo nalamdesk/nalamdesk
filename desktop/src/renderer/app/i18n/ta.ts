@@ -297,4 +297,13 @@ export const TA: Record<string, string> = {
     'No payments yet.': 'இன்னும் கட்டணங்கள் இல்லை.',
     'Nothing to collect.': 'வசூலிக்க எதுவும் இல்லை.',
     'Payments could not be loaded.': 'கட்டணங்களை ஏற்ற முடியவில்லை.',
+    'Mark results of {test} entered in error': '{test} முடிவுகளைத் தவறான பதிவாகக் குறி',
+    'The values leave this chart and are kept on record. The test goes back to awaiting results.': 'இந்த மதிப்புகள் இந்தப் பதிவேட்டிலிருந்து நீக்கப்பட்டு ஆவணத்தில் வைக்கப்படும். பரிசோதனை மீண்டும் முடிவுக்காகக் காத்திருக்கும்.',
+    'e.g. The report belongs to another patient': 'எ.கா. அறிக்கை வேறு நோயாளியுடையது',
+    'Mark entered in error': 'தவறான பதிவாகக் குறி',
+    'Results entered in error on {date} by {name}: {reason}': '{date} அன்று {name} முடிவுகளைத் தவறான பதிவாகக் குறித்தார்: {reason}',
+    'No diagnosis recorded': 'நோய் கண்டறிதல் பதிவாகவில்லை',
+    'Finish this consultation without a diagnosis?': 'நோய் கண்டறிதல் இல்லாமல் இந்த ஆலோசனையை முடிக்கவா?',
+    'Finish without diagnosis': 'கண்டறிதல் இல்லாமல் முடி',
+    'Add diagnosis': 'கண்டறிதலைச் சேர்',
 };

@@ -4,7 +4,9 @@ import { FormsModule } from '@angular/forms';
 import { DataService } from '../../services/api.service';
 import { ToastService } from '../../shared/services/toast.service';
 import { findLabTest, flagResult, LabAnalyte, parseLabNumber } from '../../../../shared/lab-catalog';
+import { dbTime } from '../../shared/components/billing/billing-state';
 import { ReasonDialogComponent } from '../../shared/components/reason-dialog/reason-dialog.component';
+import { TranslatePipe } from '../../i18n/t.pipe';
 
 interface DraftValue extends LabAnalyte { value: string; ref_low: number | null; ref_high: number | null; }
 
@@ -12,11 +14,15 @@ interface DraftValue extends LabAnalyte { value: string; ref_low: number | null;
 @Component({
   selector: 'app-lab-results-panel',
   standalone: true,
-  imports: [CommonModule, FormsModule, ReasonDialogComponent],
+  imports: [CommonModule, FormsModule, ReasonDialogComponent, TranslatePipe],
   template: `
     <app-reason-dialog [open]="!!cancelling" [title]="'Cancel ' + (cancelling?.test_name || 'test')"
         message="The order stays on the chart as cancelled, with your reason." placeholder="e.g. Patient did it elsewhere"
         confirmText="Cancel test" (decided)="onCancelDecided($event)"></app-reason-dialog>
+    <app-reason-dialog [open]="!!erroring" [title]="'Mark results of {test} entered in error' | t: { test: erroring?.test_name ?? '' }"
+        [message]="'The values leave this chart and are kept on record. The test goes back to awaiting results.' | t"
+        [placeholder]="'e.g. The report belongs to another patient' | t" [confirmText]="'Mark entered in error' | t"
+        (decided)="onErrorDecided($event)"></app-reason-dialog>
     <div class="space-y-3" data-testid="lab-results">
       <p *ngIf="!orders.length" class="text-sm text-gray-500">No investigations ordered yet. Doctors add them in the visit's Plan section.</p>
       <div *ngFor="let o of orders" class="bg-white rounded-lg border p-4"
@@ -31,6 +37,8 @@ interface DraftValue extends LabAnalyte { value: string; ref_low: number | null;
                     (click)="startEntry(o)">{{ o.status === 'resulted' ? 'Correct' : 'Enter results' }}</button>
             <button *ngIf="canCancel && o.status === 'ordered' && editingId !== o.id" type="button" class="btn btn-xs btn-ghost"
                     (click)="cancel(o)">Cancel test</button>
+            <button *ngIf="canRecord && o.results?.length && editingId !== o.id" type="button" class="btn btn-xs btn-ghost text-red-700"
+                    (click)="erroring = o">{{ 'Mark entered in error' | t }}</button>
           </div>
         </div>
 
@@ -48,6 +56,8 @@ interface DraftValue extends LabAnalyte { value: string; ref_low: number | null;
         </table>
         <p *ngIf="o.result_note && editingId !== o.id" class="text-xs text-gray-600 mt-1">Note: {{ o.result_note }}</p>
         <p *ngIf="o.cancel_reason" class="text-xs text-gray-500 mt-1">Cancelled: {{ o.cancel_reason }}</p>
+        <p *ngFor="let e of o.errors" class="text-xs text-gray-500 mt-1" data-testid="lab-error">
+          {{ 'Results entered in error on {date} by {name}: {reason}' | t: { date: (time(e.marked_at) | date:'d MMM y') ?? '', name: e.marked_by_name || '—', reason: e.reason } }}</p>
 
         <form *ngIf="editingId === o.id" class="mt-3 space-y-2" (ngSubmit)="save(o)">
           <div *ngFor="let d of draft; let i = index" class="grid grid-cols-12 items-center gap-2">
@@ -93,6 +103,7 @@ export class LabResultsPanelComponent implements OnChanges {
       this.draft = [];
       this.note = '';
       this.cancelling = null;
+      this.erroring = null;
     }
     if (this.patientId) void this.load();
   }
@@ -155,6 +166,21 @@ export class LabResultsPanelComponent implements OnChanges {
   }
 
   cancelling: any = null;
+  /** The test whose results are about to be marked entered-in-error. */
+  erroring: any = null;
+  readonly time = dbTime;
+
+  async onErrorDecided(reason: string | null): Promise<void> {
+    const order = this.erroring;
+    this.erroring = null;
+    if (!order || !reason || !reason.trim()) return;
+    try {
+      await this.dataService.invoke('markLabResultsEnteredInError', { orderId: order.id, reason: reason.trim() });
+    } catch (e: any) {
+      this.toast.error(e?.message || 'Could not mark the results');
+    }
+    await this.load();
+  }
 
   cancel(order: any): void {
     this.cancelling = order;

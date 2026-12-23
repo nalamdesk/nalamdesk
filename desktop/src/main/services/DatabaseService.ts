@@ -1327,6 +1327,7 @@ export class DatabaseService {
         { table: 'prescriptions', idColumn: 'id' },
         { table: 'lab_orders', idColumn: 'id' },
         { table: 'lab_results', idColumn: 'id' },
+        { table: 'lab_result_errors', idColumn: 'id' },
         { table: 'invoices', idColumn: 'id' },
         { table: 'follow_ups', idColumn: 'id' },
         { table: 'abdm_hip_links', idColumn: 'care_context_ref' },
@@ -3712,7 +3713,44 @@ export class DatabaseService {
             list.push(r);
             byOrder.set(r.order_id, list);
         }
-        return orders.map((o) => ({ ...o, results: byOrder.get(o.id) ?? [] }));
+        // Who withdrew a set of values and why; the values themselves are not returned.
+        const errors = this.db.prepare(`
+            SELECT e.order_id, e.reason, e.marked_at, u.name AS marked_by_name
+            FROM lab_result_errors e LEFT JOIN users u ON u.id = e.marked_by
+            WHERE e.patient_id = ? ORDER BY e.id
+        `).all(id) as any[];
+        return orders.map((o) => ({ ...o, results: byOrder.get(o.id) ?? [], errors: errors.filter((e) => e.order_id === o.id) }));
+    }
+
+    /**
+     * Takes a test's results off the chart, for values typed on the wrong
+     * patient or the wrong test. They are kept in lab_result_errors, and the
+     * test goes back to awaiting results.
+     */
+    markLabResultsEnteredInError(input: any, actingUserId?: number) {
+        const orderId = Number(input?.orderId);
+        const reason = String(input?.reason ?? '').trim();
+        if (!Number.isInteger(orderId) || orderId <= 0) throw new Error('orderId is required');
+        if (!reason) throw new Error('A reason is required for entered-in-error.');
+        const order = this.db.prepare('SELECT * FROM lab_orders WHERE id = ?').get(orderId) as any;
+        if (!order) throw new Error('Lab order not found');
+        this.assertSameFacility(order, 'Lab order');
+        const mark = this.db.transaction(() => {
+            const results = this.db.prepare('SELECT * FROM lab_results WHERE order_id = ? ORDER BY id').all(orderId) as any[];
+            if (results.length === 0) throw new Error('This test has no results to mark');
+            this.db.prepare(`INSERT INTO lab_result_errors
+                (order_id, patient_id, reason, marked_by, results_json, result_note, resulted_by, resulted_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+                .run(orderId, order.patient_id, reason.slice(0, 500), actingUserId ?? null, JSON.stringify(results),
+                    order.result_note ?? null, order.resulted_by ?? null, order.resulted_at ?? null);
+            this.db.prepare('DELETE FROM lab_results WHERE order_id = ?').run(orderId);
+            this.db.prepare(`UPDATE lab_orders SET status = 'ordered', resulted_by = NULL, resulted_at = NULL,
+                result_note = NULL WHERE id = ?`).run(orderId);
+            this.logAudit('ENTERED_IN_ERROR', 'lab_results', orderId, actingUserId,
+                `${results.length} result(s) for ${order.test_name} marked entered-in-error: ${reason}`);
+        });
+        mark();
+        return this.getLabOrders(order.patient_id).find((o: any) => o.id === orderId);
     }
 
     /**

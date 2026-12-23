@@ -92,6 +92,13 @@ describe('LAN access conformance', () => {
         }
     });
 
+    it('lets those who type lab results mark them entered in error', async () => {
+        for (const role of ['doctor', 'nurse']) {
+            expect((await postIpc('markLabResultsEnteredInError', role)).statusCode, role).not.toBe(403);
+        }
+        expect((await postIpc('markLabResultsEnteredInError', 'receptionist')).statusCode).toBe(403);
+    }, 120000);
+
     it('grants desk billing to doctor and receptionist, never nurses', async () => {
         for (const method of ['getBillingVisits', 'createInvoice', 'recordPayment', 'refundPayment', 'voidInvoice']) {
             for (const role of ['doctor', 'receptionist']) {

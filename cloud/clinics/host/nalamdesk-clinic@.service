@@ -24,6 +24,7 @@ ExecStart=/usr/bin/docker run --rm --name nd-%i --network nd-%i \
     -v /run/nalamdesk/%i:/run/nalamdesk:ro \
     -e NALAMDESK_KEY_FILE=/run/nalamdesk/vault.key \
     -e NALAMDESK_TLS=proxy \
+    -e NALAMDESK_HOSTED=1 \
     -e NALAMDESK_VERSION_STATUS_FILE=/run/nalamdesk/version.json \
     ${SERVER_IMAGE}
 ExecStop=/usr/bin/docker stop -t 30 nd-%i

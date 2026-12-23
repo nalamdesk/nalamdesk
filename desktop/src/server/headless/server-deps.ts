@@ -3,6 +3,7 @@
 import { DatabaseService } from '../../main/services/DatabaseService';
 import { ProvisioningService } from '../../main/services/ProvisioningService';
 import { SecurityService } from '../../main/services/SecurityService';
+import * as fs from 'fs';
 import * as path from 'path';
 import Database from 'better-sqlite3-multiple-ciphers';
 import { BackupService } from '../../main/services/BackupService';
@@ -18,8 +19,11 @@ import { CloudBackupService } from '../../main/cloud/CloudBackupService';
 import { createVersionMethods, ServerVersionService } from '../runtime/serverVersion';
 import { serverReleaseVersion } from '../release-version';
 import { ServerAuthStore, TLS_SECRET } from '../auth-store';
+import { forgetKeysForHosting, replaceServerKeys } from '../relay-keys';
 import { buildNetworkOptions, issueJoinCode } from '../network';
-import { describeServingState, pinOptions, readServingState, servingStateFrom, writeServingState } from './serving-state';
+import {
+    describeServingState, pinOptions, readServingState, SERVING_STATE_FILE, servingStateFrom, writeServingState
+} from './serving-state';
 import type { CliDeps } from './cli';
 import { CLINIC_KEY_PROVIDER, type ServerConfig } from './config';
 import { ServerLock } from '../server-lock';
@@ -69,6 +73,11 @@ export const deps: CliDeps = {
         const db = database as unknown as DatabaseService;
         const secrets = new ServerAuthStore(() => db.rawDb());
         const startsLocked = config.keyProvider.provider === CLINIC_KEY_PROVIDER;
+        // Set by our own hosting. It needs the database, so a locked server does it once unlocked.
+        const dropHostedKeys = () => {
+            if (process.env['NALAMDESK_HOSTED'] === '1') forgetKeysForHosting(secrets);
+        };
+        if (!startsLocked) dropHostedKeys();
         const network = buildNetworkOptions({
             dataDir: config.dataDir,
             env: process.env,
@@ -109,6 +118,7 @@ export const deps: CliDeps = {
                 try {
                     db.setDb(security.getDb());
                     await db.migrate();
+                    dropHostedKeys();
                 } catch (error) {
                     security.closeDb();
                     throw error;
@@ -177,6 +187,14 @@ export const deps: CliDeps = {
                 await server.close();
             }
         };
+    },
+    replaceKeys(database, config) {
+        replaceServerKeys(new ServerAuthStore(() => (database as any).rawDb()));
+        // The record names the old certificate until the server starts again. The
+        // files go too: an older backup restored before then would be served them.
+        for (const file of [SERVING_STATE_FILE, path.join('tls', 'server.crt'), path.join('tls', 'server.key')]) {
+            fs.rmSync(path.join(config.dataDir, file), { force: true });
+        }
     },
     createDeviceAdmin(database, config) {
         const store = new ServerAuthStore(() => (database as any).rawDb());

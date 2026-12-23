@@ -52,6 +52,11 @@ vi.mock('../../main/services/SecurityService', () => ({ SecurityService: class {
 vi.mock('../../main/services/ProvisioningService', () => ({ ProvisioningService: class { } }));
 vi.mock('better-sqlite3-multiple-ciphers', () => ({ default: class { } }));
 
+vi.mock('../relay-keys', () => ({
+    forgetKeysForHosting: () => order.push('dropping hosted keys'),
+    replaceServerKeys: () => { }
+}));
+
 const { deps } = await import('./server-deps');
 
 const start = (provider = 'key-file', vault: object = {}, database: object = {}) => deps.startServer(
@@ -103,6 +108,22 @@ describe('startServer', () => {
         expect(serverOptions.lock!.locked).toBe(true);
         expect(closed).toBe(1);
         expect(order).toEqual(['answering']);
+    });
+
+    it('drops a clinic\'s keys on our hosting, once the database is open', async () => {
+        vi.stubEnv('NALAMDESK_HOSTED', '1');
+        await (await start()).close();
+        expect(order[0]).toBe('dropping hosted keys');
+
+        order.length = 0;
+        const vault = { unlockWithRecoveryCode: async () => { }, getDb: () => ({}), closeDb: () => { } };
+        const database = { setDb: () => { }, migrate: async () => { order.push('migrated'); } };
+        const server = await start('clinic', vault, database);
+        expect(order).toEqual(['answering']);
+        await serverOptions.lock!.unlock('CODE');
+        expect(order.slice(1, 3)).toEqual(['migrated', 'dropping hosted keys']);
+        await server.close();
+        vi.unstubAllEnvs();
     });
 
     it('takes no message when it cannot start answering', async () => {

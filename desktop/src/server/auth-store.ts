@@ -128,11 +128,32 @@ export class ServerAuthStore {
         this.cachedSecrets.delete(name);
     }
 
+    deleteSecret(name: string): void {
+        this.db().prepare('DELETE FROM server_secrets WHERE name = ?').run(name);
+        this.cachedSecrets.delete(name);
+    }
+
     /** Replaces the session signing key: every issued access token stops working. */
     rotateSigningKey(): void {
         this.db().prepare('INSERT OR REPLACE INTO server_secrets (name, value, created_at) VALUES (?, ?, ?)')
             .run(SIGNING_KEY_SECRET, crypto.randomBytes(64).toString('base64'), this.now());
         this.cachedSecrets.delete(SIGNING_KEY_SECRET);
+    }
+
+    /** Signs everyone out, refresh tokens included, and voids waiting join codes. */
+    endAllAccess(reason: string): void {
+        endAllAccess(this.db(), reason, this.now());
+        this.cachedSecrets.delete(SIGNING_KEY_SECRET);
+    }
+
+    /** Runs `work` so that all of its writes are kept, or none. */
+    transaction(work: () => void): void {
+        try {
+            this.db().transaction(work)();
+        } finally {
+            // What was cached may belong to writes that did not happen.
+            this.cachedSecrets.clear();
+        }
     }
 
     /** Drops cached secrets, e.g. after a restore swaps the database. */
@@ -386,10 +407,15 @@ export function closeAccessAfterRestore(db: SqlHandle, removed: RemovedComputer[
         for (const d of removed) {
             keep.run(d.id, d.name, d.credential_hash, d.joined_at, d.join_ip, d.last_seen_at, d.last_ip, d.revoked_at, d.revoked_by);
         }
-        db.prepare("UPDATE server_sessions SET revoked_at = ?, revoked_reason = 'restored' WHERE revoked_at IS NULL").run(now);
-        db.prepare('UPDATE join_codes SET revoked_at = ? WHERE revoked_at IS NULL AND used_at IS NULL').run(now);
-        db.prepare('DELETE FROM server_secrets WHERE name = ?').run(SIGNING_KEY_SECRET);
+        endAllAccess(db, 'restored', now);
     })();
+}
+
+/** Ends every session and waiting join code, and replaces the session signing key. */
+function endAllAccess(db: SqlHandle, reason: string, now: number): void {
+    db.prepare('UPDATE server_sessions SET revoked_at = ?, revoked_reason = ? WHERE revoked_at IS NULL').run(now, reason);
+    db.prepare('UPDATE join_codes SET revoked_at = ? WHERE revoked_at IS NULL AND used_at IS NULL').run(now);
+    db.prepare('DELETE FROM server_secrets WHERE name = ?').run(SIGNING_KEY_SECRET);
 }
 
 function toDevice(row: any): JoinedDevice {

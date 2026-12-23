@@ -25,6 +25,7 @@ import { medicineMatchesAllergy } from '../../../../shared/allergy-match';
 import { localDateISO } from '../../../../shared/local-date';
 import { formatRxMedicineName } from '../../../../shared/rx-label';
 import { LAB_TESTS } from '../../../../shared/lab-catalog';
+import { DialogDirective } from '../../shared/directives/dialog.directive';
 
 interface PrescriptionItem {
   medicine: string;
@@ -50,7 +51,7 @@ interface Visit {
 @Component({
   selector: 'app-visit',
   standalone: true,
-  imports: [CommonModule, FormsModule, ReactiveFormsModule, PrescriptionComponent, CatalogTypeaheadComponent, VitalsFormComponent, ReasonDialogComponent, TranslatePipe, VisitSummaryComponent],
+  imports: [CommonModule, FormsModule, ReactiveFormsModule, PrescriptionComponent, CatalogTypeaheadComponent, VitalsFormComponent, ReasonDialogComponent, TranslatePipe, DialogDirective, VisitSummaryComponent],
   template: `
     <div class="flex flex-1 min-h-0 bg-gray-50 font-sans overflow-hidden relative">
       
@@ -649,9 +650,9 @@ interface Visit {
       </app-vitals-form>
 
       <!-- Leaving with unsaved changes: safest choice first -->
-      <div *ngIf="leavePrompt" class="fixed inset-0 z-[110] flex items-center justify-center bg-black/50 p-4" (keydown.escape)="decideLeave('stay')">
-        <div #leaveDialog class="w-full max-w-md rounded-lg border border-gray-200 bg-white p-5 shadow-xl" role="alertdialog" aria-modal="true"
-             aria-labelledby="leave-title" aria-describedby="leave-text" data-testid="leave-dialog" (keydown.tab)="keepFocus($event)" (keydown.shift.tab)="keepFocus($event)">
+      <div *ngIf="leavePrompt" appDialog (appDialogClose)="decideLeave('stay')" role="alertdialog" aria-labelledby="leave-title" aria-describedby="leave-text"
+           class="fixed inset-0 z-[110] flex items-center justify-center bg-black/50 p-4">
+        <div class="w-full max-w-md rounded-lg border border-gray-200 bg-white p-5 shadow-xl" data-testid="leave-dialog">
           <h2 id="leave-title" class="text-lg font-bold text-gray-800">{{ 'Unsaved changes' | t }}</h2>
           <p id="leave-text" class="mt-2 text-sm text-gray-600">
             {{ (leavePrompt.canSave ? 'The notes on this screen have not been saved.' : 'Your session has ended. The notes on this screen are not saved, and leaving will clear them.') | t }}
@@ -665,10 +666,9 @@ interface Visit {
       </div>
 
       <!-- Finish & Print: the visit is closed; print, then choose where to go -->
-      <div *ngIf="finished" class="fixed inset-0 z-[110] flex items-center justify-center bg-black/50 p-4">
-        <div #finishDialog class="w-full max-w-md rounded-lg border border-gray-200 bg-white p-5 shadow-xl" role="dialog" aria-modal="true"
-             aria-labelledby="finished-title" aria-describedby="finished-text" data-testid="finished-dialog"
-             (keydown.tab)="keepFocus($event, finishDialog)" (keydown.shift.tab)="keepFocus($event, finishDialog)">
+      <div *ngIf="finished" appDialog role="dialog" aria-labelledby="finished-title" aria-describedby="finished-text"
+           class="fixed inset-0 z-[110] flex items-center justify-center bg-black/50 p-4">
+        <div class="w-full max-w-md rounded-lg border border-gray-200 bg-white p-5 shadow-xl" data-testid="finished-dialog">
           <h2 id="finished-title" class="text-lg font-bold text-gray-800">{{ 'Consultation finished' | t }}</h2>
           <p id="finished-text" role="status" class="mt-2 text-sm" [class.text-red-700]="finished.print === 'failed'" [class.text-gray-600]="finished.print !== 'failed'">
             {{ (finished.print === 'printing' ? 'Preparing the prescription…' : finished.print === 'failed' ? 'The visit is saved, but the prescription could not be printed.' : 'The prescription PDF is ready.') | t }}
@@ -685,14 +685,15 @@ interface Visit {
       </div>
 
       <!-- Allergy Conflict Modal -->
-      <div *ngIf="showAllergyOverrideModal" class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+      <div *ngIf="showAllergyOverrideModal" appDialog [confirmDiscard]="false" (appDialogClose)="cancelAllergyOverride()" role="alertdialog"
+           class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
         <div class="bg-white rounded-lg shadow-lg w-full max-w-lg overflow-hidden flex flex-col border border-red-200">
             <div class="bg-red-50 border-b border-red-100 px-6 py-4 flex items-center justify-between">
                 <div class="flex items-center gap-2">
                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-5 h-5 text-red-700"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z" /></svg>
                     <h3 class="text-base font-bold text-red-800">Prescribing Allergy Alert</h3>
                 </div>
-                <button type="button" (click)="cancelAllergyOverride()" class="text-gray-500 hover:text-gray-600" aria-label="Close"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg></button>
+                <button type="button" (click)="cancelAllergyOverride()" class="dialog-close text-gray-500 hover:text-gray-600" aria-label="Close"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg></button>
             </div>
             <div class="p-6 space-y-4">
                 <p class="text-sm text-gray-700">
@@ -709,10 +710,10 @@ interface Visit {
                     </div>
                 </div>
                 <div>
-                    <label class="block text-xs font-bold text-gray-700 uppercase mb-1">
+                    <label for="allergy-override-reason" class="block text-xs font-bold text-gray-700 uppercase mb-1">
                         Clinical Override Rationale <span class="text-red-600">*</span>
                     </label>
-                    <textarea [(ngModel)]="overrideReasonInput" rows="3" 
+                    <textarea id="allergy-override-reason" required [(ngModel)]="overrideReasonInput" rows="3" 
                               placeholder="e.g. Desensitization complete, patient tolerated previously, or emergency benefit outweighs risk..."
                               class="w-full border p-2.5 rounded text-sm outline-none focus:ring-2 focus:ring-red-500 border-gray-300"></textarea>
                     <p class="text-[11px] max-md:text-xs text-gray-500 mt-1">An override reason is required by clinical safety policy to prescribe this medication.</p>
@@ -733,7 +734,7 @@ interface Visit {
     </div>
 
     <!-- Receipt modal (print-scoped; maps to stored transactions) -->
-    <div *ngIf="showReceipt && receiptInvoice" class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 print-scope-receipt">
+    <div *ngIf="showReceipt && receiptInvoice" appDialog (appDialogClose)="showReceipt = false" class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 print-scope-receipt">
       <div class="bg-white rounded-lg shadow-xl w-full max-w-md max-h-[90vh] overflow-y-auto">
         <div class="p-8 relative">
           <div *ngIf="receiptReprint" class="absolute inset-0 flex items-center justify-center pointer-events-none">
@@ -766,7 +767,7 @@ interface Visit {
             <div class="flex justify-between text-gray-600"><span>Balance due</span><span class="font-mono">₹{{ receiptInvoice.balance?.due }}</span></div>
           </div>
           <div class="flex justify-end gap-2">
-            <button type="button" (click)="showReceipt = false" class="px-4 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded border">Close</button>
+            <button type="button" (click)="showReceipt = false" data-dialog-initial class="px-4 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded border">Close</button>
             <button type="button" (click)="printReceipt()" class="px-4 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700">Print</button>
           </div>
         </div>
@@ -800,10 +801,9 @@ interface Visit {
     </app-reason-dialog>
 
     <!-- Typed medicines are never replaced without asking -->
-    <div *ngIf="rxChoice" class="fixed inset-0 z-[110] flex items-center justify-center bg-black/50 p-4" (keydown.escape)="decideRx('keep')">
-      <div #rxDialog class="w-full max-w-md rounded-lg border border-gray-200 bg-white p-5 shadow-xl" role="alertdialog" aria-modal="true"
-           aria-labelledby="rx-choice-title" aria-describedby="rx-choice-text" data-testid="rx-choice"
-           (keydown.tab)="keepFocus($event, rxDialog)" (keydown.shift.tab)="keepFocus($event, rxDialog)">
+    <div *ngIf="rxChoice" appDialog (appDialogClose)="decideRx('keep')" role="alertdialog" aria-labelledby="rx-choice-title" aria-describedby="rx-choice-text"
+         class="fixed inset-0 z-[110] flex items-center justify-center bg-black/50 p-4">
+      <div class="w-full max-w-md rounded-lg border border-gray-200 bg-white p-5 shadow-xl" data-testid="rx-choice">
         <h2 id="rx-choice-title" class="text-lg font-bold text-gray-800">{{ 'Medicines already typed' | t }}</h2>
         <p id="rx-choice-text" class="mt-2 text-sm text-gray-600">{{ 'Add the new medicines to the ones you typed, or replace yours?' | t }}</p>
         <dl class="mt-3 space-y-2 text-sm">
@@ -836,7 +836,6 @@ export class VisitComponent implements OnInit, OnDestroy {
   private saveFailed = false;
   leavePrompt: { canSave: boolean; answer: Promise<boolean>; resolve: (leave: boolean) => void } | null = null;
   private afterOverride: ((saved: boolean) => void) | null = null;
-  @ViewChild('leaveDialog') leaveDialog?: ElementRef<HTMLElement>;
   @ViewChild(PrescriptionComponent) prescriptionTable?: PrescriptionComponent;
   @ViewChild('stayButton') set stayButton(button: ElementRef<HTMLButtonElement> | undefined) {
     button?.nativeElement.focus();
@@ -852,9 +851,9 @@ export class VisitComponent implements OnInit, OnDestroy {
   readonly expandedLists = new Set<string>();
   // Set once Finish & Print has closed the visit, until the doctor moves on.
   finished: { visitId: number; print: 'printing' | 'done' | 'failed' } | null = null;
+  private nextButton?: HTMLButtonElement;
   @ViewChild('nextPatientButton') set nextPatientButton(button: ElementRef<HTMLButtonElement> | undefined) {
-    // Enabled once printing has ended.
-    if (button) setTimeout(() => button.nativeElement.focus());
+    this.nextButton = button?.nativeElement;
   }
   tokenNo: number | null = null;
   showMoreActions = false;
@@ -1076,15 +1075,6 @@ export class VisitComponent implements OnInit, OnDestroy {
     }
     if (!saved) this.saveFailed = true;
     return saved;
-  }
-
-  keepFocus(event: Event, dialog: HTMLElement | undefined = this.leaveDialog?.nativeElement): void {
-    const keys = event as KeyboardEvent;
-    const buttons = Array.from(dialog?.querySelectorAll('button') ?? []);
-    const edge = keys.shiftKey ? buttons[0] : buttons[buttons.length - 1];
-    if (document.activeElement !== edge) return;
-    keys.preventDefault();
-    buttons[keys.shiftKey ? buttons.length - 1 : 0].focus();
   }
 
   private static matchesWide(): boolean {
@@ -2124,6 +2114,8 @@ export class VisitComponent implements OnInit, OnDestroy {
     this.ngZone.run(() => {
       if (this.finished?.visitId === visitId) this.finished = { visitId, print };
     });
+    // It can take the focus only now that printing has ended.
+    setTimeout(() => this.nextButton?.focus());
   }
 
   async leaveFinished(to: 'next' | 'queue'): Promise<void> {

@@ -409,14 +409,14 @@
         </div>
 
         <!-- Permissions Modal (per-user deltas over the role baseline) -->
-        <div *ngIf="permissionTarget" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+        <div *ngIf="permissionTarget" appDialog #dlg="appDialog" (appDialogClose)="closePermissions()" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <div class="bg-white rounded-lg w-full max-w-lg max-h-[90vh] shadow-xl flex flex-col overflow-hidden">
             <div class="px-6 py-4 border-b bg-gray-50 flex justify-between items-center">
               <div>
                 <h2 class="text-lg font-bold text-gray-800">Permissions — {{ permissionTarget.name }}</h2>
                 <p class="text-xs text-gray-500">Role: {{ permissionTarget.role }} · overrides apply on top, deny by default.</p>
               </div>
-              <button (click)="closePermissions()" class="text-gray-500 hover:text-gray-600" aria-label="Close">
+              <button type="button" (click)="dlg.requestClose()" class="dialog-close text-gray-500 hover:text-gray-600" aria-label="Close">
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>
               </button>
             </div>
@@ -461,14 +461,14 @@
         </div>
 
         <!-- Roles Manager Modal -->
-        <div *ngIf="showRolesModal" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+        <div *ngIf="showRolesModal" appDialog #dlg="appDialog" (appDialogClose)="closeRoles()" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <div class="bg-white rounded-lg w-full max-w-3xl max-h-[90vh] shadow-xl flex flex-col overflow-hidden">
             <div class="px-6 py-4 border-b bg-gray-50 flex justify-between items-center">
               <div>
                 <h2 class="text-lg font-bold text-gray-800">Roles</h2>
                 <p class="text-xs text-gray-500">Built-in roles cannot be deleted. Custom roles apply on next check.</p>
               </div>
-              <button (click)="closeRoles()" class="text-gray-500 hover:text-gray-600" aria-label="Close">
+              <button type="button" (click)="dlg.requestClose()" class="dialog-close text-gray-500 hover:text-gray-600" aria-label="Close">
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>
               </button>
             </div>
@@ -737,12 +737,12 @@
 </div>
 
 <!-- USER FORM MODAL -->
-<div *ngIf="editingUser" class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+<div *ngIf="editingUser" appDialog #dlg="appDialog" (appDialogClose)="editingUser = null" class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
     <div class="bg-white rounded-lg shadow-lg w-full max-w-lg max-h-[90vh] flex flex-col">
         <!-- Sticky Header -->
         <div class="flex-none p-4 border-b flex justify-between items-center">
             <h3 class="text-lg font-semibold text-gray-800">{{ editingUser.id ? 'Edit User' : 'Add User' }}</h3>
-            <button (click)="editingUser = null" class="text-gray-400 hover:text-gray-600">✕</button>
+            <button type="button" (click)="dlg.requestClose()" class="dialog-close text-gray-400 hover:text-gray-600" aria-label="Close">✕</button>
         </div>
 
         <!-- Scrollable Body -->
@@ -750,21 +750,21 @@
             <!-- Account Info -->
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                    <label class="block text-sm font-medium text-gray-700">Username <span
+                    <label for="uf-username" class="block text-sm font-medium text-gray-700">Username <span
                             class="text-red-600">*</span></label>
-                    <input [(ngModel)]="editingUser.username" #username="ngModel" required minlength="3"
+                    <input id="uf-username" [attr.aria-invalid]="username.invalid && (username.dirty || username.touched) ? true : null" [attr.aria-describedby]="username.invalid && (username.dirty || username.touched) ? 'uf-username-error' : null" [(ngModel)]="editingUser.username" #username="ngModel" required minlength="3"
                         [disabled]="editingUser.id"
                         [class.border-red-500]="(username.invalid && (username.dirty || username.touched)) || (formSubmitted && !editingUser.username)"
                         class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 border p-2 bg-gray-50 disabled:text-gray-400">
-                    <p *ngIf="username.invalid && (username.dirty || username.touched)"
+                    <p *ngIf="username.invalid && (username.dirty || username.touched)" id="uf-username-error" role="alert"
                         class="text-xs text-red-600 mt-1">
                         Min 3 alphanumeric characters required.
                     </p>
                 </div>
                 <div>
-                    <label class="block text-sm font-medium text-gray-700">System Role <span
+                    <label for="uf-role" class="block text-sm font-medium text-gray-700">System Role <span
                             class="text-red-600">*</span></label>
-                    <select [(ngModel)]="editingUser.role" required #role="ngModel"
+                    <select id="uf-role" [attr.aria-invalid]="role.invalid && (role.touched) ? true : null" [attr.aria-describedby]="role.invalid && (role.touched) ? 'uf-role-error' : null" [(ngModel)]="editingUser.role" required #role="ngModel"
                         [disabled]="editingUser.username === 'admin'"
                         [class.border-red-500]="(role.invalid && role.touched) || (formSubmitted && !editingUser.role)"
                         [class.bg-gray-100]="editingUser.username === 'admin'"
@@ -773,7 +773,7 @@
                     </select>
                     <p *ngIf="editingUser.username === 'admin'" class="text-[10px] max-md:text-xs text-blue-600 mt-1 font-medium">
                         System Administrator role is mandatory.</p>
-                    <p *ngIf="role.invalid && role.touched && editingUser.username !== 'admin'"
+                    <p *ngIf="role.invalid && role.touched && editingUser.username !== 'admin'" id="uf-role-error" role="alert"
                         class="text-xs text-red-600 mt-1">Role is required.</p>
                 </div>
             </div>
@@ -781,32 +781,32 @@
             <!-- Personal Info -->
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t">
                 <div class="md:col-span-2">
-                    <label class="block text-sm font-medium text-gray-700">Full Name <span
+                    <label for="uf-name" class="block text-sm font-medium text-gray-700">Full Name <span
                             class="text-red-600">*</span></label>
-                    <input [(ngModel)]="editingUser.name" required minlength="2" #name="ngModel"
+                    <input id="uf-name" [attr.aria-invalid]="name.invalid && (name.dirty || name.touched) ? true : null" [attr.aria-describedby]="name.invalid && (name.dirty || name.touched) ? 'uf-name-error' : null" [(ngModel)]="editingUser.name" required minlength="2" #name="ngModel"
                         [class.border-red-500]="(name.invalid && (name.dirty || name.touched)) || (formSubmitted && !editingUser.name)"
                         class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 border p-2">
-                    <p *ngIf="name.invalid && (name.dirty || name.touched)" class="text-xs text-red-600 mt-1">
+                    <p *ngIf="name.invalid && (name.dirty || name.touched)" id="uf-name-error" role="alert" class="text-xs text-red-600 mt-1">
                         Full Name is required.
                     </p>
                 </div>
 
                 <!-- DOB -->
                 <div>
-                    <label class="block text-sm font-medium text-gray-700">Date of Birth</label>
-                    <app-date-picker [(ngModel)]="editingUser.dob" placeholder="Select DOB"></app-date-picker>
+                    <label for="uf-dob" class="block text-sm font-medium text-gray-700">Date of Birth</label>
+                    <app-date-picker inputId="uf-dob" [(ngModel)]="editingUser.dob" placeholder="Select DOB"></app-date-picker>
                 </div>
 
                 <!-- Joining Date -->
                 <div>
-                    <label class="block text-sm font-medium text-gray-700">Joining Date</label>
-                    <app-date-picker [(ngModel)]="editingUser.joining_date"
+                    <label for="uf-joining_date" class="block text-sm font-medium text-gray-700">Joining Date</label>
+                    <app-date-picker inputId="uf-joining_date" [(ngModel)]="editingUser.joining_date"
                         placeholder="Select Joining Date"></app-date-picker>
                 </div>
 
                 <div class="md:col-span-2">
-                    <label class="block text-sm font-medium text-gray-700">Designation / Title</label>
-                    <input [(ngModel)]="editingUser.designation" placeholder="e.g. Senior Nurse"
+                    <label for="uf-designation" class="block text-sm font-medium text-gray-700">Designation / Title</label>
+                    <input id="uf-designation" [(ngModel)]="editingUser.designation" placeholder="e.g. Senior Nurse"
                         class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 border p-2">
                 </div>
 
@@ -818,8 +818,8 @@
                 </div>
 
                 <div *ngIf="editingUser.role === 'doctor'" class="md:col-span-2">
-                    <label class="block text-sm font-medium text-gray-700">Registry ID (HPR)</label>
-                    <input [(ngModel)]="editingUser.abdm_hpr_id" placeholder="e.g. HPR-67890"
+                    <label for="uf-abdm_hpr_id" class="block text-sm font-medium text-gray-700">Registry ID (HPR)</label>
+                    <input id="uf-abdm_hpr_id" [(ngModel)]="editingUser.abdm_hpr_id" placeholder="e.g. HPR-67890"
                         class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 border p-2 font-mono text-sm">
                     <p class="text-[10px] max-md:text-xs text-gray-500 mt-1">Identifies this doctor on exported health records.</p>
                 </div>
@@ -828,27 +828,27 @@
             <!-- Contact Info -->
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t">
                 <div>
-                    <label class="block text-sm font-medium text-gray-700">Mobile Number</label>
-                    <input [(ngModel)]="editingUser.mobile" #mobile="ngModel" pattern="^[0-9]{10}$"
+                    <label for="uf-mobile" class="block text-sm font-medium text-gray-700">Mobile Number</label>
+                    <input id="uf-mobile" [attr.aria-invalid]="mobile.invalid && (mobile.dirty || mobile.touched) ? true : null" [attr.aria-describedby]="mobile.invalid && (mobile.dirty || mobile.touched) ? 'uf-mobile-error' : null" [(ngModel)]="editingUser.mobile" #mobile="ngModel" pattern="^[0-9]{10}$"
                         [class.border-red-500]="mobile.invalid && (mobile.dirty || mobile.touched)"
                         class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 border p-2">
-                    <p *ngIf="mobile.invalid && (mobile.dirty || mobile.touched)" class="text-xs text-red-600 mt-1">
+                    <p *ngIf="mobile.invalid && (mobile.dirty || mobile.touched)" id="uf-mobile-error" role="alert" class="text-xs text-red-600 mt-1">
                         Must be exactly 10 digits.
                     </p>
                 </div>
                 <div>
-                    <label class="block text-sm font-medium text-gray-700">Email Address</label>
-                    <input [(ngModel)]="editingUser.email" #email="ngModel" type="email"
+                    <label for="uf-email" class="block text-sm font-medium text-gray-700">Email Address</label>
+                    <input id="uf-email" [attr.aria-invalid]="email.invalid && (email.dirty || email.touched) ? true : null" [attr.aria-describedby]="email.invalid && (email.dirty || email.touched) ? 'uf-email-error' : null" [(ngModel)]="editingUser.email" #email="ngModel" type="email"
                         pattern="^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,4}$"
                         [class.border-red-500]="email.invalid && (email.dirty || email.touched)"
                         class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 border p-2">
-                    <p *ngIf="email.invalid && (email.dirty || email.touched)" class="text-xs text-red-600 mt-1">
+                    <p *ngIf="email.invalid && (email.dirty || email.touched)" id="uf-email-error" role="alert" class="text-xs text-red-600 mt-1">
                         Invalid email format.
                     </p>
                 </div>
                 <div class="md:col-span-2">
-                    <label class="block text-sm font-medium text-gray-700">Residential Address</label>
-                    <textarea [(ngModel)]="editingUser.address" rows="2"
+                    <label for="uf-address" class="block text-sm font-medium text-gray-700">Residential Address</label>
+                    <textarea id="uf-address" [(ngModel)]="editingUser.address" rows="2"
                         class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 border p-2"></textarea>
                 </div>
             </div>
@@ -857,12 +857,12 @@
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t">
                 <div>
                     <ng-container *ngIf="!editingUser.id; else existingCredentialWorkflow">
-                    <label class="block text-sm font-medium text-gray-700">Temporary Password <span class="text-red-600">*</span></label>
-                    <input [(ngModel)]="editingUser.password" type="password" placeholder="Set temporary password"
+                    <label for="uf-password" class="block text-sm font-medium text-gray-700">Temporary Password <span class="text-red-600">*</span></label>
+                    <input id="uf-password" [attr.aria-invalid]="password.invalid && (password.dirty || password.touched) ? true : null" [attr.aria-describedby]="password.invalid && (password.dirty || password.touched) ? 'uf-password-error' : null" [(ngModel)]="editingUser.password" type="password" placeholder="Set temporary password"
                         #password="ngModel" [required]="!editingUser.id" minlength="6"
                         [class.border-red-500]="(password.invalid && (password.dirty || password.touched)) || (formSubmitted && !editingUser.id && !editingUser.password)"
                         class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 border p-2">
-                    <p *ngIf="password.invalid && (password.dirty || password.touched)"
+                    <p *ngIf="password.invalid && (password.dirty || password.touched)" id="uf-password-error" role="alert"
                         class="text-xs text-red-600 mt-1">
                         Min 6 characters required.
                     </p>
@@ -895,14 +895,14 @@
 </div>
 
 <!-- LOGIN PASSWORD MODAL -->
-<div *ngIf="showLoginPasswordModal" class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+<div *ngIf="showLoginPasswordModal" appDialog #dlg="appDialog" (appDialogClose)="showLoginPasswordModal = false" class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
     <div class="bg-white rounded-lg p-6 w-full max-w-md">
         <h3 class="text-xl font-bold mb-2">Change Administrator Login Password</h3>
         <p class="text-sm text-gray-600 mb-4">This changes login authentication only. Vault key metadata is intentionally untouched.</p>
-        <input type="password" [(ngModel)]="currentLoginPassword" class="input input-bordered w-full mb-3" placeholder="Current login password">
-        <input type="password" [(ngModel)]="newLoginPassword" class="input input-bordered w-full mb-3" placeholder="New login password (minimum 6 characters)">
-        <input type="password" [(ngModel)]="confirmLoginPassword" class="input input-bordered w-full mb-4" placeholder="Confirm new login password">
-        <p *ngIf="confirmLoginPassword && newLoginPassword !== confirmLoginPassword" class="text-xs text-red-600 mb-3">Passwords do not match.</p>
+        <input type="password" [(ngModel)]="currentLoginPassword" [attr.aria-label]="'Current login password' | t" class="input input-bordered w-full mb-3" placeholder="Current login password">
+        <input type="password" [(ngModel)]="newLoginPassword" [attr.aria-label]="'New login password' | t" class="input input-bordered w-full mb-3" placeholder="New login password (minimum 6 characters)">
+        <input type="password" [(ngModel)]="confirmLoginPassword" [attr.aria-label]="'Confirm new login password' | t" class="input input-bordered w-full mb-4" placeholder="Confirm new login password">
+        <p *ngIf="confirmLoginPassword && newLoginPassword !== confirmLoginPassword" role="alert" class="text-xs text-red-600 mb-3">Passwords do not match.</p>
         <div class="flex justify-end gap-2">
             <button (click)="showLoginPasswordModal = false" class="btn btn-ghost">Cancel</button>
             <button (click)="changeLoginPassword()" class="btn btn-primary" [disabled]="!currentLoginPassword || newLoginPassword.length < 6 || newLoginPassword !== confirmLoginPassword || isLoading">Change Login Password</button>
@@ -911,13 +911,13 @@
 </div>
 
 <!-- USER PASSWORD RESET MODAL -->
-<div *ngIf="showUserResetModal" class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+<div *ngIf="showUserResetModal" appDialog #dlg="appDialog" (appDialogClose)="showUserResetModal = false" class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
     <div class="bg-white rounded-lg p-6 w-full max-w-md">
         <h3 class="text-xl font-bold mb-2">Reset {{ resetTarget?.name }}'s Login Password</h3>
         <p class="text-sm text-gray-600 mb-4">Confirm your administrator credential. The target user will be required to change the temporary password.</p>
-        <input type="password" [(ngModel)]="resetAdminPassword" class="input input-bordered w-full mb-3" placeholder="Your administrator password">
-        <input type="password" [(ngModel)]="resetTemporaryPassword" class="input input-bordered w-full mb-3" placeholder="Temporary password (minimum 6 characters)">
-        <input type="password" [(ngModel)]="resetConfirmPassword" class="input input-bordered w-full mb-4" placeholder="Confirm temporary password">
+        <input type="password" [(ngModel)]="resetAdminPassword" [attr.aria-label]="'Your administrator password' | t" class="input input-bordered w-full mb-3" placeholder="Your administrator password">
+        <input type="password" [(ngModel)]="resetTemporaryPassword" [attr.aria-label]="'Temporary password' | t" class="input input-bordered w-full mb-3" placeholder="Temporary password (minimum 6 characters)">
+        <input type="password" [(ngModel)]="resetConfirmPassword" [attr.aria-label]="'Confirm temporary password' | t" class="input input-bordered w-full mb-4" placeholder="Confirm temporary password">
         <div class="flex justify-end gap-2">
             <button (click)="showUserResetModal = false" class="btn btn-ghost">Cancel</button>
             <button (click)="resetUserPassword()" class="btn btn-primary" [disabled]="!resetAdminPassword || resetTemporaryPassword.length < 6 || resetTemporaryPassword !== resetConfirmPassword || isLoading">Set Temporary Password</button>
@@ -926,11 +926,11 @@
 </div>
 
 <!-- DEVICE ENVELOPE MODAL -->
-<div *ngIf="showDeviceRotationModal" class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+<div *ngIf="showDeviceRotationModal" appDialog #dlg="appDialog" (appDialogClose)="showDeviceRotationModal = false" class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
     <div class="bg-white rounded-lg p-6 w-full max-w-md">
         <h3 class="text-xl font-bold mb-2">Rotate This Device Envelope</h3>
         <p class="text-sm text-gray-600 mb-4">Confirm the administrator login password. The database key is re-protected for this device without changing it.</p>
-        <input type="password" [(ngModel)]="currentDevicePassword" class="input input-bordered w-full mb-4" placeholder="Administrator login password">
+        <input type="password" [(ngModel)]="currentDevicePassword" [attr.aria-label]="'Administrator login password' | t" class="input input-bordered w-full mb-4" placeholder="Administrator login password">
         <div class="flex justify-end gap-2">
             <button (click)="showDeviceRotationModal = false" class="btn btn-ghost">Cancel</button>
             <button (click)="rotateDeviceEnvelope()" class="btn btn-primary" [disabled]="!currentDevicePassword || isLoading">Rotate Device Envelope</button>
@@ -939,7 +939,7 @@
 </div>
 
 <!-- RECOVERY MODAL -->
-<div *ngIf="showRecoveryModal" class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+<div *ngIf="showRecoveryModal" appDialog #dlg="appDialog" (appDialogClose)="!newRecoveryCode && closeRecoveryModal()" [confirmDiscard]="false" class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
     <div class="bg-white rounded-lg p-6 w-full max-w-md">
         <h3 class="text-xl font-bold mb-4">Generate Recovery Code</h3>
         <div *ngIf="!newRecoveryCode">

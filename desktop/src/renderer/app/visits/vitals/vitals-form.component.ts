@@ -7,6 +7,7 @@ import { ToastService } from '../../shared/services/toast.service';
 import { I18nService, interpolate } from '../../i18n/i18n.service';
 import { PracticeProfileService } from '../../services/practice-profile.service';
 import { DEFAULT_VITAL_UNITS, VITALS_PHYSIOLOGICAL_RANGES, fToC, cToF, kgToLbs, lbsToKg, toCanonicalUcumUnit, evaluateVitalsAbnormalities } from '../../../../shared/vitals-validator';
+import { DialogDirective } from '../../shared/directives/dialog.directive';
 
 function isPresent(val: unknown): boolean {
     return val !== null && val !== undefined && val !== '' && !Number.isNaN(val);
@@ -43,9 +44,9 @@ export const bloodPressurePairValidator: ValidatorFn = (control: AbstractControl
 @Component({
     selector: 'app-vitals-form',
     standalone: true,
-    imports: [CommonModule, ReactiveFormsModule],
+    imports: [CommonModule, ReactiveFormsModule, DialogDirective],
     template: `
-    <div class="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+    <div appDialog #dlg="appDialog" (appDialogClose)="cancel()" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
       <div class="bg-white rounded-lg p-6 w-full max-w-xl shadow-lg max-h-[95vh] overflow-y-auto">
         <div class="flex justify-between items-center mb-4 border-b pb-3">
             <div>
@@ -54,21 +55,21 @@ export const bloodPressurePairValidator: ValidatorFn = (control: AbstractControl
                     {{ isAmending ? 'Correcting previously recorded vital signs without erasing chart history.' : 'Enter physiological observations for this encounter.' }}
                 </p>
             </div>
-            <button type="button" (click)="cancel()" class="text-gray-500 hover:text-gray-600 rounded-full w-8 h-8 flex items-center justify-center hover:bg-gray-100" aria-label="Close"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg></button>
+            <button type="button" (click)="dlg.requestClose()" class="dialog-close text-gray-500 hover:text-gray-600 rounded-full w-8 h-8 flex items-center justify-center hover:bg-gray-100" aria-label="Close"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg></button>
         </div>
         
         <!-- Validation Error Banner -->
-        <div *ngIf="formSubmitted && vitalsForm.errors?.['allEmpty']" class="mb-4 p-3 bg-amber-50 border border-amber-200 text-amber-800 text-xs rounded-lg flex items-center gap-2">
+        <div *ngIf="formSubmitted && vitalsForm.errors?.['allEmpty']" role="alert" class="mb-4 p-3 bg-amber-50 border border-amber-200 text-amber-800 text-xs rounded-lg flex items-center gap-2">
             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-4 h-4 shrink-0"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z" /></svg>
             <span>At least one vital sign measurement is required to save.</span>
         </div>
 
-        <div *ngIf="vitalsForm.errors?.['bpIncomplete']" class="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg flex items-center gap-2">
+        <div *ngIf="vitalsForm.errors?.['bpIncomplete']" role="alert" class="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg flex items-center gap-2">
             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-4 h-4 shrink-0"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z" /></svg>
             <span>Both systolic and diastolic blood pressure must be provided together.</span>
         </div>
 
-        <div *ngIf="vitalsForm.errors?.['bpInvalidRelation']" class="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg flex items-center gap-2">
+        <div *ngIf="vitalsForm.errors?.['bpInvalidRelation']" role="alert" class="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg flex items-center gap-2">
             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-4 h-4 shrink-0"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z" /></svg>
             <span>Systolic BP must be strictly greater than Diastolic BP.</span>
         </div>
@@ -78,79 +79,79 @@ export const bloodPressurePairValidator: ValidatorFn = (control: AbstractControl
                 
                 <div>
                     <label for="vf-height" class="block text-sm font-medium text-gray-700 mb-1">Height (cm)</label>
-                    <input id="vf-height" inputmode="decimal" type="number" formControlName="height" placeholder="e.g. 170" class="w-full border p-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
-                    <p *ngIf="vitalsForm.get('height')?.errors?.['min'] || vitalsForm.get('height')?.errors?.['max']" class="text-xs text-red-600 mt-1">20 - 300 cm</p>
+                    <input id="vf-height" [attr.aria-invalid]="(vitalsForm.get('height')?.errors?.['min'] || vitalsForm.get('height')?.errors?.['max']) ? true : null" [attr.aria-describedby]="(vitalsForm.get('height')?.errors?.['min'] || vitalsForm.get('height')?.errors?.['max']) ? 'vf-height-error' : null" inputmode="decimal" type="number" formControlName="height" placeholder="e.g. 170" class="w-full border p-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+                    <p *ngIf="vitalsForm.get('height')?.errors?.['min'] || vitalsForm.get('height')?.errors?.['max']" id="vf-height-error" role="alert" class="text-xs text-red-600 mt-1">20 - 300 cm</p>
                 </div>
                 <div>
                     <div class="flex justify-between items-center mb-1">
                         <label for="vf-weight" class="block text-sm font-medium text-gray-700">Weight</label>
                         <div class="inline-flex rounded-md shadow-sm text-xs" role="group">
-                            <button type="button" (click)="toggleWeightUnit('kg')" 
+                            <button data-tab-late type="button" (click)="toggleWeightUnit('kg')" 
                                     [class.bg-blue-600]="weightUnit === 'kg'" [class.text-white]="weightUnit === 'kg'"
                                     [class.bg-gray-100]="weightUnit !== 'kg'" [class.text-gray-700]="weightUnit !== 'kg'"
                                     class="px-2 py-0.5 rounded-l border border-gray-300 font-medium transition">kg</button>
-                            <button type="button" (click)="toggleWeightUnit('lbs')" 
+                            <button data-tab-late type="button" (click)="toggleWeightUnit('lbs')" 
                                     [class.bg-blue-600]="weightUnit === 'lbs'" [class.text-white]="weightUnit === 'lbs'"
                                     [class.bg-gray-100]="weightUnit !== 'lbs'" [class.text-gray-700]="weightUnit !== 'lbs'"
                                     class="px-2 py-0.5 rounded-r border-t border-b border-r border-gray-300 font-medium transition">lbs</button>
                         </div>
                     </div>
-                    <input id="vf-weight" inputmode="decimal" type="number" step="0.1" formControlName="weight" [placeholder]="weightUnit === 'kg' ? 'e.g. 70' : 'e.g. 154'" class="w-full border p-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
-                    <p *ngIf="vitalsForm.get('weight')?.errors?.['min'] || vitalsForm.get('weight')?.errors?.['max']" class="text-xs text-red-600 mt-1">
+                    <input id="vf-weight" [attr.aria-invalid]="(vitalsForm.get('weight')?.errors?.['min'] || vitalsForm.get('weight')?.errors?.['max']) ? true : null" [attr.aria-describedby]="(vitalsForm.get('weight')?.errors?.['min'] || vitalsForm.get('weight')?.errors?.['max']) ? 'vf-weight-error' : null" inputmode="decimal" type="number" step="0.1" formControlName="weight" [placeholder]="weightUnit === 'kg' ? 'e.g. 70' : 'e.g. 154'" class="w-full border p-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+                    <p *ngIf="vitalsForm.get('weight')?.errors?.['min'] || vitalsForm.get('weight')?.errors?.['max']" id="vf-weight-error" role="alert" class="text-xs text-red-600 mt-1">
                         {{ weightUnit === 'kg' ? '0.5 - 500 kg' : '1.1 - 1100 lbs' }}
                     </p>
                 </div>
 
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">BMI (kg/m²)</label>
-                    <input type="text" aria-label="BMI" [value]="bmi" disabled class="w-full border p-2 rounded-lg bg-gray-100 text-gray-700 font-mono">
+                    <label for="vf-bmi" class="block text-sm font-medium text-gray-700 mb-1">BMI (kg/m²)</label>
+                    <input id="vf-bmi" type="text" [value]="bmi" disabled class="w-full border p-2 rounded-lg bg-gray-100 text-gray-700 font-mono">
                 </div>
                 <div>
                     <div class="flex justify-between items-center mb-1">
                         <label for="vf-temperature" class="block text-sm font-medium text-gray-700">Temperature</label>
                         <div class="inline-flex rounded-md shadow-sm text-xs" role="group">
-                            <button type="button" (click)="toggleTempUnit('°F')" 
+                            <button data-tab-late type="button" (click)="toggleTempUnit('°F')" 
                                     [class.bg-blue-600]="tempUnit === '°F'" [class.text-white]="tempUnit === '°F'"
                                     [class.bg-gray-100]="tempUnit !== '°F'" [class.text-gray-700]="tempUnit !== '°F'"
                                     class="px-2 py-0.5 rounded-l border border-gray-300 font-medium transition">°F</button>
-                            <button type="button" (click)="toggleTempUnit('°C')" 
+                            <button data-tab-late type="button" (click)="toggleTempUnit('°C')" 
                                     [class.bg-blue-600]="tempUnit === '°C'" [class.text-white]="tempUnit === '°C'"
                                     [class.bg-gray-100]="tempUnit !== '°C'" [class.text-gray-700]="tempUnit !== '°C'"
                                     class="px-2 py-0.5 rounded-r border-t border-b border-r border-gray-300 font-medium transition">°C</button>
                         </div>
                     </div>
-                    <input id="vf-temperature" inputmode="decimal" type="number" step="0.1" formControlName="temperature" [placeholder]="tempUnit === '°F' ? 'e.g. 98.6' : 'e.g. 37.0'" class="w-full border p-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
-                    <p *ngIf="vitalsForm.get('temperature')?.errors?.['min'] || vitalsForm.get('temperature')?.errors?.['max']" class="text-xs text-red-600 mt-1">
+                    <input id="vf-temperature" [attr.aria-invalid]="(vitalsForm.get('temperature')?.errors?.['min'] || vitalsForm.get('temperature')?.errors?.['max']) ? true : null" [attr.aria-describedby]="(vitalsForm.get('temperature')?.errors?.['min'] || vitalsForm.get('temperature')?.errors?.['max']) ? 'vf-temperature-error' : null" inputmode="decimal" type="number" step="0.1" formControlName="temperature" [placeholder]="tempUnit === '°F' ? 'e.g. 98.6' : 'e.g. 37.0'" class="w-full border p-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+                    <p *ngIf="vitalsForm.get('temperature')?.errors?.['min'] || vitalsForm.get('temperature')?.errors?.['max']" id="vf-temperature-error" role="alert" class="text-xs text-red-600 mt-1">
                         {{ tempUnit === '°F' ? '50 - 115 °F' : '10 - 46.2 °C' }}
                     </p>
                 </div>
 
                 <div>
                     <label for="vf-systolic_bp" class="block text-sm font-medium text-gray-700 mb-1">Systolic BP (mmHg)</label>
-                    <input id="vf-systolic_bp" inputmode="numeric" type="number" formControlName="systolic_bp" placeholder="e.g. 120" class="w-full border p-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
-                    <p *ngIf="vitalsForm.get('systolic_bp')?.errors?.['min'] || vitalsForm.get('systolic_bp')?.errors?.['max']" class="text-xs text-red-600 mt-1">50 - 300 mmHg</p>
+                    <input id="vf-systolic_bp" [attr.aria-invalid]="(vitalsForm.get('systolic_bp')?.errors?.['min'] || vitalsForm.get('systolic_bp')?.errors?.['max']) ? true : null" [attr.aria-describedby]="(vitalsForm.get('systolic_bp')?.errors?.['min'] || vitalsForm.get('systolic_bp')?.errors?.['max']) ? 'vf-systolic_bp-error' : null" inputmode="numeric" type="number" formControlName="systolic_bp" placeholder="e.g. 120" class="w-full border p-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+                    <p *ngIf="vitalsForm.get('systolic_bp')?.errors?.['min'] || vitalsForm.get('systolic_bp')?.errors?.['max']" id="vf-systolic_bp-error" role="alert" class="text-xs text-red-600 mt-1">50 - 300 mmHg</p>
                 </div>
                 <div>
                     <label for="vf-diastolic_bp" class="block text-sm font-medium text-gray-700 mb-1">Diastolic BP (mmHg)</label>
-                    <input id="vf-diastolic_bp" inputmode="numeric" type="number" formControlName="diastolic_bp" placeholder="e.g. 80" class="w-full border p-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
-                    <p *ngIf="vitalsForm.get('diastolic_bp')?.errors?.['min'] || vitalsForm.get('diastolic_bp')?.errors?.['max']" class="text-xs text-red-600 mt-1">30 - 200 mmHg</p>
+                    <input id="vf-diastolic_bp" [attr.aria-invalid]="(vitalsForm.get('diastolic_bp')?.errors?.['min'] || vitalsForm.get('diastolic_bp')?.errors?.['max']) ? true : null" [attr.aria-describedby]="(vitalsForm.get('diastolic_bp')?.errors?.['min'] || vitalsForm.get('diastolic_bp')?.errors?.['max']) ? 'vf-diastolic_bp-error' : null" inputmode="numeric" type="number" formControlName="diastolic_bp" placeholder="e.g. 80" class="w-full border p-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+                    <p *ngIf="vitalsForm.get('diastolic_bp')?.errors?.['min'] || vitalsForm.get('diastolic_bp')?.errors?.['max']" id="vf-diastolic_bp-error" role="alert" class="text-xs text-red-600 mt-1">30 - 200 mmHg</p>
                 </div>
 
                 <div>
                     <label for="vf-pulse" class="block text-sm font-medium text-gray-700 mb-1">Pulse (bpm)</label>
-                    <input id="vf-pulse" inputmode="numeric" type="number" formControlName="pulse" placeholder="e.g. 72" class="w-full border p-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
-                    <p *ngIf="vitalsForm.get('pulse')?.errors?.['min'] || vitalsForm.get('pulse')?.errors?.['max']" class="text-xs text-red-600 mt-1">30 - 250 bpm</p>
+                    <input id="vf-pulse" [attr.aria-invalid]="(vitalsForm.get('pulse')?.errors?.['min'] || vitalsForm.get('pulse')?.errors?.['max']) ? true : null" [attr.aria-describedby]="(vitalsForm.get('pulse')?.errors?.['min'] || vitalsForm.get('pulse')?.errors?.['max']) ? 'vf-pulse-error' : null" inputmode="numeric" type="number" formControlName="pulse" placeholder="e.g. 72" class="w-full border p-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+                    <p *ngIf="vitalsForm.get('pulse')?.errors?.['min'] || vitalsForm.get('pulse')?.errors?.['max']" id="vf-pulse-error" role="alert" class="text-xs text-red-600 mt-1">30 - 250 bpm</p>
                 </div>
                 <div>
                     <label for="vf-spo2" class="block text-sm font-medium text-gray-700 mb-1">SpO2 (%)</label>
-                    <input id="vf-spo2" inputmode="numeric" type="number" formControlName="spo2" placeholder="e.g. 98" class="w-full border p-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
-                    <p *ngIf="vitalsForm.get('spo2')?.errors?.['min'] || vitalsForm.get('spo2')?.errors?.['max']" class="text-xs text-red-600 mt-1">50 - 100 %</p>
+                    <input id="vf-spo2" [attr.aria-invalid]="(vitalsForm.get('spo2')?.errors?.['min'] || vitalsForm.get('spo2')?.errors?.['max']) ? true : null" [attr.aria-describedby]="(vitalsForm.get('spo2')?.errors?.['min'] || vitalsForm.get('spo2')?.errors?.['max']) ? 'vf-spo2-error' : null" inputmode="numeric" type="number" formControlName="spo2" placeholder="e.g. 98" class="w-full border p-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+                    <p *ngIf="vitalsForm.get('spo2')?.errors?.['min'] || vitalsForm.get('spo2')?.errors?.['max']" id="vf-spo2-error" role="alert" class="text-xs text-red-600 mt-1">50 - 100 %</p>
                 </div>
 
                 <div>
                     <label for="vf-respiratory_rate" class="block text-sm font-medium text-gray-700 mb-1">Respiratory Rate (bpm)</label>
-                    <input id="vf-respiratory_rate" inputmode="numeric" type="number" formControlName="respiratory_rate" placeholder="e.g. 16" class="w-full border p-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
-                    <p *ngIf="vitalsForm.get('respiratory_rate')?.errors?.['min'] || vitalsForm.get('respiratory_rate')?.errors?.['max']" class="text-xs text-red-600 mt-1">8 - 60 bpm</p>
+                    <input id="vf-respiratory_rate" [attr.aria-invalid]="(vitalsForm.get('respiratory_rate')?.errors?.['min'] || vitalsForm.get('respiratory_rate')?.errors?.['max']) ? true : null" [attr.aria-describedby]="(vitalsForm.get('respiratory_rate')?.errors?.['min'] || vitalsForm.get('respiratory_rate')?.errors?.['max']) ? 'vf-respiratory_rate-error' : null" inputmode="numeric" type="number" formControlName="respiratory_rate" placeholder="e.g. 16" class="w-full border p-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+                    <p *ngIf="vitalsForm.get('respiratory_rate')?.errors?.['min'] || vitalsForm.get('respiratory_rate')?.errors?.['max']" id="vf-respiratory_rate-error" role="alert" class="text-xs text-red-600 mt-1">8 - 60 bpm</p>
                 </div>
                 <div>
                     <label for="vf-effective_time" class="block text-sm font-medium text-gray-700 mb-1">Effective Date & Time</label>

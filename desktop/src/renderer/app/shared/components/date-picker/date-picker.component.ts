@@ -1,28 +1,30 @@
 import { Component, forwardRef, Input, OnInit, ElementRef, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { TranslatePipe } from '../../../i18n/t.pipe';
 import { ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
 
 @Component({
     selector: 'app-date-picker',
     standalone: true,
-    imports: [CommonModule],
+    imports: [CommonModule, TranslatePipe],
     template: `
-    <div class="relative w-full">
+    <div class="relative w-full" (keydown.escape)="onEscape($event)" (focusout)="onFocusOut($event)">
       
       <!-- Input Field -->
       <div class="relative group">
         <input 
           type="text" 
+          [attr.id]="inputId || null"
           [value]="displayValue" 
           (input)="onInput($event)"
           (focus)="togglePicker()"
           placeholder="{{ placeholder }}"
-          [attr.aria-label]="placeholder"
+          [attr.aria-label]="inputId ? null : placeholder"
           class="w-full border p-2 pl-10 rounded focus:ring-2 focus:ring-blue-500 outline-none bg-white text-gray-700 font-medium"
           [class.border-red-500]="hasError"
         >
-        <span class="absolute left-3 top-2.5 text-gray-400 cursor-pointer" (click)="togglePicker()">📅</span>
-        <span *ngIf="value" (click)="clear($event)" class="absolute right-3 top-2.5 text-gray-400 hover:text-gray-600 cursor-pointer">✕</span>
+        <span class="absolute left-3 top-2.5 text-gray-400 cursor-pointer" aria-hidden="true" (click)="togglePicker()">📅</span>
+        <button type="button" *ngIf="value" (click)="clear($event)" [attr.aria-label]="'Clear date' | t" class="absolute right-3 top-2.5 text-gray-400 hover:text-gray-600 cursor-pointer">✕</button>
       </div>
 
       <!-- Helper Text -->
@@ -42,7 +44,7 @@ import { ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
             <span class="font-bold text-lg text-blue-600">
                 {{ getTitle() }}
             </span>
-            <button (click)="close()" class="text-gray-400 hover:text-gray-600">✕</button>
+            <button type="button" (click)="close()" [attr.aria-label]="'Close calendar' | t" class="text-gray-400 hover:text-gray-600">✕</button>
         </div>
 
         <!-- 1. YEAR VIEW (Horizontal Scroll) -->
@@ -126,6 +128,21 @@ export class DatePickerComponent implements ControlValueAccessor, OnInit {
     value: string | null = null;
     displayValue = '';
     isOpen = false;
+    /** Set when a label points at the field; the placeholder names it otherwise. */
+    @Input() inputId = '';
+
+    /** Tabbing on closes the calendar. A click that focuses nothing is left to the outside-click check. */
+    onFocusOut(event: FocusEvent): void {
+        const next = event.relatedTarget as Node | null;
+        if (this.isOpen && next && !(event.currentTarget as HTMLElement).contains(next)) this.close();
+    }
+
+    onEscape(event: Event): void {
+        if (!this.isOpen) return;
+        // Closes the calendar only, not a dialog around it.
+        event.preventDefault();
+        this.close();
+    }
     view: 'YEAR' | 'MONTH' | 'DAY' = 'YEAR';
 
     // Positioning

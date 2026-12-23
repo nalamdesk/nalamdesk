@@ -24,6 +24,7 @@ import { METHOD_CATALOG, ROLE_TEMPLATES, HANDLER_GATED_ACTIONS } from '../../../
 import { AppUpdateService } from '../services/update.service';
 import { ServerConnectionService } from '../services/server-connection.service';
 import { TranslatePipe } from '../i18n/t.pipe';
+import { DialogDirective } from '../shared/directives/dialog.directive';
 
 /** A backup file on the NalamDesk Server, as `backupList` describes it. */
 export interface ServerBackup {
@@ -37,7 +38,7 @@ export interface ServerBackup {
 @Component({
   selector: 'app-settings',
   standalone: true,
-  imports: [TranslatePipe, CommonModule, FormsModule, SharedTableComponent, ActionRendererComponent, DatePickerComponent, CatalogSettingsComponent, CloudLinkComponent, CloudBackupComponent, JoinedComputersComponent, FacilitiesAdminComponent, ServerVersionComponent, AiAddonComponent],
+  imports: [TranslatePipe, CommonModule, FormsModule, SharedTableComponent, ActionRendererComponent, DatePickerComponent, CatalogSettingsComponent, CloudLinkComponent, CloudBackupComponent, JoinedComputersComponent, FacilitiesAdminComponent, ServerVersionComponent, DialogDirective, AiAddonComponent],
   templateUrl: './settings.component.html',
   styles: [`
     :host { display: block; height: 100%; }

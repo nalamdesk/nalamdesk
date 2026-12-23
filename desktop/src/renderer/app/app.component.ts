@@ -45,9 +45,9 @@ import { ConnectionBannerComponent } from './shared/components/connection-banner
     <!-- Toasts: fire-and-forget confirmations, available on every route -->
     <!-- Always present: a live region added together with its text is not announced. -->
     <div role="status" aria-live="polite" aria-atomic="false">
-      <div *ngIf="toastService.toasts().length > 0" class="fixed bottom-4 right-4 z-[200] flex flex-col gap-2 w-80 max-w-[calc(100vw-2rem)]">
+      <div *ngIf="toastService.toasts().length > 0" class="fixed bottom-24 right-4 z-[200] flex flex-col gap-2 w-80 max-w-[calc(100vw-2rem)]">
         <div *ngFor="let t of toastService.toasts()"
-             class="alert shadow-lg border text-sm py-2.5"
+             class="alert shadow-lg border text-sm py-2.5 flex flex-row items-start gap-3 text-left"
              [ngClass]="t.type === 'success' ? 'alert-success' : t.type === 'error' ? 'alert-error' : t.type === 'warning' ? 'alert-warning' : 'alert-info'">
           <div class="min-w-0 flex-1">
             <div *ngIf="t.title" class="font-bold">{{ t.title }}</div>

@@ -16189,8 +16189,30 @@ textarea::placeholder {
     min-height: 2.75rem;
   }
 
+  .max-md\:w-full {
+    width: 100%;
+  }
+
   .max-md\:flex-1 {
     flex: 1 1 0%;
+  }
+
+  .max-md\:gap-2 {
+    gap: 0.5rem;
+  }
+
+  .max-md\:p-4 {
+    padding: 1rem;
+  }
+
+  .max-md\:px-1 {
+    padding-left: 0.25rem;
+    padding-right: 0.25rem;
+  }
+
+  .max-md\:px-4 {
+    padding-left: 1rem;
+    padding-right: 1rem;
   }
 
   .max-md\:text-sm {

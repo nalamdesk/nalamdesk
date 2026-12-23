@@ -1,0 +1,144 @@
+name: Test host with many clinics
+
+# Runs cloud/clinics/scale-test on the test host that is already up: restores a
+# demo clinic with made-up records from S3, then runs many busy clinics beside
+# the host's own and measures them. It changes nothing on the host and restarts
+# no clinic but the restored one, and stops early if the public demo slows.
+# Made-up data only; the results are in the run's summary.
+on:
+  workflow_dispatch:
+    inputs:
+      phases:
+        description: 'Busy clinics and seconds between patients at each, one phase after another'
+        default: '10:120 15:120 15:30'
+      restoreClinic:
+        description: 'Demo clinic to restore from S3 with made-up records (empty skips)'
+        default: demo-clinic
+
+# Never alongside a deploy of the host.
+concurrency:
+  group: deploy-clinics
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    name: Scale test
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment:
+      name: sandbox
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: cloud/clinics/package-lock.json
+
+      - name: Install and test
+        working-directory: ./cloud/clinics
+        run: |
+          npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
+          npm run typecheck
+          npm test
+
+      - name: Get temporary AWS credentials
+        # Pinned by commit: this step holds the AWS session.
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          role-session-name: nalamdesk-clinics-scale-${{ github.run_id }}
+          aws-region: ap-south-1
+          mask-aws-account-id: true
+
+      - name: Find the test host
+        id: host
+        run: |
+          read -r instance bucket <<< "$(.github/scripts/as-lookup-role.sh aws cloudformation describe-stacks --stack-name NalamdeskClinics-sandbox \
+            --query "Stacks[0].[Outputs[?OutputKey=='InstanceId'].OutputValue | [0], Outputs[?OutputKey=='BackupBucket'].OutputValue | [0]]" --output text)"
+          [[ "$instance" =~ ^i-[0-9a-f]+$ ]] || { echo "::error::no test host is up"; exit 1; }
+          echo "::add-mask::$bucket"
+          { echo "instance=$instance"; echo "bucket=$bucket"; } >> "$GITHUB_OUTPUT"
+
+      - name: CPU credits before
+        env:
+          INSTANCE: ${{ steps.host.outputs.instance }}
+        run: |
+          .github/scripts/as-lookup-role.sh aws cloudwatch get-metric-statistics --namespace AWS/EC2 --metric-name CPUCreditBalance \
+            --dimensions "Name=InstanceId,Value=$INSTANCE" --statistics Average --period 300 \
+            --start-time "$(date -u -d '-20 min' +%FT%TZ)" --end-time "$(date -u +%FT%TZ)" \
+            --query 'sort_by(Datapoints, &Timestamp)[].[Timestamp, Average]' --output text | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Run on the host
+        id: run
+        working-directory: ./cloud/clinics
+        shell: bash
+        env:
+          INSTANCE: ${{ steps.host.outputs.instance }}
+          BUCKET: ${{ steps.host.outputs.bucket }}
+          PHASES: ${{ inputs.phases }}
+          RESTORE: ${{ inputs.restoreClinic }}
+        run: |
+          npx cdk deploy NalamdeskClinicsScaleTest-sandbox --app 'npx tsx infra/scale-test-app.ts' --require-approval never \
+            --progress events --outputs-file "$RUNNER_TEMP/scale.json" \
+            -c "instanceId=$INSTANCE" -c "bucketName=$BUCKET" -c "phases=$PHASES" -c "restoreClinic=$RESTORE" -c "runId=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+
+      - name: Wait for the results
+        env:
+          INSTANCE: ${{ steps.host.outputs.instance }}
+        run: |
+          aws_read() { .github/scripts/as-lookup-role.sh aws "$@" 2>/dev/null; }
+          association=$(aws_read ssm list-associations --association-filter-list key=AssociationName,value=NalamdeskClinicsScaleTest-sandbox-run \
+            --query 'Associations[0].AssociationId' --output text)
+          for attempt in $(seq 1 130); do
+            read -r execution status <<< "$(aws_read ssm describe-association-executions --association-id "$association" \
+              --query 'sort_by(AssociationExecutions, &CreatedTime)[-1].[ExecutionId, Status]' --output text)"
+            if [ "${status:-}" = Success ] || [ "${status:-}" = Failed ]; then
+              command=$(aws_read ssm describe-association-execution-targets --association-id "$association" --execution-id "$execution" \
+                --query 'AssociationExecutionTargets[0].OutputSource.OutputSourceId' --output text)
+              { echo "### What the host measured"; echo '```'
+                aws_read ssm get-command-invocation --command-id "$command" --instance-id "$INSTANCE" --query StandardOutputContent --output text
+                aws_read ssm get-command-invocation --command-id "$command" --instance-id "$INSTANCE" --query StandardErrorContent --output text
+                echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+              [ "$status" = Success ] || { echo "::error::the test stopped early or a check failed"; exit 1; }
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "::error::the host did not finish"
+          exit 1
+
+      - name: CPU use and credits during the run
+        if: always() && steps.host.outcome == 'success'
+        env:
+          INSTANCE: ${{ steps.host.outputs.instance }}
+        run: |
+          sleep 300
+          for metric in CPUUtilization CPUCreditBalance; do
+            echo "### $metric"
+            echo '```'
+            .github/scripts/as-lookup-role.sh aws cloudwatch get-metric-statistics --namespace AWS/EC2 --metric-name "$metric" \
+              --dimensions "Name=InstanceId,Value=$INSTANCE" --statistics Average Maximum --period 300 \
+              --start-time "$(date -u -d '-60 min' +%FT%TZ)" --end-time "$(date -u +%FT%TZ)" \
+              --query 'sort_by(Datapoints, &Timestamp)[].[Timestamp, Average, Maximum]' --output text
+            echo '```'
+          done | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the test's stack
+        if: always() && steps.host.outcome == 'success'
+        working-directory: ./cloud/clinics
+        env:
+          INSTANCE: ${{ steps.host.outputs.instance }}
+          BUCKET: ${{ steps.host.outputs.bucket }}
+        run: |
+          npx cdk destroy NalamdeskClinicsScaleTest-sandbox --app 'npx tsx infra/scale-test-app.ts' --force --progress events \
+            -c "instanceId=$INSTANCE" -c "bucketName=$BUCKET"

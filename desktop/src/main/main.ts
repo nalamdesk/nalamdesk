@@ -1411,7 +1411,7 @@ handleGuardedDb('db:abdmAbhaRequestOtp', (_, payload) => {
 handleGuardedDb('db:abdmAbhaRequestLoginOtp', (_, payload) => {
     const user = requireAbdmDeskRole(sessionService.getUser());
     const args = payload || {};
-    return abdmAbhaService.requestLoginOtp(args.abhaAddress);
+    return abdmAbhaService.requestLoginOtp(args.abhaAddress, args.via === 'aadhaar' ? 'aadhaar' : 'mobile');
 });handleGuardedDb('db:abdmAbhaConfirmLoginOtp', (_, payload) => {
     const user = requireAbdmDeskRole(sessionService.getUser());
     const args = payload || {};

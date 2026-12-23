@@ -307,6 +307,22 @@ describe('AbhaModalComponent', () => {
         expect(component.findMiss).toBe(false);
     });
 
+    it('sends the code to the Aadhaar mobile only when chosen for an ABHA number', async () => {
+        answers({ abdmAbhaRequestLoginOtp: { txnId: 't' } });
+        component.onAddressInput('91-1234-5678-9012');
+        expect(component.numberEntered).toBe(true);
+        component.codeVia = 'aadhaar';
+        await component.lookup();
+        expect(mockDataService.invoke).toHaveBeenLastCalledWith('abdmAbhaRequestLoginOtp', { abhaAddress: '91-1234-5678-9012', via: 'aadhaar' });
+
+        // The choice does not carry over to an address, which has no such option.
+        component.step = 'lookup';
+        component.onAddressInput('asha@sbx');
+        component.verifiedAddress = 'asha@sbx';
+        await component.requestLoginOtp();
+        expect(mockDataService.invoke).toHaveBeenLastCalledWith('abdmAbhaRequestLoginOtp', { abhaAddress: 'asha@sbx' });
+    });
+
     it('closes untouched without any backend calls', async () => {
         const closed: any[] = [];
         component.close.subscribe(() => closed.push(true));

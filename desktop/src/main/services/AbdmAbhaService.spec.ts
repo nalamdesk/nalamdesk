@@ -355,6 +355,26 @@ describe('AbdmAbhaService (through the relay)', () => {
         expect(relay.send.mock.calls[2]![2]).toBe('/v3/profile/login/verify');
     });
 
+    it('logs in by ABHA number with an Aadhaar OTP, keeping that scope for the verify (VRFY_ABHA_101)', async () => {
+        const relay = liveRelay({
+            '/v3/profile/login/request/otp': { txnId: 'a-1' },
+            '/v3/profile/login/verify': { authResult: 'success', accounts: [{ ABHANumber: '91-1234-5678-9012', preferredAbhaAddress: 'real@sbx', name: 'Real Patient' }] }
+        });
+        const svc = new AbdmAbhaService({ relay });
+        await svc.requestLoginOtp('91-1234-5678-9012', 'aadhaar');
+        expect(relay.send.mock.calls[1]![3]).toMatchObject({ scope: ['abha-login', 'aadhaar-verify'], loginHint: 'abha-number', otpSystem: 'aadhaar' });
+        expect((await svc.verifyLoginOtp('a-1', '482916')).abhaAddress).toBe('real@sbx');
+        expect(relay.send.mock.calls[2]![2]).toBe('/v3/profile/login/verify');
+        expect((relay.send.mock.calls[2]![3] as any).scope).toEqual(['abha-login', 'aadhaar-verify']);
+    });
+
+    it('refuses an Aadhaar code for an ABHA address, before calling ABDM', async () => {
+        const relay = liveRelay();
+        const svc = new AbdmAbhaService({ relay });
+        await expect(svc.requestLoginOtp('real@sbx', 'aadhaar')).rejects.toThrow('14-digit ABHA number');
+        expect(relay.send).not.toHaveBeenCalled();
+    });
+
     it('turns a 200 with authResult "failed" into the gateway\'s message', async () => {
         const relay = liveRelay({
             '/v3/profile/login/verify': { txnId: 't', authResult: 'failed', message: 'OTP expired, please try again', accounts: [] }

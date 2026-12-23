@@ -1,6 +1,7 @@
 import { Component, Input, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FacilityService, roleLabel } from '../../../services/facility.service';
+import { UnsavedWorkService } from '../../services/unsaved-work.service';
 import { DialogService } from '../../services/dialog.service';
 
 /** Starts the app again on the dashboard, so every view reloads in the new facility. */
@@ -37,6 +38,7 @@ export function reloadIntoDashboard(): void {
 export class FacilitySwitcherComponent implements OnInit {
   readonly facilities = inject(FacilityService);
   private readonly dialog = inject(DialogService);
+  private readonly unsavedWork = inject(UnsavedWorkService);
   /** Replaced in tests. */
   @Input() reload: () => void = reloadIntoDashboard;
   busy = false;
@@ -53,6 +55,11 @@ export class FacilitySwitcherComponent implements OnInit {
     const select = event.target as HTMLSelectElement;
     const id = Number(select.value);
     if (!id || id === this.facilities.currentId()) return;
+    // Asked before switching: a save afterwards would go to the other facility.
+    if (!(await this.unsavedWork.confirmLeave())) {
+      select.value = String(this.facilities.currentId());
+      return;
+    }
     this.busy = true;
     const result = await this.facilities.switchTo(id);
     this.busy = false;

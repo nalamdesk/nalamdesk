@@ -1,4 +1,5 @@
 import { app, BrowserWindow, ipcMain, clipboard, shell, dialog } from 'electron';
+import { askBeforeLosingText } from './leaveWarning';
 import * as path from 'path';
 import { autoUpdater } from 'electron-updater';
 import log from 'electron-log';
@@ -279,6 +280,7 @@ async function createWindow() {
 
         // Remove default menu bar completely
         mainWindow.setMenu(null);
+        askBeforeLosingText(mainWindow);
         console.log('[Main] BrowserWindow created');
 
         if (isDev) {

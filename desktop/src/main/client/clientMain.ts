@@ -3,6 +3,7 @@
 // the bundled UI talks to the server through this process, which pins the
 // server's certificate and adds the computer's device credential.
 
+import { askBeforeLosingText } from '../leaveWarning';
 import { app, BrowserWindow, dialog, ipcMain, session, shell } from 'electron';
 import * as path from 'node:path';
 import { autoUpdater } from 'electron-updater';
@@ -176,6 +177,7 @@ async function createWindow(): Promise<void> {
         }
     });
     mainWindow.setMenu(null);
+    askBeforeLosingText(mainWindow);
     mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     mainWindow.on('closed', () => {
         streams.stopAll();

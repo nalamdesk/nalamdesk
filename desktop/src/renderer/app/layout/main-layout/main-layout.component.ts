@@ -4,6 +4,7 @@ import { NavigationEnd, NavigationStart, RouterOutlet, RouterModule, Router } fr
 import { Subscription } from 'rxjs';
 import { DialogService } from '../../shared/services/dialog.service';
 import { DoctorPickService } from '../../shared/services/doctor-pick.service';
+import { UnsavedWorkService } from '../../shared/services/unsaved-work.service';
 import { AuthService } from '../../services/auth.service';
 import { QueueCountService } from '../../shared/services/queue-count.service';
 import { resolveShortcut, shortcutList, ShortcutAction, ShortcutInfo } from '../../shared/services/shortcuts';
@@ -280,7 +281,8 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
     public tourService: TourService,
     public doctorPick?: DoctorPickService,
     private queueCountService?: QueueCountService,
-    public server?: ServerConnectionService
+    public server?: ServerConnectionService,
+    private unsavedWork?: UnsavedWorkService
   ) {
     this.currentUser = this.authService.getUser();
   }
@@ -417,6 +419,8 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
   }
 
   async logout() {
+    // Asked first: logging out ends the session the save would need.
+    if (this.unsavedWork && !(await this.unsavedWork.confirmLeave())) return;
     try {
       await this.authService.logout();
     } catch (e) {

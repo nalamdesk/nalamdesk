@@ -122,4 +122,14 @@ export const HI: Record<string, string> = {
     "Finish & Exit": "समाप्त करें और बाहर जाएँ",
     "Finish & Next": "समाप्त करें और अगला",
     "More": "और",
+  'Saving': 'सहेजा जा रहा है',
+  'Unsaved changes': 'बिना सहेजे बदलाव',
+  'Saved at {time}': '{time} पर सहेजा गया',
+  'Not saved': 'सहेजा नहीं गया',
+  'Retry': 'फिर कोशिश करें',
+  'The notes on this screen have not been saved.': 'इस स्क्रीन के नोट्स सहेजे नहीं गए हैं।',
+  'Your session has ended. The notes on this screen are not saved, and leaving will clear them.': 'आपका सत्र समाप्त हो गया है। इस स्क्रीन के नोट्स सहेजे नहीं गए हैं, और बाहर जाने पर वे मिट जाएँगे।',
+  'Stay': 'यहीं रहें',
+  'Save and leave': 'सहेजकर जाएँ',
+  'Leave without saving': 'बिना सहेजे जाएँ'
 };

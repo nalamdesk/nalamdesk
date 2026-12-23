@@ -107,6 +107,34 @@ test.describe.serial('Queue + consultation lifecycle', () => {
         await expect(medicine).toHaveValue('Paracetamol');
     });
 
+    test('unsaved consultation notes are not lost on the way out', async () => {
+        const page = ctx.window;
+        const visit = page.locator('app-visit');
+        const symptoms = visit.locator('textarea[formcontrolname="symptoms"]');
+        const dialog = page.getByTestId('leave-dialog');
+        const toPatients = () => page.locator('a[href="#/patients"]').first().click();
+
+        await symptoms.fill('Cough for two days');
+        await expect(page.getByTestId('consult-save-status')).toContainText('Unsaved changes');
+
+        await toPatients();
+        await dialog.getByRole('button', { name: 'Stay' }).click();
+        await expect(symptoms).toHaveValue('Cough for two days');
+
+        await toPatients();
+        await dialog.getByRole('button', { name: 'Save and leave' }).click();
+        await expect(page.locator('h1:has-text("Patients")')).toBeVisible({ timeout: 15000 });
+
+        // Back on the visit the note is there, and leaving again asks nothing.
+        await page.goBack();
+        await expect(symptoms).toHaveValue('Cough for two days', { timeout: 15000 });
+        await toPatients();
+        await expect(page.locator('h1:has-text("Patients")')).toBeVisible({ timeout: 15000 });
+        await expect(dialog).toBeHidden();
+        await page.goBack();
+        await expect(symptoms).toHaveValue('Cough for two days', { timeout: 15000 });
+    });
+
     test('end consult returns to queue and clears the Waiting entry', async () => {
         await ctx.window.click('button:has-text("Finish & Exit")');
         await expect(ctx.window.locator('app-queue')).toBeVisible({ timeout: 15000 });

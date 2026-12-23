@@ -1,4 +1,4 @@
-import { Component, ElementRef, NgZone, OnInit, ViewChild, inject } from '@angular/core';
+import { Component, ElementRef, HostListener, NgZone, OnDestroy, OnInit, ViewChild, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule, ReactiveFormsModule, FormBuilder, FormGroup, FormArray, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -11,6 +11,8 @@ import { DataService } from '../../services/api.service';
 import { DialogService } from '../../shared/services/dialog.service';
 import { ToastService } from '../../shared/services/toast.service';
 import { DoctorPickService, SOLE_PRACTITIONER_REASON } from '../../shared/services/doctor-pick.service';
+import { UnsavedWorkService } from '../../shared/services/unsaved-work.service';
+import { draftSnapshot } from './visit-draft';
 import { newRequestId } from '../../services/request-id';
 import { combineLatest } from 'rxjs';
 import { TranslatePipe } from '../../i18n/t.pipe';
@@ -107,7 +109,7 @@ interface Visit {
            <div *ngIf="history.length > 1" class="text-xs font-bold text-gray-500 uppercase tracking-wider mt-4 mb-2 px-1">Older History</div>
 
            <!-- Older items -->
-           <div *ngFor="let visit of history | slice:1" (click)="editVisit(visit)"
+           <div *ngFor="let visit of history | slice:1" (click)="openPastVisit(visit)"
                 class="bg-white border rounded p-3 transition shadow-sm"
                 [class.hover:border-blue-400]="!isConsulting && !activeEncounterReadOnly" [class.cursor-pointer]="!isConsulting && !activeEncounterReadOnly"
                 [class.opacity-60]="isConsulting || activeEncounterReadOnly"
@@ -152,7 +154,7 @@ interface Visit {
 
            <div class="flex flex-wrap gap-2 items-center justify-end">
               <button type="button" *ngIf="editingVisitId && !isViewMode && currentUser?.role === 'admin'" (click)="deleteVisit()" class="border border-red-200 text-red-600 bg-white hover:bg-red-50 px-3 py-1 rounded text-sm font-medium transition">Mark entered-in-error</button>
-              <button type="button" *ngIf="editingVisitId && !isViewMode" (click)="resetForm()" class="border border-blue-200 text-blue-600 bg-white hover:bg-blue-50 px-3 py-1 rounded text-sm font-medium transition">New Visit</button>
+              <button type="button" *ngIf="editingVisitId && !isViewMode" (click)="startNewVisit()" class="border border-blue-200 text-blue-600 bg-white hover:bg-blue-50 px-3 py-1 rounded text-sm font-medium transition">New Visit</button>
               <div class="text-right flex items-center gap-2" *ngIf="isViewMode">
                   <div class="bg-gray-100 text-gray-700 px-2 py-1 rounded-full text-xs font-bold">VIEW</div>
               </div>
@@ -515,7 +517,18 @@ interface Visit {
                </button>
             </div>
 
-            <div class="flex flex-1 md:flex-initial md:ml-auto min-w-0 flex-wrap gap-2 md:gap-3 items-center justify-end">
+            <div class="order-first w-full md:order-none md:w-auto md:ml-auto flex items-center justify-end gap-2 text-xs" role="status" data-testid="consult-save-status"
+                 [class.hidden]="!saveStatus">
+              <span *ngIf="saveStatus === 'saving'" class="text-gray-600">{{ 'Saving' | t }}</span>
+              <span *ngIf="saveStatus === 'unsaved'" class="font-semibold text-amber-700">{{ 'Unsaved changes' | t }}</span>
+              <span *ngIf="saveStatus === 'saved'" class="text-gray-600">{{ 'Saved at {time}' | t: { time: (savedAt | date:'shortTime') ?? '' } }}</span>
+              <ng-container *ngIf="saveStatus === 'failed'">
+                <span class="font-semibold text-red-700">{{ 'Not saved' | t }}</span>
+                <button type="button" (click)="saveVisit()" [disabled]="actionInFlight" class="max-md:min-h-11 px-2 font-semibold text-blue-700 hover:underline">{{ 'Retry' | t }}</button>
+              </ng-container>
+            </div>
+
+            <div class="flex flex-1 md:flex-initial min-w-0 flex-wrap gap-2 md:gap-3 items-center justify-end" [class.md:ml-auto]="!saveStatus">
                <ng-container *ngIf="canEditChart; else noConsult">
                   <!-- Classic Save -->
                    <button type="button" (click)="saveVisit()" [disabled]="!visitForm.valid || actionInFlight" class="max-md:min-h-11 max-md:flex-1 max-md:text-sm px-3 md:px-3 xl:px-4 md:max-xl:text-sm py-2 rounded border border-gray-300 text-gray-600 hover:bg-gray-50 hover:text-gray-800 transition disabled:opacity-50 font-medium" [class.max-md:hidden]="editingVisitId">
@@ -567,6 +580,22 @@ interface Visit {
           (closeDialog)="closeVitalsModal()"
           (vitalsSaved)="onVitalsSaved($event)">
       </app-vitals-form>
+
+      <!-- Leaving with unsaved changes: safest choice first -->
+      <div *ngIf="leavePrompt" class="fixed inset-0 z-[110] flex items-center justify-center bg-black/50 p-4" (keydown.escape)="decideLeave('stay')">
+        <div #leaveDialog class="w-full max-w-md rounded-lg border border-gray-200 bg-white p-5 shadow-xl" role="alertdialog" aria-modal="true"
+             aria-labelledby="leave-title" aria-describedby="leave-text" data-testid="leave-dialog" (keydown.tab)="keepFocus($event)" (keydown.shift.tab)="keepFocus($event)">
+          <h2 id="leave-title" class="text-lg font-bold text-gray-800">{{ 'Unsaved changes' | t }}</h2>
+          <p id="leave-text" class="mt-2 text-sm text-gray-600">
+            {{ (leavePrompt.canSave ? 'The notes on this screen have not been saved.' : 'Your session has ended. The notes on this screen are not saved, and leaving will clear them.') | t }}
+          </p>
+          <div class="mt-5 flex flex-col gap-2 md:flex-row md:flex-wrap md:justify-end">
+            <button type="button" #stayButton (click)="decideLeave('stay')" class="min-h-11 md:min-h-0 rounded border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">{{ 'Stay' | t }}</button>
+            <button type="button" *ngIf="leavePrompt.canSave" (click)="decideLeave('save')" class="min-h-11 md:min-h-0 rounded bg-primary px-4 py-2 text-sm font-bold text-white hover:brightness-90">{{ 'Save and leave' | t }}</button>
+            <button type="button" (click)="decideLeave('discard')" class="min-h-11 md:min-h-0 rounded border border-red-200 bg-white px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50">{{ 'Leave without saving' | t }}</button>
+          </div>
+        </div>
+      </div>
 
       <!-- Allergy Conflict Modal -->
       <div *ngIf="showAllergyOverrideModal" class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
@@ -689,7 +718,20 @@ interface Visit {
     }
   `]
 })
-export class VisitComponent implements OnInit {
+export class VisitComponent implements OnInit, OnDestroy {
+  private readonly unsavedWork = inject(UnsavedWorkService, { optional: true });
+  private unregisterUnsaved?: () => void;
+  // The chart as last loaded or saved. Null until a chart is on screen.
+  private savedDraft: string | null = null;
+  savedAt: Date | null = null;
+  private saving = false;
+  private saveFailed = false;
+  leavePrompt: { canSave: boolean; answer: Promise<boolean>; resolve: (leave: boolean) => void } | null = null;
+  private afterOverride: ((saved: boolean) => void) | null = null;
+  @ViewChild('leaveDialog') leaveDialog?: ElementRef<HTMLElement>;
+  @ViewChild('stayButton') set stayButton(button: ElementRef<HTMLButtonElement> | undefined) {
+    button?.nativeElement.focus();
+  }
   @ViewChild('chartScroll') chartScroll?: ElementRef<HTMLElement>;
   @ViewChild('patientHeading') patientHeading?: ElementRef<HTMLElement>;
   private readonly i18n = inject(I18nService, { optional: true });
@@ -843,11 +885,89 @@ export class VisitComponent implements OnInit {
 
   ngOnInit() {
     this.currentUser = this.authService.getUser();
+    this.unregisterUnsaved = this.unsavedWork?.register(() => this.confirmLeave());
     combineLatest([this.route.params, this.route.queryParams]).subscribe(([params, queryParams]) => {
       this.patientId = +params['id'];
       this.applyViewIntent(queryParams);
       this.loadData();
     });
+  }
+
+  ngOnDestroy() {
+    this.unregisterUnsaved?.();
+  }
+
+  // -- Unsaved changes ----------------------------------------------
+  get hasUnsavedChanges(): boolean {
+    return this.savedDraft !== null && draftSnapshot(this.visitForm.value) !== this.savedDraft;
+  }
+
+  get saveStatus(): 'saving' | 'failed' | 'unsaved' | 'saved' | null {
+    if (this.saving) return 'saving';
+    if (this.hasUnsavedChanges) return this.saveFailed ? 'failed' : 'unsaved';
+    return this.savedAt ? 'saved' : null;
+  }
+
+  /** What is on screen now is what is stored, or what the doctor chose to drop. */
+  private markClean(snapshot = draftSnapshot(this.visitForm.value)): void {
+    this.savedDraft = snapshot;
+    this.saveFailed = false;
+  }
+
+  /** Resolves true when it is safe to replace or remove what is on screen. */
+  confirmLeave(): Promise<boolean> {
+    if (!this.hasUnsavedChanges) return Promise.resolve(true);
+    if (this.leavePrompt) return this.leavePrompt.answer;
+    let resolve!: (leave: boolean) => void;
+    const answer = new Promise<boolean>((done) => { resolve = done; });
+    this.leavePrompt = { canSave: !!this.authService.getUser() && this.canEditChart, answer, resolve };
+    return answer;
+  }
+
+  async decideLeave(choice: 'stay' | 'save' | 'discard'): Promise<void> {
+    const prompt = this.leavePrompt;
+    if (!prompt) return;
+    this.leavePrompt = null;
+    if (choice === 'discard') this.markClean();
+    const leave = choice === 'save' ? await this.saveBeforeLeaving() : choice === 'discard';
+    this.ngZone.run(() => prompt.resolve(leave));
+  }
+
+  /** The normal save, waiting for the allergy alert when it opens one. */
+  private async saveBeforeLeaving(): Promise<boolean> {
+    let saved = await this.saveVisit();
+    if (!saved && this.showAllergyOverrideModal) {
+      saved = await new Promise<boolean>((done) => { this.afterOverride = done; });
+    }
+    if (!saved) this.saveFailed = true;
+    return saved;
+  }
+
+  keepFocus(event: Event): void {
+    const keys = event as KeyboardEvent;
+    const buttons = Array.from(this.leaveDialog?.nativeElement.querySelectorAll('button') ?? []);
+    const edge = keys.shiftKey ? buttons[0] : buttons[buttons.length - 1];
+    if (document.activeElement !== edge) return;
+    keys.preventDefault();
+    buttons[keys.shiftKey ? buttons.length - 1 : 0].focus();
+  }
+
+  @HostListener('window:beforeunload', ['$event'])
+  warnBeforeUnload(event: BeforeUnloadEvent): void {
+    if (!this.hasUnsavedChanges) return;
+    event.preventDefault();
+    event.returnValue = '';
+  }
+
+  async openPastVisit(visit: any): Promise<void> {
+    // editVisit ignores the click while a consultation is open.
+    const switches = this.isViewMode || !(this.isConsulting || this.encounterId || this.activeEncounterReadOnly);
+    if (switches && !(await this.confirmLeave())) return;
+    this.editVisit(visit);
+  }
+
+  async startNewVisit(): Promise<void> {
+    if (await this.confirmLeave()) this.resetForm();
   }
 
   get isViewMode(): boolean {
@@ -910,6 +1030,7 @@ export class VisitComponent implements OnInit {
     // Historical editing and active completion are deliberately separate modes.
     if (this.isViewMode) {
       this.viewVisitId = visit.id;
+      this.savedAt = null;
       this.patchVisitSnapshot(visit);
       this.setChartWritable(false);
       this.showMobileHistory = false;
@@ -938,6 +1059,8 @@ export class VisitComponent implements OnInit {
       this.visitForm.patchValue({ prescription: [] });
     }
     this.setChartWritable(true);
+    this.savedAt = null;
+    this.markClean();
 
     // On mobile, close drawer after selection
     this.showMobileHistory = false;
@@ -950,6 +1073,8 @@ export class VisitComponent implements OnInit {
     this.visitOrders = [];
     this.visitForm.reset({ amount_paid: 0, prescription: [] });
     this.currentPrescription = [];
+    this.savedAt = null;
+    this.markClean();
     if (!this.isConsulting || this.activeEncounterReadOnly) {
       this.setChartWritable(false);
     }
@@ -1214,6 +1339,8 @@ export class VisitComponent implements OnInit {
               this.visitForm.patchValue({ examination_notes: formatted });
             }
           }
+          // Prefills are not the doctor's changes.
+          this.markClean();
         }
       });
 
@@ -1250,6 +1377,7 @@ export class VisitComponent implements OnInit {
           }
           this.patchEncounter(encounter);
           this.setChartWritable(true);
+          this.markClean();
         });
       } else if (!resumedEncounter && !this.editingVisitId) {
         this.setChartWritable(false);
@@ -1281,6 +1409,9 @@ export class VisitComponent implements OnInit {
     this.invoices = [];
     this.visitOrders = [];
     this.newChargeItems = [];
+    this.savedDraft = null;
+    this.savedAt = null;
+    this.saveFailed = false;
   }
 
   /**
@@ -1448,7 +1579,9 @@ export class VisitComponent implements OnInit {
       } catch {
         started = Promise.resolve(false);
       }
-      started.then((ok) => { if (ok && resume) resume(); }).catch(() => undefined);
+      const waiting = this.afterOverride;
+      this.afterOverride = null;
+      started.then((ok) => { if (ok && resume) resume(); waiting?.(ok); }).catch(() => waiting?.(false));
     } else if (resume) {
       resume();
     }
@@ -1458,6 +1591,8 @@ export class VisitComponent implements OnInit {
     this.showAllergyOverrideModal = false;
     this.pendingActionAfterOverride = null;
     this.pendingFlowAfterOverride = null;
+    this.afterOverride?.(false);
+    this.afterOverride = null;
   }
 
   async saveVisit(): Promise<boolean> {
@@ -1480,6 +1615,9 @@ export class VisitComponent implements OnInit {
       return false;
     }
 
+    // Typing while the request is out stays unsaved.
+    const sent = draftSnapshot(visitData);
+    this.saving = true;
     try {
       if (this.editingVisitId) {
         await this.dataService.invoke('saveVisit', {
@@ -1495,9 +1633,12 @@ export class VisitComponent implements OnInit {
         });
       }
       this.ngZone.run(() => {
+        this.saving = false;
+        this.markClean(sent);
         if (this.editingVisitId) {
           this.resetForm();
         }
+        this.savedAt = new Date();
         // Reload history
         this.dataService.invoke<any[]>('getVisits', this.patientId)
           .then(visits => this.history = visits.filter(visit => visit.status !== 'in-progress'));
@@ -1505,6 +1646,10 @@ export class VisitComponent implements OnInit {
       return true;
     } catch (e) {
       console.error('Save failed', e);
+      this.ngZone.run(() => {
+        this.saving = false;
+        this.saveFailed = true;
+      });
       await this.dialogService?.open(this.editingVisitId
         ? { title: 'Update failed', message: this.errorMessage(e, 'The visit could not be updated.'), type: 'error' }
         : { title: 'Save failed', message: this.errorMessage(e, 'The visit could not be saved.'), type: 'error' });
@@ -1529,11 +1674,13 @@ export class VisitComponent implements OnInit {
     try {
       const orders = await this.dataService.invoke<any[]>('cancelPrescription', { visitId, reason });
       this.ngZone.run(() => {
+        const wasClean = !this.hasUnsavedChanges;
         this.visitOrders = orders || [];
         this.currentPrescription = [];
         this.editingOriginalPrescription = [];
         this.visitForm.patchValue({ prescription: [] });
         if (this.viewedVisit) this.viewedVisit = { ...this.viewedVisit, prescription: [] };
+        if (wasClean && this.savedDraft !== null) this.markClean();
       });
     } catch (e) {
       console.error(e);
@@ -1713,6 +1860,7 @@ export class VisitComponent implements OnInit {
           this.editingVisitId = null;
           this.visitForm.reset({ amount_paid: 0, prescription: [] });
           this.currentPrescription = [];
+          this.savedDraft = null;
           this.isConsulting = true;
           this.router.navigate(['/visit', nextEncounter.patient_id], {
             state: { isConsulting: true, encounterId: nextEncounter.id }
@@ -1768,6 +1916,7 @@ export class VisitComponent implements OnInit {
         encounterId: this.encounterId,
         visit: this.currentVisitData()
       });
+      this.markClean();
       if (manageActionLock) this.isConsulting = false;
       return true;
     } catch (e) {
@@ -1804,6 +1953,7 @@ export class VisitComponent implements OnInit {
         encounterId: this.encounterId,
         visit: this.visitForm.valid ? this.currentVisitData() : undefined
       });
+      this.markClean();
       this.router.navigate(['/queue']);
     } catch (e) {
       console.error(e);
@@ -1893,6 +2043,7 @@ export class VisitComponent implements OnInit {
       investigations: visit.investigations || []
     });
     this.currentPrescription = visit.prescription || [];
+    this.markClean();
     this.visitOrders = [];
     if (visit?.id) void this.loadVisitOrders(visit.id);
     void this.loadSourceBooking(visit?.id);

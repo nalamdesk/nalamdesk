@@ -193,6 +193,24 @@ describe('Clinical Safety, Practitioner Provenance & Actionable Triage', () => {
             expect(saved.allergy_override_reason).toBe('Patient confirmed prior desensitization therapy');
         });
 
+        it('blocks a brand or drug of the class the allergy names, until a reason is given', () => {
+            service.saveAllergy({ patient_id: 1, substance: 'Penicillin', severity: 'severe', status: 'active' }, 10);
+            const q = queuePatient(1);
+            const enc = service.beginConsultation({ patientId: 1, queueEntryId: Number(q.lastInsertRowid), startRequestId: 'req-class' }, 10);
+            const prescription = [{ medicine: 'Augmentin 625', generic_name: 'Amoxicillin + Clavulanate', dosage: '625mg', frequency: '1-0-1' }];
+
+            expect(() => service.saveConsultationProgress({ encounterId: enc.id, visit: { prescription } }, 10))
+                .toThrow(/'Augmentin 625' conflicting with active allergy 'Penicillin'/);
+            expect(() => service.importExternalMedication(1, { medicine_name: 'Amoxicillin' }, null, 10))
+                .toThrow(/conflicting with active allergy 'Penicillin'/);
+
+            const saved = service.saveConsultationProgress({
+                encounterId: enc.id,
+                visit: { prescription, allergy_override_reason: 'Tolerated before' }
+            }, 10);
+            expect(saved.allergy_override_reason).toBe('Tolerated before');
+        });
+
         it('auto-syncs prescribed medications into patient_medications upon completion', () => {
             const q = queuePatient(1);
             const enc = service.beginConsultation({ patientId: 1, queueEntryId: Number(q.lastInsertRowid), startRequestId: 'req-finish' }, 10);

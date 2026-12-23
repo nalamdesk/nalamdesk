@@ -36,6 +36,7 @@ import { localDateISO } from '../../shared/local-date';
 import { currentAuditDeviceId } from './AuditContext';
 import { FacilityAdmin, assertAdminDemotionAllowed, grantNewUserRole } from './FacilityAdmin';
 import { finalizeRxLines, formatRxIssues, rxLinesKey, sameRxOrder, type FinalRxLine } from '../../shared/prescription-order';
+import { medicineMatchesAllergy, type AllergyMedicine } from '../../shared/allergy-match';
 
 export class DatabaseService {
     private db: any;
@@ -3847,14 +3848,8 @@ export class DatabaseService {
         return null;
     }
 
-    private isAllergyConflict(medName: string, activeAllergies: any[]): any | null {
-        for (const allergy of activeAllergies) {
-            const substance = String(allergy.substance || '').trim().toLowerCase();
-            if (substance && (medName.includes(substance) || substance.includes(medName))) {
-                return allergy;
-            }
-        }
-        return null;
+    private isAllergyConflict(line: AllergyMedicine, activeAllergies: any[]): any | null {
+        return activeAllergies.find((allergy) => medicineMatchesAllergy(line, allergy.substance)) || null;
     }
 
     assertPrescriptionAllergySafety(patientId: number, prescription: any[], overrideReason?: string | null) {
@@ -3865,9 +3860,7 @@ export class DatabaseService {
         if (!activeAllergies?.length) return;
 
         for (const item of prescription) {
-            const medName = String(item.medicine || item.name || '').trim().toLowerCase();
-            if (!medName) continue;
-            const conflict = this.isAllergyConflict(medName, activeAllergies);
+            const conflict = this.isAllergyConflict(item, activeAllergies);
             if (conflict && !overrideReason?.trim()) {
                 throw new Error(`Prescription contains medication '${item.medicine || item.name}' conflicting with active allergy '${conflict.substance}'. An explicit override reason is required.`);
             }
@@ -4917,7 +4910,7 @@ export class DatabaseService {
         const activeAllergies = this.db.prepare(
             "SELECT id, substance, reaction, severity FROM patient_allergies WHERE patient_id = ? AND status = 'active'"
         ).all(pId) as any[];
-        const conflict = this.isAllergyConflict(medName.toLowerCase(), activeAllergies || []);
+        const conflict = this.isAllergyConflict({ medicine: medName }, activeAllergies || []);
         if (conflict && !String(overrideReason || '').trim()) {
             throw new Error(`Cannot import '${medName}': conflicting with active allergy ` +
                 `'${conflict.substance}'${conflict.reaction ? ` (${conflict.reaction})` : ''}. ` +

@@ -176,5 +176,12 @@ export const HI: Record<string, string> = {
   'Dose': 'खुराक',
   'Frequency': 'कितनी बार',
   'Duration': 'अवधि',
-  'Instructions': 'निर्देश'
+  'Instructions': 'निर्देश',
+  '{name} added. Token {token}': '{name} को जोड़ा गया। टोकन {token}',
+  '{name} added to the queue': '{name} को कतार में जोड़ा गया',
+  'Vitals saved': 'वाइटल्स सहेजे गए',
+  'Abnormal: {values}': 'असामान्य: {values}',
+  'Open Online Booking': 'ऑनलाइन बुकिंग खोलें',
+  'Could not load settings. Nothing can be saved until they load.': 'सेटिंग्स लोड नहीं हो सकीं। लोड होने तक कुछ भी सहेजा नहीं जा सकता।',
+  'Try again': 'फिर कोशिश करें'
 };

@@ -19,7 +19,10 @@ describe('ToastService', () => {
         expect(service.toasts()).toHaveLength(2);
         expect(service.toasts()[0]).toMatchObject({ message: 'Checked in Ramesh!', type: 'success' });
 
-        vi.advanceTimersByTime(3500);
+        // Still up after five seconds: long enough to read out a token number.
+        vi.advanceTimersByTime(5000);
+        expect(service.toasts()).toHaveLength(2);
+        vi.advanceTimersByTime(1000);
         expect(service.toasts()).toHaveLength(0);
     });
 

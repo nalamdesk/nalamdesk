@@ -72,6 +72,9 @@ export class SettingsComponent implements OnInit, OnDestroy {
   /** Shown to admins who had set up the retired Google Drive backup. */
   driveRetiredNotice = false;
   settingsSaved = false;
+  /** Until the stored values are read, the form must not write over them. */
+  settingsLoaded = false;
+  settingsLoadFailed = false;
   isElectron = !!(window as any).electron;
 
   // ABDM gateway (separate tab; secret handled via its own IPC, never in settings)
@@ -491,10 +494,16 @@ export class SettingsComponent implements OnInit, OnDestroy {
           this.settings.clinic_name = s.clinic_name || '';
           this.settings.local_backup_path = s.local_backup_path || '';
           this.settings.backup_schedule = s.backup_schedule || '13:00';
+          this.settings.consultation_fee = Number(s.consultation_fee || 0);
           this.driveRetiredNotice = !!s.drive_client_id;
         }
+        this.settingsLoaded = true;
+        this.settingsLoadFailed = false;
       });
-    } catch (e) { console.error(e); }
+    } catch (e) {
+      console.error(e);
+      this.ngZone.run(() => { this.settingsLoadFailed = true; });
+    }
   }
 
   async selectBackupPath() {
@@ -503,7 +512,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
       const path = await window.electron.backup.selectPath();
       if (path) {
         this.ngZone.run(() => this.settings.local_backup_path = path);
-        this.saveSettings(); // Auto-save
+        this.saveSettings(['local_backup_path']); // Auto-save
       }
     } catch (e) { console.error(e); }
   }
@@ -516,7 +525,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
       const path = this.defaultBackupPath || await window.electron.backup.useDefaultPath();
       if (!path) return;
       this.ngZone.run(() => { this.defaultBackupPath = path; this.settings.local_backup_path = path; });
-      await this.saveSettings();
+      await this.saveSettings(['local_backup_path']);
     } catch (e) { console.error(e); }
   }
 
@@ -543,9 +552,16 @@ export class SettingsComponent implements OnInit, OnDestroy {
     } catch (e) { console.error(e); }
   }
 
-  async saveSettings() {
+  /**
+   * Writes only the named settings, so saving one never changes another. The
+   * form's own fields wait for the stored values to load first.
+   */
+  async saveSettings(keys: (keyof SettingsComponent['settings'])[] = ['clinic_name', 'consultation_fee']) {
+    const fromForm = keys.includes('clinic_name') || keys.includes('consultation_fee');
+    if (fromForm && !this.settingsLoaded) return;
     try {
-      await this.dataService.invoke('saveSettings', this.settings);
+      await this.dataService.invoke('saveSettings',
+        Object.fromEntries(keys.map((key) => [key, this.settings[key]])));
       this.ngZone.run(() => { this.settingsSaved = true; setTimeout(() => this.settingsSaved = false, 3000); });
       await this.loadBackupHealth();
     } catch (e) {

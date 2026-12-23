@@ -17,6 +17,9 @@ import { normalizeAbhaNumber, validateAbhaNumber } from '../../../../shared/pati
 import { ReasonDialogComponent } from '../../shared/components/reason-dialog/reason-dialog.component';
 import { localDateISO } from '../../../../shared/local-date';
 import { TranslatePipe } from '../../i18n/t.pipe';
+import { I18nService } from '../../i18n/i18n.service';
+import { ToastService } from '../../shared/services/toast.service';
+import { queuedMessage } from '../../shared/services/queue-messages';
 
 @Component({
   selector: 'app-patient-list',
@@ -473,7 +476,9 @@ export class PatientListComponent implements OnInit {
     private ngZone: NgZone,
     private router: Router,
     private cdr: ChangeDetectorRef,
-    private route: ActivatedRoute
+    private route: ActivatedRoute,
+    private toastService?: ToastService,
+    private i18n?: I18nService
   ) {
     this.initForm();
   }
@@ -801,7 +806,8 @@ export class PatientListComponent implements OnInit {
     }
 
     try {
-      await this.dataService.invoke<any>('addToQueue', { patientId: patient.id!, priority: 1 });
+      const queued = await this.dataService.invoke<any>('addToQueue', { patientId: patient.id!, priority: 1 });
+      this.toastService?.success(queuedMessage(this.i18n, patient.name, queued?.tokenNo));
       this.ngZone.run(() => {
         this.enqueuedPatientIds.add(Number(patient.id!));
         this.updateGridData();

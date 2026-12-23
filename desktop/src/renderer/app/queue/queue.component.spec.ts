@@ -522,6 +522,23 @@ describe('QueueComponent', () => {
         expect(removeSpy).toHaveBeenCalledWith(1);
     });
 
+    it('keeps the open row menu through a refresh, on the refreshed row', async () => {
+        component.rowMenu = { item: { id: 1, status: 'waiting' }, x: 5, y: 6 };
+        await component.refreshQueue();
+        expect(component.rowMenu).toMatchObject({ x: 5, y: 6, item: { id: 1, patient_name: 'P1' } });
+    });
+
+    it('closes the row menu once its patient has left the queue', async () => {
+        component.rowMenu = { item: { id: 99 }, x: 0, y: 0 };
+        await component.refreshQueue();
+        expect(component.rowMenu).toBeNull();
+    });
+
+    it('redraws the waiting time on every refresh', () => {
+        const column = component.queueColumnDefs.find(c => c.headerName === 'Check-in Time');
+        expect(column?.equals?.('same', 'same', null as any, null as any)).toBe(false);
+    });
+
     it('closes the overflow menu on Escape', () => {
         component.rowMenu = { item: { id: 1 }, x: 0, y: 0 };
         component.onDocumentKeydown({ key: 'Escape' } as any);

@@ -116,6 +116,55 @@ describe('DashboardComponent', () => {
         expect(cloud.saveAppointment).not.toHaveBeenCalled();
     });
 
+    describe("today's bookings", () => {
+        const build = (role: string, cloud: any, toast?: any) => {
+            const made = new DashboardComponent(
+                mockRouter, mockNgZone, mockDataService, mockAuthService, cloud,
+                { isPatientComplete: () => true } as any, { open: vi.fn().mockResolvedValue(true) } as any, toast
+            );
+            made.currentUser = { role };
+            return made;
+        };
+        const bookings = ['confirmed', 'confirmed', 'arrived', 'cancelled', 'booked']
+            .map((status, id) => ({ id, status, patient_name: 'P' + id }));
+
+        it('lists the confirmed bookings as stored, in lower case', async () => {
+            const made = build('receptionist', { getAppointments: vi.fn().mockResolvedValue(bookings) });
+            await made.loadAppointments();
+            expect(made.todayAppointments.map(a => a.id)).toEqual([0, 1]);
+        });
+
+        it('picks up new bookings and requests while the page is open', async () => {
+            const made = build('receptionist', { getAppointments: vi.fn().mockResolvedValue(bookings) });
+            mockDataService.invoke.mockImplementation((method: string) => Promise.resolve(
+                method === 'getQueue' ? [{ status: 'waiting' }, { status: 'completed' }]
+                    : [{ id: 1, status: 'pending' }, { id: 2, status: 'accepted' }]));
+            await made.refreshToday();
+            expect(made.waitingCount).toBe(1);
+            expect(made.requests.map(r => r.id)).toEqual([1]);
+            expect(made.todayAppointments).toHaveLength(2);
+        });
+
+        it('tells reception the token after check-in', async () => {
+            const toast = { success: vi.fn() };
+            const made = build('receptionist', { getAppointments: vi.fn().mockResolvedValue([]) }, toast);
+            mockDataService.invoke.mockImplementation((method: string) =>
+                Promise.resolve(method === 'checkInAppointment' ? { tokenNo: 22 } : []));
+            await made.checkIn({ id: 1, patient_id: 6, patient_name: 'Test Walkin' });
+            expect(toast.success).toHaveBeenCalledWith('Test Walkin added. Token 22');
+        });
+
+        it('offers check-in to the desk, not to nurses', () => {
+            expect(build('receptionist', {}).canCheckInRole).toBe(true);
+            expect(build('nurse', {}).canCheckInRole).toBe(false);
+        });
+
+        it('opens Online Booking for a request', () => {
+            build('doctor', {}).goToOnlineBooking();
+            expect(mockRouter.navigate).toHaveBeenCalledWith(['/online-booking']);
+        });
+    });
+
     describe('retired Google Drive backup notice', () => {
         const withClientId = (id: string | null) => mockDataService.invoke.mockImplementation((method: string) => {
             if (method === 'getDashboardStats') return Promise.resolve({ totalPatients: 12, todayVisits: 0 });

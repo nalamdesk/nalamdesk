@@ -200,6 +200,31 @@ describe('VitalsFormComponent', () => {
         expect(amended.vitalsForm.get('temperature')?.valid).toBe(true);
     });
 
+    it('confirms the save, naming abnormal readings', async () => {
+        const toast = { success: vi.fn(), show: vi.fn() };
+        const form = new VitalsFormComponent(fb, mockDataService, mockNgZone, undefined, undefined, toast as any);
+        form.patientId = 1;
+        form.vitalsForm.patchValue({ systolic_bp: 200, diastolic_bp: 120 });
+        await form.saveVitals();
+        expect(toast.show).toHaveBeenCalledWith(
+            'Abnormal: Critical Systolic BP: 200 mmHg, Critical Diastolic BP: 120 mmHg', 'warning', 'Vitals saved', 10000);
+        expect(toast.success).not.toHaveBeenCalled();
+
+        form.vitalsForm.patchValue({ systolic_bp: 120, diastolic_bp: 80 });
+        await form.saveVitals();
+        expect(toast.success).toHaveBeenCalledWith('Vitals saved');
+    });
+
+    it('says nothing was saved when the save fails', async () => {
+        const toast = { success: vi.fn(), show: vi.fn() };
+        mockDataService.invoke.mockRejectedValueOnce(new Error('offline'));
+        const form = new VitalsFormComponent(fb, mockDataService, mockNgZone, undefined, undefined, toast as any);
+        form.vitalsForm.patchValue({ pulse: 72 });
+        await form.saveVitals();
+        expect(toast.success).not.toHaveBeenCalled();
+        expect(toast.show).not.toHaveBeenCalled();
+    });
+
     it('defaults to Celsius under the International lens', () => {
         const intl = new VitalsFormComponent(fb, mockDataService, mockNgZone, undefined,
             { mode: () => 'international' } as any);

@@ -11,17 +11,23 @@ vi.mock('@angular/core', async () => {
 });
 import { inject } from '@angular/core';
 import { DataService } from '../services/api.service';
+import { ToastService } from '../shared/services/toast.service';
+import { I18nService } from '../i18n/i18n.service';
 
 describe('AppointmentsComponent', () => {
     let component: AppointmentsComponent;
     let mockDataService: any;
     let mockDialogService: any;
+    let mockToast: any;
 
     beforeEach(() => {
         mockDataService = { invoke: vi.fn().mockResolvedValue([]) };
         mockDialogService = { open: vi.fn().mockResolvedValue(true) };
+        mockToast = { success: vi.fn() };
         vi.mocked(inject).mockImplementation((token: any) => {
             if (token === DataService) return mockDataService;
+            if (token === ToastService) return mockToast;
+            if (token === I18nService) return null;
             return mockDialogService;
         });
         component = new AppointmentsComponent();
@@ -51,6 +57,13 @@ describe('AppointmentsComponent', () => {
         (component as any).dialogService = { open: dialogSpy };
         await component.checkIn({ id: 3, status: 'confirmed' } as any);
         expect(dialogSpy).toHaveBeenCalledWith(expect.objectContaining({ title: 'Check-in failed' }));
+    });
+
+    it('tells reception the token after check-in', async () => {
+        mockDataService.invoke.mockImplementation((method: string) =>
+            Promise.resolve(method === 'checkInAppointment' ? { tokenNo: 7 } : []));
+        await component.checkIn({ id: 3, status: 'confirmed', patient_name: 'Test Walkin' } as any);
+        expect(mockToast.success).toHaveBeenCalledWith('Test Walkin added. Token 7');
     });
 
     it('asks for a reason on cancel and no-show, then transitions', async () => {

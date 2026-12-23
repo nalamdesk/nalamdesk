@@ -21,7 +21,8 @@ export class ToastService {
     readonly toasts = this._toasts.asReadonly();
     private nextId = 1;
 
-    show(message: string, type: ToastType = 'success', title?: string, durationMs = 3500): number {
+    /** Long enough to read a token number out to the patient. */
+    show(message: string, type: ToastType = 'success', title?: string, durationMs = 6000): number {
         const id = this.nextId++;
         this._toasts.update(list => [...list, { id, message, title, type }]);
         setTimeout(() => this.dismiss(id), durationMs);

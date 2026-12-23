@@ -899,12 +899,53 @@ describe('SettingsComponent Validation', () => {
 
             it('saves settings and flags the save', async () => {
                 invokeImpl({ saveSettings: true });
+                component.settingsLoaded = true;
                 await component.saveSettings();
-                expect(mockData.invoke).toHaveBeenCalledWith('saveSettings', component.settings);
+                expect(mockData.invoke).toHaveBeenCalledWith('saveSettings', { clinic_name: '', consultation_fee: 0 });
                 expect(component.settingsSaved).toBe(true);
             });
 
+            it('loads every setting it shows before it can be saved', async () => {
+                const stored: Record<string, unknown> = {
+                    clinic_name: 'Stored Clinic', local_backup_path: '/stored', backup_schedule: '07:45', consultation_fee: 300
+                };
+                // A new field on the form needs a stored value here, and a line in loadSettings.
+                expect(Object.keys(component.settings).sort()).toEqual(Object.keys(stored).sort());
+                invokeImpl({ saveSettings: true });
+                await component.saveSettings();
+                expect(mockData.invoke).not.toHaveBeenCalledWith('saveSettings', expect.anything());
+
+                invokeImpl({ getSettings: stored, saveSettings: true });
+                await component.loadSettings();
+                expect(component.settings).toEqual(stored);
+                await component.saveSettings();
+                expect(mockData.invoke).toHaveBeenCalledWith('saveSettings', { clinic_name: 'Stored Clinic', consultation_fee: 300 });
+            });
+
+            it('saves only the backup time when the backup time changes', async () => {
+                invokeImpl({ saveSettings: true });
+                component.settings.backup_schedule = '22:00';
+                await component.saveSettings(['backup_schedule']);
+                expect(mockData.invoke).toHaveBeenCalledWith('saveSettings', { backup_schedule: '22:00' });
+            });
+
+            it('does not write over stored values when they could not be read', async () => {
+                mockData.invoke.mockRejectedValueOnce(new Error('db down'));
+                await component.loadSettings();
+                expect(component.settingsLoadFailed).toBe(true);
+                invokeImpl({ saveSettings: true });
+                await component.saveSettings();
+                expect(mockData.invoke).not.toHaveBeenCalledWith('saveSettings', expect.anything());
+            });
+
+            it('can save on a new install that has no settings yet', async () => {
+                invokeImpl({ saveSettings: true });
+                await component.loadSettings();
+                expect(component.settingsLoaded).toBe(true);
+            });
+
             it('shows a dialog when saving fails', async () => {
+                component.settingsLoaded = true;
                 mockData.invoke.mockRejectedValueOnce(new Error('disk gone'));
                 await component.saveSettings();
                 expect(mockDialog.open).toHaveBeenCalledWith(expect.objectContaining({ title: 'Save failed' }));
@@ -915,7 +956,7 @@ describe('SettingsComponent Validation', () => {
                 invokeImpl({ saveSettings: true });
                 await component.selectBackupPath();
                 expect(component.settings.local_backup_path).toBe('/picked');
-                expect(mockData.invoke).toHaveBeenCalledWith('saveSettings', component.settings);
+                expect(mockData.invoke).toHaveBeenCalledWith('saveSettings', { local_backup_path: '/picked' });
             });
 
             it('ignores a cancelled backup path picker', async () => {

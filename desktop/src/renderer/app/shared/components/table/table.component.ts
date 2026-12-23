@@ -76,6 +76,7 @@ import { ColDef, GridOptions } from 'ag-grid-community';
             [overlayNoRowsTemplate]="noRowsTemplate"
             [animateRows]="true"
             (gridReady)="onGridReady($event)"
+            (rowDataUpdated)="onRowDataUpdated()"
             (selectionChanged)="onSelectionChanged($event)"
             (rowClicked)="onRowClicked($event)">
         </ag-grid-angular>
@@ -175,7 +176,34 @@ export class SharedTableComponent implements OnInit, OnDestroy, OnChanges {
 
   constructor(private elementRef: ElementRef<HTMLElement>, private ngZone: NgZone) { }
 
+  // AG Grid redraws a cell only when that column's own value changes, but many
+  // renderers also draw from other fields of the row (an alert badge, a button
+  // label). Rows whose data changed are redrawn in full; the rest are left
+  // alone, so scroll, sorting, filters and focus stay put.
+  private rowSnapshots = new Map<string, string>();
+  private changedRowIds = new Set<string>();
+
+  private noteChangedRows(): void {
+    const next = new Map<string, string>();
+    for (const row of this.rowData || []) {
+      const id = this.getRowId({ data: row });
+      const snapshot = JSON.stringify(row);
+      const before = this.rowSnapshots.get(id);
+      if (before !== undefined && before !== snapshot) this.changedRowIds.add(id);
+      next.set(id, snapshot);
+    }
+    this.rowSnapshots = next;
+  }
+
+  onRowDataUpdated(): void {
+    if (!this.gridApi || this.changedRowIds.size === 0) return;
+    const rowNodes = [...this.changedRowIds].map(id => this.gridApi.getRowNode(id)).filter(Boolean);
+    this.changedRowIds.clear();
+    if (rowNodes.length) this.gridApi.refreshCells({ rowNodes, force: true });
+  }
+
   ngOnChanges(changes: SimpleChanges) {
+    if (changes['rowData']) this.noteChangedRows();
     // Apply Quick Filter when quickFilterText changes
     if (changes['quickFilterText'] && this.gridApi) {
       this.gridApi.setGridOption('quickFilterText', this.quickFilterText);

@@ -1,6 +1,7 @@
 import { Component, NgZone, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router } from '@angular/router';
+import { Subscription } from 'rxjs';
 
 import { DataService } from '../services/api.service';
 import { AuthService } from '../services/auth.service';
@@ -14,6 +15,9 @@ import { ServerConnectionService } from '../services/server-connection.service';
 import { localDateISO } from '../../../shared/local-date';
 import { QueueBoardComponent } from './queue-board.component';
 import { TranslatePipe } from '../i18n/t.pipe';
+import { I18nService } from '../i18n/i18n.service';
+import { canCheckIn } from '../shared/services/appointment-rules';
+import { queuedMessage } from '../shared/services/queue-messages';
 
 /** Local wall-clock greeting. Morning < 12, afternoon < 17, else evening. */
 export function greetingForLocalHour(hour: number): string {
@@ -173,7 +177,7 @@ export function greetingForLocalHour(hour: number): string {
                         <p class="text-sm text-gray-500">{{ req.phone }}</p>
                         <p class="text-sm mt-2 italic text-gray-600" *ngIf="req.reason">"{{ req.reason }}"</p>
                         <div class="card-actions justify-end mt-4">
-                            <button class="btn btn-sm btn-primary">Accept</button>
+                            <button type="button" (click)="goToOnlineBooking()" class="btn btn-sm btn-primary">{{ 'Open Online Booking' | t }}</button>
                         </div>
                     </div>
                 </div>
@@ -192,7 +196,7 @@ export function greetingForLocalHour(hour: number): string {
                         <div class="font-bold truncate">{{ appt.patient_name }}</div>
                         <div class="text-xs text-gray-500 font-mono">{{ appt.time }}</div>
                     </div>
-                    <button (click)="checkIn(appt)" class="btn btn-sm btn-primary shrink-0">Check in</button>
+                    <button *ngIf="canCheckInRole" (click)="checkIn(appt)" class="btn btn-sm btn-primary shrink-0">Check in</button>
                 </div>
             </div>
         </div>
@@ -328,6 +332,8 @@ export function greetingForLocalHour(hour: number): string {
 export class DashboardComponent implements OnInit, OnDestroy {
   currentTime = new Date();
   timer: any;
+  private refreshTimer: any;
+  private serverEvents: Subscription | null = null;
   clinicName = '';
   doctorName = '';
   stats = { totalPatients: 0, todayVisits: 0 };
@@ -353,6 +359,11 @@ export class DashboardComponent implements OnInit, OnDestroy {
   dailyClose: any = null;
   showCloseModal = false;
 
+  /** Nurses see today's bookings; checking in belongs to the desk (main enforces it). */
+  get canCheckInRole(): boolean {
+    return this.currentUser?.role !== 'nurse';
+  }
+
   get canSeeBilling(): boolean {
     return ['admin', 'doctor', 'receptionist'].includes(this.currentUser?.role);
   }
@@ -368,7 +379,8 @@ export class DashboardComponent implements OnInit, OnDestroy {
     private toastService?: ToastService,
     private queueCountService?: QueueCountService,
     private tourService?: TourService,
-    public server?: ServerConnectionService
+    public server?: ServerConnectionService,
+    private i18n?: I18nService
   ) { }
 
   async refresh() {
@@ -396,10 +408,18 @@ export class DashboardComponent implements OnInit, OnDestroy {
     this.timer = setInterval(() => {
       this.currentTime = new Date();
     }, 1000);
+
+    // Bookings and requests change while the page is open.
+    this.refreshTimer = setInterval(() => void this.refreshToday(), 30000);
+    this.serverEvents = window.electron ? null : this.server?.events?.subscribe((event) => {
+      if (['queue', 'appointments', 'bookings', 'resync'].includes(event.topic)) void this.refreshToday();
+    }) ?? null;
   }
 
   ngOnDestroy() {
     if (this.timer) clearInterval(this.timer);
+    if (this.refreshTimer) clearInterval(this.refreshTimer);
+    this.serverEvents?.unsubscribe();
   }
 
   getTimeOfDay(): string {
@@ -469,9 +489,28 @@ export class DashboardComponent implements OnInit, OnDestroy {
   async loadAppointments() {
     const today = localDateISO();
     const appts = await this.cloudService.getAppointments(today);
-    // Filter out Checked In?
-    // Status: CONFIRMED, CHECKED_IN. We want to show CONFIRMED ones to check them in.
-    this.todayAppointments = (appts || []).filter((a: any) => a.status === 'CONFIRMED');
+    // Bookings still waiting to be checked in.
+    this.todayAppointments = (appts || []).filter((a: any) => canCheckIn(a.status));
+  }
+
+  /**
+   * The facts that change while the page stays open: who is waiting, new
+   * online requests and today's bookings. A failed read keeps what is shown.
+   */
+  async refreshToday() {
+    try {
+      const queue = await this.dataService.invoke<any>('getQueue');
+      this.ngZone.run(() => { this.waitingCount = (queue || []).filter((q: any) => q.status !== 'completed').length; });
+      const reqs = await this.dataService.invoke<any>('getAppointmentRequests');
+      this.ngZone.run(() => { this.requests = (reqs || []).filter((r: any) => r.status === 'pending'); });
+      await this.loadAppointments();
+    } catch (e) {
+      console.error('Failed to refresh the dashboard', e);
+    }
+  }
+
+  goToOnlineBooking() {
+    void this.router.navigate(['/online-booking']);
   }
 
   // -- Onboarding -----------------------------------------------------
@@ -634,9 +673,8 @@ export class DashboardComponent implements OnInit, OnDestroy {
       // Single atomic call: arrived plus exactly one queue entry, with
       // repair when a previous attempt stranded the booking.
       const checkedIn = await this.dataService.invoke<any>('checkInAppointment', appt.id);
-      const token = checkedIn?.tokenNo != null ? ` as token #${checkedIn.tokenNo}` : '';
 
-      this.toastService?.success(`${appt.patient_name} is now in the live queue${token}.`, 'Checked in');
+      this.toastService?.success(queuedMessage(this.i18n, appt.patient_name, checkedIn?.tokenNo));
       void this.queueCountService?.refresh();
       void this.loadData(); // Refresh list
     } catch (e: any) {

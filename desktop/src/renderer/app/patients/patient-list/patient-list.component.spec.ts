@@ -84,6 +84,14 @@ describe('PatientListComponent', () => {
         expect(component.isEnqueued(patient)).toBe(true);
     });
 
+    it('says the token after queueing', async () => {
+        const toast = { success: vi.fn() };
+        (component as any).toastService = toast;
+        mockDataService.invoke.mockResolvedValue({ tokenNo: 22 });
+        await component.addToQueue({ id: 5, name: 'Test Walkin' } as any);
+        expect(toast.success).toHaveBeenCalledWith('Test Walkin added. Token 22');
+    });
+
     it('should not add to queue if already enqueued', async () => {
         const patient = { id: 1 } as any;
         component.enqueuedPatientIds.add(1);

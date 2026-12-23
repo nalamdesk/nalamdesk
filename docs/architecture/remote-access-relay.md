@@ -94,6 +94,8 @@ restore cannot take over a working clinic:
   connector sends the user name `<installation ID>+move`. The relay then closes
   the old connection and remembers the new ID. Confirmation protects against
   mistakes: whoever holds the key could always do this.
+- The connector sends `+move` only until the relay has accepted its forward
+  once, so that the computer it replaced cannot be pushed out again by habit.
 
 ## Why a clinic was refused
 
@@ -107,7 +109,8 @@ connector may then run the SSH command `status` (a `session` channel with an
 | `not-approved` | This relay serves only clinics its operator approved |
 | `other-installation` | Another installation holds the name |
 
-No other command, shell, subsystem or channel type is accepted.
+No other command, shell, subsystem or channel type is accepted. At most two
+sessions are open on a connection at once.
 
 ## Visitors
 
@@ -122,8 +125,9 @@ otherwise answer the handshake.
   span several TLS records.
 
 Then bytes are copied both ways until either side closes. A side that reads
-slowly makes the other wait: the relay holds at most 256 KiB for each
-direction of a visitor connection.
+slowly makes the other wait: the relay holds at most about 4 MiB for each
+direction of a visitor connection (an SSH channel window is 2 MiB). It also
+limits what all connections hold together, closing the fullest ones first.
 
 ## Limits
 
@@ -133,23 +137,27 @@ Defaults; a relay operator may change them.
 |---|---|
 | Visitor connections for one clinic at once | 128 |
 | Visitor connections from one address at once | 64 |
+| Connector connections from one address at once | 32 |
 | All connections at once | 4096 |
 | Connections that have not finished SSH authentication | 64, and 8 from one address |
 | Time to finish SSH authentication | 10 seconds |
 | Visitor connection with no bytes either way | closed after 10 minutes |
+| Visitor connection holding bytes that nobody takes | closed after 60 seconds |
+| Bytes waiting in all connections together | 128 MiB |
 
 One address means one IPv4 address or one IPv6 /64.
 
 ## Approving clinics
 
 A relay either serves any key or a list of approved labels. NalamDesk's own
-relay starts with an approved list.
+relay starts with an approved list. A clinic taken off the list is disconnected
+within seconds.
 
 ## What the relay keeps
 
 For each clinic: its label, installation ID, connection times and bytes
-carried. Visitor addresses are held in memory for the limits and in logs for a
-short, configured time. It sees no records, passwords or certificate keys: all
+carried. Visitor addresses are held in memory for the limits and are not
+logged. It sees no records, passwords or certificate keys: all
 of those travel inside the visitor's TLS.
 
 ## What the relay cannot be trusted with

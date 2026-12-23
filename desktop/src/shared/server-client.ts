@@ -61,6 +61,8 @@ export interface ServerHello {
     requireDevice: boolean;
     /** The public demo clinic: sign-in without a password. */
     demo?: boolean;
+    /** Sent by a server that stores no vault key: true until it has been unlocked. */
+    locked?: boolean;
     tls: { selfSigned: boolean; fingerprint256: string } | null;
 }
 

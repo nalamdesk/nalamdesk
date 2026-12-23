@@ -29,6 +29,7 @@ import { ApiServerOptions, DEFAULT_JOIN_CODE_TTL_MS, issueJoinCode, joinFingerpr
 import { clientOrigin } from './client-origin';
 import { LoginLimiter, SlidingWindowLimiter } from './rate-limit';
 import { OFF_IN_PUBLIC_DEMO } from './public-demo';
+import type { ServerLock } from './server-lock';
 import { parseJoinCode, fingerprintPrefix } from '../shared/join-code';
 import {
     checkClientProtocol, DEVICE_HEADER, MIN_SUPPORTED_PROTOCOL, PROTOCOL_HEADER, PROTOCOL_VERSION, SERVER_VERSION_HEADER
@@ -43,6 +44,9 @@ loadWorkingDirEnv();
 const LEGACY_ACCESS_TTL_SEC = 12 * 60 * 60;
 /** NalamDesk Server: short access tokens, renewed with the refresh token. */
 const SERVER_ACCESS_TTL_SEC = 15 * 60;
+
+/** API routes a locked server answers. Pages and their files are served too. */
+const ROUTES_WHILE_LOCKED = new Set(['/api/server/hello', '/api/server/unlock']);
 
 const ABDM_SERVICE_METHODS = new Set([
     'abdmGetConfig', 'abdmSaveConfig', 'abdmTestConnectivity',
@@ -374,6 +378,7 @@ export class ApiServer {
     private readonly joinIpLimiter: SlidingWindowLimiter;
     private readonly joinFailureLimiter: SlidingWindowLimiter;
     private readonly joinAlertLimiter: SlidingWindowLimiter;
+    private readonly unlockLimiter: SlidingWindowLimiter;
     private readonly accessTtlSec: number;
     /** Live events stream for clients; the desktop also publishes here. */
     readonly events: EventHub;
@@ -392,6 +397,7 @@ export class ApiServer {
         this.joinIpLimiter = new SlidingWindowLimiter(10, 15 * 60_000, this.now);
         this.joinFailureLimiter = new SlidingWindowLimiter(20, 15 * 60_000, this.now);
         this.joinAlertLimiter = new SlidingWindowLimiter(1, 15 * 60_000, this.now);
+        this.unlockLimiter = new SlidingWindowLimiter(5, 15 * 60_000, this.now);
         this.accessTtlSec = options.accessTokenTtlSec
             ?? (options.requireDevice ? SERVER_ACCESS_TTL_SEC : LEGACY_ACCESS_TTL_SEC);
         this.events = new EventHub({ now: this.now });
@@ -528,6 +534,17 @@ export class ApiServer {
             }
         });
 
+        // Matched by route, not by URL text, so an encoded path cannot slip past.
+        const lock = this.options.lock;
+        if (lock) {
+            this.fastify.addHook('onRequest', async (request, reply) => {
+                const route = request.routeOptions?.url;
+                if (lock.locked && route?.startsWith('/api/') && !ROUTES_WHILE_LOCKED.has(route)) {
+                    return reply.code(503).send({ error: 'SERVER_LOCKED' });
+                }
+            });
+        }
+
         // Store not ready (vault still locked) is a 503, never a 500.
         this.fastify.setErrorHandler((error, _request, reply) => {
             if (error instanceof AuthStoreNotReady) {
@@ -538,6 +555,7 @@ export class ApiServer {
 
         // API Routes
         this.fastify.get('/api/server/hello', this.handleHello.bind(this));
+        if (lock) this.fastify.post('/api/server/unlock', (request, reply) => this.handleUnlock(lock, request, reply));
         if (this.options.publicDemo) {
             // No passwords to guess and no computers to join.
             this.fastify.post('/api/demo/session', this.handleDemoSession.bind(this));
@@ -824,10 +842,38 @@ export class ApiServer {
             serverVersion: serverReleaseVersion(),
             requireDevice: !!this.options.requireDevice,
             ...(this.options.publicDemo ? { demo: true } : {}),
+            ...(this.options.lock ? { locked: this.options.lock.locked } : {}),
             tls: this.options.tls
                 ? { selfSigned: this.options.tls.selfSigned, fingerprint256: this.options.tls.fingerprint256 }
                 : null
         };
+    }
+
+    // Unlock: needs no sign-in, because accounts are inside the locked vault.
+    // The recovery code is 128 random bits; the limit is for the cost of checking it.
+    private async handleUnlock(lock: ServerLock, request: FastifyRequest, reply: FastifyReply) {
+        if (!lock.locked) return { locked: false };
+        const { address, limitKey } = clientOrigin(request);
+        const limited = this.unlockLimiter.check(limitKey);
+        if (!limited.allowed) {
+            return reply.code(429).header('retry-after', String(limited.retryAfterSec))
+                .send({ error: 'TOO_MANY_ATTEMPTS', retryAfterSec: limited.retryAfterSec });
+        }
+        const body = (request.body ?? {}) as { recoveryCode?: unknown };
+        const code = typeof body.recoveryCode === 'string' ? body.recoveryCode.trim().toUpperCase() : '';
+        if (!code || code.length > 128) return reply.code(400).send({ error: 'INVALID_RECOVERY_CODE' });
+        try {
+            await lock.unlock(code);
+        } catch (error: any) {
+            // Turned away unchecked, so it costs no try. One runs at a time, so parallel requests gain none.
+            if (error?.message === 'UNLOCK_IN_PROGRESS') return reply.code(409).send({ error: 'UNLOCK_IN_PROGRESS' });
+            this.unlockLimiter.record(limitKey);
+            if (error?.message === 'INVALID_RECOVERY_CODE') return reply.code(401).send({ error: 'INVALID_RECOVERY_CODE' });
+            console.error('[API Server] Unlock failed:', error);
+            return reply.code(500).send({ error: 'UNLOCK_FAILED' });
+        }
+        this.audit('VAULT_UNLOCK', null, `Unlocked with the recovery code from ${address}`);
+        return { locked: false };
     }
 
     // Join: a computer trades a one-time code from an admin for a device credential.

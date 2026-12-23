@@ -6,12 +6,16 @@
 //   NALAMDESK_TLS=proxy                     TLS ends at a reverse proxy in front;
 //                                           serve plain HTTP and trust X-Forwarded-*
 //   NALAMDESK_PUBLIC_HOSTNAMES              extra names/IPs for the self-signed certificate
+//
+// A server that starts locked (NALAMDESK_KEY_PROVIDER=clinic) needs one of the
+// first two: its own certificate is kept in the database it cannot read yet.
 
 import * as crypto from 'node:crypto';
 import { base32Encode, formatJoinCode, JOIN_SECRET_LENGTH } from '../shared/join-code';
 import { loadOrCreateTls, TlsMaterial, TlsVault } from './tls';
 import type { ServerAuthStore, SessionPolicy } from './auth-store';
 import type { LoginLimiter } from './rate-limit';
+import type { ServerLock } from './server-lock';
 import { PUBLIC_DEMO_USERNAME } from './public-demo';
 
 export interface ApiServerOptions {
@@ -23,6 +27,8 @@ export interface ApiServerOptions {
     requireDevice?: boolean;
     /** The public demo: sign-in with no password, as this user only. */
     publicDemo?: { username: string };
+    /** The server stores no vault key: only hello and unlock answer until it is unlocked. */
+    lock?: ServerLock;
     /** Access token lifetime; clients refresh before it ends. */
     accessTokenTtlSec?: number;
     sessionPolicy?: SessionPolicy;
@@ -41,18 +47,27 @@ export interface BuildNetworkOptionsInput {
     env?: NodeJS.ProcessEnv;
     /** Keeps the self-signed certificate in the database (and so in backups). */
     tlsVault?: TlsVault;
+    /** The database stays closed until the clinic unlocks it, so no certificate can be read from it. */
+    startsLocked?: boolean;
 }
 
 /** Options for the headless server: HTTPS only, joined computers only. */
-export function buildNetworkOptions({ dataDir, env = process.env, tlsVault }: BuildNetworkOptionsInput): ApiServerOptions {
+export function buildNetworkOptions({ dataDir, env = process.env, tlsVault, startsLocked }: BuildNetworkOptionsInput): ApiServerOptions {
     const behindProxy = String(env['NALAMDESK_TLS'] ?? '').toLowerCase() === 'proxy';
     const hostnames = String(env['NALAMDESK_PUBLIC_HOSTNAMES'] ?? '').split(',').map((h) => h.trim()).filter(Boolean);
+    const certFile = env['NALAMDESK_TLS_CERT'] || undefined;
+    const keyFile = env['NALAMDESK_TLS_KEY'] || undefined;
+    // Making a certificate here instead would unpair every joined computer.
+    if (startsLocked && !behindProxy && !certFile && !keyFile) {
+        throw new Error('NALAMDESK_KEY_PROVIDER=clinic needs NALAMDESK_TLS=proxy, or NALAMDESK_TLS_CERT and NALAMDESK_TLS_KEY. ' +
+            'A self-signed certificate is kept in the database, which stays locked until the clinic unlocks it.');
+    }
     const tls = behindProxy
         ? null
         : loadOrCreateTls({
             dataDir,
-            certFile: env['NALAMDESK_TLS_CERT'] || undefined,
-            keyFile: env['NALAMDESK_TLS_KEY'] || undefined,
+            certFile,
+            keyFile,
             hostnames,
             vault: tlsVault
         });

@@ -12,6 +12,12 @@ import type { OffsiteTargetConfig } from './offsite';
  * environment variables, which win. Secrets (passphrases, admin passwords)
  * never come from the JSON file: only from a file path or the environment.
  */
+/**
+ * Not a key store: the server holds no key for its vault. It starts locked
+ * and the clinic unlocks it (hosted clinics).
+ */
+export const CLINIC_KEY_PROVIDER = 'clinic';
+
 export interface ServerConfig {
     dataDir: string;
     dbPath: string;
@@ -29,7 +35,8 @@ export type KeyProviderConfig =
     /** credentialPath is where `init` writes a new encrypted credential. */
     | { provider: typeof SYSTEMD_CREDS_PROVIDER | typeof TPM_PROVIDER; credentialName: string; credentialPath: string }
     | { provider: typeof DPAPI_PROVIDER; blobPath: string }
-    | { provider: typeof KMS_PROVIDER; command: string };
+    | { provider: typeof KMS_PROVIDER; command: string }
+    | { provider: typeof CLINIC_KEY_PROVIDER };
 
 export const KEY_PROVIDERS = [
     KEY_FILE_PROVIDER, PASSPHRASE_PROVIDER, SYSTEMD_CREDS_PROVIDER, TPM_PROVIDER, DPAPI_PROVIDER, KMS_PROVIDER
@@ -155,6 +162,8 @@ function resolveKeyProvider(providerName: string, { env, file, cwd, dataDir, res
             return { provider: KEY_FILE_PROVIDER, keyPath: pathSetting('NALAMDESK_KEY_FILE', file.keyFile, path.join(dataDir, 'vault.key')) };
         case PASSPHRASE_PROVIDER:
             return { provider: PASSPHRASE_PROVIDER };
+        case CLINIC_KEY_PROVIDER:
+            return { provider: CLINIC_KEY_PROVIDER };
         case SYSTEMD_CREDS_PROVIDER:
         case TPM_PROVIDER: {
             const credentialName = env['NALAMDESK_CREDENTIAL_NAME'] || file.credentialName || DEFAULT_CREDENTIAL_NAME;

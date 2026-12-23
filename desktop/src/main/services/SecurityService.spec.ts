@@ -141,6 +141,27 @@ describe('SecurityService v3', () => {
         expect(coldStart.getDb()).toBeTruthy();
     });
 
+    it('opens with the recovery code and no key store, changing nothing on disk', async () => {
+        const first = new SecurityService(store);
+        const code = await first.setup('admin-secret', dbPath, directory);
+        first.completeProvisioning();
+        first.closeDb();
+        const before = fs.readFileSync(path.join(directory, 'security.json'), 'utf8');
+
+        const noKey = new MemoryDeviceKeyStore();
+        noKey.available = false;
+        const locked = new SecurityService(noKey);
+        await expect(locked.unlockWithRecoveryCode('00000000-00000000-00000000-00000000', dbPath, directory))
+            .rejects.toThrow('INVALID_RECOVERY_CODE');
+        expect(locked.getDb()).toBeFalsy();
+
+        await locked.unlockWithRecoveryCode(code, dbPath, directory);
+        expect(locked.getDb()).toBeTruthy();
+        expect(locked.getUnlockedSlotId()).toBe('recovery');
+        expect(await locked.verifyRecoveryCode(code)).toBe(true);
+        expect(fs.readFileSync(path.join(directory, 'security.json'), 'utf8')).toBe(before);
+    });
+
     it('fails closed when device encryption is unavailable', async () => {
         store.available = false;
         const service = new SecurityService(store);

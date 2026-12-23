@@ -4,7 +4,7 @@
 import '@angular/compiler';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { TestBed } from '@angular/core/testing';
-import { AbhaModalComponent, abhaErrorMessage, isAbhaNumber } from './abha-modal.component';
+import { AbhaModalComponent, abhaAddressRules, abhaErrorMessage, isAbhaNumber } from './abha-modal.component';
 import { DataService } from '../services/api.service';
 
 describe('AbhaModalComponent', () => {
@@ -170,6 +170,141 @@ describe('AbhaModalComponent', () => {
         await component.link('Someone Else');
         expect(linked).toHaveLength(0);
         expect(mockDataService.invoke).not.toHaveBeenCalledWith('abdmLinkAbha', expect.anything());
+    });
+
+    function answers(map: Record<string, any>) {
+        mockDataService.invoke.mockImplementation((method: string) => {
+            const value = map[method];
+            return value instanceof Error ? Promise.reject(value) : Promise.resolve(value ?? null);
+        });
+    }
+
+    async function enrolLive(extra: Record<string, unknown> = {}) {
+        answers({
+            abdmAbhaConfirmOtp: { abhaAddress: '91123456789012@sbx', abhaNumber: '91-1234-5678-9012', name: 'Asha', txnId: 'enrol-1', ...extra },
+            abdmAbhaSuggest: { suggestions: ['asha.1990', 'asha_k90', 'ashak1990'] }
+        });
+        component.otpMode = 'enroll';
+        component.txnId = 'enrol-1';
+        component.otp = '482916';
+        component.mobile = '9000000001';
+        await component.confirmOtp();
+    }
+
+    it('offers address suggestions after a live enrolment and can keep the current one', async () => {
+        await enrolLive();
+        expect(component.step).toBe('address');
+        expect(component.suggestions).toEqual(['asha.1990', 'asha_k90', 'ashak1990']);
+        answers({ abdmAbhaCard: { name: 'Asha' } });
+        await component.keepAddress();
+        expect(component.step).toBe('card');
+        expect(component.card).toMatchObject({ abhaAddress: '91123456789012@sbx', abhaNumber: '91-1234-5678-9012' });
+        expect(mockDataService.invoke).not.toHaveBeenCalledWith('abdmAbhaSetAddress', expect.anything());
+    });
+
+    it('saves a chosen address and links it with the ABHA number', async () => {
+        await enrolLive();
+        answers({ abdmAbhaSetAddress: { abhaAddress: 'asha.1990@sbx' }, abdmAbhaCard: {}, abdmLinkAbha: { id: 7 } });
+        component.onAddressChoice('asha.1990');
+        await component.useNewAddress();
+        expect(mockDataService.invoke).toHaveBeenCalledWith('abdmAbhaSetAddress', {
+            txnId: 'enrol-1', abhaAddress: 'asha.1990@sbx', previous: '91123456789012@sbx'
+        });
+        expect(component.card?.abhaAddress).toBe('asha.1990@sbx');
+        await component.link('Asha');
+        expect(mockDataService.invoke).toHaveBeenCalledWith('abdmLinkAbha', {
+            patientId: 7, abhaAddress: 'asha.1990@sbx', abhaName: 'Asha', abhaNumber: '91-1234-5678-9012'
+        });
+    });
+
+    it('says a taken address exists and stays on the address step', async () => {
+        await enrolLive();
+        answers({ abdmAbhaSetAddress: new Error('ABDM request rejected (HTTP 400). ABHA address already exists') });
+        component.onAddressChoice('asha.1990');
+        await component.useNewAddress();
+        expect(component.addressTaken).toBe(true);
+        expect(component.step).toBe('address');
+        component.onAddressChoice('asha.1991');
+        expect(component.addressTaken).toBe(false);
+    });
+
+    it('holds an address to the NHA rules', () => {
+        const ok = (local: string) => abhaAddressRules(local, '@sbx').every((r) => r.met);
+        expect(['asha', 'asha.k_90', 'abcdefghij1234'].map(ok)).toEqual([true, true, true]);
+        expect(['abc', 'abcdefghij12345', 'a.sh.a1', 'a_sh_a1', '.asha1', 'asha1_', 'asha-1', ''].map(ok)).not.toContain(true);
+    });
+
+    it('verifies a different communication mobile before the address step, keeping the code screen on a wrong code', async () => {
+        await enrolLive({ verifyMobile: true });
+        expect(component.step).toBe('contact');
+        expect(component.contactValue).toBe('9000000001');
+        answers({ abdmAbhaContactOtp: { txnId: 'c-1' }, abdmAbhaVerifyContact: new Error('Entered OTP is incorrect') });
+        await component.sendContactOtp('mobile');
+        component.contactOtp = '111111';
+        await component.verifyContact('mobile');
+        expect(component.error).toBe('Entered OTP is incorrect');
+        expect([component.step, component.contactTxn]).toEqual(['contact', 'c-1']);
+
+        answers({ abdmAbhaVerifyContact: { mock: false }, abdmAbhaSuggest: { suggestions: [] } });
+        component.contactOtp = '482916';
+        await component.verifyContact('mobile');
+        expect(mockDataService.invoke).toHaveBeenCalledWith('abdmAbhaVerifyContact', { txnId: 'c-1', kind: 'mobile', otp: '482916' });
+        expect(component.step).toBe('address');
+    });
+
+    it('verifies an email from the card, and drops the code when the email changes', async () => {
+        await enrolLive();
+        answers({ abdmAbhaCard: {}, abdmAbhaContactOtp: { txnId: 'e-1' }, abdmAbhaVerifyContact: {} });
+        await component.keepAddress();
+        component.openEmail();
+        component.onContactInput('asha@example.org');
+        await component.sendContactOtp('email');
+        component.onContactInput('asha@example.com');
+        expect(component.contactTxn).toBe('');
+        await component.sendContactOtp('email');
+        component.contactOtp = '482916';
+        await component.verifyContact('email');
+        expect(component.emailVerified).toBe('asha@example.com');
+        expect(component.step).toBe('card');
+    });
+
+    it('lists every ABHA on a mobile and sends a code only for the chosen one', async () => {
+        answers({
+            abdmAbhaFindByMobile: { txnId: 's-1', accounts: [{ index: 1, name: 'A' }, { index: 2, name: 'B' }] },
+            abdmAbhaFoundOtp: { txnId: 's-2' }
+        });
+        component.openFind();
+        component.onFindMobileInput('98765 43210');
+        await component.findByMobile();
+        expect(component.found).toHaveLength(2);
+        expect(component.foundChoice).toBeNull();
+        await component.requestFoundOtp();
+        expect(mockDataService.invoke).not.toHaveBeenCalledWith('abdmAbhaFoundOtp', expect.anything());
+
+        component.foundChoice = 2;
+        await component.requestFoundOtp();
+        expect(mockDataService.invoke).toHaveBeenCalledWith('abdmAbhaFoundOtp', { txnId: 's-1', index: 2 });
+        expect([component.step, component.otpMode, component.txnId]).toEqual(['otp', 'found', 's-2']);
+        answers({ abdmAbhaConfirmLoginOtp: { abhaAddress: 'b@sbx', name: 'B' }, abdmAbhaCard: {} });
+        component.otp = '482916';
+        await component.confirmOtp();
+        expect(component.step).toBe('card');
+        expect(component.enrolled).toBeNull();
+    });
+
+    it('refuses a bad mobile without searching, and says when nothing is found', async () => {
+        component.openFind();
+        component.onFindMobileInput('98765abc');
+        await component.findByMobile();
+        expect(component.error).toBe('Please enter a valid mobile number.');
+        expect(mockDataService.invoke).not.toHaveBeenCalled();
+        answers({ abdmAbhaFindByMobile: { txnId: '', accounts: [] } });
+        component.onFindMobileInput('9876543210');
+        await component.findByMobile();
+        expect(component.findMiss).toBe(true);
+        expect(component.error).toBe('');
+        component.onFindMobileInput('9876543211');
+        expect(component.findMiss).toBe(false);
     });
 
     it('closes untouched without any backend calls', async () => {

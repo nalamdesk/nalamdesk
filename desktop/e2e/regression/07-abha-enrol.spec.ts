@@ -109,3 +109,117 @@ test.describe.serial('ABHA enrolment dialog and gateway choice', () => {
         await expect(dialog().locator('text=@sbx').first()).toBeVisible({ timeout: 15000 });
     });
 });
+
+/**
+ * The steps a live ABDM enrolment adds (the mock gateway has no transaction, so
+ * ABDM's answers are stood in for at the IPC boundary): mobile verification,
+ * address choice, email, and finding an ABHA by mobile.
+ */
+test.describe.serial('ABHA steps after creation, and search by mobile', () => {
+    let ctx: RegressionApp;
+    const patientName = `ABHA Steps ${Date.now()}`;
+    const dialog = () => ctx.window.locator('[role="dialog"][aria-label="Link health ID"]');
+    const shot = async (name: string) => {
+        const dir = process.env['ABHA_SHOTS'];
+        if (dir) await ctx.window.screenshot({ path: `${dir}/${name}.png` });
+    };
+
+    test.beforeAll(async () => {
+        ctx = await launchApp();
+        await loginViaUI(ctx.window, 'admin', ADMIN_PASSWORD);
+        await ctx.app.evaluate(({ ipcMain }: any) => {
+            const answer = (name: string, fn: (input: any) => any) => {
+                ipcMain.removeHandler(`db:${name}`);
+                ipcMain.handle(`db:${name}`, (_e: any, input: any) => fn(input));
+            };
+            answer('abdmAbhaRequestOtp', () => ({ txnId: 'e2e-1' }));
+            answer('abdmAbhaConfirmOtp', () => ({ abhaAddress: '91000000000000@sbx', abhaNumber: '91-0000-0000-0000', name: 'Test Person', txnId: 'e2e-1', verifyMobile: true }));
+            answer('abdmAbhaContactOtp', () => ({ txnId: 'e2e-2' }));
+            answer('abdmAbhaVerifyContact', (input) => {
+                if (input.otp !== '482916') throw new Error('Entered OTP is incorrect');
+                return { mock: false };
+            });
+            answer('abdmAbhaSuggest', () => ({ suggestions: ['test.person', 'testperson90', 'test_person1'] }));
+            answer('abdmAbhaSetAddress', (input) => {
+                if (input.abhaAddress === 'testuser@sbx') throw new Error('ABHA address already exists');
+                return { abhaAddress: input.abhaAddress };
+            });
+            answer('abdmAbhaCard', () => ({ name: 'Test Person', gender: 'F' }));
+            answer('abdmAbhaFindByMobile', () => ({
+                txnId: 'e2e-3',
+                accounts: [
+                    { index: 1, name: 'Test Person', abhaNumber: 'xx-xxxx-xxxx-0001', abhaAddress: '' },
+                    { index: 2, name: 'Other Person', abhaNumber: 'xx-xxxx-xxxx-0002', abhaAddress: '' }
+                ]
+            }));
+            answer('abdmAbhaFoundOtp', () => ({ txnId: 'e2e-4' }));
+        });
+        await gotoHash(ctx.window, '#/patients');
+        await registerPatientViaModal(ctx.window, { name: patientName, mobile: '9888888802', age: '30', gender: 'Female' });
+        await gridRow(ctx.window, patientName).click();
+        await ctx.window.locator('button:has-text("Link Health ID")').first().click();
+    });
+
+    test.afterAll(async () => {
+        await ctx?.close();
+    });
+
+    test('every ABHA on a mobile is listed and none is picked for the desk', async () => {
+        await dialog().locator('[data-testid="abha-find-open"]').click();
+        await dialog().locator('[data-testid="abha-find-mobile"]').fill('123');
+        await dialog().getByRole('button', { name: 'Search' }).click();
+        await expect(dialog().getByText('Please enter a valid mobile number.')).toBeVisible();
+        await dialog().locator('[data-testid="abha-find-mobile"]').fill('9888888802');
+        await dialog().getByRole('button', { name: 'Search' }).click();
+        await expect(dialog().locator('[data-testid="abha-found"] input[type="radio"]')).toHaveCount(2);
+        await expect(dialog().getByRole('button', { name: 'Send OTP' })).toHaveCount(0);
+        await dialog().locator('[data-testid="abha-found"] input[type="radio"]').nth(1).check();
+        await expect(dialog().getByRole('button', { name: 'Send OTP' })).toBeVisible();
+        await shot('1-find');
+        await dialog().getByRole('button', { name: 'Back' }).click();
+    });
+
+    test('mobile verification, address choice and email after creation', async () => {
+        await dialog().locator('button:has-text("New ID instead")').click();
+        const boxes = dialog().locator('[data-testid="abha-consent"] input[type="checkbox"]');
+        await expect(boxes.first()).toBeVisible();
+        for (let i = 0; i < await boxes.count(); i++) {
+            if (await boxes.nth(i).isEnabled()) await boxes.nth(i).check();
+        }
+        await dialog().locator('input[placeholder="12-digit Aadhaar number"]').fill('2341 2341 2341');
+        await dialog().locator('[data-testid="abha-mobile"]').fill('9888888802');
+        await dialog().locator('button:has-text("Send Code")').click();
+        await dialog().locator('input[placeholder="Enter the code sent to the patient"]').fill('482916');
+        await dialog().locator('button:has-text("Verify & Create ID")').click();
+
+        await dialog().getByRole('button', { name: 'Send Code' }).click();
+        await dialog().locator('[data-testid="abha-contact-otp"]').fill('000000');
+        await dialog().getByRole('button', { name: 'Verify Mobile' }).click();
+        await expect(dialog().getByText('Entered OTP is incorrect')).toBeVisible();
+        await shot('2-mobile');
+        await dialog().locator('[data-testid="abha-contact-otp"]').fill('482916');
+        await dialog().getByRole('button', { name: 'Verify Mobile' }).click();
+
+        const address = dialog().locator('[data-testid="abha-new-address"]');
+        const use = dialog().getByRole('button', { name: 'Use this address' });
+        await expect(dialog().locator('[data-testid="abha-suggestions"] button')).toHaveCount(3);
+        await address.fill('ab');
+        await expect(use).toBeDisabled();
+        await address.fill('testuser');
+        await use.click();
+        await expect(dialog().locator('[data-testid="abha-taken"]')).toContainText('ABHA address already exists.');
+        await shot('3-address');
+        await dialog().locator('[data-testid="abha-suggestions"] button').first().click();
+        await use.click();
+
+        await expect(dialog().getByText('test.person@sbx')).toBeVisible();
+        await expect(dialog().locator('[data-testid="abha-number"]')).toHaveText('91-0000-0000-0000');
+        await dialog().getByRole('button', { name: 'Verify an email (optional)' }).click();
+        await dialog().locator('input[type="email"]').fill('patient@example.com');
+        await dialog().getByRole('button', { name: 'Send Code' }).click();
+        await dialog().locator('[aria-label="Email verification code"]').fill('482916');
+        await dialog().getByRole('button', { name: 'Verify Email' }).click();
+        await expect(dialog().getByText('Email verified: patient@example.com')).toBeVisible();
+        await shot('4-card');
+    });
+});

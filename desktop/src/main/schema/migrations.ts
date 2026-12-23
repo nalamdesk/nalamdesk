@@ -2188,6 +2188,19 @@ export const MIGRATIONS = [
                 WHERE abha_number IS NOT NULL AND abha_number != '';
             `);
         }
+    },
+    {
+        version: 64,
+        up: (db: any) => {
+            // ABHA steps after creation and search by mobile, for the desk roles.
+            const methods = ['abdmAbhaContactOtp',
+                'abdmAbhaVerifyContact',
+                'abdmAbhaSuggest',
+                'abdmAbhaSetAddress',
+                'abdmAbhaFindByMobile',
+                'abdmAbhaFoundOtp'];
+            grantRoleMethods(db, { doctor: methods, receptionist: methods, admin: methods });
+        }
     }
 ];
 

@@ -47,6 +47,7 @@ const ABDM_SERVICE_METHODS = new Set([
     'abdmGetConfig', 'abdmSaveConfig', 'abdmTestConnectivity',
     'abdmSimulateShare', 'abdmAbhaLookup', 'abdmAbhaRequestOtp',
     'abdmAbhaConfirmOtp', 'abdmAbhaRequestLoginOtp', 'abdmAbhaConfirmLoginOtp',
+    'abdmAbhaContactOtp', 'abdmAbhaVerifyContact', 'abdmAbhaSuggest', 'abdmAbhaSetAddress', 'abdmAbhaFindByMobile', 'abdmAbhaFoundOtp',
     'abdmAbhaCard', 'abdmLinkAbha', 'abdmTransferBundle', 'abdmHiuGetPublicKey',
     'abdmHiuRequestConsent', 'abdmHiuGetConsents', 'abdmHiuFetchRecords',
     'abdmHiuGetExternalRecords', 'abdmHiuClearExternalRecords', 'abdmHiuImportMedication', 'abdmHipLinkVisit'
@@ -81,6 +82,7 @@ export const ALLOWED_IPC_METHODS = [
     'abdmGetConfig', 'abdmSaveConfig', 'abdmTestConnectivity',
     'abdmSimulateShare', 'abdmAbhaLookup', 'abdmAbhaRequestOtp',
     'abdmAbhaConfirmOtp', 'abdmAbhaRequestLoginOtp', 'abdmAbhaConfirmLoginOtp',
+    'abdmAbhaContactOtp', 'abdmAbhaVerifyContact', 'abdmAbhaSuggest', 'abdmAbhaSetAddress', 'abdmAbhaFindByMobile', 'abdmAbhaFoundOtp',
     'abdmAbhaCard', 'abdmLinkAbha', 'abdmHiuGetPublicKey', 'abdmHiuRequestConsent',
     'abdmHiuGetConsents', 'abdmHiuFetchRecords', 'abdmHiuGetExternalRecords',
     'abdmHiuClearExternalRecords', 'abdmHiuImportMedication', 'abdmHipLinkVisit',
@@ -272,6 +274,18 @@ export class ApiServer {
                 return abha.requestLoginOtp(payload['abhaAddress']);
             case 'abdmAbhaConfirmLoginOtp':
                 return abha.verifyLoginOtp(payload['txnId'], payload['otp']);
+            case 'abdmAbhaContactOtp':
+                return abha.requestContactOtp(payload['txnId'], payload['kind'] === 'email' ? 'email' : 'mobile', payload['value']);
+            case 'abdmAbhaVerifyContact':
+                return abha.verifyContactOtp(payload['txnId'], payload['kind'] === 'email' ? 'email' : 'mobile', payload['otp']);
+            case 'abdmAbhaSuggest':
+                return abha.suggestAbhaAddresses(payload['txnId']);
+            case 'abdmAbhaSetAddress':
+                return abha.setEnrolAbhaAddress(payload['txnId'], payload['abhaAddress'], payload['previous']);
+            case 'abdmAbhaFindByMobile':
+                return abha.findByMobile(payload['mobile']);
+            case 'abdmAbhaFoundOtp':
+                return abha.requestFoundOtp(payload['txnId'], Number(payload['index']));
             case 'abdmHiuGetPublicKey':
                 return hiu.ensureKeypair();
             case 'abdmHiuRequestConsent':

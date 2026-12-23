@@ -115,6 +115,36 @@ function assertAuthSucceeded(json: any): void {
     }
 }
 
+export interface AbhaEnrolled {
+    abhaAddress: string;
+    abhaNumber?: string;
+    name: string;
+    mock: boolean;
+    txnId?: string;
+    verifyMobile?: boolean;
+}
+
+export type AbhaContact = 'mobile' | 'email';
+
+export interface AbhaFoundAccount {
+    index: number;
+    name: string;
+    abhaNumber: string;
+    abhaAddress: string;
+}
+
+function requireEnrolTxn(txnId: string): string {
+    const txn = String(txnId || '').trim();
+    if (!txn) throw new Error('Enrollment transaction is missing. Request a new code.');
+    return txn;
+}
+
+/** Whether the profile's mobile (whole or masked) is the one the desk gave. */
+function sameMobile(onProfile: unknown, given: string): boolean {
+    const tail = String(onProfile || '').replace(/\D/g, '').slice(-4);
+    return !!tail && given.endsWith(tail);
+}
+
 const MOCK_OTP_HINT = 'Mock gateway: any 6-digit code is accepted.';
 
 /**
@@ -253,9 +283,9 @@ export class AbdmAbhaService {
     }
 
     /** Verifies the enrollment OTP; returns the created health ID and name. */
-    async confirmEnrollmentOtp(txnId: string, otp: string): Promise<{ abhaAddress: string; abhaNumber?: string; name: string; mock: boolean }>;
-    async confirmEnrollmentOtp(input: AbdmEnrolConfirm): Promise<{ abhaAddress: string; abhaNumber?: string; name: string; mock: boolean }>;
-    async confirmEnrollmentOtp(txnIdOrInput: string | AbdmEnrolConfirm, otp?: string): Promise<{ abhaAddress: string; abhaNumber?: string; name: string; mock: boolean }> {
+    async confirmEnrollmentOtp(txnId: string, otp: string): Promise<AbhaEnrolled>;
+    async confirmEnrollmentOtp(input: AbdmEnrolConfirm): Promise<AbhaEnrolled>;
+    async confirmEnrollmentOtp(txnIdOrInput: string | AbdmEnrolConfirm, otp?: string): Promise<AbhaEnrolled> {
         const input: AbdmEnrolConfirm = typeof txnIdOrInput === 'string'
             ? { txnId: txnIdOrInput, otp: otp ?? '' }
             : txnIdOrInput;
@@ -293,7 +323,92 @@ export class AbdmAbhaService {
         if (!mock) {
             this.rememberUserToken([abhaAddress, profile.ABHANumber], json?.tokens?.token ?? json?.token, json?.tokens?.expiresIn ?? json?.expiresIn, 'profile');
         }
-        return { abhaAddress, abhaNumber: formatAbhaNumber(String(profile.ABHANumber || '')) || undefined, name: fullName(profile) || String(json?.name || '').trim(), mock };
+        return {
+            abhaAddress,
+            abhaNumber: formatAbhaNumber(String(profile.ABHANumber || '')) || undefined,
+            name: fullName(profile) || String(json?.name || '').trim(),
+            mock,
+            // What the desk needs for the steps after creation.
+            ...(!mock && via === 'byAadhaar' ? {
+                txnId: String(json?.txnId || txnId),
+                ...(sameMobile(profile.mobile, mobile!) ? {} : { verifyMobile: true })
+            } : {})
+        };
+    }
+
+    /**
+     * After creation: sends a code to a communication mobile or an email, so
+     * ABDM can attach it to the ABHA (CRT_ABHA_109, email verification).
+     */
+    async requestContactOtp(txnId: string, kind: AbhaContact, value: string): Promise<{ txnId: string; mock: boolean }> {
+        const txn = requireEnrolTxn(txnId);
+        const text = String(value || '').trim();
+        const loginId = kind === 'email' ? text : text.replace(/\D/g, '').slice(-10);
+        if (kind === 'email' ? !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(loginId) : loginId.length !== 10) {
+            throw new Error(kind === 'email' ? 'Enter a valid email address.' : 'Mobile number must be 10 digits.');
+        }
+        const snapshot = this.resolveSnapshot();
+        const { json, mock } = await this.authorized(PATHS.enrolRequestOtp, {
+            txnId: txn,
+            scope: ['abha-enrol', `${kind}-verify`],
+            loginHint: kind,
+            loginId: await this.sealed(loginId, snapshot),
+            otpSystem: 'abdm'
+        }, 'POST', snapshot);
+        return { txnId: String(json?.txnId || txn), mock };
+    }
+
+    /** Verifies the code sent by requestContactOtp. */
+    async verifyContactOtp(txnId: string, kind: AbhaContact, otp: string): Promise<{ mock: boolean }> {
+        const txn = requireEnrolTxn(txnId);
+        const code = String(otp || '').replace(/\D/g, '');
+        if (code.length !== 6) throw new Error('The 6-digit code is required.');
+        const snapshot = this.resolveSnapshot();
+        const { json, mock } = await this.authorized(PATHS.enrolAuthByAbdm, {
+            scope: ['abha-enrol', `${kind}-verify`],
+            authData: { authMethods: ['otp'], otp: { txnId: txn, otpValue: await this.sealed(code, snapshot) } }
+        }, 'POST', snapshot);
+        assertAuthSucceeded(json);
+        return { mock };
+    }
+
+    /** Lists the ABHAs on a mobile, so staff choose one before any code is sent. */
+    async findByMobile(mobile: string): Promise<{ accounts: AbhaFoundAccount[]; txnId: string; mock: boolean }> {
+        let found: { results: any[]; mock: boolean };
+        try {
+            found = await this.searchAbha({ mobile });
+        } catch (error) {
+            if (error instanceof Error && /ABDM-1114|user not found/i.test(error.message)) return { accounts: [], txnId: '', mock: false };
+            throw error;
+        }
+        return {
+            accounts: found.results.map((row: any, i: number) => ({
+                index: Number(row?.index ?? i + 1),
+                name: fullName(row) || String(row?.name || '').trim(),
+                abhaNumber: String(row?.ABHANumber || row?.abhaNumber || '').trim(),
+                abhaAddress: String(row?.abhaAddress || row?.preferredAbhaAddress || '').trim()
+            })),
+            txnId: String(found.results[0]?.txnId || ''),
+            mock: found.mock
+        };
+    }
+
+    /** Sends the login code for the account chosen from findByMobile. */
+    async requestFoundOtp(txnId: string, index: number): Promise<{ txnId: string; mock: boolean }> {
+        const search = String(txnId || '').trim();
+        if (!search || !Number.isInteger(index) || index <= 0) throw new Error('Search again and choose an ABHA.');
+        const snapshot = this.resolveSnapshot();
+        const { json, mock } = await this.authorized(PATHS.loginRequestOtp, {
+            scope: ['abha-login', 'search-abha', 'mobile-verify'],
+            loginHint: 'index',
+            loginId: await this.sealed(String(index), snapshot),
+            otpSystem: 'abdm',
+            txnId: search
+        }, 'POST', snapshot);
+        const next = String(json?.txnId || search);
+        if (mock) this.mockLoginTxns.set(next, 'demo.patient@sbx');
+        else this.loginRoutes.set(next, 'profile');
+        return { txnId: next, mock };
     }
 
     /** Starts profile login: sends an OTP for an existing health ID address. */
@@ -397,17 +512,26 @@ export class AbdmAbhaService {
         if (!txn) throw new Error('Enrollment transaction is missing. Request a new code.');
         // ABDM reads the enrolment transaction from this header on the GET.
         const { json, mock } = await this.authorized(PATHS.enrolSuggestion, null, 'GET', this.resolveSnapshot(), { 'transaction_id': txn });
-        const list = firstArray(json, ['abhaAddresses', 'suggestions']);
+        const list = firstArray(json, ['abhaAddressList', 'abhaAddresses', 'suggestions']);
         return { suggestions: list.map((s: unknown) => String(s ?? '').trim()).filter(Boolean), mock };
     }
 
-    /** Registers the chosen ABHA address for the enrollment transaction (v3 abha-address). */
-    async setEnrolAbhaAddress(txnId: string, abhaAddress: string): Promise<{ mock: boolean }> {
-        if (!String(txnId || '').trim()) throw new Error('Enrollment transaction is missing. Request a new code.');
+    /**
+     * Registers the chosen ABHA address for the enrollment transaction (v3
+     * abha-address). `previous` is the address shown so far: its patient
+     * session then serves the card under the new address too.
+     */
+    async setEnrolAbhaAddress(txnId: string, abhaAddress: string, previous = ''): Promise<{ abhaAddress: string; mock: boolean }> {
+        const txn = requireEnrolTxn(txnId);
         const address = String(abhaAddress || '').trim();
         if (!address) throw new Error('ABHA address is required.');
-        const { mock } = await this.authorized(PATHS.enrolAbhaAddress, { txnId: txnId.trim(), abhaAddress: address, preferred: 1 });
-        return { mock };
+        const local = address.split('@')[0];
+        const { json, mock } = await this.authorized(PATHS.enrolAbhaAddress, { txnId: txn, abhaAddress: local, preferred: 1 });
+        const saved = String(json?.preferredAbhaAddress || '').trim()
+            || (previous.includes('@') ? `${local}@${previous.split('@')[1]}` : address);
+        const session = this.userToken(previous);
+        if (session) this.userTokens.set(saved.toLowerCase(), this.userTokens.get(previous.trim().toLowerCase())!);
+        return { abhaAddress: saved, mock };
     }
 
     /** Finds ABHA records matching the given identifiers (v3 abha/search). */

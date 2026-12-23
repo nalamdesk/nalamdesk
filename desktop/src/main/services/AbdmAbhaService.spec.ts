@@ -154,7 +154,7 @@ describe('AbdmAbhaService (through the relay)', () => {
         expect(decrypt((body as any).loginId)).toBe('123456789012');
         expect(relay.send.mock.calls[0]!.slice(0, 3)).toEqual(['abha', 'GET', '/v3/profile/public/certificate']);
 
-        expect(await svc.confirmEnrollmentOtp('live-txn-1', '482916')).toEqual({ abhaAddress: 'real@sbx', abhaNumber: '91-1234-5678-9012', name: 'Real Patient', mock: false });
+        expect(await svc.confirmEnrollmentOtp('live-txn-1', '482916')).toEqual({ abhaAddress: 'real@sbx', abhaNumber: '91-1234-5678-9012', name: 'Real Patient', mock: false, txnId: 'live-txn-1', verifyMobile: true });
         const [, confirmMethod, confirmPath, confirmBody] = relay.send.mock.calls[2]! as any[];
         expect([confirmMethod, confirmPath]).toEqual(['POST', '/v3/enrollment/enrol/byAadhaar']);
         expect(confirmBody.consent).toEqual({ code: 'abha-enrollment', version: '1.4' });
@@ -209,15 +209,91 @@ describe('AbdmAbhaService (through the relay)', () => {
 
     it('suggests addresses with the Transaction_Id header and registers one as preferred', async () => {
         const relay = liveRelay({
-            '/v3/enrollment/enrol/suggestion': { abhaAddressList: [], abhaAddresses: ['real.1990'] },
+            '/v3/enrollment/enrol/suggestion': { abhaAddressList: ['real.1990'] },
             '/v3/enrollment/enrol/abha-address': { txnId: 'txn-1' }
         });
         const svc = new AbdmAbhaService({ relay });
         await expect(svc.suggestAbhaAddresses('')).rejects.toThrow('transaction is missing');
         expect(await svc.suggestAbhaAddresses('txn-1')).toMatchObject({ suggestions: ['real.1990'], mock: false });
         expect(relay.send.mock.calls[0]).toEqual(['abha', 'GET', '/v3/enrollment/enrol/suggestion', undefined, { 'transaction_id': 'txn-1' }]);
-        expect(await svc.setEnrolAbhaAddress('txn-1', 'real.1990')).toEqual({ mock: false });
+        expect(await svc.setEnrolAbhaAddress('txn-1', 'real.1990@sbx')).toEqual({ abhaAddress: 'real.1990@sbx', mock: false });
         expect(relay.send.mock.calls[1]!.slice(1, 4)).toEqual(['POST', '/v3/enrollment/enrol/abha-address', { txnId: 'txn-1', abhaAddress: 'real.1990', preferred: 1 }]);
+    });
+
+    it('asks to verify the mobile only when ABDM did not put the given one on the ABHA', async () => {
+        for (const [onProfile, verifyMobile] of [['9876543210', undefined], ['******3210', undefined], ['', true], ['9000000001', true]] as const) {
+            const relay = liveRelay({
+                '/v3/enrollment/request/otp': { txnId: 't' },
+                '/v3/enrollment/enrol/byAadhaar': { txnId: 't2', ABHAProfile: { phrAddress: ['real@sbx'], mobile: onProfile } }
+            });
+            const svc = new AbdmAbhaService({ relay });
+            await svc.requestEnrollmentOtp({ via: 'aadhaar', identifier: '123412341234', mobile: '9876543210', consent: CONSENT });
+            const made = await svc.confirmEnrollmentOtp('t', '482916');
+            expect(made.txnId).toBe('t2');
+            expect(made.verifyMobile).toBe(verifyMobile);
+        }
+    });
+
+    it('sends and verifies a code for a communication mobile and for an email', async () => {
+        const relay = liveRelay({
+            '/v3/enrollment/request/otp': { txnId: 'c-1' },
+            '/v3/enrollment/auth/byAbdm': { authResult: 'success' }
+        });
+        const svc = new AbdmAbhaService({ relay });
+        for (const [kind, value, sent] of [['mobile', '98765 43210', '9876543210'], ['email', ' a.b@example.org ', 'a.b@example.org']] as const) {
+            relay.send.mockClear();
+            expect(await svc.requestContactOtp('t', kind, value)).toEqual({ txnId: 'c-1', mock: false });
+            const request = relay.send.mock.calls.find((c: any[]) => c[2] === '/v3/enrollment/request/otp') as any[];
+            expect(request[3]).toMatchObject({ txnId: 't', scope: ['abha-enrol', `${kind}-verify`], loginHint: kind, otpSystem: 'abdm' });
+            expect(decrypt(request[3].loginId)).toBe(sent);
+            expect(await svc.verifyContactOtp('c-1', kind, '482916')).toEqual({ mock: false });
+            const verify = relay.send.mock.calls.find((c: any[]) => c[2] === '/v3/enrollment/auth/byAbdm') as any[];
+            expect(verify[3].scope).toEqual(['abha-enrol', `${kind}-verify`]);
+            expect(verify[3].authData.otp.txnId).toBe('c-1');
+            expect(decrypt(verify[3].authData.otp.otpValue)).toBe('482916');
+        }
+    });
+
+    it('refuses bad contact input before calling ABDM, and reports a wrong code', async () => {
+        const relay = liveRelay({ '/v3/enrollment/auth/byAbdm': { authResult: 'failed', message: 'Entered OTP is incorrect' } });
+        const svc = new AbdmAbhaService({ relay });
+        await expect(svc.requestContactOtp('t', 'mobile', '123')).rejects.toThrow('10 digits');
+        await expect(svc.requestContactOtp('t', 'email', 'not-an-address')).rejects.toThrow('valid email');
+        await expect(svc.requestContactOtp('', 'mobile', '9876543210')).rejects.toThrow('transaction is missing');
+        await expect(svc.verifyContactOtp('t', 'mobile', '12')).rejects.toThrow('6-digit');
+        expect(relay.send).not.toHaveBeenCalled();
+        await expect(svc.verifyContactOtp('t', 'mobile', '482916')).rejects.toThrow('Entered OTP is incorrect');
+    });
+
+    it('lists every ABHA on a mobile and sends the code only for the chosen one', async () => {
+        const relay = liveRelay({
+            '/v3/profile/account/abha/search': [{ txnId: 's-1', ABHA: [
+                { index: 1, ABHANumber: 'xx-xxxx-xxxx-0679', name: 'A One' },
+                { index: 2, ABHANumber: 'xx-xxxx-xxxx-1111', name: 'B Two' }
+            ] }],
+            '/v3/profile/login/request/otp': { txnId: 's-2' },
+            '/v3/profile/login/verify': { authResult: 'success', accounts: [{ ABHANumber: '91-1234-5678-9012', preferredAbhaAddress: 'b@sbx', name: 'B Two' }] }
+        });
+        const svc = new AbdmAbhaService({ relay });
+        const found = await svc.findByMobile('9876543210');
+        expect(found.txnId).toBe('s-1');
+        expect(found.accounts.map(a => [a.index, a.name, a.abhaNumber])).toEqual([[1, 'A One', 'xx-xxxx-xxxx-0679'], [2, 'B Two', 'xx-xxxx-xxxx-1111']]);
+        expect(relay.send.mock.calls.some((c: any[]) => c[2] === '/v3/profile/login/request/otp')).toBe(false);
+
+        expect(await svc.requestFoundOtp('s-1', 2)).toEqual({ txnId: 's-2', mock: false });
+        const request = relay.send.mock.calls.find((c: any[]) => c[2] === '/v3/profile/login/request/otp') as any[];
+        expect(request[3]).toMatchObject({ txnId: 's-1', scope: ['abha-login', 'search-abha', 'mobile-verify'], loginHint: 'index', otpSystem: 'abdm' });
+        expect(decrypt(request[3].loginId)).toBe('2');
+        expect((await svc.verifyLoginOtp('s-2', '482916')).abhaAddress).toBe('b@sbx');
+    });
+
+    it('answers an unknown mobile with no accounts, and passes other refusals on', async () => {
+        const svc = new AbdmAbhaService({ relay: liveRelay() });
+        vi.spyOn(svc, 'searchAbha').mockRejectedValueOnce(new Error('ABDM request rejected (HTTP 404). User not found [ABDM-1114]'));
+        expect(await svc.findByMobile('9876543210')).toEqual({ accounts: [], txnId: '', mock: false });
+        vi.mocked(svc.searchAbha).mockRejectedValueOnce(new Error('ABDM request rejected (HTTP 500).'));
+        await expect(svc.findByMobile('9876543210')).rejects.toThrow('500');
+        await expect(svc.requestFoundOtp('', 1)).rejects.toThrow('Search again');
     });
 
     it('searches ABHA records by an encrypted mobile and flattens the live answer', async () => {

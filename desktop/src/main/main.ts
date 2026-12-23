@@ -225,6 +225,8 @@ const backupService = new BackupService(databaseService, securityService, userDa
     onRestoreCommitted: () => {
         clinicServices.stop();
         sessionService.clearSession();
+        // The LAN API must not keep signing with the key from before the restore.
+        apiServer.authStore?.clearCache();
     }
 });
 // Private backup to NalamDesk Cloud; off until an admin turns it on.

@@ -220,7 +220,11 @@ for phase in $PHASES; do
     done
     echo "$running clinics up after $((SECONDS - started))s; free memory went from $free to $(free_mb) MB"
     for i in $(seq 1 "$running"); do
-        codes=$(for _ in 1 2 3; do join_code "nd-scale-$i"; done | jq -R . | jq -sc .)
+        for _ in 1 2 3; do join_code "nd-scale-$i"; done > "$WORK/codes-$i" &
+    done
+    wait
+    for i in $(seq 1 "$running"); do
+        codes=$(jq -R . "$WORK/codes-$i" | jq -sc .)
         clinics=$(jq -c --arg url "http://nd-scale-$i:3000" --argjson codes "$codes" '. + [{url: $url, codes: $codes}]' <<< "$clinics")
     done
     plan=$(jq -nc --argjson clinics "$clinics" --arg password "$PASSWORD" --arg demo "$demo_url" \
@@ -228,7 +232,7 @@ for phase in $PHASES; do
         --argjson limit "$DEMO_LIMIT_MS" --argjson free "$MIN_FREE_MB" \
         '{clinics: $clinics, password: $password, demoUrl: $demo, seconds: $seconds, patientSeconds: $every,
           patients: $patients, demoLimitMs: $limit, minFreeMb: $free}')
-    docker create -i --name nd-scale-driver --label nalamdesk.scale --network nd-scale --memory 512m \
+    docker create -i --no-healthcheck --name nd-scale-driver --label nalamdesk.scale --network nd-scale --memory 512m \
         -v "$HERE:/scale:ro" --entrypoint node "$IMAGE" /scale/drive.js >/dev/null
     [ -z "$demo_url" ] || docker network connect nd-demo nd-scale-driver
     (

@@ -11,7 +11,10 @@ const result = spawnSync(electron, [
     'src/main/services/SecurityService.integration.spec.ts',
     'src/main/services/CredentialRotationService.integration.spec.ts',
     'src/main/services/BackupService.integration.spec.ts',
-    '--reporter=default'
+    '--reporter=default',
+    // These tests derive real keys and write real encrypted files. On Windows
+    // runners some take just over the 5s default.
+    '--testTimeout=30000'
 ], {
     cwd: process.cwd(),
     env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },

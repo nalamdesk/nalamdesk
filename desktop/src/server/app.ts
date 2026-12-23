@@ -26,7 +26,8 @@ import { auditContext } from '../main/services/AuditContext';
 import { AuthStoreNotReady, DEFAULT_SESSION_POLICY, JoinedDevice, ServerAuthStore, ServerSession, SIGNING_KEY_SECRET } from './auth-store';
 import { EventHub } from './events';
 import { ApiServerOptions, DEFAULT_JOIN_CODE_TTL_MS, issueJoinCode, joinFingerprint } from './network';
-import { addressKey, LoginLimiter, SlidingWindowLimiter } from './rate-limit';
+import { clientOrigin } from './client-origin';
+import { LoginLimiter, SlidingWindowLimiter } from './rate-limit';
 import { OFF_IN_PUBLIC_DEMO } from './public-demo';
 import { parseJoinCode, fingerprintPrefix } from '../shared/join-code';
 import {
@@ -751,7 +752,7 @@ export class ApiServer {
                 return reply.code(401).send({ error: 'Unauthorized' });
             }
             if (session.deviceId) {
-                const device = store.authenticateDevice(request.headers[DEVICE_HEADER], request.ip);
+                const device = store.authenticateDevice(request.headers[DEVICE_HEADER], clientOrigin(request).address);
                 if (!device || device.id !== session.deviceId) {
                     return reply.code(401).send({ error: 'Unauthorized' });
                 }
@@ -812,7 +813,7 @@ export class ApiServer {
     private resolveDevice(request: FastifyRequest): JoinedDevice | null {
         const header = request.headers[DEVICE_HEADER];
         if (!header) return null;
-        return this.authStore?.authenticateDevice(header, request.ip) ?? null;
+        return this.authStore?.authenticateDevice(header, clientOrigin(request).address) ?? null;
     }
 
     private async handleHello() {
@@ -831,9 +832,8 @@ export class ApiServer {
 
     // Join: a computer trades a one-time code from an admin for a device credential.
     private async handleJoin(request: FastifyRequest, reply: FastifyReply) {
-        const ip = request.ip;
-        const address = addressKey(ip);
-        const limited = this.joinIpLimiter.check(address);
+        const { address: ip, limitKey } = clientOrigin(request);
+        const limited = this.joinIpLimiter.check(limitKey);
         if (!limited.allowed) {
             return reply.code(429).header('retry-after', String(limited.retryAfterSec)).send({ error: 'TOO_MANY_ATTEMPTS' });
         }
@@ -842,7 +842,7 @@ export class ApiServer {
         const parsed = typeof body.code === 'string' ? parseJoinCode(body.code) : null;
         const deviceName = typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 100) : 'Unnamed computer';
         const fail = (status: number, error: string) => {
-            this.joinIpLimiter.record(address);
+            this.joinIpLimiter.record(limitKey);
             // Tell the admin about repeated failures, but leave outstanding
             // codes alone: anyone who can reach the server can send wrong
             // codes, so voiding would let a stranger block every join. The
@@ -888,7 +888,7 @@ export class ApiServer {
         } else if (this.options.requireDevice) {
             return reply.code(401).send({ error: 'DEVICE_NOT_JOINED' });
         }
-        const result = store.refreshSession(body.refreshToken, deviceId, request.ip);
+        const result = store.refreshSession(body.refreshToken, deviceId, clientOrigin(request).address);
         if ('error' in result) {
             if (result.error === 'reused') {
                 this.audit('SESSION_REFRESH_REUSED', null, 'A used refresh token was presented again; the session was ended', deviceId);
@@ -909,7 +909,7 @@ export class ApiServer {
             return reply.code(401).send({ error: 'SESSION_EXPIRED' });
         }
         if (user.role === 'admin' && process.env['STRICT_ADMIN_IP'] === 'true'
-            && request.ip !== '127.0.0.1' && request.ip !== '::1') {
+            && !clientOrigin(request).local) {
             return reply.code(403).send({ error: 'Admin login restricted to Master System' });
         }
         return {
@@ -961,7 +961,8 @@ export class ApiServer {
             return reply.code(400).send({ error: 'Invalid input' });
         }
         const { username, password } = body;
-        const ip = request.ip;
+        const origin = clientOrigin(request);
+        const ip = origin.address;
 
         // Joined computers only on NalamDesk Server; elsewhere a credential,
         // when sent, still binds the session to the computer.
@@ -971,13 +972,16 @@ export class ApiServer {
             if (!device) return reply.code(401).send({ error: 'DEVICE_NOT_JOINED' });
         }
 
-        const limited = this.loginLimiter.check(ip, username);
+        // The relay could report a new address for every try, so its visitors
+        // are counted by the computer they proved to be.
+        const limitKey = origin.viaRelay && device ? `relay-device:${device.id}` : ip;
+        const limited = this.loginLimiter.check(limitKey, username);
         if (!limited.allowed) {
             return reply.code(429).header('retry-after', String(limited.retryAfterSec))
                 .send({ error: 'TOO_MANY_ATTEMPTS', retryAfterSec: limited.retryAfterSec });
         }
         const failed = (userId: number | null) => {
-            if (this.loginLimiter.recordFailure(ip, username)) {
+            if (this.loginLimiter.recordFailure(limitKey, username)) {
                 this.audit('LOGIN_LOCKED', userId, `Sign-in locked for "${String(username).slice(0, 50)}" after repeated failures from ${ip}`, device?.id ?? null);
             } else if (userId != null) {
                 this.audit('LOGIN_FAILED', userId, `Wrong password from ${ip}`, device?.id ?? null);
@@ -1007,8 +1011,7 @@ export class ApiServer {
 
             // Admin IP Restriction
             if (user.role === 'admin') {
-                const ip = request.ip;
-                if (process.env['STRICT_ADMIN_IP'] === 'true' && ip !== '127.0.0.1' && ip !== '::1') {
+                if (process.env['STRICT_ADMIN_IP'] === 'true' && !origin.local) {
                     return reply.code(403).send({ error: 'Admin login restricted to Master System' });
                 }
             }
@@ -1021,7 +1024,7 @@ export class ApiServer {
             } catch (e) {
                 return reply.code(500).send({ error: 'Auth error' });
             }
-            this.loginLimiter.recordSuccess(ip, username);
+            this.loginLimiter.recordSuccess(limitKey, username);
             return this.startSession(user, body.facilityId, ip, device, reply);
         } finally {
             this.dbService.endWork();
@@ -1034,7 +1037,7 @@ export class ApiServer {
         try {
             const user = this.dbService.getUserByUsername(this.options.publicDemo!.username);
             if (!user || user.active === 0 || user.role === 'admin') return reply.code(503).send({ error: 'SERVER_STARTING' });
-            return this.startSession(user, undefined, request.ip, null, reply);
+            return this.startSession(user, undefined, clientOrigin(request).address, null, reply);
         } finally {
             this.dbService.endWork();
         }

@@ -6,6 +6,7 @@ import { DataService } from '../services/api.service';
 import { AuthService } from '../services/auth.service';
 import { ToastService } from '../shared/services/toast.service';
 import { QueueCountService } from '../shared/services/queue-count.service';
+import { queuedMessage } from '../shared/services/queue-messages';
 
 export type FollowUpBucket = 'overdue' | 'today' | 'upcoming';
 
@@ -129,8 +130,7 @@ export class FollowUpsComponent implements OnInit {
     this.busyId = f.id;
     try {
       const queued = await this.dataService.invoke<any>('addToQueue', { patientId: f.patient_id, priority: 1 });
-      const token = queued?.token_no != null ? ` as token #${queued.token_no}` : '';
-      this.toast.success(`${f.patient_name} added to the queue${token}.`);
+      this.toast.success(queuedMessage(undefined, f.patient_name, queued?.tokenNo));
       void this.queueCount?.refresh();
       await this.load();
     } catch (e: any) {

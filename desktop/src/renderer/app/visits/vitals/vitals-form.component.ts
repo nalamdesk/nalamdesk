@@ -3,8 +3,10 @@ import { CommonModule } from '@angular/common';
 import { AbstractControl, FormBuilder, FormGroup, ReactiveFormsModule, ValidationErrors, ValidatorFn, Validators } from '@angular/forms';
 import { DataService } from '../../services/api.service';
 import { DialogService } from '../../shared/services/dialog.service';
+import { ToastService } from '../../shared/services/toast.service';
+import { I18nService, interpolate } from '../../i18n/i18n.service';
 import { PracticeProfileService } from '../../services/practice-profile.service';
-import { DEFAULT_VITAL_UNITS, VITALS_PHYSIOLOGICAL_RANGES, fToC, cToF, kgToLbs, lbsToKg, toCanonicalUcumUnit } from '../../../../shared/vitals-validator';
+import { DEFAULT_VITAL_UNITS, VITALS_PHYSIOLOGICAL_RANGES, fToC, cToF, kgToLbs, lbsToKg, toCanonicalUcumUnit, evaluateVitalsAbnormalities } from '../../../../shared/vitals-validator';
 
 function isPresent(val: unknown): boolean {
     return val !== null && val !== undefined && val !== '' && !Number.isNaN(val);
@@ -206,7 +208,8 @@ export class VitalsFormComponent implements OnInit {
         return '';
     }
 
-    constructor(private fb: FormBuilder, private dataService: DataService, private ngZone: NgZone, private dialogService?: DialogService, private profileService?: PracticeProfileService) {
+    constructor(private fb: FormBuilder, private dataService: DataService, private ngZone: NgZone, private dialogService?: DialogService, private profileService?: PracticeProfileService,
+        private toastService?: ToastService, private i18n?: I18nService) {
         const ranges = VITALS_PHYSIOLOGICAL_RANGES;
         this.vitalsForm = this.fb.group({
             height: [null, [Validators.min(ranges['height'].min), Validators.max(ranges['height'].max)]],
@@ -323,6 +326,19 @@ export class VitalsFormComponent implements OnInit {
         });
     }
 
+    /** Confirms the save and names any abnormal reading, so it is acted on now. */
+    private announceSaved(data: Record<string, unknown>): void {
+        const tr = (text: string, params?: Record<string, unknown>) =>
+            this.i18n ? this.i18n.t(text, params) : interpolate(text, params);
+        const { alerts } = evaluateVitalsAbnormalities(data);
+        if (alerts.length === 0) {
+            this.toastService?.success(tr('Vitals saved'));
+            return;
+        }
+        this.toastService?.show(
+            tr('Abnormal: {values}', { values: alerts.join(', ') }), 'warning', tr('Vitals saved'), 10000);
+    }
+
     cancel(): void {
         this.closeDialog.emit();
     }
@@ -384,6 +400,7 @@ export class VitalsFormComponent implements OnInit {
             const savedResult = await this.dataService.invoke('saveVitals', data);
             this.ngZone.run(() => {
                 this.submitting = false;
+                this.announceSaved(data);
                 this.vitalsSaved.emit(savedResult || data);
             });
         } catch (e) {

@@ -134,8 +134,12 @@
                             <p class="text-xs text-gray-500 mt-1">Auto-added as the first charge line on every new invoice. Zero disables it.</p>
                         </div>
                     </div>
+                    <div *ngIf="settingsLoadFailed" role="alert" class="mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+                        <span>{{ 'Could not load settings. Nothing can be saved until they load.' | t }}</span>
+                        <button type="button" (click)="loadSettings()" class="btn btn-sm btn-outline">{{ 'Try again' | t }}</button>
+                    </div>
                     <div class="mt-6 flex items-center gap-4">
-                        <button type="submit" class="btn btn-primary px-6">Save Changes</button>
+                        <button type="submit" [disabled]="!settingsLoaded" class="btn btn-primary px-6">Save Changes</button>
                         <span *ngIf="settingsSaved" class="text-green-700 text-sm font-medium animate-pulse">✓ Saved
                             successfully!</span>
                     </div>
@@ -583,7 +587,7 @@
                 <div class="mb-4">
                     <label class="block text-xs font-bold text-gray-500 uppercase mb-1">Local Backup Schedule</label>
                     <div class="flex items-center gap-2">
-                        <input type="time" [(ngModel)]="settings.backup_schedule" (change)="saveSettings()"
+                        <input type="time" [(ngModel)]="settings.backup_schedule" (change)="saveSettings(['backup_schedule'])"
                             class="input input-bordered input-sm w-32 font-mono" />
                         <span class="text-xs text-gray-500 italic">Saved automatically</span>
                     </div>

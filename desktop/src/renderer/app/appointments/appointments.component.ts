@@ -4,6 +4,10 @@ import { FormsModule } from '@angular/forms';
 import { DataService } from '../services/api.service';
 import { AuthService } from '../services/auth.service';
 import { DialogService } from '../shared/services/dialog.service';
+import { ToastService } from '../shared/services/toast.service';
+import { canCheckIn } from '../shared/services/appointment-rules';
+import { queuedMessage } from '../shared/services/queue-messages';
+import { I18nService } from '../i18n/i18n.service';
 import { ReasonDialogComponent } from '../shared/components/reason-dialog/reason-dialog.component';
 
 interface DayRow {
@@ -62,7 +66,7 @@ interface DayRow {
           </div>
           <div class="mt-2 flex flex-wrap items-center gap-1.5">
             <button *ngIf="r.status === 'booked'" (click)="transition(r, 'confirmed')" class="btn btn-xs btn-ghost border border-gray-200">Confirm</button>
-            <button *ngIf="r.status === 'confirmed'" (click)="checkIn(r)" class="btn btn-xs btn-primary">Check in</button>
+            <button *ngIf="canCheckIn(r.status)" (click)="checkIn(r)" class="btn btn-xs btn-primary">Check in</button>
             <button *ngIf="canFulfill(r)" (click)="toggleLink(r)" class="btn btn-xs btn-ghost border border-gray-200">Link visit</button>
             <button *ngIf="canReschedule(r)" (click)="openReschedule(r)" class="btn btn-xs btn-ghost border border-gray-200">Reschedule</button>
             <button *ngIf="canCancel(r)" (click)="askReason(r, 'cancelled')" class="btn btn-xs btn-ghost border border-red-200 text-red-600">Cancel</button>
@@ -137,6 +141,9 @@ export class AppointmentsComponent implements OnInit {
     private dataService: DataService = inject(DataService);
     private authService: AuthService = inject(AuthService, { optional: true }) as any;
     private dialogService = inject(DialogService, { optional: true } as any) as any;
+    private toastService = inject(ToastService, { optional: true } as any) as ToastService | null;
+    private i18n = inject(I18nService, { optional: true } as any) as I18nService | null;
+    readonly canCheckIn = canCheckIn;
 
     /** Clinic-local day (YYYY-MM-DD): UTC dates open on the wrong day abroad. */
     day = localDay();
@@ -299,7 +306,8 @@ export class AppointmentsComponent implements OnInit {
 
     async checkIn(r: DayRow): Promise<void> {
         try {
-            await this.dataService.invoke('checkInAppointment', r.id);
+            const checkedIn = await this.dataService.invoke<any>('checkInAppointment', r.id);
+            this.toastService?.success(queuedMessage(this.i18n ?? undefined, r.patient_name ?? '', checkedIn?.tokenNo));
             await this.refreshHistory(r.id);
             await this.load();
         } catch (e) {

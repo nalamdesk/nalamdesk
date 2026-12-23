@@ -176,5 +176,12 @@ export const TA: Record<string, string> = {
   'Dose': 'அளவு',
   'Frequency': 'இடைவெளி',
   'Duration': 'காலம்',
-  'Instructions': 'அறிவுறுத்தல்கள்'
+  'Instructions': 'அறிவுறுத்தல்கள்',
+  '{name} added. Token {token}': '{name} சேர்க்கப்பட்டார். டோக்கன் {token}',
+  '{name} added to the queue': '{name} வரிசையில் சேர்க்கப்பட்டார்',
+  'Vitals saved': 'உடல் அளவீடுகள் சேமிக்கப்பட்டன',
+  'Abnormal: {values}': 'இயல்பற்றவை: {values}',
+  'Open Online Booking': 'ஆன்லைன் முன்பதிவைத் திற',
+  'Could not load settings. Nothing can be saved until they load.': 'அமைப்புகளை ஏற்ற முடியவில்லை. ஏற்றப்படும் வரை எதையும் சேமிக்க முடியாது.',
+  'Try again': 'மீண்டும் முயற்சிக்கவும்'
 };

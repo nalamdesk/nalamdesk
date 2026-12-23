@@ -285,6 +285,8 @@ export class QueueComponent implements OnInit, OnDestroy {
     {
       headerName: this.tr('Check-in Time'), flex: 1, minWidth: 140,
       valueGetter: (params: any) => params.data?.check_in_time || '',
+      // The waiting time moves on while the stored time does not: redraw on every refresh.
+      equals: () => false,
       cellRenderer: (params: any) => {
         const time = params.value ? new DatePipe('en-US').transform(params.value, 'shortTime') || '' : '';
         const wait = params.data?.status === 'waiting' && params.value
@@ -540,11 +542,18 @@ export class QueueComponent implements OnInit, OnDestroy {
       const data = await this.dataService.invoke<any>('getQueue');
       this.queue.set(data);
       this.queueCountService?.updateFrom(data);
+      this.keepRowMenu(data);
     } catch (e) {
       console.error('Failed to load queue', e);
-    } finally {
-      this.closeRowMenu();
     }
+  }
+
+  /** An open row menu survives a refresh; it closes only if its patient has left the queue. */
+  private keepRowMenu(rows: any[]): void {
+    if (!this.rowMenu) return;
+    const item = (rows || []).find((row) => row.id === this.rowMenu?.item?.id);
+    if (item) this.rowMenu = { ...this.rowMenu, item };
+    else this.closeRowMenu();
   }
 
   async startConsult(item: any) {

@@ -43,17 +43,20 @@ import { ConnectionBannerComponent } from './shared/components/connection-banner
     </app-universal-dialog>
 
     <!-- Toasts: fire-and-forget confirmations, available on every route -->
-    <div *ngIf="toastService.toasts().length > 0" class="fixed bottom-4 right-4 z-[200] flex flex-col gap-2 w-80 max-w-[calc(100vw-2rem)]" role="status" aria-live="polite">
-      <div *ngFor="let t of toastService.toasts()"
-           class="alert shadow-lg border text-sm py-2.5"
-           [ngClass]="t.type === 'success' ? 'alert-success' : t.type === 'error' ? 'alert-error' : t.type === 'warning' ? 'alert-warning' : 'alert-info'">
-        <div class="min-w-0 flex-1">
-          <div *ngIf="t.title" class="font-bold">{{ t.title }}</div>
-          <div class="truncate">{{ t.message }}</div>
+    <!-- Always present: a live region added together with its text is not announced. -->
+    <div role="status" aria-live="polite" aria-atomic="false">
+      <div *ngIf="toastService.toasts().length > 0" class="fixed bottom-4 right-4 z-[200] flex flex-col gap-2 w-80 max-w-[calc(100vw-2rem)]">
+        <div *ngFor="let t of toastService.toasts()"
+             class="alert shadow-lg border text-sm py-2.5"
+             [ngClass]="t.type === 'success' ? 'alert-success' : t.type === 'error' ? 'alert-error' : t.type === 'warning' ? 'alert-warning' : 'alert-info'">
+          <div class="min-w-0 flex-1">
+            <div *ngIf="t.title" class="font-bold">{{ t.title }}</div>
+            <div class="break-words">{{ t.message }}</div>
+          </div>
+          <button (click)="toastService.dismiss(t.id)" class="btn btn-ghost btn-xs shrink-0" aria-label="Dismiss notification">
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>
+          </button>
         </div>
-        <button (click)="toastService.dismiss(t.id)" class="btn btn-ghost btn-xs shrink-0" aria-label="Dismiss notification">
-          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>
-        </button>
       </div>
     </div>
 

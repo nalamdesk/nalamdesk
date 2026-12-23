@@ -161,6 +161,9 @@ export function resolveDbMethodArgs(method: string, args: unknown[], actingUserI
         case 'getVisitInvoices': {
             return [Number(payloadObject(args[0])['visitId'] ?? args[0])];
         }
+        case 'getBillingVisits': {
+            return [payloadObject(args[0])];
+        }
         case 'createInvoice':
         case 'recordPayment':
         case 'refundPayment': {

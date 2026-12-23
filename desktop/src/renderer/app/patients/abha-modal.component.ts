@@ -419,6 +419,13 @@ export class AbhaModalComponent {
     downloadCard(): void {
         if (!this.card) return;
         const doc = this.createCardDoc();
+        const file = `abha-card-${this.card.abhaAddress.replace(/[^a-zA-Z0-9@.-]/g, '_')}.pdf`;
+        // ABDM's image is the card itself (ABHA number and QR included): it
+        // fills the page in its own proportions.
+        if (this.addCardImage(doc)) {
+            doc.save(file);
+            return;
+        }
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(9);
         doc.setTextColor(100);
@@ -437,18 +444,28 @@ export class AbhaModalComponent {
             doc.setTextColor(100);
             doc.text(details, 10, 37);
         }
-        if (this.card.imageBase64) {
-            try {
-                const mime = this.card.mimeType || 'image/png';
-                const format = mime.includes('jpeg') || mime.includes('jpg') ? 'JPEG' : 'PNG';
-                doc.addImage(`data:${mime};base64,${this.card.imageBase64}`, format, 88, 42, 24, 24);
-            } catch { /* card stays text-only when the image is unreadable */ }
-        }
         doc.setFontSize(8);
         doc.setTextColor(140);
         doc.text('Issued via ABDM. Verify at nalamdesk.', 10, 72);
-        const file = `abha-card-${this.card.abhaAddress.replace(/[^a-zA-Z0-9@.-]/g, '_')}.pdf`;
         doc.save(file);
+    }
+
+    private addCardImage(doc: jsPDF): boolean {
+        if (!this.card?.imageBase64) return false;
+        try {
+            const mime = this.card.mimeType || 'image/png';
+            const data = `data:${mime};base64,${this.card.imageBase64}`;
+            const image = doc.getImageProperties(data);
+            const pageW = doc.internal.pageSize.getWidth();
+            const pageH = doc.internal.pageSize.getHeight();
+            const scale = Math.min(pageW / image.width, pageH / image.height);
+            const w = image.width * scale;
+            const h = image.height * scale;
+            doc.addImage(data, mime.includes('jp') ? 'JPEG' : 'PNG', (pageW - w) / 2, (pageH - h) / 2, w, h);
+            return true;
+        } catch {
+            return false; // an unreadable image leaves the text card
+        }
     }
 
     /** Factory seam for the card PDF (lets tests substitute the document). */

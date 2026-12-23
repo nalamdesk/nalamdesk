@@ -324,24 +324,24 @@ describe('AbhaModalComponent', () => {
         expect(typeof doc.save).toBe('function');
     });
 
-    it('saves the card as a PDF with details and photo', () => {
+    it('saves ABDM\'s card image as the PDF, whole and in proportion', () => {
         const doc = {
             setFont: vi.fn(), setFontSize: vi.fn(), setTextColor: vi.fn(),
-            text: vi.fn(), addImage: vi.fn(), save: vi.fn()
+            text: vi.fn(), addImage: vi.fn(), save: vi.fn(),
+            getImageProperties: vi.fn(() => ({ width: 1000, height: 500 })),
+            internal: { pageSize: { getWidth: () => 120, getHeight: () => 80 } }
         };
         vi.spyOn(component, 'createCardDoc').mockReturnValue(doc as any);
-        component.card = {
-            abhaAddress: 'user name@sbx', name: 'Asha',
-            gender: 'F', dateOfBirth: '2000-01-01',
-            imageBase64: 'aGVsbG8=', mimeType: 'image/png'
-        };
+        component.card = { abhaAddress: 'user name@sbx', name: 'Asha', imageBase64: 'aGVsbG8=', mimeType: 'image/png' };
         component.downloadCard();
-        expect(doc.text).toHaveBeenCalledWith(expect.stringContaining('ABHA'), 10, 12);
-        expect(doc.addImage).toHaveBeenCalled();
-        expect(doc.save).toHaveBeenCalledWith(expect.stringMatching(/^abha-card-.*\.pdf$/));
+        expect(doc.addImage).toHaveBeenCalledWith('data:image/png;base64,aGVsbG8=', 'PNG', 0, 10, 120, 60);
+        expect(doc.text).not.toHaveBeenCalled();
+        expect(doc.save).toHaveBeenCalledWith('abha-card-user_name@sbx.pdf');
 
-        doc.addImage.mockImplementationOnce(() => { throw new Error('bad image'); });
+        // An unreadable image falls back to the text card.
+        doc.getImageProperties.mockImplementationOnce(() => { throw new Error('bad image'); });
         component.downloadCard();
+        expect(doc.text).toHaveBeenCalledWith('user name@sbx', 10, 30);
         expect(doc.save).toHaveBeenCalledTimes(2);
 
         component.card = null;

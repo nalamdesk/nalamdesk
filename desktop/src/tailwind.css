@@ -160,6 +160,127 @@ textarea::placeholder {
     }
 }
 
+/* The consultation's prescription (app-prescription): a card per medicine,
+   and one plain table where there is room for it. */
+app-prescription .rx-table {
+  container-type: inline-size;
+}
+
+/* The table needs 672px; column widths fit the longest fixed values
+   ("Topical", "Empty Stomach") and the medicine takes the rest. */
+@container (min-width: 42rem) {
+  app-prescription .rx-head,
+  app-prescription .rx-row {
+    display: grid;
+    grid-template-columns: minmax(160px, 1fr) 3.25rem 4.25rem 4.5rem 4.25rem 5.25rem 4.5rem 2.75rem 2rem;
+    grid-template-areas:
+      "medicine form dose route frequency duration quantity refills remove"
+      "instruction . . . . . . . ."
+      "issues issues issues issues issues issues issues issues issues";
+    column-gap: 0.125rem;
+    row-gap: 0;
+    align-items: start;
+  }
+
+  app-prescription .rx-row {
+    margin: 0;
+    padding: 0.25rem 0;
+    border-width: 0 0 1px;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  app-prescription .rx-label,
+  app-prescription .rx-card-remove { display: none; }
+  app-prescription .rx-remove { display: block; }
+
+  /* Headings line up with the text inside the fields. */
+  app-prescription .rx-head > div { padding-left: calc(0.25rem + 1px); }
+
+  app-prescription .rx-medicine { grid-area: medicine; }
+  app-prescription .rx-form { grid-area: form; }
+  app-prescription .rx-dose { grid-area: dose; }
+  app-prescription .rx-route { grid-area: route; }
+  app-prescription .rx-frequency { grid-area: frequency; }
+  app-prescription .rx-duration { grid-area: duration; }
+  app-prescription .rx-instruction { grid-area: instruction; }
+  app-prescription .rx-quantity { grid-area: quantity; }
+  app-prescription .rx-refills { grid-area: refills; }
+  app-prescription .rx-remove { grid-area: remove; }
+  app-prescription .rx-issues { grid-area: issues; }
+
+  /* Narrow: instructions sit under the medicine name, without their own heading. */
+  app-prescription .rx-head .rx-instruction { display: none; }
+
+  /* A value reads as text until it is pointed at or moved into. */
+  app-prescription .rx-row input,
+  app-prescription .rx-row select,
+  app-prescription .rx-row textarea {
+    border-color: transparent;
+    background-color: transparent;
+    padding-left: 0.25rem;
+    padding-right: 0.25rem;
+  }
+
+  /* An empty field keeps its box, so its grey example is not read as a value. */
+  app-prescription .rx-dose input:placeholder-shown,
+  app-prescription .rx-frequency input:placeholder-shown,
+  app-prescription .rx-duration input:placeholder-shown,
+  app-prescription .rx-medicine textarea:placeholder-shown {
+    border-color: #e5e7eb;
+  }
+
+  app-prescription .rx-row input:enabled:hover,
+  app-prescription .rx-row select:enabled:hover,
+  app-prescription .rx-row textarea:enabled:hover,
+  app-prescription .rx-row input:focus,
+  app-prescription .rx-row select:focus,
+  app-prescription .rx-row textarea:focus {
+    border-color: #d1d5db;
+    background-color: #fff;
+  }
+
+  app-prescription .rx-row select {
+    -webkit-appearance: none;
+    appearance: none;
+    background-image: none;
+    padding-right: 0.9rem;
+  }
+
+  app-prescription .rx-row select:enabled:hover,
+  app-prescription .rx-row select:focus {
+    background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+    background-position: calc(100% - 9px) 50%, calc(100% - 5px) 50%;
+    background-size: 4px 4px, 4px 4px;
+    background-repeat: no-repeat;
+  }
+
+  /* Spinners would cover the number. */
+  app-prescription .rx-row input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+
+  app-prescription .rx-row input[type="number"]::-webkit-outer-spin-button,
+  app-prescription .rx-row input[type="number"]::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+}
+
+/* Room for instructions in their own column. */
+@container (min-width: 50rem) {
+  app-prescription .rx-head,
+  app-prescription .rx-row {
+    grid-template-columns: minmax(160px, 1fr) 3.25rem 4.25rem 4.5rem 4.25rem 5.25rem 8rem 4.5rem 2.75rem 2rem;
+    grid-template-areas:
+      "medicine form dose route frequency duration instruction quantity refills remove"
+      "issues issues issues issues issues issues issues issues issues issues";
+  }
+
+  app-prescription .rx-head .rx-instruction { display: block; }
+}
+
 /* Checkboxes stay square; the theme rounds the small ones into radio buttons. */
 .checkbox {
     border-radius: 4px;

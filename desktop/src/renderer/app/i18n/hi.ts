@@ -183,5 +183,7 @@ export const HI: Record<string, string> = {
   'Abnormal: {values}': 'असामान्य: {values}',
   'Open Online Booking': 'ऑनलाइन बुकिंग खोलें',
   'Could not load settings. Nothing can be saved until they load.': 'सेटिंग्स लोड नहीं हो सकीं। लोड होने तक कुछ भी सहेजा नहीं जा सकता।',
-  'Try again': 'फिर कोशिश करें'
+  'Try again': 'फिर कोशिश करें',
+  'Searching…': 'खोज रहा है…',
+  'Search failed. You can keep the typed name.': 'खोज नहीं हो सकी। आप टाइप किया हुआ नाम रख सकते हैं।'
 };

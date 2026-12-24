@@ -302,6 +302,14 @@ jobs:
       - name: Run Unit Tests
         run: npm test -- --run
 
+      # Sealed records run the same records code on SQLite's browser build, so
+      # the database specs have to pass there as well.
+      - name: Run Database Tests on the Browser Engine
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          npm run typecheck:sealed
+          npm run test:browser-engine
+
       # SQLCipher vault, backup and key-rotation tests need the real cipher
       # build, which npm ci rebuilt for Electron's ABI; they skip under Node.
       - name: Run SQLCipher Integration Tests

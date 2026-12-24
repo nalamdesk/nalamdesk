@@ -17,6 +17,8 @@ export class TestDatabase {
     prepare(sql: string) { return this.sqlite.prepare(sql); }
     close() { return this.sqlite.close(); }
     pragma(sql: string, options?: { simple?: boolean }) {
+        // The browser engine brings its own, the one the product would use.
+        if (this.sqlite.pragma) return this.sqlite.pragma(sql, options);
         const assignment = sql.match(/^user_version\s*=\s*(\d+)$/);
         if (assignment) {
             this.sqlite.exec(`PRAGMA user_version = ${assignment[1]}`);
@@ -26,6 +28,7 @@ export class TestDatabase {
         return options?.simple ? row?.user_version : row;
     }
     transaction<T extends (...args: any[]) => any>(operation: T): T & { immediate: T } {
+        if (this.sqlite.transaction) return this.sqlite.transaction(operation);
         const run = ((...args: any[]) => {
             this.sqlite.exec('BEGIN IMMEDIATE');
             try {

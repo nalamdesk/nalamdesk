@@ -167,6 +167,15 @@ export class Journal {
         return header;
     }
 
+    /** Checks a call and hands it on; resolves with the reply. `left` fires if the caller stops waiting. */
+    async placeCall(clinic: Clinic, envelope: Uint8Array, from: string, to: string, left: AbortSignal): Promise<Uint8Array> {
+        const header = await this.checkCall(clinic, envelope, from, to);
+        // Asked again with nothing awaited before the call waits, so that a
+        // removal either is seen here or ends the waiting call.
+        if (!Object.prototype.hasOwnProperty.call(clinic.devices.current, from)) throw new Refused('This device was removed from the clinic', 403);
+        return clinic.calls.place(header, envelope, left);
+    }
+
     private async check(clinic: Clinic, envelope: Uint8Array, kind: EnvelopeKind, device: string) {
         let header;
         try {

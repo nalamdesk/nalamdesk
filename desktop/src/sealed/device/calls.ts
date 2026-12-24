@@ -18,6 +18,7 @@ const BUSY = 'Too many requests are waiting for the clinic computer. Try again i
 
 /** A call made longer ago than this is refused. */
 const OLDEST_SECONDS = 60;
+export const JUST_STARTED = 'The clinic computer has only just started. Check whether it was done before trying again.';
 /** How far ahead of the clinic computer's clock a sender's may be. */
 const AHEAD_SECONDS = 10;
 /** The journal sends something at least every 25 seconds. */
@@ -92,11 +93,13 @@ class CallGuard {
     /** Calls made after this cannot have been taken by an earlier run. */
     get from() { return this.started + this.aheadSeconds; }
 
-    check({ id, t }: { id: string; t: number }): 'repeat' | 'clock' | null {
+    check({ id, t }: { id: string; t: number }): 'repeat' | 'clock' | 'early' | null {
         const now = nowSeconds();
         for (const [seen, made] of this.seen) if (made < now - OLDEST_SECONDS) this.seen.delete(seen);
         if (this.seen.has(id)) return 'repeat';
-        if (t < now - OLDEST_SECONDS || t > now + this.aheadSeconds || t <= this.from) return 'clock';
+        if (t < now - OLDEST_SECONDS || t > now + this.aheadSeconds) return 'clock';
+        // Perhaps taken before a restart, so it is not run again.
+        if (t <= this.from) return 'early';
         this.seen.set(id, t);
         return null;
     }
@@ -122,7 +125,7 @@ async function answerOne(context: CallContext, guard: CallGuard, handle: CallHan
     const refused = guard.check(header);
     // A repeat gets no reply: it would take the place of the first call's.
     if (refused === 'repeat') return;
-    if (refused) return answer({ error: WRONG_CLOCK });
+    if (refused) return answer({ error: refused === 'early' ? JUST_STARTED : WRONG_CLOCK });
 
     await context.reach(header.n);
     // It may have been removed by what was just caught up on.

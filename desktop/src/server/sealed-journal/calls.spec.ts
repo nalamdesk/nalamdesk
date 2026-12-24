@@ -6,6 +6,7 @@ import { CallHeader, MAX_CALL_BYTES, sealCall } from '../../shared/sealed/calls'
 import { NO_ENTRY, seal } from '../../shared/sealed/envelope';
 import { importClinicKey } from '../../shared/sealed/ticket';
 import { FrameReader, signRequest } from '../../shared/sealed/wire';
+import { Calls } from './calls';
 import { createJournalServer } from './http';
 import { Journal } from './journal';
 import { JournalStore } from './store';
@@ -69,8 +70,8 @@ async function connect(device: string) {
     streams.push(stop);
     const reader = (await request(device, 'GET', 'calls', undefined, stop.signal)).body!.getReader();
     const frames = new FrameReader();
-    const queue: Uint8Array[] = [];
-    await reader.read(); // the stream's first, empty frame
+    // The first read says the stream is open; it may already carry a call.
+    const queue: Uint8Array[] = frames.push((await reader.read()).value!).filter((frame) => frame.length);
     return {
         async next(): Promise<Uint8Array | null> {
             while (!queue.length) {
@@ -119,6 +120,27 @@ describe('calls through the sealed journal', () => {
         expect((await post('phone', 'computer', new Uint8Array([1, 2, 3]))).status).toBe(400);
         expect((await fetch(`${url}/v1/clinics/${CLINIC}/calls`)).status).toBe(401);
         expect((await post('phone', 'computer', new Uint8Array(MAX_CALL_BYTES + 1))).status).toBe(413);
+    });
+
+    it('gives a call still waiting to the stream that replaces the one it went down', async () => {
+        const first = await connect('computer');
+        const { id, envelope } = await call('phone', 'computer');
+        const waiting = post('phone', 'computer', envelope);
+        expect(await first.next()).toEqual(envelope);
+        const second = await connect('computer');
+        expect(await second.next()).toEqual(envelope);
+        expect((await reply('computer', id)).status).toBe(201);
+        expect((await waiting).status).toBe(200);
+    });
+
+    it('hands on nothing from a caller who has already left', async () => {
+        const calls = new Calls(1000);
+        const send = vi.fn();
+        calls.take('computer', { send, end: () => undefined });
+        const left = AbortSignal.abort();
+        expect(() => calls.place({ v: 1, c: CLINIC, from: 'phone', to: 'computer', id: 'x', t: 0, n: 0 }, new Uint8Array(1), left))
+            .toThrow('stopped waiting');
+        expect(send).not.toHaveBeenCalled();
     });
 
     it('takes a reply only from the device the call was sent to', async () => {

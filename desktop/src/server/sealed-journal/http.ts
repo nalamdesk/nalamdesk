@@ -185,10 +185,11 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
     app.post('/v1/clinics/:clinic/calls/:device', { onRequest, bodyLimit: MAX_CALL_BYTES }, async (request, reply) => {
         const { clinic, device } = caller(request);
         const envelope = body(request);
-        const header = await journal.checkCall(clinic, envelope, device, (request.params as { device: string }).device);
+        // Watched from the start: the caller may leave while the call is checked.
         const left = new AbortController();
-        reply.raw.on('close', () => left.abort());
-        const answer = await clinic.calls.place(header, envelope, left.signal);
+        if (reply.raw.destroyed) left.abort();
+        else reply.raw.on('close', () => left.abort());
+        const answer = await journal.placeCall(clinic, envelope, device, (request.params as { device: string }).device, left.signal);
         return reply.type(OCTETS).header('cache-control', 'no-store').send(Buffer.from(answer));
     });
 

@@ -18,6 +18,7 @@ export interface CallStream {
 interface Waiting {
     from: string;
     to: string;
+    envelope: Uint8Array;
     settle(outcome: Uint8Array | Refused): void;
 }
 
@@ -33,11 +34,16 @@ export class Calls {
     take(device: string, stream: CallStream): () => void {
         this.streams.get(device)?.end();
         this.streams.set(device, stream);
+        // What the last stream may not have carried. The device takes each call once.
+        for (const call of this.waiting.values()) {
+            if (call.to === device) stream.send(call.envelope);
+        }
         return () => { if (this.streams.get(device) === stream) this.streams.delete(device); };
     }
 
     /** Hands a call on and resolves with its reply. `left` fires if the caller stops waiting. */
     place({ id, from, to }: CallHeader, envelope: Uint8Array, left: AbortSignal): Promise<Uint8Array> {
+        if (left.aborted) throw new Refused('The caller stopped waiting', 408);
         const stream = this.streams.get(to);
         if (!stream) throw notConnected();
         if (this.waiting.has(id)) throw new Refused('That call is already waiting', 409);
@@ -45,7 +51,7 @@ export class Calls {
         if (own >= PER_DEVICE || this.waiting.size >= PER_CLINIC) throw new Refused('Too many calls are waiting', 429);
         return new Promise((resolve, reject) => {
             const call: Waiting = {
-                from, to,
+                from, to, envelope,
                 settle: (outcome) => {
                     if (this.waiting.get(id) !== call) return;
                     this.waiting.delete(id);

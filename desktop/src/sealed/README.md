@@ -163,6 +163,11 @@ catches up to the other's last save, so a call sees what was just entered and
 its result shows at once. Neither side sends a call twice. Who may ask for
 what is not checked yet, and nothing takes calls yet.
 
+A call names who is acting, and the connector takes the sending device's word
+for it: every approved device holds the clinic key and can already write any
+record, roles included. Roles are kept by the app on each device, not by
+cryptography, which the outside security review must weigh.
+
 ## Not built yet
 
 Device names, replacing the recovery code, saving without internet, ABDM and

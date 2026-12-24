@@ -1,5 +1,6 @@
 ---
 import Base from './Base.astro';
+import { disclaimer } from '../lib/disclaimer';
 import { demo, docs, license, repo } from '../lib/links';
 
 interface Props {
@@ -27,7 +28,7 @@ const more = [
 ---
 <Base title={title} description={description}>
   <div class="flex min-h-screen flex-col bg-white text-[17px]">
-    <p class="bg-[#0f2f5f] px-5 py-2 text-center text-[15px] font-medium text-balance text-white">Beta. Whether to use it in your clinic is up to you.</p>
+    <p class="bg-[#0f2f5f] px-5 py-2 text-center text-[15px] font-medium text-balance text-white"><a href="#disclaimer" class="hover:underline">Beta release</a></p>
     <header>
       <nav class="mx-auto flex w-full max-w-[1200px] items-center gap-7 px-5 py-3 md:px-6 md:py-4" aria-label="Main">
         <a href="/" class="mr-auto"><img src="/brand/nalamdesk-logo.svg" alt="NalamDesk" class="h-9 w-auto" /></a>
@@ -40,6 +41,7 @@ const more = [
       <div class="mx-auto flex w-full max-w-[1200px] flex-wrap gap-x-7 gap-y-1 px-5 py-6 text-[15px] md:px-6">
         {more.map(([label, href]) => <a href={href} class="py-2 text-[#1558b8] underline hover:text-[#0d3f88]">{label}</a>)}
         <span class="py-2 text-slate2 md:ml-auto">© 2026 NalamDesk</span>
+        <p id="disclaimer" class="basis-full py-2 text-slate2">{disclaimer}</p>
       </div>
     </footer>
   </div>

@@ -33,6 +33,8 @@ export interface Operations {
     standing: { arg: undefined; result: Standing };
     /** Signs up a clinic with this browser as its first device. */
     start: { arg: { origin: string; invite: string; kind: DeviceKind; admin: FirstAdmin }; result: Standing };
+    /** Signs up a clinic that starts with the records in an export file. */
+    restore: { arg: { origin: string; invite: string; kind: DeviceKind; file: Uint8Array; password: string }; result: Standing };
     askToJoin: { arg: { kind: DeviceKind }; result: Standing };
     join: { arg: { ticket: string }; result: Standing };
     recover: { arg: { origin: string; code: string; kind: DeviceKind }; result: Standing };
@@ -47,6 +49,9 @@ export interface Operations {
     resetPassword: { arg: { username: string; temporary: string }; result: void };
     /** For an administrator who forgot theirs, with the recovery code. */
     forgotPassword: { arg: { origin: string; code: string; username: string; password: string }; result: void };
+    /** By an administrator: the whole records as a sealed file, and the access log as CSV. */
+    exportRecords: { arg: { password: string }; result: Uint8Array };
+    accessLog: { arg: undefined; result: string };
     /** The recovery code is written down; stop keeping it. */
     wroteDown: { arg: undefined; result: void };
     /** Approves the device behind a join request. */

@@ -8,12 +8,14 @@ import { JournalStore } from '../../server/sealed-journal/store';
 import { NO_ENTRY, seal } from '../../shared/sealed/envelope';
 import { formatRecoveryCode, readRecoveryCode, recoveryLocator } from '../../shared/sealed/recovery';
 import { decodeTicket, importClinicKey } from '../../shared/sealed/ticket';
+import { BrowserDatabase } from '../engine/database';
 import { loadSqlite, Sqlite3 } from '../engine/load-sqlite';
 import { newDeviceKeys } from './device-keys';
 import { JournalClient } from './journal-client';
 import { MemoryStore } from './local-store';
 import { SealedDevice } from './sealed-device';
-import { assertRecoveryCodeOf, recover, signUp } from './sign-up';
+import { openExport, sealExport } from './export-file';
+import { assertRecoveryCodeOf, recover, restore, signUp } from './sign-up';
 
 let sqlite3: Sqlite3;
 let root: string;
@@ -186,6 +188,72 @@ describe('the recovery code', () => {
             expect(await readRecoveryCode(code.replace(/0/g, 'O').replace(/1/g, 'l'))).toEqual(secret);
             expect(await recoveryLocator(code)).toMatch(/^[A-Za-z0-9_-]{22}$/);
         }
+    });
+});
+
+// Each test makes slow keys on purpose, and one packs megabytes.
+describe('an export file', { timeout: 30_000 }, () => {
+    const password = 'a long export password';
+
+    it('starts a new clinic holding the same records and accounts, under a new code', async () => {
+        const made = await newClinic();
+        const first = await open(made.first, made.ticket);
+        await register(first, 'Zubeida Testcase', '9111100000');
+        const file = await sealExport(password, await first.copy());
+        expect(Buffer.from(file).includes('Zubeida')).toBe(false);
+
+        const next = await newDevice('spare');
+        const again = await restore({ sqlite3, origin: url, invite: await store.createInvite(), device: next, file, password });
+        expect(again.recoveryCode).not.toBe(made.recoveryCode);
+        expect(decodeTicket(again.ticket).clinic).not.toBe(decodeTicket(made.ticket).clinic);
+        const restored = await open(next, again.ticket);
+        expect(await found(restored, '9111100000')).toEqual(['Zubeida Testcase']);
+        const log = await restored.run((records) => records.getAuditLogs(-1) as Array<{ action: string }>);
+        expect(log.map((row) => row.action)).toContain('RECORDS_RESTORED');
+    });
+
+    it('opens only with its password, and only unchanged', async () => {
+        const made = await newClinic();
+        const first = await open(made.first, made.ticket);
+        const file = await sealExport(password, await first.copy());
+        await expect(openExport('another long password', file)).rejects.toThrow('Wrong password');
+        const changed = file.slice();
+        changed[changed.length - 1] ^= 1;
+        await expect(openExport(password, changed)).rejects.toThrow('damaged');
+        await expect(openExport(password, new TextEncoder().encode('not an export'))).rejects.toThrow('not a NalamDesk export');
+        await expect(sealExport('too short', await first.copy())).rejects.toThrow('at least 12');
+    });
+
+    it('is refused without spending the invitation when a newer NalamDesk made it, or nobody could run the clinic', async () => {
+        const made = await newClinic();
+        const first = await open(made.first, made.ticket);
+        const bytes = await first.copy();
+        const changed = async (sql: string) => {
+            const db = new BrowserDatabase(sqlite3, { bytes });
+            try {
+                db.exec(sql);
+                return await sealExport(password, db.file.bytes());
+            } finally {
+                db.close();
+            }
+        };
+        const invite = await store.createInvite();
+        const attempt = async (file: Uint8Array) =>
+            restore({ sqlite3, origin: url, invite, device: await newDevice('spare'), file, password });
+        await expect(attempt(await changed('PRAGMA user_version = 100000'))).rejects.toThrow('SCHEMA_TOO_NEW');
+        await expect(attempt(await changed('UPDATE users SET active = 0'))).rejects.toThrow('no administrator');
+        expect(await store.hasInvite(invite)).toBe(true);
+    });
+
+    it('can be much larger than an empty clinic', async () => {
+        const made = await newClinic();
+        const first = await open(made.first, made.ticket);
+        const db = new BrowserDatabase(sqlite3, { bytes: await first.copy() });
+        // Random bytes do not compress: more than the service once took at sign-up.
+        db.exec('CREATE TABLE filler (x BLOB); INSERT INTO filler VALUES (randomblob(9000000))');
+        const file = await sealExport(password, db.file.bytes());
+        db.close();
+        await restore({ sqlite3, origin: url, invite: await store.createInvite(), device: await newDevice('spare'), file, password });
     });
 });
 

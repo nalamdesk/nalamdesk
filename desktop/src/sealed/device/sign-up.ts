@@ -12,6 +12,7 @@ import { decodeTicket, encodeTicket, importClinicKey } from '../../shared/sealed
 import { BrowserDatabase } from '../engine/database';
 import type { Sqlite3 } from '../engine/load-sqlite';
 import { importBoxKey, importSigningKey, newDeviceKeys } from './device-keys';
+import { openExport } from './export-file';
 import { fetchRecovery, JournalClient, sendSignUp, Unreachable } from './journal-client';
 import { MemoryStore } from './local-store';
 import { SealedDevice } from './sealed-device';
@@ -42,15 +43,19 @@ async function emptyRecords(sqlite3: Sqlite3, admin: FirstAdmin): Promise<Uint8A
     }
 }
 
-export interface SignUpOptions {
+/** What making a new clinic takes, whatever it starts out holding. */
+export interface NewClinic {
     sqlite3: Sqlite3;
     /** The service, for example `https://records.example.in`. */
     origin: string;
     invite: string;
     /** This device, which becomes the clinic's first. */
     device: { id: string; publicKeys: Uint8Array; signingKey: CryptoKey };
-    admin: FirstAdmin;
     fetch?: typeof fetch;
+}
+
+export interface SignUpOptions extends NewClinic {
+    admin: FirstAdmin;
 }
 
 export interface SignedUp {
@@ -60,10 +65,47 @@ export interface SignedUp {
     recoveryCode: string;
 }
 
+/** A clinic that has seen nobody yet. */
 export async function signUp(options: SignUpOptions): Promise<SignedUp> {
-    const { sqlite3, origin, invite, device, admin } = options;
+    const { sqlite3, admin } = options;
     if (!admin.name.trim() || !admin.username.trim()) throw new Error('Give the administrator a name and a username');
     assertPassword('admin', admin.password);
+    return startClinic(options, await emptyRecords(sqlite3, admin));
+}
+
+export interface RestoreOptions extends NewClinic {
+    /** An export file, and the password it was made with. */
+    file: Uint8Array;
+    password: string;
+}
+
+/**
+ * A clinic that starts out with the records in an export file. It is a new one:
+ * new keys and a new recovery code, and the staff accounts that the file holds.
+ */
+export async function restore(options: RestoreOptions): Promise<SignedUp> {
+    const { sqlite3, file, password } = options;
+    const db = new BrowserDatabase(sqlite3, { bytes: await openExport(password, file) });
+    let bytes: Uint8Array;
+    try {
+        const records = new DatabaseService();
+        records.setDb(db);
+        // Refuses records that a newer NalamDesk has written.
+        await records.migrate({ skipBackup: true });
+        if (db.pragma('quick_check', { simple: true }) !== 'ok') throw new Error('The records in that file are damaged');
+        if (!db.prepare('SELECT 1 FROM users WHERE org_admin = 1 AND active = 1').get()) {
+            throw new Error('The records in that file have no administrator');
+        }
+        records.logAudit('RECORDS_RESTORED', 'users', null, null, 'Started a clinic from an export file');
+        bytes = db.file.bytes().slice();
+    } finally {
+        db.close();
+    }
+    return startClinic(options, bytes);
+}
+
+async function startClinic(options: NewClinic, bytes: Uint8Array): Promise<SignedUp> {
+    const { origin, invite, device } = options;
     const clinic = randomId('clinic-');
     const key = globalThis.crypto.getRandomValues(new Uint8Array(CLINIC_KEY_BYTES));
     const recovery = await newDeviceKeys(true);
@@ -71,7 +113,6 @@ export async function signUp(options: SignUpOptions): Promise<SignedUp> {
     const devices = { [device.id]: device.publicKeys, [recoveryDevice]: recovery.publicKeys };
     const ticket = encodeTicket({ clinic, keys: [key], devices, seen: { n: 0, head: NO_ENTRY } });
 
-    const bytes = await emptyRecords(sqlite3, admin);
     const header = { v: 1 as const, c: clinic, k: 'snapshot' as const, n: 0, p: NO_ENTRY, d: device.id, e: 0, size: bytes.length };
     const snapshot = await seal(await importClinicKey(key), device.signingKey, header, await compress(bytes));
 

@@ -16,8 +16,8 @@ import { Journal, Refused } from './journal';
 
 export const MAX_ENTRY_BYTES = 32 * 1024 * 1024;
 export const MAX_SNAPSHOT_BYTES = 256 * 1024 * 1024;
-/** A new clinic's records are empty, so signing up sends little. */
-const MAX_SIGN_UP_BYTES = 8 * 1024 * 1024;
+/** A clinic restored from an export arrives with all its records. Only someone invited gets this far. */
+const MAX_SIGN_UP_BYTES = 64 * 1024 * 1024;
 const MAX_RECOVERY_BYTES = 16 * 1024;
 const MAX_FIRST_DEVICES = 4;
 const HEARTBEAT_MS = 25_000;

@@ -45,6 +45,8 @@ async function read(page: Page, canvas: string) {
     return jsQR(new Uint8ClampedArray(pixels), width, height)?.data;
 }
 
+const invitation = () => execFileSync('node', ['dist/sealed-tools/invite.js', '--data', data], { cwd: desktop, encoding: 'utf8' }).trim();
+
 const ADMIN = 'a long made-up password';
 async function signIn(page: Page, username: string, password: string) {
     await page.getByLabel('Username', { exact: true }).locator('visible=true').fill(username);
@@ -56,8 +58,7 @@ const press = (page: Page, name: string) => page.getByRole('button', { name, exa
 
 test('starts a clinic, joins a second device by its codes, recovers on a third, and removes one', async ({ browser }) => {
     const first = await machine(browser, 'first');
-    const invite = execFileSync('node', ['dist/sealed-tools/invite.js', '--data', data], { cwd: desktop, encoding: 'utf8' }).trim();
-    await first.getByLabel('Invitation').fill(invite);
+    await first.getByLabel('Invitation', { exact: true }).fill(invitation());
     await first.locator('#admin-name').fill('Dr. Test');
     await first.locator('#admin-username').fill('doctor');
     await first.locator('#admin-password').fill(ADMIN);
@@ -143,6 +144,25 @@ test('starts a clinic, joins a second device by its codes, recovers on a third, 
     await third.locator('#reset-password').fill('temporary-2');
     await press(third, 'Reset the password');
     await expect(status(third)).toContainText('desk can sign in with the temporary password');
+
+    // The clinic keeps its own copy, and can start again from it.
+    await third.locator('#export-password').fill('a long export password');
+    const [exported] = await Promise.all([third.waitForEvent('download'), press(third, 'Export the records')]);
+    expect(exported.suggestedFilename()).toMatch(/\.ndexport$/);
+    const [log] = await Promise.all([third.waitForEvent('download'), press(third, 'Download the access log')]);
+    expect(fs.readFileSync(await log.path(), 'utf8')).toContain('"RECORDS_EXPORTED"');
+
+    const fourth = await machine(browser, 'fourth');
+    await fourth.getByText('Start a clinic from an export file').click();
+    await fourth.locator('#restore-invite').fill(invitation());
+    await fourth.locator('#restore-file').setInputFiles(await exported.path());
+    await fourth.locator('#restore-password').fill('a long export password');
+    await press(fourth, 'Start from the file');
+    await expect(fourth.locator('#recovery-code')).not.toHaveText('');
+    await expect(fourth.locator('#recovery-code')).not.toHaveText(recoveryCode);
+    await expect(status(fourth)).toHaveText('Open. Sign in.');
+    await signIn(fourth, 'doctor', 'another long made-up one');
+    await expect(fourth.locator('#patients')).toHaveText('1');
 
     const phone = (await second.locator('#self').textContent())!;
     await press(third, `Remove ${phone}`);

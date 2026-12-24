@@ -106,6 +106,47 @@ async function forgotPassword() {
     status('The new password is set. Sign in with it.');
 }
 
+/** Hands the browser a file to keep. */
+function save(name: string, content: BlobPart, type: string) {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([content], { type }));
+    link.download = name;
+    link.click();
+    // The download reads the address after the click returns.
+    setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+}
+
+const today = () => new Date().toISOString().slice(0, 10);
+
+async function exportRecords() {
+    status('Exporting…');
+    const file = await records.request('exportRecords', { password: element<HTMLInputElement>('export-password').value });
+    take('export-password');
+    save(`nalamdesk-records-${today()}.ndexport`, file, 'application/octet-stream');
+    await refresh();
+    status('The export file is in your downloads.');
+}
+
+async function accessLog() {
+    const csv = await records.request('accessLog', undefined);
+    // The mark at the start tells a spreadsheet the names are UTF-8.
+    save(`nalamdesk-access-log-${today()}.csv`, `\ufeff${csv}`, 'text/csv;charset=utf-8');
+    await refresh();
+    status('The access log is in your downloads.');
+}
+
+async function restore() {
+    const file = element<HTMLInputElement>('restore-file').files?.[0];
+    if (!file) throw new Error('Choose the export file');
+    status('Opening the file…');
+    const standing = await records.request('restore', {
+        origin, kind: kind(), invite: field('restore-invite'),
+        file: new Uint8Array(await file.arrayBuffer()), password: element<HTMLInputElement>('restore-password').value
+    });
+    for (const id of ['restore-invite', 'restore-file', 'restore-password']) take(id);
+    await arrive(standing);
+}
+
 async function addStaff() {
     status('Adding…');
     await records.request('call', {
@@ -230,6 +271,9 @@ on('start', () => go(async () => {
 on('enter', signIn);
 on('leave', signOut);
 on('add-staff', addStaff);
+on('export', exportRecords);
+on('access-log', accessLog);
+on('restore', restore);
 on('reset', resetPassword);
 on('forgot', forgotPassword);
 on('recover', () => go(() => records.request('recover', { origin, code: field('code'), kind: kind() }), 'Checking the code…'));

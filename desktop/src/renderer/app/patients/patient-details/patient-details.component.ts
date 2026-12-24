@@ -220,37 +220,44 @@ import { DialogDirective } from '../../shared/directives/dialog.directive';
                     <h3 class="font-bold text-gray-800 flex items-center gap-2">
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75 11.25 15 15 9.75m-3-7.036A11.959 11.959 0 0 1 3.598 6 11.99 11.99 0 0 0 3 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285Z" /></svg> Clinical Safety
                     </h3>
-                    <span *ngIf="safetyContext?.has_active_allergies" class="text-xs font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-700">
-                        {{ safetyContext.active_allergies.length }} Allergy Alert
-                    </span>
-                    <span *ngIf="safetyContext && !safetyContext.has_active_allergies" class="text-xs font-semibold px-2 py-0.5 rounded-full bg-gray-100 text-gray-700" data-testid="allergy-none">
+                    <span *ngIf="safetyContext && !safetyContext.has_active_allergies" class="text-xs text-gray-600" data-testid="allergy-none">
                         {{ 'No allergies recorded' | t }}
                     </span>
                 </div>
 
-                <div class="space-y-2 text-xs">
-                    <div class="p-2.5 rounded-lg border flex items-center justify-between cursor-pointer hover:bg-gray-50 transition"
-                         [ngClass]="safetyContext?.has_active_allergies ? 'bg-red-50/70 border-red-200' : 'bg-gray-50 border-gray-100'"
-                         (click)="activeTab = 'allergies'">
-                        <span class="font-medium text-gray-600">Allergies</span>
-                        <span class="font-bold" [ngClass]="safetyContext?.has_active_allergies ? 'text-red-700' : 'text-gray-500'">
-                            {{ safetyContext?.active_allergies?.length || 0 }} Active
+                <div class="divide-y divide-gray-200 text-sm">
+                    <button type="button"
+                            class="w-full flex items-start justify-between gap-3 py-2 text-left hover:bg-gray-50"
+                            (click)="activeTab = 'allergies'">
+                        <span class="min-w-0">
+                            <ng-container *ngIf="safetyContext?.has_active_allergies">
+                                <span class="inline-flex items-center gap-1 text-red-700 font-semibold">
+                                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-4 h-4 flex-none" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z" /></svg>
+                                    Allergies
+                                </span>
+                                <span class="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                                    <span *ngFor="let a of sortedAllergies" class="inline-flex flex-wrap items-baseline gap-x-1">
+                                        <span class="font-semibold text-gray-900">{{ a.substance }}</span>
+                                        <span *ngIf="isHighRiskAllergy(a)" class="text-red-700 font-semibold">High risk</span>
+                                    </span>
+                                </span>
+                            </ng-container>
+                            <span *ngIf="!safetyContext?.has_active_allergies" class="font-semibold text-gray-900">Allergies</span>
                         </span>
-                    </div>
-                    <div class="p-2.5 rounded-lg border bg-gray-50 border-gray-100 flex items-center justify-between cursor-pointer hover:bg-gray-100 transition"
-                         (click)="activeTab = 'conditions'">
-                        <span class="font-medium text-gray-600">Active Problems</span>
-                        <span class="font-bold text-gray-700">
-                            {{ safetyContext?.active_conditions?.length || 0 }}
-                        </span>
-                    </div>
-                    <div class="p-2.5 rounded-lg border bg-gray-50 border-gray-100 flex items-center justify-between cursor-pointer hover:bg-gray-100 transition"
-                         (click)="activeTab = 'medications'">
-                        <span class="font-medium text-gray-600">Active Medications</span>
-                        <span class="font-bold text-gray-700">
-                            {{ safetyContext?.active_medications?.length || 0 }}
-                        </span>
-                    </div>
+                        <span *ngIf="!safetyContext?.has_active_allergies" class="flex-none text-gray-600">{{ safetyContext ? '0 Active' : 'Unavailable' }}</span>
+                    </button>
+                    <button type="button"
+                            class="w-full flex items-start justify-between gap-3 py-2 text-left hover:bg-gray-50"
+                            (click)="activeTab = 'conditions'">
+                        <span class="font-medium text-gray-900">Active Problems</span>
+                        <span class="flex-none font-semibold text-gray-900">{{ safetyContext?.active_conditions?.length || 0 }}</span>
+                    </button>
+                    <button type="button"
+                            class="w-full flex items-start justify-between gap-3 py-2 text-left hover:bg-gray-50"
+                            (click)="activeTab = 'medications'">
+                        <span class="font-medium text-gray-900">Active Medications</span>
+                        <span class="flex-none font-semibold text-gray-900">{{ safetyContext?.active_medications?.length || 0 }}</span>
+                    </button>
                 </div>
             </div>
         </div>
@@ -1039,6 +1046,17 @@ export class PatientDetailsComponent implements OnInit {
     conditions: any[] = [];
     medications: any[] = [];
     appointments: any[] = [];
+
+    get sortedAllergies(): any[] {
+        return [...(this.safetyContext?.active_allergies || [])]
+            .sort((a, b) => Number(this.isHighRiskAllergy(b)) - Number(this.isHighRiskAllergy(a)));
+    }
+
+    isHighRiskAllergy(allergy: any): boolean {
+        return allergy?.criticality === 'high'
+            || allergy?.severity === 'severe'
+            || allergy?.severity === 'life-threatening';
+    }
 
     // M3 HIU External Records
     readonly HI_TYPES = ['Prescription', 'DiagnosticReport', 'DischargeSummary', 'OPConsultation', 'ImmunizationRecord', 'WellnessRecord'];

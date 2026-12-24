@@ -2,6 +2,8 @@
  * @vitest-environment jsdom
  */
 import '@angular/compiler';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, xdescribe, it, expect, vi, beforeEach } from 'vitest';
 import { VisitComponent } from './visit.component';
 import { DataService } from '../../services/api.service';
@@ -1501,6 +1503,62 @@ describe('VisitComponent', () => {
             await consult.endConsult();
             expect(dialog.open).not.toHaveBeenCalled();
             expect(completed()).toHaveLength(1);
+        });
+    });
+
+    describe('calm patient safety UI (#401)', () => {
+        const source = readFileSync(resolve(__dirname, 'visit.component.ts'), 'utf8');
+        const allergyStart = source.indexOf('<!-- Allergy status, always in view -->');
+        const allergyEnd = source.indexOf('data-testid="consult-announcement"');
+        const allergyLine = source.slice(allergyStart, allergyEnd);
+        const backgroundStart = source.indexOf('data-testid="consult-background"');
+        const backgroundEnd = source.indexOf('<app-visit-summary', backgroundStart);
+        const background = source.slice(source.lastIndexOf('<div', backgroundStart), backgroundEnd);
+
+        it('renders both allergies with reactions and high risk first without mutating source order', () => {
+            const allergies = [
+                { substance: 'Penicillin', criticality: 'low', reaction: 'Rash' },
+                { substance: 'Peanuts', criticality: 'high', reaction: 'Anaphylaxis' }
+            ];
+            component.patientSafetyContext = { has_active_allergies: true, active_allergies: allergies };
+
+            expect(component.sortedAllergies.map((a) => a.substance)).toEqual(['Peanuts', 'Penicillin']);
+            expect(component.sortedAllergies[0].reaction).toBe('Anaphylaxis');
+            expect(component.sortedAllergies[1].reaction).toBe('Rash');
+            expect(component.allergyRisk(component.sortedAllergies[0])).toBe('high risk');
+            expect(component.allergyRisk(component.sortedAllergies[1])).toBe('low risk');
+            expect(allergies.map((a) => a.substance)).toEqual(['Penicillin', 'Peanuts']);
+            expect(component.sortedAllergies).not.toBe(allergies);
+
+            expect(allergyLine).toContain('*ngFor="let a of sortedAllergies"');
+            expect(allergyLine).toContain('a.reaction');
+            expect(allergyLine).toContain("{{ 'high risk' | t }}");
+            expect(allergyLine).toContain('inline-block first-letter:uppercase font-semibold text-red-700');
+            expect(allergyLine).not.toMatch(/(?<!aria-)\bhidden\b/);
+        });
+
+        it('shows the allergy line and background at every width', () => {
+            expect(allergyLine).toContain('flex-none max-h-32 overflow-y-auto border-b px-4 2xl:px-8 py-2 text-sm');
+            expect(allergyLine).not.toMatch(/(?<!aria-)\bhidden\b/);
+            expect(background).not.toMatch(/(?<!aria-)\bhidden\b/);
+            expect(background).toContain("{{ 'Problems' | t }}");
+            expect(background).toContain("{{ 'Taking now' | t }}");
+            expect(background.match(/max-md:min-h-11/g)).toHaveLength(2);
+        });
+
+        it('distinguishes active, none and unavailable allergy states', () => {
+            expect(allergyLine).toContain("'bg-red-50 border-red-200 text-gray-900'");
+            expect(allergyLine).toContain("'bg-white border-gray-200 text-gray-600'");
+            expect(allergyLine).toContain("'bg-amber-50 border-amber-200 text-amber-900 font-semibold'");
+            expect(allergyLine).toContain('*ngIf="patientSafetyContext && !patientSafetyContext.has_active_allergies" data-testid="allergy-none"');
+            expect(allergyLine).toContain("{{ 'No allergies recorded' | t }}");
+            expect(allergyLine).toContain("{{ 'Allergy status unavailable' | t }}");
+        });
+
+        it('removes the old safety banner wording', () => {
+            expect(source).not.toContain('Patient Safety Context');
+            expect(source).not.toContain('Known Allergies');
+            expect(source).not.toContain('PATIENT CLINICAL SAFETY CONTEXT BANNER');
         });
     });
 });

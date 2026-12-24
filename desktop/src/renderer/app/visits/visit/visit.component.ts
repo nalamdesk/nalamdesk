@@ -209,11 +209,20 @@ interface Visit {
         </div>
 
         <!-- Allergy status, always in view -->
-        <div *ngIf="patient" class="flex-none max-h-20 overflow-y-auto border-b px-4 2xl:px-8 py-1.5 text-xs" data-testid="consult-allergy-line"
-             [ngClass]="patientSafetyContext?.has_active_allergies ? 'bg-red-50 border-red-200 text-red-800 font-bold' : patientSafetyContext ? 'bg-white text-gray-600' : 'bg-amber-50 border-amber-200 text-amber-900 font-semibold'">
-          <ng-container *ngIf="patientSafetyContext?.has_active_allergies">{{ 'Allergies' | t }}: <ng-container
-            *ngFor="let a of patientSafetyContext.active_allergies; let last = last">{{ a.substance }}<span class="hidden lg:inline font-normal" *ngIf="a.reaction || allergyRisk(a)"> ({{ a.reaction }}{{ a.reaction && allergyRisk(a) ? ', ' : '' }}{{ allergyRisk(a) | t }})</span>{{ last ? '' : ', ' }}</ng-container></ng-container>
-          <ng-container *ngIf="patientSafetyContext && !patientSafetyContext.has_active_allergies">{{ 'No allergies recorded' | t }}</ng-container>
+        <div *ngIf="patient" class="flex-none max-h-32 overflow-y-auto border-b px-4 2xl:px-8 py-2 text-sm" data-testid="consult-allergy-line"
+             [ngClass]="patientSafetyContext?.has_active_allergies ? 'bg-red-50 border-red-200 text-gray-900' : patientSafetyContext ? 'bg-white border-gray-200 text-gray-600' : 'bg-amber-50 border-amber-200 text-amber-900 font-semibold'">
+          <div *ngIf="patientSafetyContext?.has_active_allergies" class="flex flex-wrap items-start gap-x-4 gap-y-1">
+            <span class="inline-flex items-center gap-1 text-red-700 font-semibold">
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-4 h-4 flex-none" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z" /></svg>{{ 'Allergies' | t }}:
+            </span>
+            <div class="flex flex-wrap gap-x-4 gap-y-1">
+              <span *ngFor="let a of sortedAllergies" class="inline-flex flex-wrap items-baseline gap-x-1">
+                <span class="font-semibold">{{ a.substance }}</span>
+                <span *ngIf="a.reaction || allergyRisk(a)" class="font-normal text-gray-600">(<ng-container *ngIf="a.reaction">{{ a.reaction }}</ng-container>{{ a.reaction && allergyRisk(a) ? ', ' : '' }}<ng-container *ngIf="allergyRisk(a) === 'low risk'">{{ 'low risk' | t }}</ng-container><span *ngIf="allergyRisk(a) === 'high risk'" class="inline-block first-letter:uppercase font-semibold text-red-700">{{ 'high risk' | t }}</span>)</span>
+              </span>
+            </div>
+          </div>
+          <span *ngIf="patientSafetyContext && !patientSafetyContext.has_active_allergies" data-testid="allergy-none">{{ 'No allergies recorded' | t }}</span>
           <ng-container *ngIf="!patientSafetyContext">{{ 'Allergy status unavailable' | t }}</ng-container>
         </div>
         <p class="sr-only" aria-live="polite" data-testid="consult-announcement">{{ announcement }}</p>
@@ -225,83 +234,14 @@ interface Visit {
                  
                  <!-- One child of the form, so the hidden half adds no spacing -->
                  <div>
-                 <!-- From 1024px: problems and current medicines as two plain lines -->
-                 <div class="hidden lg:block text-sm text-gray-800 space-y-0.5" data-testid="consult-background">
+                 <!-- Problems and current medicines as two plain lines -->
+                 <div class="text-sm text-gray-800 space-y-0.5" data-testid="consult-background">
                      <p><span class="text-gray-500">{{ 'Problems' | t }}: </span>{{ problemList.length ? shownList(problemList, 'problems') : ((patientSafetyContext ? 'None recorded' : 'Unavailable') | t) }}
                        <button type="button" *ngIf="problemList.length > listLimit" (click)="toggleList('problems')" [attr.aria-expanded]="expandedLists.has('problems')"
-                               class="ml-1 font-semibold text-blue-700 hover:underline">{{ (expandedLists.has('problems') ? 'Show less' : 'Show all') | t }}</button></p>
+                               class="max-md:min-h-11 ml-1 font-semibold text-blue-700 hover:underline">{{ (expandedLists.has('problems') ? 'Show less' : 'Show all') | t }}</button></p>
                      <p><span class="text-gray-500">{{ 'Taking now' | t }}: </span>{{ medicationList.length ? shownList(medicationList, 'medicines') : ((patientSafetyContext ? 'None recorded' : 'Unavailable') | t) }}
                        <button type="button" *ngIf="medicationList.length > listLimit" (click)="toggleList('medicines')" [attr.aria-expanded]="expandedLists.has('medicines')"
-                               class="ml-1 font-semibold text-blue-700 hover:underline">{{ (expandedLists.has('medicines') ? 'Show less' : 'Show all') | t }}</button></p>
-                 </div>
-
-                 <!-- PATIENT CLINICAL SAFETY CONTEXT BANNER -->
-                 <div class="rounded-lg border p-4 shadow-sm lg:hidden"
-                      [ngClass]="patientSafetyContext?.has_active_allergies ? 'bg-red-50/70 border-red-200' : 'bg-white border-gray-200'">
-                     <div class="flex flex-wrap items-center justify-between gap-2">
-                         <div class="flex items-center gap-2">
-                             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75 11.25 15 15 9.75m-3-7.036A11.959 11.959 0 0 1 3.598 6 11.99 11.99 0 0 0 3 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285Z" /></svg>
-                             <span class="font-bold text-xs text-gray-700 uppercase tracking-wider">Patient Safety Context</span>
-                         </div>
-                         <div class="flex items-center gap-2">
-                             <span *ngIf="patientSafetyContext?.has_active_allergies" 
-                                   class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-red-600 text-white flex items-center gap-1 shadow-sm">
-                                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-3.5 h-3.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z" /></svg>
-                                 <span>{{ patientSafetyContext.active_allergies.length }} Active {{ patientSafetyContext.active_allergies.length === 1 ? 'Allergy' : 'Allergies' }}</span>
-                                 <span *ngIf="patientSafetyContext.has_life_threatening_allergies" class="ml-1 uppercase text-[10px] max-md:text-xs bg-red-900 text-red-100 px-1 rounded">High Risk</span>
-                             </span>
-                             <span *ngIf="patientSafetyContext && !patientSafetyContext.has_active_allergies"
-                                   class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-700" data-testid="allergy-none">
-                                 {{ 'No allergies recorded' | t }}
-                             </span>
-                         </div>
-                     </div>
-
-                     <!-- Active Safety Details: flat groups on the banner surface, dividers not boxes -->
-                     <div class="mt-3 pt-3 border-t border-gray-200 grid grid-cols-1 gap-4 md:grid-cols-3 md:gap-0 md:divide-x md:divide-gray-200 text-xs">
-                         <!-- Active Allergies List -->
-                         <div class="md:pr-4">
-                             <div class="font-bold text-gray-700 uppercase tracking-wider text-[10px] max-md:text-xs mb-1.5">Known Allergies</div>
-                             <div *ngIf="patientSafetyContext?.active_allergies?.length; else noActiveAllergies" class="flex flex-wrap gap-1">
-                                 <span *ngFor="let a of patientSafetyContext.active_allergies"
-                                       class="px-2 py-0.5 rounded text-[11px] max-md:text-xs font-semibold bg-red-100 text-red-800 border border-red-200"
-                                       [title]="(a.reaction ? 'Reaction: ' + a.reaction : '') + (a.criticality ? ' (' + a.criticality + ' criticality)' : '')">
-                                     {{ a.substance }}
-                                 </span>
-                             </div>
-                             <ng-template #noActiveAllergies>
-                                 <div class="text-gray-500 italic">None recorded</div>
-                             </ng-template>
-                         </div>
-
-                         <!-- Active Problem List -->
-                         <div class="md:px-4">
-                             <div class="font-bold text-gray-700 uppercase tracking-wider text-[10px] max-md:text-xs mb-1.5">Active Problems</div>
-                             <div *ngIf="patientSafetyContext?.active_conditions?.length; else noActiveConditions" class="flex flex-wrap gap-1">
-                                 <span *ngFor="let c of patientSafetyContext.active_conditions"
-                                       class="px-2 py-0.5 rounded text-[11px] max-md:text-xs font-medium bg-amber-50 text-amber-900 border border-amber-200">
-                                     {{ c.condition_name }}
-                                 </span>
-                             </div>
-                             <ng-template #noActiveConditions>
-                                 <div class="text-gray-500 italic">None recorded</div>
-                             </ng-template>
-                         </div>
-
-                         <!-- Current Medications -->
-                         <div class="md:pl-4">
-                             <div class="font-bold text-gray-700 uppercase tracking-wider text-[10px] max-md:text-xs mb-1.5">Current Medications</div>
-                             <div *ngIf="patientSafetyContext?.active_medications?.length; else noActiveMeds" class="flex flex-wrap gap-1">
-                                 <span *ngFor="let m of patientSafetyContext.active_medications"
-                                       class="px-2 py-0.5 rounded text-[11px] max-md:text-xs font-medium bg-blue-50 text-blue-900 border border-blue-200">
-                                     {{ m.medicine_name }} <span *ngIf="m.dosage" class="text-[10px] max-md:text-xs text-blue-700">({{ m.dosage }})</span>
-                                 </span>
-                             </div>
-                             <ng-template #noActiveMeds>
-                                 <div class="text-gray-500 italic">None recorded</div>
-                             </ng-template>
-                         </div>
-                     </div>
+                               class="max-md:min-h-11 ml-1 font-semibold text-blue-700 hover:underline">{{ (expandedLists.has('medicines') ? 'Show less' : 'Show all') | t }}</button></p>
                  </div>
 
                  </div>
@@ -991,6 +931,11 @@ export class VisitComponent implements OnInit, OnDestroy {
   allergyRisk(allergy: any): '' | 'high risk' | 'low risk' {
     if (allergy.criticality === 'high' || allergy.severity === 'severe' || allergy.severity === 'life-threatening') return 'high risk';
     return allergy.criticality === 'low' ? 'low risk' : '';
+  }
+
+  get sortedAllergies(): any[] {
+    return [...(this.patientSafetyContext?.active_allergies || [])]
+      .sort((a, b) => Number(this.allergyRisk(b) === 'high risk') - Number(this.allergyRisk(a) === 'high risk'));
   }
 
   @HostListener('window:beforeunload', ['$event'])

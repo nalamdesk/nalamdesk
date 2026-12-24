@@ -1,0 +1,188 @@
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as fs from 'node:fs/promises';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { createJournalServer } from '../../server/sealed-journal/http';
+import { Journal } from '../../server/sealed-journal/journal';
+import { JournalStore } from '../../server/sealed-journal/store';
+import { loadSqlite, Sqlite3 } from '../engine/load-sqlite';
+import { MemoryStore } from './local-store';
+import { addDevice, madeUpClinic, MadeUpClinic } from '../testing/made-up-clinic';
+
+let sqlite3: Sqlite3;
+let root: string;
+let url: string;
+let app: ReturnType<typeof createJournalServer>;
+let journal: JournalStore;
+let clinic: MadeUpClinic;
+let online = true;
+const opened: Array<{ close(): void }> = [];
+
+const fetchOrFail: typeof fetch = (input, init) => online ? fetch(input, init) : Promise.reject(new TypeError('offline'));
+
+beforeAll(async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    sqlite3 = await loadSqlite();
+});
+
+beforeEach(async () => {
+    online = true;
+    root = await fs.mkdtemp(path.join(os.tmpdir(), 'sealed-device-'));
+    journal = new JournalStore(root);
+    app = createJournalServer(new Journal(journal, 300));
+    url = await app.listen({ port: 0, host: '127.0.0.1' });
+    clinic = await madeUpClinic(sqlite3, journal, { devices: ['desk', 'doctor'], patients: 3, visits: 2 });
+});
+
+afterEach(async () => {
+    opened.splice(0).forEach((device) => device.close());
+    await app.close();
+    await fs.rm(root, { recursive: true, force: true });
+});
+
+async function device(id: string, store = new MemoryStore(), seen = clinic.seen, snapshotEvery?: number) {
+    const sealed = await addDevice(sqlite3, clinic, id, { origin: url, store, seen, fetch: fetchOrFail, snapshotEvery });
+    opened.push(sealed);
+    return sealed;
+}
+
+const desk = { userId: 1, facilityId: 1 };
+const register = (on: Awaited<ReturnType<typeof device>>, name: string, mobile: string) =>
+    on.call('savePatient', [{ name, age: 30, gender: 'Female', mobile }], desk) as Promise<any>;
+const found = async (on: Awaited<ReturnType<typeof device>>, mobile: string) =>
+    ((await on.call('getPatients', [mobile], desk)) as any[]).map((p) => p.name);
+
+describe('SealedDevice', () => {
+    it('saves through the journal, and another device sees it', async () => {
+        const a = await device('desk');
+        const b = await device('doctor');
+        await a.open();
+        await b.open();
+        await register(a, 'Zubeida Testcase', '9111100000');
+        expect(a.at.n).toBe(1);
+        void b.listen();
+        await vi.waitFor(() => expect(b.at.n).toBe(1));
+        expect(await found(b, '9111100000')).toEqual(['Zubeida Testcase']);
+        expect((await b.fingerprint()).database).toBe((await a.fingerprint()).database);
+        // What the journal holds says nothing about the patient.
+        expect((await journal.entry(clinic.id, 1)).includes('Zubeida')).toBe(false);
+    });
+
+    it('runs a save again when another device got there first, keeping numbers unique', async () => {
+        const a = await device('desk');
+        const b = await device('doctor');
+        await a.open();
+        await b.open();
+        const saves = [];
+        for (let i = 0; i < 4; i++) saves.push(register(a, `Desk ${i}`, `922220000${i}`), register(b, `Doctor ${i}`, `933330000${i}`));
+        await Promise.all(saves);
+        await a.call('getPatients', ['9'], desk);
+        const c = await device('desk', new MemoryStore(), a.at.n > b.at.n ? a.at : b.at);
+        await c.open();
+        const patients = (await c.call('getPatients', ['Desk'], desk)) as any[];
+        expect(patients).toHaveLength(4);
+        const mrns = ((await c.call('getPatients', [''], desk)) as any[]).map((p) => p.mrn);
+        expect(new Set(mrns).size).toBe(mrns.length);
+        expect(c.at.n).toBe(8);
+    });
+
+    it('opens again from what it kept, and reads without the internet', async () => {
+        const store = new MemoryStore();
+        const first = await device('desk', store);
+        await first.open();
+        await register(first, 'Kept Locally', '9444400000');
+        first.close();
+
+        online = false;
+        const again = await device('desk', store);
+        expect((await again.open()).offline).toBe(true);
+        expect(await found(again, '9444400000')).toEqual(['Kept Locally']);
+    });
+
+    it('does not keep a save it cannot confirm', async () => {
+        const a = await device('desk');
+        await a.open();
+        const before = await a.fingerprint();
+        online = false;
+        await expect(register(a, 'Never Sent', '9555500000')).rejects.toThrow('could not be confirmed');
+        expect(await a.fingerprint()).toEqual(before);
+        online = true;
+        await register(a, 'Sent Later', '9555500001');
+        expect(await found(a, '95555')).toEqual(['Sent Later']);
+    }, 15_000);
+
+    it('refuses an old copy: on a new device from its join code, and on one that saw further', async () => {
+        const store = new MemoryStore();
+        const a = await device('desk', store);
+        await a.open();
+        await register(a, 'Later Removed', '9666600000');
+        const seen = a.at;
+        a.close();
+        await fs.rm(path.join(root, clinic.id, 'entries', '000000000001'));
+        await app.close();
+        app = createJournalServer(new Journal(journal));
+        url = await app.listen({ port: 0, host: '127.0.0.1' });
+
+        const joining = await device('doctor', new MemoryStore(), seen);
+        await expect(joining.open()).rejects.toThrow('old copy');
+        await expect(joining.call('getPatients', [''], desk)).rejects.toThrow('not open');
+        const returning = await device('desk', Object.assign(new MemoryStore(), { known: seen }));
+        await expect(returning.open()).rejects.toThrow('old copy');
+    });
+
+    it('notices a journal wound back behind what it has kept', async () => {
+        const store = new MemoryStore();
+        const a = await device('desk', store);
+        await a.open();
+        await register(a, 'Later Removed', '9666600001');
+        a.close();
+        await fs.rm(path.join(root, clinic.id, 'entries', '000000000001'));
+        await app.close();
+        app = createJournalServer(new Journal(journal));
+        url = await app.listen({ port: 0, host: '127.0.0.1' });
+        await expect((await device('desk', store)).open()).rejects.toThrow('old copy');
+    });
+
+    it('opens offline after joining with a code older than the snapshot', async () => {
+        const a = await device('desk', new MemoryStore(), clinic.seen, 1);
+        await a.open();
+        await register(a, 'In Snapshot', '9666600002');
+        await a.fingerprint();
+        const store = new MemoryStore();
+        const joining = await device('doctor', store);
+        await joining.open();
+        joining.close();
+        online = false;
+        const again = await device('doctor', store);
+        await again.open();
+        expect(await found(again, '9666600002')).toEqual(['In Snapshot']);
+    });
+
+    it('stops saving once the journal offers something it will not accept', async () => {
+        const a = await device('desk');
+        const b = await device('doctor');
+        await a.open();
+        await b.open();
+        await register(a, 'First', '9777700000');
+        const entry = path.join(root, clinic.id, 'entries', '000000000001');
+        const bytes = await fs.readFile(entry);
+        bytes[bytes.length - 80] ^= 1;
+        await fs.writeFile(entry, bytes);
+        await expect(register(b, 'Second', '9777700001')).rejects.toThrow('signature');
+        await expect(b.call('getPatients', [''], desk)).rejects.toThrow('signature');
+    });
+
+    it('publishes snapshots that a later device opens from', async () => {
+        const a = await device('desk', new MemoryStore(), clinic.seen, 2);
+        await a.open();
+        await register(a, 'One', '9888800001');
+        await register(a, 'Two', '9888800002');
+        await register(a, 'Three', '9888800003');
+        await a.fingerprint(); // the publish queued after the second save has run
+
+        const b = await device('doctor', new MemoryStore(), clinic.seen); // an older join code
+        await b.open();
+        expect(await found(b, '98888')).toHaveLength(3);
+        expect(b.at).toEqual(a.at);
+    });
+});

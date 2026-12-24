@@ -1,0 +1,385 @@
+/**
+ * One approved staff device: the records code on the device's own copy of the
+ * database. A save runs here first and counts only once the journal holds it
+ * under the next number. A save that loses that number is taken back and run
+ * again on top of what came first, so numbers such as tokens and bills stay
+ * unique.
+ */
+import { DatabaseService } from '../../main/services/DatabaseService';
+import { auditContext } from '../../main/services/AuditContext';
+import { invokeDbMethod } from '../../shared/ipc-db-args';
+import type { RequestContext } from '../../shared/request-context';
+import { compress, decompress, SealedError, sha256Hex } from '../../shared/sealed/bytes';
+import { readHeader, Roster, seal, unseal } from '../../shared/sealed/envelope';
+import { assertAgrees, assertReaches, follow, Position } from '../../shared/sealed/history';
+import { applyChanges, packChanges } from '../../shared/sealed/pages';
+import { FrameReader } from '../../shared/sealed/wire';
+import { BrowserDatabase } from '../engine/database';
+import type { Sqlite3 } from '../engine/load-sqlite';
+import type { PageChanges } from '../engine/page-file';
+import { JournalClient, Unreachable } from './journal-client';
+import type { DeviceStore } from './local-store';
+
+/** The device that stores an entry whose number divides by this publishes a snapshot. */
+const SNAPSHOT_EVERY = 500;
+/** More kept entries than this and the device folds them into its own snapshot. */
+const KEPT_ENTRIES = 200;
+const ATTEMPTS = 20;
+/** The journal sends something at least every 25 seconds. */
+const QUIET_MS = 60_000;
+
+export interface SealedDeviceOptions {
+    sqlite3: Sqlite3;
+    journal: JournalClient;
+    store: DeviceStore;
+    clinic: string;
+    key: CryptoKey;
+    device: string;
+    signingKey: CryptoKey;
+    roster: Roster;
+    /** How far the history had got, from the join code. */
+    seen: Position;
+    /** Another device's save has been applied. */
+    onChange?: () => void;
+    /** The journal offered something this device will not accept. */
+    onAlarm?: (message: string) => void;
+    cacheMb?: number;
+    snapshotEvery?: number;
+}
+
+export interface OpenReport {
+    /** True when the journal could not be reached and only this device's copy was used. */
+    offline: boolean;
+    /** Milliseconds spent on each step. */
+    timings: Record<string, number>;
+    databaseBytes: number;
+}
+
+const NOT_CONFIRMED = 'The save could not be confirmed. Check whether it is there before entering it again.';
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export class SealedDevice {
+    private readonly records = new DatabaseService();
+    private db: BrowserDatabase | null = null;
+    private position: Position = { n: 0, head: '' };
+    private known: Position;
+    /** Everything that touches the database runs one at a time. */
+    private tail: Promise<unknown> = Promise.resolve();
+    private alarm: string | null = null;
+    private live: AbortController | null = null;
+    private closed = false;
+
+    constructor(private readonly options: SealedDeviceOptions) {
+        this.known = options.seen;
+    }
+
+    /** The number and hash of the last save this device holds. */
+    get at(): Position { return { ...this.position }; }
+
+    private get database(): BrowserDatabase {
+        if (this.alarm) throw new SealedError(this.alarm);
+        if (!this.db || this.closed) throw new Error('The records are not open');
+        return this.db;
+    }
+
+    open(): Promise<OpenReport> {
+        return this.exclusively(async () => {
+            const timings: Record<string, number> = {};
+            let at = performance.now();
+            const lap = (step: string) => {
+                const now = performance.now();
+                timings[step] = Math.round(now - at);
+                at = now;
+            };
+            try {
+                const stored = await this.options.store.load();
+                if (stored.known) {
+                    assertAgrees(stored.known, this.known);
+                    if (stored.known.n > this.known.n) this.known = stored.known;
+                }
+                lap('readLocal');
+                let envelope = stored.snapshot;
+                if (!envelope) {
+                    envelope = await this.options.journal.snapshot();
+                    if (!envelope) throw new Error('This clinic has no records to open yet');
+                    lap('download');
+                }
+                await this.attach(envelope);
+                lap('open');
+                if (!stored.snapshot) await this.options.store.putSnapshot(envelope, this.known);
+                for (const entry of stored.entries) {
+                    if (readHeader(entry).n === this.position.n + 1) await this.apply(entry, false);
+                }
+                lap('replay');
+                let offline = false;
+                try {
+                    await this.catchUp();
+                    await this.assertJournalHoldsOurs();
+                } catch (error) {
+                    if (!(error instanceof Unreachable)) throw error;
+                    offline = true;
+                }
+                assertReaches(this.position, this.known);
+                lap('catchUp');
+                if (stored.entries.length > KEPT_ENTRIES) await this.keepSnapshot();
+                return { offline, timings, databaseBytes: this.db!.file.size };
+            } catch (error) {
+                this.db?.close();
+                this.db = null;
+                throw error;
+            }
+        });
+    }
+
+    /** Runs one of the records methods, as the screens do on a server. */
+    call(method: string, args: unknown[], actor: RequestContext): Promise<unknown> {
+        return this.exclusively(async () => {
+            for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+                const db = this.database;
+                db.record();
+                let value: unknown;
+                let failure: { error: unknown } | null = null;
+                try {
+                    value = await auditContext.run({ deviceId: this.options.device },
+                        () => invokeDbMethod(this.records, method, args, actor));
+                } catch (error) {
+                    failure = { error };
+                }
+                const changes = db.takeChanges();
+                // A method that wrote and then threw keeps what it wrote, as on a server.
+                if (changes && !await this.commit(changes)) continue;
+                if (failure) throw failure.error;
+                return value;
+            }
+            throw new Error('NOT SAVED: other devices kept saving first. Try again.');
+        });
+    }
+
+    /** True once the journal holds the save; false to run it again. */
+    private async commit(changes: PageChanges): Promise<boolean> {
+        const db = this.database;
+        const { clinic, device, key, signingKey, journal } = this.options;
+        let envelope: Uint8Array;
+        let outcome;
+        try {
+            const packed = await packChanges(db.file, changes);
+            envelope = await seal(key, signingKey,
+                { v: 1, c: clinic, k: 'entry', n: this.position.n + 1, p: this.position.head, d: device }, packed);
+            outcome = await this.send(envelope);
+        } catch (error) {
+            db.undo(changes);
+            throw error;
+        }
+        if (outcome.stored) {
+            this.position = await follow(this.position, envelope);
+            await this.keep(envelope);
+            const every = this.options.snapshotEvery ?? SNAPSHOT_EVERY;
+            if (this.position.n % every === 0) void this.publishSnapshot().catch((error) => console.warn('[sealed] snapshot not published', error));
+            return true;
+        }
+        db.undo(changes);
+        try {
+            for (const entry of outcome.missed) await this.receive(entry);
+            for (const entry of await journal.turn(this.position.n)) await this.receive(entry);
+        } catch (error) {
+            if (!(error instanceof Unreachable)) throw error;
+            throw new Error('NOT SAVED: no connection to the service. Nothing was changed.');
+        }
+        return false;
+    }
+
+    /** The same envelope again is safe: the journal takes it once. */
+    private async send(envelope: Uint8Array) {
+        for (let attempt = 1; ; attempt++) {
+            try {
+                return await this.options.journal.append(envelope, this.position.n);
+            } catch (error) {
+                if (!(error instanceof Unreachable)) throw error;
+                if (attempt === 3) throw new Error(NOT_CONFIRMED);
+                await pause(attempt * 1000);
+            }
+        }
+    }
+
+    private async attach(envelope: Uint8Array) {
+        const { key, roster, clinic } = this.options;
+        const { header, plain } = await unseal(key, roster, envelope, { c: clinic, k: 'snapshot' });
+        const bytes = await decompress(plain, header.size!);
+        if (bytes.length !== header.size) throw new SealedError('The snapshot is cut short');
+        const snapshot = { n: header.n, head: header.p };
+        if (snapshot.n > this.known.n) {
+            await this.assertExtends(snapshot);
+            this.known = snapshot;
+        }
+        assertAgrees(snapshot, this.known);
+
+        this.db?.close();
+        this.db = new BrowserDatabase(this.options.sqlite3, { bytes, cacheMb: this.options.cacheMb });
+        const version = this.db.pragma('user_version', { simple: true });
+        if (version !== DatabaseService.latestSchemaVersion()) {
+            throw new Error('These records were saved by another version of NalamDesk');
+        }
+        this.records.setDb(this.db);
+        this.position = snapshot;
+    }
+
+    /** A snapshot newer than anything seen must continue the history seen. */
+    private async assertExtends(snapshot: Position) {
+        let position = this.known;
+        while (position.n < snapshot.n) {
+            const entries = await this.options.journal.entriesAfter(position.n);
+            if (!entries.length) break;
+            for (const entry of entries) {
+                if (position.n < snapshot.n) position = await follow(position, entry);
+            }
+        }
+        if (position.n !== snapshot.n || position.head !== snapshot.head) {
+            throw new SealedError('The snapshot does not continue the history this device knows');
+        }
+    }
+
+    /**
+     * Catching up finds nothing both when the journal is level with this
+     * device and when it has been wound back, so ask for our last entry.
+     */
+    private async assertJournalHoldsOurs() {
+        if (!this.position.n) return;
+        const [last] = await this.options.journal.entriesAfter(this.position.n - 1);
+        if (!last) throw new SealedError(`An old copy was offered: the service no longer holds entry ${this.position.n}`);
+        if (await sha256Hex(last) !== this.position.head) {
+            throw new SealedError('This is a different history from the one this device knows');
+        }
+    }
+
+    private async apply(envelope: Uint8Array, store = true) {
+        const db = this.database;
+        const next = await follow(this.position, envelope);
+        assertAgrees(next, this.known);
+        const { plain } = await unseal(this.options.key, this.options.roster, envelope, { c: this.options.clinic, k: 'entry' });
+        await applyChanges(db.file, plain);
+        db.reload();
+        this.position = next;
+        if (store) await this.keep(envelope);
+    }
+
+    /** Keeps the entry just reached, and remembers having seen it. */
+    private async keep(envelope: Uint8Array) {
+        const known = this.position.n >= this.known.n ? { ...this.position } : this.known;
+        try {
+            await this.options.store.putEntry(this.position.n, envelope, known);
+            this.known = known;
+        } catch (error) {
+            // The journal has it; it is fetched again next time.
+            console.warn('[sealed] could not keep a copy on this device', error);
+        }
+    }
+
+    /** Applies an entry if it is the next one, fetching any before it. */
+    private async receive(envelope: Uint8Array) {
+        const { n } = readHeader(envelope);
+        if (n <= this.position.n) return;
+        if (n === this.position.n + 1) await this.apply(envelope);
+        else await this.catchUp();
+    }
+
+    private async catchUp() {
+        for (;;) {
+            const before = this.position.n;
+            const entries = await this.options.journal.entriesAfter(before);
+            if (!entries.length) return;
+            for (const entry of entries) {
+                if (readHeader(entry).n === this.position.n + 1) await this.apply(entry);
+            }
+            if (this.position.n === before) throw new SealedError(`The service is leaving out entry ${before + 1}`);
+        }
+    }
+
+    private async packSnapshot(): Promise<Uint8Array> {
+        const { clinic, device, key, signingKey } = this.options;
+        const bytes = this.database.file.bytes().slice();
+        const header = { v: 1 as const, c: clinic, k: 'snapshot' as const, n: this.position.n, p: this.position.head, d: device, size: bytes.length };
+        return seal(key, signingKey, header, await compress(bytes));
+    }
+
+    private async keepSnapshot() {
+        await this.options.store.putSnapshot(await this.packSnapshot(), this.known);
+    }
+
+    /** Gives the journal a fresh copy, so that new devices have less to replay. */
+    publishSnapshot(): Promise<void> {
+        return this.exclusively(async () => {
+            const envelope = await this.packSnapshot();
+            await this.options.journal.putSnapshot(envelope);
+            await this.options.store.putSnapshot(envelope, this.known);
+        });
+    }
+
+    /** Applies other devices' saves as they arrive, reconnecting as needed. */
+    async listen(): Promise<void> {
+        let wait = 1000;
+        while (!this.closed && !this.alarm) {
+            const stop = this.live = new AbortController();
+            let quiet = setTimeout(() => stop.abort(), QUIET_MS);
+            try {
+                const response = await this.options.journal.live(this.position.n, stop.signal);
+                const reader = response.body!.getReader();
+                const frames = new FrameReader();
+                for (;;) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    clearTimeout(quiet);
+                    quiet = setTimeout(() => stop.abort(), QUIET_MS);
+                    wait = 1000;
+                    for (const envelope of frames.push(value)) await this.accept(envelope);
+                }
+            } catch (error) {
+                if (error instanceof SealedError) this.raise(error.message);
+            } finally {
+                clearTimeout(quiet);
+            }
+            if (!this.closed && !this.alarm) await pause(wait);
+            wait = Math.min(wait * 2, 30_000);
+        }
+    }
+
+    private accept(envelope: Uint8Array) {
+        return this.exclusively(async () => {
+            const before = this.position.n;
+            await this.receive(envelope);
+            if (this.position.n !== before) this.options.onChange?.();
+        });
+    }
+
+    /** A hash of the whole database, the same on devices that are level. */
+    fingerprint(): Promise<{ n: number; database: string }> {
+        return this.exclusively(async () => ({ n: this.position.n, database: await sha256Hex(this.database.file.bytes().slice()) }));
+    }
+
+    close() {
+        this.closed = true;
+        this.live?.abort();
+        this.db?.close();
+        this.db = null;
+        this.options.store.close();
+    }
+
+    private raise(message: string) {
+        this.alarm = message;
+        this.options.onAlarm?.(message);
+    }
+
+    private exclusively<T>(work: () => Promise<T>): Promise<T> {
+        const result = this.tail.then(async () => {
+            try {
+                return await work();
+            } catch (error) {
+                // Once something is refused, nothing more is saved on top of it.
+                if (error instanceof SealedError && this.db && !this.alarm) this.raise(error.message);
+                throw error;
+            }
+        });
+        this.tail = result.catch(() => undefined);
+        return result;
+    }
+}

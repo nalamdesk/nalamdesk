@@ -2,6 +2,7 @@
  * The journal over HTTP. Every request about a clinic is signed by one of its
  * approved devices; an unknown clinic and a bad signature get the same answer.
  */
+import fastifyStatic from '@fastify/static';
 import Fastify, { FastifyInstance, FastifyRequest } from 'fastify';
 import { concatBytes } from '../../shared/sealed/bytes';
 import { CLOCK_SKEW_SECONDS, frame, parseAuthorization, verifyRequest } from '../../shared/sealed/wire';
@@ -14,15 +15,32 @@ const MAX_LISTENERS = 100;
 /** A listener this far behind is dropped; it catches up when it returns. */
 const MAX_BUFFERED = 16 * 1024 * 1024;
 const OCTETS = 'application/octet-stream';
+/** For the pages served here: nothing from anywhere else, and no inline script. */
+const PAGE_HEADERS: Record<string, string> = {
+    'content-security-policy': "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    'referrer-policy': 'no-referrer',
+    'x-content-type-options': 'nosniff'
+};
 
 export interface JournalServerOptions {
     now?: () => number;
+    /** A built web folder to serve beside the journal. */
+    webRoot?: string;
 }
 
 export function createJournalServer(journal: Journal, options: JournalServerOptions = {}): FastifyInstance {
     const now = options.now ?? Date.now;
     const app = Fastify({ logger: false, forceCloseConnections: true });
     app.addContentTypeParser(OCTETS, { parseAs: 'buffer' }, (_request, body, done) => done(null, body));
+
+    if (options.webRoot) {
+        app.register(fastifyStatic, {
+            root: options.webRoot,
+            setHeaders: (response) => {
+                for (const [name, value] of Object.entries(PAGE_HEADERS)) response.setHeader(name, value);
+            }
+        });
+    }
 
     app.setErrorHandler((error: any, _request, reply) => {
         const status = error instanceof Refused ? error.status : error.statusCode ?? 500;

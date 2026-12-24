@@ -9,8 +9,32 @@ Nothing in the desktop app, the server or the web app uses this yet.
 | `engine/` | SQLite's browser build, called like `better-sqlite3`, reporting the pages each save wrote |
 | `../shared/sealed/` | The sealed save format: envelopes, packed pages, history rules, join codes |
 | `../server/sealed-journal/` | The service that orders saves. Does not start unless `NALAMDESK_SEALED_RECORDS=1` |
-| `testing/` | Runs the existing database specs on that engine |
+| `device/` | One staff device: open, save, catch up, keep a sealed local copy |
+| `worker/` | Runs the device off the page's thread; stand-ins for the few Node modules the records code imports |
+| `check/` | The page for the go or no-go check on real phones and browsers |
+| `tools/` | Makes a made-up two-year clinic for that check |
+| `testing/` | Runs the existing database specs on that engine, and builds made-up clinics |
 
 `npm run test:browser-engine` runs the main specs with every in-memory database
 on the browser engine. Specs that share a database file between connections
 stay on Node's engine, because a browser holds its one database in memory.
+
+## Trying it, with made-up records only
+
+    npm run build:sealed
+    npm run sealed:check-clinic -- --data /tmp/journal --origin http://localhost:3900
+    NALAMDESK_SEALED_RECORDS=1 NALAMDESK_SEALED_DATA=/tmp/journal \
+        NALAMDESK_SEALED_WEB=dist/sealed-web npm run sealed:journal
+
+Open one of the printed links. A browser opens sealed records only over HTTPS
+or on `localhost`, so a phone needs the journal behind a TLS proxy. Making the
+two-year clinic takes a few minutes; `--patients` and `--visits` make it
+smaller. `npm run e2e:sealed` runs the page in Chromium, Firefox and WebKit.
+
+## Not built yet
+
+Sign-in and staff roles (the check page acts as made-up staff and no role is
+checked), adding and removing devices, the recovery code, moving between app
+versions, saving without internet, ABDM and booking. The join code and the
+devices' keys are made by the tool above, which real clinics must never use.
+No real patient data before an outside security review.

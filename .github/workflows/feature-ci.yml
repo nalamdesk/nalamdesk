@@ -264,6 +264,37 @@ jobs:
         env:
           CDK_DEFAULT_ACCOUNT: '123456789012'
 
+  # Sealed records (desktop/src/sealed) in real browsers: the worker, its local
+  # copy and the service that orders saves.
+  sealed-browsers-check:
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./desktop
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install Dependencies
+        run: npm ci --prefer-offline --no-audit --no-fund
+
+      - name: Build
+        run: npm run build:sealed
+
+      - name: Install Browsers
+        run: npx playwright install --with-deps chromium firefox webkit
+
+      - name: Run Browser Tests
+        run: npm run e2e:sealed -- --trace off
+
   build-check:
     if: ${{ true }}
     # matrix.os stays the logical OS name; the step conditions below use it.

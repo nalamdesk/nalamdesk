@@ -1,0 +1,111 @@
+/** A device's side of the journal's HTTP interface. Every request is signed. */
+import { readFrames, signRequest } from '../../shared/sealed/wire';
+
+const TIMEOUT_MS = 30_000;
+const OCTETS = 'application/octet-stream';
+
+/** The journal could not be reached, or did not answer in time. */
+export class Unreachable extends Error {
+    constructor() {
+        super('No connection to the service');
+        this.name = 'Unreachable';
+    }
+}
+
+export class JournalError extends Error {
+    constructor(message: string, readonly status: number) {
+        super(message);
+        this.name = 'JournalError';
+    }
+}
+
+export type AppendResult = { stored: true } | { stored: false; missed: Uint8Array[] };
+
+export interface JournalClientOptions {
+    /** For example `https://records.example.in`, with no path after it. */
+    origin: string;
+    clinic: string;
+    device: string;
+    signingKey: CryptoKey;
+    fetch?: typeof fetch;
+}
+
+const read = async (response: Response) => new Uint8Array(await response.arrayBuffer());
+
+export class JournalClient {
+    /** Seconds to add to this device's clock to match the journal's. */
+    private clockOffset = 0;
+
+    constructor(private readonly options: JournalClientOptions) { }
+
+    async entriesAfter(n: number): Promise<Uint8Array[]> {
+        return readFrames(await read(await this.expect(this.send('GET', `entries?after=${n}`))));
+    }
+
+    /** On refusal, `missed` holds the entries after `after`. */
+    async append(envelope: Uint8Array, after: number): Promise<AppendResult> {
+        const response = await this.send('POST', `entries?after=${after}`, envelope);
+        if (response.status === 201) return { stored: true };
+        if (response.status === 409) return { stored: false, missed: readFrames(await read(response)) };
+        throw await this.refusal(response);
+    }
+
+    /** Waits for this device's turn and returns what it missed. */
+    async turn(after: number): Promise<Uint8Array[]> {
+        return readFrames(await read(await this.expect(this.send('POST', `turn?after=${after}`))));
+    }
+
+    /** Null when the clinic has none yet. */
+    async snapshot(): Promise<Uint8Array | null> {
+        const response = await this.send('GET', 'snapshot', undefined, null);
+        if (response.status === 404) return null;
+        return read(await this.expect(Promise.resolve(response)));
+    }
+
+    async putSnapshot(envelope: Uint8Array): Promise<void> {
+        await this.expect(this.send('PUT', 'snapshot', envelope, null));
+    }
+
+    /** A response that stays open and carries each new entry. */
+    live(after: number, signal: AbortSignal): Promise<Response> {
+        return this.expect(this.send('GET', `live?after=${after}`, undefined, signal));
+    }
+
+    private async expect(sending: Promise<Response>): Promise<Response> {
+        const response = await sending;
+        if (!response.ok) throw await this.refusal(response);
+        return response;
+    }
+
+    private async refusal(response: Response) {
+        const body = await response.json().catch(() => ({}));
+        return new JournalError(body.error ?? `The service answered ${response.status}`, response.status);
+    }
+
+    private async send(method: string, target: string, body?: Uint8Array, signal?: AbortSignal | null, retried = false): Promise<Response> {
+        const { origin, clinic, device, signingKey } = this.options;
+        const url = `/v1/clinics/${clinic}/${target}`;
+        const time = Math.floor(Date.now() / 1000) + this.clockOffset;
+        const headers: Record<string, string> = { authorization: await signRequest(signingKey, { method, url, device, time }) };
+        if (body) headers['content-type'] = OCTETS;
+        let response: Response;
+        try {
+            response = await (this.options.fetch ?? fetch)(origin + url, {
+                method, headers, body: body as BodyInit | undefined, cache: 'no-store',
+                // Snapshots are large and the live stream stays open: no time limit for those.
+                signal: signal === undefined ? AbortSignal.timeout(TIMEOUT_MS) : signal
+            });
+        } catch {
+            throw new Unreachable();
+        }
+        // A wrong clock on the device: take the journal's and try once more.
+        if (response.status === 401 && !retried) {
+            const said = /^Clock (\d+)$/.exec((await response.clone().json().catch(() => ({}))).error ?? '');
+            if (said) {
+                this.clockOffset = Number(said[1]) - Math.floor(Date.now() / 1000);
+                return this.send(method, target, body, signal, true);
+            }
+        }
+        return response;
+    }
+}

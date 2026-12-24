@@ -6,6 +6,7 @@ import { createJournalServer } from '../../server/sealed-journal/http';
 import { Journal } from '../../server/sealed-journal/journal';
 import { JournalStore } from '../../server/sealed-journal/store';
 import { loadSqlite, Sqlite3 } from '../engine/load-sqlite';
+import { MIGRATIONS } from '../../main/schema/migrations';
 import { MemoryStore } from './local-store';
 import { readHeader, unseal } from '../../shared/sealed/envelope';
 import { importClinicKey, importRoster } from '../../shared/sealed/ticket';
@@ -359,5 +360,65 @@ describe('SealedDevice', () => {
         await b.open();
         expect(await found(b, '98888')).toHaveLength(3);
         expect(b.at).toEqual(a.at);
+    });
+
+    describe('when NalamDesk is updated', () => {
+        const added = MIGRATIONS.length;
+        /** Makes this process the newer NalamDesk, until `older` is called. */
+        const newer = () => MIGRATIONS.push({
+            version: MIGRATIONS[added - 1].version + 1,
+            up: (db: any) => db.exec('CREATE TABLE later (note TEXT)')
+        } as (typeof MIGRATIONS)[number]);
+        const older = () => { MIGRATIONS.length = added; };
+        afterEach(older);
+
+        it('brings the records up to date once, and stops devices still on the old code', async () => {
+            const a = await device('desk');
+            await a.open();
+            await register(a, 'Zubeida Testcase', '9111100000');
+            const alarm = vi.fn();
+            const old = await addDevice(sqlite3, clinic, 'doctor', { origin: url, store: new MemoryStore(), seen: clinic.seen, fetch: fetchOrFail, onAlarm: alarm });
+            opened.push(old);
+            await old.open();
+
+            newer();
+            const updated = await device('desk');
+            await updated.open();
+            expect(updated.at.n).toBe(2);
+            expect(await found(updated, '9111100000')).toEqual(['Zubeida Testcase']);
+            // A second updated device finds it done.
+            const second = await device('doctor');
+            await second.open();
+            expect(second.at.n).toBe(2);
+
+            older();
+            await expect(register(old, 'Too Late', '9222200000')).rejects.toThrow('Reload this page');
+            await expect(register(old, 'Still Too Late', '9222200001')).rejects.toThrow('Reload this page');
+            expect(alarm).toHaveBeenCalledWith(expect.stringContaining('Reload this page'));
+            const fresh = await device('doctor', new MemoryStore(), updated.at);
+            await expect(fresh.open()).rejects.toThrow('Reload this page');
+            // Nothing of the old device's was stored.
+            newer();
+            const after = await device('desk');
+            await after.open();
+            expect(after.at.n).toBe(2);
+        });
+
+        it('waits for the internet rather than run new code on old records', async () => {
+            const store = new MemoryStore();
+            const first = await device('desk', store);
+            await first.open();
+            await register(first, 'Kept Locally', '9444400000');
+            first.close();
+
+            newer();
+            online = false;
+            const offline = await device('desk', store);
+            await expect(offline.open()).rejects.toThrow('Connect to the internet');
+            online = true;
+            const back = await device('desk', store);
+            await back.open();
+            expect(await found(back, '9444400000')).toEqual(['Kept Locally']);
+        });
     });
 });

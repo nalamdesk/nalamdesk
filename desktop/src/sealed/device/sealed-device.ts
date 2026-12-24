@@ -70,6 +70,16 @@ export interface OpenReport {
 const NOT_CONFIRMED = 'The save could not be confirmed. Check whether it is there before entering it again.';
 
 const REMOVED = 'This device was removed from the clinic';
+/** Said when the records are ahead of this page's code, which reloading replaces. */
+export const OUTDATED = 'NalamDesk has been updated. Reload this page to carry on.';
+export const UPDATE_NEEDS_SERVICE = 'NalamDesk has been updated. Connect to the internet once, so that the records can be brought up to date.';
+
+const schemaOf = (db: BrowserDatabase) => Number(db.pragma('user_version', { simple: true }) || 0);
+
+/** Code that is older than the records must not touch them. */
+function assertUnderstood(db: BrowserDatabase) {
+    if (schemaOf(db) > DatabaseService.latestSchemaVersion()) throw new SealedError(OUTDATED);
+}
 /** The journal's own word that this device may no longer take part. */
 /** A new clinic key, and a copy of it for each device that stays. */
 interface NewKey {
@@ -196,6 +206,11 @@ export class SealedDevice {
                 }
                 assertReaches(this.position, this.known);
                 lap('catchUp');
+                if (schemaOf(this.database) < DatabaseService.latestSchemaVersion()) {
+                    if (offline) throw new Error(UPDATE_NEEDS_SERVICE);
+                    await this.upgrade();
+                    lap('upgrade');
+                }
                 if (stored.entries.length > KEPT_ENTRIES) await this.keepSnapshot();
                 return { offline, timings, databaseBytes: this.db!.file.size };
             } catch (error) {
@@ -213,25 +228,41 @@ export class SealedDevice {
 
     /** Runs `work` on the records, and saves whatever it wrote. */
     run<T>(work: (records: DatabaseService) => T | Promise<T>): Promise<T> {
-        return this.exclusively(async () => {
-            for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
-                const db = this.database;
-                db.record();
-                let value: T | undefined;
-                let failure: { error: unknown } | null = null;
-                try {
-                    value = await auditContext.run({ deviceId: this.options.device }, () => work(this.records));
-                } catch (error) {
-                    failure = { error };
-                }
-                const changes = db.takeChanges();
-                // A method that wrote and then threw keeps what it wrote, as on a server.
-                if (changes && !await this.commit(changes)) continue;
-                if (failure) throw failure.error;
-                return value as T;
-            }
-            throw new Error('NOT SAVED: other devices kept saving first. Try again.');
+        return this.exclusively(() => this.save(work));
+    }
+
+    /**
+     * Brings the records up to this page's code, as one save like any other.
+     * Devices still on the old code stop when it reaches them.
+     */
+    private upgrade(): Promise<void> {
+        return this.save(async (records) => {
+            // Another device may have done it while this save waited its turn.
+            const from = schemaOf(this.database);
+            if (from >= DatabaseService.latestSchemaVersion()) return;
+            await records.migrate({ skipBackup: true });
+            records.logAudit('RECORDS_UPGRADED', 'clinic', null, null, `From version ${from} to ${DatabaseService.latestSchemaVersion()}`);
         });
+    }
+
+    private async save<T>(work: (records: DatabaseService) => T | Promise<T>): Promise<T> {
+        for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+            const db = this.database;
+            db.record();
+            let value: T | undefined;
+            let failure: { error: unknown } | null = null;
+            try {
+                value = await auditContext.run({ deviceId: this.options.device }, () => work(this.records));
+            } catch (error) {
+                failure = { error };
+            }
+            const changes = db.takeChanges();
+            // A method that wrote and then threw keeps what it wrote, as on a server.
+            if (changes && !await this.commit(changes)) continue;
+            if (failure) throw failure.error;
+            return value as T;
+        }
+        throw new Error('NOT SAVED: other devices kept saving first. Try again.');
     }
 
     /** The whole database as this device holds it, for an export. */
@@ -373,10 +404,8 @@ export class SealedDevice {
 
         this.db?.close();
         this.db = new BrowserDatabase(this.options.sqlite3, { bytes, cacheMb: this.options.cacheMb });
-        const version = this.db.pragma('user_version', { simple: true });
-        if (version !== DatabaseService.latestSchemaVersion()) {
-            throw new Error('These records were saved by another version of NalamDesk');
-        }
+        // An older copy is fine: the saves after it, or `upgrade`, bring it on.
+        assertUnderstood(this.db);
         this.records.setDb(this.db);
         this.position = snapshot;
     }
@@ -462,6 +491,7 @@ export class SealedDevice {
         if (!r) {
             await applyChanges(db.file, plain);
             db.reload();
+            assertUnderstood(db);
         }
         this.position = next;
         if (fresh) this.known = { ...reached, ...next };

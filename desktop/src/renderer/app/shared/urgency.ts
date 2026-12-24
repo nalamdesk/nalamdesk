@@ -16,7 +16,7 @@ export interface UrgencyStyle {
 export const URGENCY: Record<Urgency, UrgencyStyle> = {
   immediate: { label: 'Immediate', badge: 'border-red-700 bg-red-700 text-white', text: 'text-red-700', choice: 'border-red-700 bg-white text-red-700 hover:bg-red-50' },
   urgent: { label: 'Urgent', badge: 'border-orange-700 bg-orange-700 text-white', text: 'text-orange-800', choice: 'border-orange-700 bg-white text-orange-800 hover:bg-orange-50' },
-  priority: { label: 'Priority', badge: 'border-blue-700 bg-blue-700 text-white', text: 'text-blue-700', choice: 'border-blue-700 bg-white text-blue-700 hover:bg-blue-50' },
+  priority: { label: 'Priority', badge: 'border-blue-priority bg-blue-priority text-white', text: 'text-blue-priority', choice: 'border-blue-priority bg-white text-blue-priority hover:bg-blue-50' },
   routine: { label: 'Routine', badge: 'border-green-700 bg-green-100 text-green-800', text: 'text-green-800', choice: 'border-green-700 bg-white text-green-800 hover:bg-green-50' }
 };
 

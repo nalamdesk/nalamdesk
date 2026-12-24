@@ -20,6 +20,19 @@ module.exports = {
     ],
     theme: {
         extend: {
+            colors: {
+                // The app's one blue: 600 is daisyUI's `primary` below, with
+                // lighter and darker steps of it for focus rings, hover and text.
+                blue: {
+                    500: '#3582e6',
+                    600: '#1868db',
+                    700: '#1254b0',
+                    800: '#10448f',
+                    900: '#0f386f',
+                    // Triage "Priority" (shared/urgency.ts): a status colour, not the brand blue.
+                    priority: '#1d4ed8',
+                },
+            },
             fontFamily: {
                 sans: ['"Inter Variable"', '"Inter"', 'sans-serif'],
                 display: ['"Plus Jakarta Sans Variable"', '"Plus Jakarta Sans"', 'sans-serif'],

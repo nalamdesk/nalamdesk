@@ -135,14 +135,15 @@ is being held back, or has not been online.
 A member device opens NalamDesk's own screens at `/screens/`. Their requests are
 answered in the records worker (`device/screens-api.ts`) with the signed-in
 person's role, so nothing they ask leaves the device; only sealed saves do.
-Sign-in, staff accounts, passwords and the records methods work. Screens that
-need a server of their own (ABDM, the booking mailbox, joining computers,
-backups) say they are not available yet.
+Sign-in, staff accounts, passwords and the records methods work. ABDM and
+online booking go to the clinic computer (below). Screens that need a server of
+their own (joining computers, backups, server updates) say they are not
+available yet.
 
 ## The connector's device
 
-ABDM and online booking need outside connections, so one clinic computer will
-run a second device for them: the connector, in the desktop app's main
+ABDM and online booking need outside connections, so one clinic computer
+runs a second device for them: the connector, in the desktop app's main
 process, on Node. It has its own name (`connector-xxxxxx`) and keys, is
 approved and removed like any device, and keeps its identity, wrapped by the
 keychain, and its sealed copy as files (`node/`). A file cut short by a crash
@@ -229,5 +230,6 @@ Device names, replacing the recovery code, and saving without internet.
 The check page acts as made-up staff and checks no role. The check page's join
 code and device keys are made by its tool, which real clinics must never use.
 No real patient data before an outside security review.
+The ABDM flows have not been run against ABDM's sandbox from a sealed clinic.
 Before it is switched on, the terms and privacy policy must describe sealed
 hosting; they do not yet.

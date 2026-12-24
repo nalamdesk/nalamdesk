@@ -397,7 +397,7 @@ export function connectorCloud(
                 records = envelopes.map((envelope, at) => {
                     const text = fidelius.decryptPlaintext(envelope.envelope, pair.privatePem, pair.nonce);
                     const sum = sums[at]?.checksum;
-                    // Noted only, until the document that names the checksum has been checked.
+                    // Noted only: AES-GCM already shows the record arrived as it was sealed.
                     if (sum && sum !== createHash('md5').update(text, 'utf8').digest('hex')) { // NOSONAR
                         console.warn('[sealed] a record did not match its checksum');
                     }

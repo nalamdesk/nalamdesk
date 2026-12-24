@@ -566,7 +566,7 @@ it('applies a status callback to the matching consent request', async () => {
         expect((send.mock.calls[0] as any[])[2]).toBe('/data-flow/v3/health-information/notify');
         expect((send.mock.calls[0] as any[])[3].notification).toMatchObject({
             consentId: 'art-1', transactionId: 'txn-1', notifier: { type: 'HIU', id: 'IN3310000001' },
-            statusNotification: { sessionStatus: 'TRANSFERRED', hipId: 'HIP-A', statusResponses: [{ careContextReference: 'cc-1', hiStatus: 'OK' }] }
+            statusNotification: { sessionStatus: 'RECEIVED', hipId: 'HIP-A', statusResponses: [{ careContextReference: 'cc-1', hiStatus: 'OK' }] }
         });
 
         send.mockClear();

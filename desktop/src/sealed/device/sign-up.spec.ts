@@ -269,7 +269,8 @@ describe('a device’s keys', () => {
         }) as any);
         try {
             const made = await newDeviceKeys();
-            expect(exports).toBe(4);
+            // Both keys twice, or more when a real one starts with a zero too.
+            expect(exports).toBeGreaterThanOrEqual(4);
             expect(made.publicKeys[0]).not.toBe(0);
         } finally {
             spy.mockRestore();

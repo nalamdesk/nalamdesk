@@ -671,6 +671,8 @@ export class HiuService {
         if (ok && !transfer.lastPage) return null;
         const artefact = store?.findHiuArtefact?.('id', transfer.artefactId);
         const hiuId = String(this.deps.hiuId?.() ?? '');
+        // The status values are those in ABDM's developer portal for an HIU
+        // (M3, POST .../data-flow/v3/health-information/notify). TRANSFERRED is the HIP's.
         return () => this.gateway(HI_NOTIFY, {
             notification: {
                 consentId: transfer.artefactId,
@@ -678,7 +680,7 @@ export class HiuService {
                 doneAt: new Date(this.nowMs()).toISOString(),
                 notifier: { type: 'HIU', id: hiuId },
                 statusNotification: {
-                    sessionStatus: ok ? 'TRANSFERRED' : 'FAILED',
+                    sessionStatus: ok ? 'RECEIVED' : 'FAILED',
                     hipId: artefact?.hip_id ?? '',
                     statusResponses: careContextRefs.filter((ref): ref is string => !!ref).map((ref) => ({
                         careContextReference: ref,

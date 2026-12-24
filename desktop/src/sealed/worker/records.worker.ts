@@ -8,7 +8,7 @@ import { decodeJoinRequest, decodeTicket, encodeJoinRequest, encodeTicket } from
 import { loadSqlite } from '../engine/load-sqlite';
 import { importBoxKey, importSigningKey } from '../device/device-keys';
 import { forgetIdentity, loadIdentity, newIdentity, updateIdentity } from '../device/identity';
-import { assertRecoveryCodeOf, recover, signUp } from '../device/sign-up';
+import { assertRecoveryCodeOf, recover, restore, signUp } from '../device/sign-up';
 import { JournalClient, JournalError } from '../device/journal-client';
 import { deleteDatabase, IndexedDbStore } from '../device/local-store';
 import { SealedDevice } from '../device/sealed-device';
@@ -121,6 +121,17 @@ async function start({ origin, invite, kind, admin }: Operations['start']['arg']
     return standing();
 }
 
+async function startFromFile({ origin, invite, kind, file, password }: Operations['restore']['arg']) {
+    await notYet();
+    const { identity, keep } = await newIdentity(kind);
+    const { ticket, recoveryCode } = await restore({
+        sqlite3: await engine(), origin, invite, file, password,
+        device: { id: identity.device, publicKeys: identity.publicKeys, signingKey: identity.signingKey }
+    });
+    await keep({ ticket, recoveryCode });
+    return standing();
+}
+
 async function join(code: string) {
     await notYet();
     const me = await loadIdentity();
@@ -204,6 +215,9 @@ function run(request: Request): unknown {
         case 'open': return open(request.arg);
         case 'standing': return standing();
         case 'start': return start(request.arg);
+        case 'restore': return startFromFile(request.arg);
+        case 'exportRecords': return signedIn().exportRecords(request.arg.password);
+        case 'accessLog': return signedIn().accessLog();
         case 'askToJoin': return notYet()
             .then(async () => { if (!await loadIdentity()) await (await newIdentity(request.arg.kind)).keep(); })
             .then(standing);

@@ -30,6 +30,15 @@
         <p><label>Password, 12 characters or more <input id="admin-password" type="password" autocomplete="new-password"></label></p>
         <p><button id="start">Start</button></p>
 
+        <details>
+            <summary>Start a clinic from an export file</summary>
+            <p>It gets the file's records and staff accounts, new keys and a new recovery code.</p>
+            <p><label>Invitation for the new clinic <input id="restore-invite" autocomplete="off" spellcheck="false"></label></p>
+            <p><label>Export file <input id="restore-file" type="file" accept=".ndexport"></label></p>
+            <p><label>The file's password <input id="restore-password" type="password" autocomplete="off"></label></p>
+            <p><button id="restore">Start from the file</button></p>
+        </details>
+
         <h2>Every device is lost</h2>
         <p><label>Recovery code <input id="code" autocomplete="off" spellcheck="false" size="36"></label> <button id="recover">Open with the code</button></p>
     </section>
@@ -94,6 +103,14 @@
         <p><label>Their username <input id="reset-username" autocomplete="off" autocapitalize="off"></label></p>
         <p><label>New temporary password <input id="reset-password" type="password" autocomplete="new-password"></label></p>
         <p><button id="reset">Reset the password</button></p>
+
+        <h2>Keep a copy</h2>
+        <p>The clinic's own copy, for keeping away from the devices. Only you hold it: we cannot make one for you.</p>
+        <p><label>Password for the file, 12 characters or more <input id="export-password" type="password" autocomplete="new-password"></label></p>
+        <p><button id="export">Export the records</button></p>
+        <p class="hint">Anyone with the file and its password can read every record. Without the password the file cannot be opened.</p>
+        <p><button id="access-log">Download the access log</button></p>
+        <p class="hint">The access log is a plain spreadsheet file that names staff and what they did.</p>
 
         <h2>Devices</h2>
         <ul id="devices"></ul>

@@ -87,6 +87,20 @@ history, so the service could show it an older one and it would not know. And a
 service working with a removed device could show it the history from before the
 removal. The code cannot yet be replaced with a new one.
 
+## Export and restore
+
+Nobody else can read the records, so the clinic keeps its own copies. An
+administrator can export the whole database as a `.ndexport` file, sealed under
+a password chosen then, and download the access log as a CSV file. The file is a
+copy of what that device holds, so a device that is behind makes an old one.
+
+"Start a clinic from an export file" takes such a file and a fresh invitation.
+It makes a new clinic with the file's records and staff accounts, new keys and a
+new recovery code. The old clinic, if it is still there, is left as it was, and
+the two go their own ways. Records written by a newer NalamDesk are refused.
+These files are not the desktop app's `.ndbackup` files, and neither opens the
+other.
+
 ## The check code
 
 Each device can show the number of its last save and twelve digits made from the

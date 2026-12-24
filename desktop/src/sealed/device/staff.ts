@@ -8,6 +8,7 @@ import type { DatabaseService } from '../../main/services/DatabaseService';
 import { chooseFacility } from '../../main/services/FacilitySession';
 import { ALLOWED_IPC_METHODS } from '../../shared/access';
 import { invokeDbMethod } from '../../shared/ipc-db-args';
+import { EXPORT_PASSWORD_MIN, sealExport } from './export-file';
 import type { SealedDevice } from './sealed-device';
 
 /** As the server asks: longer for the people who manage everything. */
@@ -35,6 +36,12 @@ function activeUser(records: DatabaseService, username: string): any {
     const user: any = records.getUserByUsername(username);
     if (!user || user.active === 0) throw new Error(`There is no account ${username}`);
     return user;
+}
+
+/** Quoted, and never read by a spreadsheet as a formula. */
+function csvCell(value: unknown): string {
+    const text = String(value ?? '');
+    return `"${(/^[=+\-@\t\r]/.test(text) ? `'${text}` : text).replace(/"/g, '""')}"`;
 }
 
 export class StaffSession {
@@ -73,6 +80,31 @@ export class StaffSession {
 
     signOut() {
         this.who = null;
+    }
+
+    /** Everything the clinic holds, as a file only the password opens. */
+    async exportRecords(password: string): Promise<Uint8Array> {
+        if (password.length < EXPORT_PASSWORD_MIN) throw new Error(`Use a password of at least ${EXPORT_PASSWORD_MIN} characters`);
+        // Written first, so that the file says it was made.
+        await this.device.run((records) => this.logAsAdmin(records, 'RECORDS_EXPORTED', 'Exported the records'));
+        return sealExport(password, await this.device.copy());
+    }
+
+    /** Who did what, as a spreadsheet: the clinic's to keep, since nobody else can read it. */
+    async accessLog(): Promise<string> {
+        return this.device.run((records) => {
+            this.logAsAdmin(records, 'ACCESS_LOG_EXPORTED', 'Downloaded the access log');
+            // SQLite reads a negative limit as none.
+            const rows = records.getAuditLogs(-1) as Array<Record<string, unknown>>;
+            const columns = ['timestamp', 'actor_name', 'action', 'table_name', 'record_id', 'details', 'device_id'];
+            return [columns, ...rows.map((row) => columns.map((column) => row[column]))]
+                .map((cells) => cells.map(csvCell).join(',') + '\r\n').join('');
+        });
+    }
+
+    private logAsAdmin(records: DatabaseService, action: string, details: string) {
+        if (this.roleIn(records) !== 'admin') throw new Error('Only an administrator can do that');
+        records.logAudit(action, 'users', this.who!.userId, this.who!.userId, details);
     }
 
     /** An administrator gives someone who forgot theirs a temporary password. */

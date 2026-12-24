@@ -10,6 +10,7 @@ import { decodeTicket } from '../../shared/sealed/ticket';
 import { loadSqlite } from '../engine/load-sqlite';
 import { newDeviceKeys } from './device-keys';
 import { JournalClient } from './journal-client';
+import { openExport } from './export-file';
 import { MemoryStore } from './local-store';
 import { SealedDevice } from './sealed-device';
 import { signUp } from './sign-up';
@@ -110,6 +111,26 @@ describe('staff on a sealed device', () => {
         await expect(session.call('getPatients', [''])).rejects.toThrow('Sign in first');
         expect(await session.signIn('doctor', 'a brand new long one')).toHaveProperty('staff');
         await session.replaceAdminPassword('doctor', admin.password);
+    });
+
+    it('lets only an administrator take a copy of the records or the access log', async () => {
+        await session.signIn('desk', 'my own words');
+        await expect(session.exportRecords('a long export password')).rejects.toThrow('administrator');
+        await expect(session.accessLog()).rejects.toThrow('administrator');
+        await session.signIn('doctor', admin.password);
+        await expect(session.exportRecords('short')).rejects.toThrow('at least 12');
+        const file = await session.exportRecords('a long export password');
+        expect((await openExport('a long export password', file)).length).toBeGreaterThan(0);
+        // A name that a spreadsheet would run as a formula.
+        await session.call('saveUser', [{ name: '=1+1', username: 'sum', password: 'temporary-9', role: 'receptionist' }]);
+        await session.signIn('sum', 'temporary-9', 'chosen words');
+        await session.signIn('doctor', admin.password);
+        const csv = await session.accessLog();
+        expect(csv.split('\r\n')[0]).toBe('"timestamp","actor_name","action","table_name","record_id","details","device_id"');
+        expect(csv).toContain('"RECORDS_EXPORTED"');
+        expect(csv).toContain('"ACCESS_LOG_EXPORTED"');
+        expect(csv).toContain('"\'=1+1"');
+        expect(csv).not.toContain(',"=1+1"');
     });
 
     it('stops a deactivated account at its next step', async () => {

@@ -234,6 +234,11 @@ export class SealedDevice {
         });
     }
 
+    /** The whole database as this device holds it, for an export. */
+    copy(): Promise<Uint8Array> {
+        return this.exclusively(async () => this.database.file.bytes().slice());
+    }
+
     /** Approves another device. Returns what that device's join code must carry. */
     async addDevice(id: string, publicKeys: Uint8Array) {
         await this.change({ add: [id, toBase64Url(publicKeys)] });

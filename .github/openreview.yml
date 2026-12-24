@@ -12,22 +12,23 @@ defaults:
   max_runtime_s: 1800 # room for retries and the fallback model
 
 providers:
-  # OpenCode Go. DeepSeek V4.1 Flash synthesizes, GLM 5.3 Flash is the second
-  # reviewer; each falls back to the other.
+  # OpenCode Go. DeepSeek V4.1 Flash writes code here, so it does not review it.
+  # Muse Ember 1.1 synthesizes, Hy4.1 Flash is the second reviewer; each falls
+  # back to the other. No GLM (cost), and no model that trains on requests.
   go:
     protocol: openai-chat
-    model: deepseek-v4.1-flash
+    model: muse-ember-1.1
     base_url: https://opencode.ai/zen/go/v1
     key_from: secrets.OPENCODE_API_KEY
     extra_body: { max_tokens: 64000 } # it reasons at length
     fallback_models:
-      - glm-5.3-flash
+      - hy4-flash
     models:
-      flash:
-        model: glm-5.3-flash
-        extra_body: { max_tokens: 32000 }
+      second:
+        model: hy4-flash
+        extra_body: { max_tokens: 64000 }
         fallback_models:
-          - { model: deepseek-v4.1-flash, extra_body: { max_tokens: 64000 } }
+          - { model: muse-ember-1.1, extra_body: { max_tokens: 64000 } }
 
 reviews:
   - id: correctness
@@ -52,7 +53,7 @@ reviews:
         paths — should fix). Never emit P3/P4 or untagged findings.
     subagents:
       - name: second-check
-        provider: go.flash
+        provider: go.second
         instructions: >-
           Independent correctness pass: real bugs, race conditions, null
           handling, broken error paths. At most 5 findings, high confidence
@@ -82,7 +83,7 @@ reviews:
         four characters with severity field "high".
     subagents:
       - name: secrets-scan
-        provider: go.flash
+        provider: go.second
         instructions: >-
           Find leaked secrets, hardcoded credentials, keys in logs or
           comments, overly broad file/IPC permissions. At most 5 findings,

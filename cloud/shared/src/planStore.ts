@@ -96,12 +96,16 @@ export class PlanStore {
 
     /**
      * Sets a member's subscription, making an account for it first if it has
-     * none. The change and its audit row are written together.
+     * none. A change that depends on the current one is given as a function of
+     * it, so it fails if the account moves meanwhile. The change and its audit
+     * row are written together.
      */
-    async setSubscription(member: Member, subscription: Subscription, actor: string): Promise<Account> {
+    async setSubscription(member: Member, change: Subscription | ((current: Account | null) => Subscription), actor: string): Promise<Account> {
         const before = await this.accountFor(member);
+        const subscription = typeof change === 'function' ? change(before) : change;
         const account: Account = {
-            ...subscription,
+            plan: subscription.plan, addons: subscription.addons, status: subscription.status, source: subscription.source,
+            periodEnd: subscription.periodEnd, graceUntil: subscription.graceUntil, next: subscription.next,
             accountId: before?.accountId ?? `acc_${crypto.randomBytes(10).toString('hex')}`,
             members: before?.members ?? [member],
             version: (before?.version ?? 0) + 1,
@@ -158,9 +162,12 @@ export class PlanStore {
 
 export interface Entitlement {
     quotas: Quotas;
-    /** What usage counts against: the account, or the member itself without one. */
+    /** The account, or the member itself without one: what a lock is taken on. */
     scope: string;
-    /** Every member of the same kind, so stored totals add up across them. */
+    /**
+     * Every member of the same kind, this one included. Usage is counted per
+     * member and added up over these, so joining an account never resets it.
+     */
     peers: string[];
 }
 

@@ -1,4 +1,4 @@
-import { ADDONS, isAddonId, isPlanId, PLANS, quotasFor, type Account, type Member, type PlanStore, type Subscription } from '@nalamdesk/cloud-shared';
+import { ADDONS, changed, endsAt, isAddonId, isPlanId, PLANS, quotasFor, type Account, type Member, type PlanStore, type Subscription } from '@nalamdesk/cloud-shared';
 
 export const USAGE = `Usage: npm run plans -- <command> [--stage sandbox|production]
   show <relay|backup> <id>
@@ -66,12 +66,23 @@ export async function planCommand(args: string[], store: PlanStore, nowMs: numbe
     const until = flag('until');
     const from = flag('from');
     if (from && until) throw new Error('Use --from or --until, not both.');
-    let subscription: Subscription = { plan, addons: addons.filter(isAddonId), status: 'active', source: 'manual', ...(until ? { periodEnd: day(until) } : {}) };
-    if (from) {
-        const current = await store.accountFor(target);
+    const wanted: Subscription = { plan, addons: addons.filter(isAddonId), status: 'active', source: 'manual', ...(until ? { periodEnd: day(until) } : {}) };
+    if (!from) return describe(await store.setSubscription(target, wanted, actor));
+
+    const at = day(from);
+    /** Today's plan, as it is when written, with the change after it. */
+    const later = (current: Account | null): Subscription => {
         if (!current) throw new Error('There is no plan to change from. Set it without --from.');
+        // A change already in effect is now the plan itself, with no end of its own.
+        const applied = changed(current, nowMs);
         const { plan: was, addons: had, status, source, periodEnd, graceUntil } = current;
-        subscription = { plan: was, addons: had, status, source, periodEnd, graceUntil, next: { plan, addons: subscription.addons, at: day(from) } };
-    }
-    return describe(await store.setSubscription(target, subscription, actor));
+        const kept: Subscription = applied
+            ? { plan: applied.plan, addons: applied.addons, status: 'active', source }
+            : { plan: was, addons: had, status, source, periodEnd, graceUntil };
+        if (status === 'cancelled' || status === 'past_due' || endsAt(kept) < at) {
+            throw new Error('The current plan is cancelled, unpaid or ends before that date. Set the new plan without --from.');
+        }
+        return { ...kept, next: { plan, addons: wanted.addons, at } };
+    };
+    return describe(await store.setSubscription(target, later, actor));
 }

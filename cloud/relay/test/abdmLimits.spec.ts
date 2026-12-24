@@ -122,14 +122,14 @@ describe('ABDM limits', () => {
             expect(h.logs.at(-1)).toMatchObject({ status: 402, code: 'plan_required' });
         });
 
-        it('counts an add-on clinic against its account and the add-on\'s cap', async () => {
+        it('counts an add-on clinic against the add-on\'s cap', async () => {
             const taken: [string, number][] = [];
             const h = await harness({
                 clinicQuota: { take: async (scope, _now, cap) => { taken.push([scope, cap]); return true; } },
                 plans: plansWith(addon, 'free')
             });
             expect((await call(h)).status).toBe(200);
-            expect(taken).toEqual([['acc_1', 2000]]);
+            expect(taken).toEqual([[CLINIC_ID, 2000]]);
         });
 
         it('keeps a clinic without an account on the old limit until enforcement', async () => {
@@ -157,6 +157,25 @@ describe('ABDM limits', () => {
     });
 
     describe('DynamoClinicQuota', () => {
+        it('takes the account\'s other clinics out of the cap, without moving this clinic\'s own counter', async () => {
+            const sent: any[] = [];
+            const spent: Record<string, string> = { cln_2: '1500' };
+            const quota = new DynamoClinicQuota('nonces', {
+                client: {
+                    send: async (command: any) => {
+                        sent.push(command.input);
+                        if (command.input.UpdateExpression) return {};
+                        const id = command.input.Key.nonceKey.S.split('#')[2];
+                        return { Item: { hits: { N: spent[id] } } };
+                    }
+                } as any
+            });
+            expect(await quota.take('cln_1', 0, 2000, ['cln_1', 'cln_2'])).toBe(true);
+            expect(sent.at(-1)).toMatchObject({ Key: { nonceKey: { S: 'rl#abdm-clinic#cln_1#1970-01-01' } }, ExpressionAttributeValues: { ':cap': { N: '500' } } });
+            spent.cln_2 = '2000';
+            expect(await quota.take('cln_1', 0, 2000, ['cln_1', 'cln_2'])).toBe(false);
+        });
+
         it('counts with a conditional update in the nonces table, keyed by clinic and IST day', async () => {
             const sent: any[] = [];
             const quota = new DynamoClinicQuota('nonces', { client: { send: async (command: any) => { sent.push(command.input); return {}; } } as any });

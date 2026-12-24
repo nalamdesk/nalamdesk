@@ -190,6 +190,31 @@ export class DynamoBackupStore implements BackupStore {
         }
     }
 
+    async counted(bucket: string): Promise<number> {
+        return Number((await this.get(`count#${bucket}`))?.['hits']?.N ?? 0);
+    }
+
+    async lock(name: string, ttlSeconds: number): Promise<boolean> {
+        const now = Math.floor(this.nowMs() / 1000);
+        try {
+            await this.client.send(new PutItemCommand({
+                TableName: this.tableName, Item: { pk: S(`lock#${name}`), ttl: N(now + ttlSeconds) },
+                // TTL removal is lazy, so a lapsed lock may still be there.
+                ConditionExpression: 'attribute_not_exists(pk) OR #ttl <= :now',
+                ExpressionAttributeNames: { '#ttl': 'ttl' }, ExpressionAttributeValues: { ':now': N(now) }
+            }));
+            return true;
+        } catch (error) {
+            if (conditionFailed(error)) return false;
+            throw error;
+        }
+    }
+
+    // Marked as lapsed rather than deleted: the API may not delete anything.
+    async unlock(name: string): Promise<void> {
+        await this.client.send(new PutItemCommand({ TableName: this.tableName, Item: { pk: S(`lock#${name}`), ttl: N(0) } }));
+    }
+
     async count(bucket: string, ttlSeconds: number): Promise<number> {
         const result = await this.client.send(new UpdateItemCommand({
             TableName: this.tableName, Key: { pk: S(`count#${bucket}`) },

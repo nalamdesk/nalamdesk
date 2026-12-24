@@ -48,6 +48,21 @@ describe('plan quotas', () => {
         expect(quotasFor(subscription, 'free', NOW + DAY).smsPerMonth).toBe(PLANS.starter.smsPerMonth);
     });
 
+    it.each<[string, Partial<Subscription>]>([
+        ['cancelled', { status: 'cancelled', periodEnd: NOW }],
+        ['unpaid past its grace', { status: 'past_due', graceUntil: NOW }],
+        ['a trial that ended first', { status: 'trialing', periodEnd: NOW }],
+        ['a staff grant that ended first', { source: 'manual', periodEnd: NOW }]
+    ])('never brings back a subscription that is %s with a scheduled change', (_name, extra) => {
+        const subscription = paid({ ...extra, next: { plan: 'starter', addons: ['abdm'], at: NOW + DAY } });
+        expect(quotasFor(subscription, 'free', NOW + 2 * DAY)).toEqual(PLANS.free);
+    });
+
+    it('applies a change scheduled for the day the period ends', () => {
+        const subscription = paid({ source: 'manual', periodEnd: NOW + DAY, next: { plan: 'starter', addons: [], at: NOW + DAY } });
+        expect(quotasFor(subscription, 'free', NOW + 2 * DAY).smsPerMonth).toBe(PLANS.starter.smsPerMonth);
+    });
+
     it('knows only its own plan names', () => {
         expect(plans.isPlanId('pro')).toBe(true);
         expect(plans.isPlanId('toString')).toBe(false);

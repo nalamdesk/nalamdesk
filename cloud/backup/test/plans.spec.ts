@@ -36,6 +36,31 @@ describe('backup under cloud plans (#403)', () => {
         expect((await cloud.upload(upload, file('upgraded'))).status).toBe(200);
     });
 
+    it('does not reset the day when a folder joins an account, and counts the others on it', async () => {
+        const cloud = setup({ floor: 'free' });
+        const first = await clinic(cloud);
+        const second = await clinic(cloud);
+        cloud.accounts.set(first.backupId, account([first.backupId]));
+        for (let i = 0; i < PLANS.starter.backupUploadsPerDay; i++) expect((await cloud.upload(first.upload, file(`v${i}`))).status).toBe(200);
+        const both = account([first.backupId, second.backupId]);
+        cloud.accounts.set(first.backupId, both);
+        cloud.accounts.set(second.backupId, both);
+        cloud.clock.now += 30_000;
+        expect((await cloud.upload(second.upload, file('second'))).body).toEqual({ error: 'daily_limit' });
+    });
+
+    it('adds one upload at a time to an account', async () => {
+        const cloud = setup();
+        const { upload, backupId } = await clinic(cloud);
+        const link = await cloud.startUpload(upload, file('v1'));
+        await cloud.storage.handle('PUT', link.body.url, file('v1'));
+        expect(await cloud.store.lock(backupId, 30)).toBe(true);
+        expect(await cloud.complete(upload, link.body.uploadId)).toMatchObject({ status: 503, body: { error: 'busy' } });
+        await cloud.store.unlock(backupId);
+        expect((await cloud.complete(upload, link.body.uploadId)).status).toBe(200);
+        expect(await cloud.store.lock(backupId, 30)).toBe(true); // released after the upload
+    });
+
     it('keeps stored copies listed and downloadable after the plan lapses', async () => {
         const cloud = setup({ floor: 'free' });
         const { restore, upload, backupId } = await clinic(cloud);
@@ -81,6 +106,16 @@ describe('staff plan commands', () => {
         expect(current).toMatchObject({ plan: 'pro', addons: ['abdm'], next: { plan: 'starter', addons: [] } });
         expect(await run(`link ${current.accountId} relay cln_${'b'.repeat(20)} --by Asha`)).toContain(`relay cln_${'b'.repeat(20)}`);
         expect([...table.items.values()].filter((item) => item['actor']).map((item) => item['actor']!.S)).toEqual(['Asha', 'Asha', 'Asha']);
+    });
+
+    it('will not schedule a change after the plan has ended, and keeps a change already made', async () => {
+        const { store, run } = tools();
+        await run(`set backup ${id} pro --until 2026-12-26 --by Asha`);
+        await expect(run(`set backup ${id} starter --from 2027-01-01 --by Asha`)).rejects.toThrow('ends before that date');
+        await run(`set backup ${id} starter --from 2026-12-26 --by Asha`);
+        const later = NOW + 5 * DAY;
+        await planCommand(`set backup ${id} free --from 2027-02-01 --by Asha`.split(' '), store, later);
+        expect(await store.accountFor({ kind: 'backup', id })).toMatchObject({ plan: 'starter', next: { plan: 'free' } });
     });
 
     it.each([

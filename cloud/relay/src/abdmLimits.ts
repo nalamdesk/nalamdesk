@@ -1,4 +1,4 @@
-import { ConditionalCheckFailedException, DynamoDBClient, UpdateItemCommand } from '@aws-sdk/client-dynamodb';
+import { ConditionalCheckFailedException, DynamoDBClient, GetItemCommand, UpdateItemCommand } from '@aws-sdk/client-dynamodb';
 
 /**
  * Limits on the calls a paired desktop sends on to ABDM, under NalamDesk's
@@ -30,10 +30,10 @@ export function secondsUntilIstMidnight(nowMs: number): number {
 
 export interface ClinicQuota {
     /**
-     * Counts one ABDM call against `scope` (the clinic, or its plan account);
-     * false once today's `cap` is spent.
+     * Counts one ABDM call for the clinic; false once today's `cap` is spent.
+     * The cap is shared with `peers`, the other clinics on its plan account.
      */
-    take(scope: string, nowMs: number, cap: number): Promise<boolean>;
+    take(clinicId: string, nowMs: number, cap: number, peers?: string[]): Promise<boolean>;
 }
 
 type Client = Pick<DynamoDBClient, 'send'>;
@@ -50,17 +50,24 @@ export class DynamoClinicQuota implements ClinicQuota {
         this.client = options.client ?? new DynamoDBClient({});
     }
 
-    async take(scope: string, nowMs: number, cap: number): Promise<boolean> {
+    async take(clinicId: string, nowMs: number, cap: number, peers: string[] = []): Promise<boolean> {
         const day = istDay(nowMs);
+        const key = (id: string) => ({ nonceKey: { S: `rl#abdm-clinic#${id}#${day}` } });
+        // What the account's other clinics spent today. Two calls from two
+        // clinics at the very end of the cap may both get through.
+        const others = await Promise.all(peers.filter((id) => id !== clinicId).map(async (id) =>
+            Number((await this.client.send(new GetItemCommand({ TableName: this.noncesTable, Key: key(id), ConsistentRead: true }))).Item?.['hits']?.N ?? 0)));
+        const left = cap - others.reduce((sum, hits) => sum + hits, 0);
+        if (left <= 0) return false;
         // Kept two days past the day it counts, then removed by TTL.
         const expiresAt = Math.ceil((nowMs + 2 * DAY_MS) / 1000);
         try {
             await this.client.send(new UpdateItemCommand({
                 TableName: this.noncesTable,
-                Key: { nonceKey: { S: `rl#abdm-clinic#${scope}#${day}` } },
+                Key: key(clinicId),
                 UpdateExpression: 'ADD hits :one SET expiresAt = if_not_exists(expiresAt, :ttl)',
                 ConditionExpression: 'attribute_not_exists(hits) OR hits < :cap',
-                ExpressionAttributeValues: { ':one': { N: '1' }, ':ttl': { N: String(expiresAt) }, ':cap': { N: String(cap) } }
+                ExpressionAttributeValues: { ':one': { N: '1' }, ':ttl': { N: String(expiresAt) }, ':cap': { N: String(left) } }
             }));
             return true;
         } catch (error) {

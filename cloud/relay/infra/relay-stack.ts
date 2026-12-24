@@ -143,7 +143,8 @@ export class RelayStack extends Stack {
             resources: [devicesTableArn]
         }));
         role.addToPolicy(new PolicyStatement({ actions: ['dynamodb:Query'], resources: [`${devicesTableArn}/index/byHipId`] }));
-        role.addToPolicy(new PolicyStatement({ actions: ['dynamodb:PutItem', 'dynamodb:UpdateItem'], resources: [tableArn(noncesTableName)] }));
+        // GetItem: an account's daily ABDM cap counts its other clinics too (#403).
+        role.addToPolicy(new PolicyStatement({ actions: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem'], resources: [tableArn(noncesTableName)] }));
         role.addToPolicy(new PolicyStatement({
             actions: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem', 'dynamodb:DeleteItem', 'dynamodb:Scan'],
             resources: [tableArn(pairingTableName)]

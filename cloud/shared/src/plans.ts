@@ -54,17 +54,26 @@ export interface Subscription {
     next?: { plan: PlanId; addons: AddonId[]; at: number };
 }
 
+/** Epoch ms at which the subscription runs out on its own; Infinity if it does not. */
+export function endsAt({ status, source, periodEnd, graceUntil }: Subscription): number {
+    if (status === 'cancelled') return periodEnd ?? 0;
+    if (status === 'past_due') return graceUntil ?? periodEnd ?? 0;
+    // A paid plan is not dropped by the clock: a late webhook must not cut a clinic off (#404).
+    return status === 'trialing' || source === 'manual' ? periodEnd ?? Infinity : Infinity;
+}
+
+/** The scheduled change, once it has taken over. A subscription that was cancelled, unpaid or already over never gets one. */
+export function changed(subscription: Subscription, nowMs: number): Subscription['next'] {
+    const { next, status } = subscription;
+    if (!next || status === 'cancelled' || status === 'past_due') return undefined;
+    return nowMs >= next.at && endsAt(subscription) >= next.at ? next : undefined;
+}
+
 /** What the subscription buys right now, or null once it has run out. */
 export function inForce(subscription: Subscription, nowMs: number): { plan: PlanId; addons: AddonId[] } | null {
-    const { next, status, source, periodEnd, graceUntil } = subscription;
-    if (next && nowMs >= next.at) return { plan: next.plan, addons: next.addons };
-    const over = (end: number | undefined) => end !== undefined && nowMs >= end;
-    const lapsed = status === 'cancelled' ? periodEnd === undefined || over(periodEnd)
-        : status === 'past_due' ? over(graceUntil ?? periodEnd ?? 0)
-            : status === 'trialing' || source === 'manual' ? over(periodEnd)
-                // A paid plan is not dropped by the clock: a late webhook must not cut a clinic off (#404).
-                : false;
-    return lapsed ? null : { plan: subscription.plan, addons: subscription.addons };
+    const next = changed(subscription, nowMs);
+    if (next) return { plan: next.plan, addons: next.addons };
+    return nowMs >= endsAt(subscription) ? null : { plan: subscription.plan, addons: subscription.addons };
 }
 
 /**

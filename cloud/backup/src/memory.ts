@@ -7,6 +7,7 @@ export class MemoryBackupStore implements BackupStore {
     readonly keys = new Map<string, BackupKey>();
     private readonly nonces = new Set<string>();
     private readonly counters = new Map<string, number>();
+    private readonly locks = new Set<string>();
 
     async getKey(keyId: string) { return this.keys.get(keyId) ?? null; }
     async getClinic(backupId: string) { const clinic = this.clinics.get(backupId); return clinic ? { ...clinic } : null; }
@@ -53,6 +54,13 @@ export class MemoryBackupStore implements BackupStore {
         this.nonces.add(id);
         return true;
     }
+    async counted(bucket: string) { return this.counters.get(bucket) ?? 0; }
+    async lock(name: string, _ttlSeconds: number) {
+        if (this.locks.has(name)) return false;
+        this.locks.add(name);
+        return true;
+    }
+    async unlock(name: string) { this.locks.delete(name); }
     async count(bucket: string) {
         const next = (this.counters.get(bucket) ?? 0) + 1;
         this.counters.set(bucket, next);

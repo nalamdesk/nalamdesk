@@ -126,7 +126,7 @@ export function createRelayApp(deps: RelayDeps): Hono {
         }
         let withinQuota = true;
         try {
-            withinQuota = await deps.clinicQuota.take(plan.scope, nowMs(), plan.quotas.abdmCallsPerDay);
+            withinQuota = await deps.clinicQuota.take(auth.clinicId, nowMs(), plan.quotas.abdmCallsPerDay, plan.peers);
         } catch {
             missed();
         }

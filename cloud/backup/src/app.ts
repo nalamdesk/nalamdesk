@@ -25,6 +25,8 @@ const NONCE = /^[A-Za-z0-9_-]{16,64}$/;
 const KEY_ID = /^[0-9a-f]{64}$/;
 const UPLOAD_ID = /^[A-Za-z0-9._~+/=-]{1,1024}$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
+// Longer than the function may run (15 seconds).
+const COMPLETE_LOCK_SECONDS = 30;
 const pendingMs = BACKUP_LIMITS.pendingDays * DAY_MS;
 // Matches what the apps allow: a name as typed, without control characters.
 const clean = (value: unknown, max: number): string =>
@@ -224,7 +226,12 @@ export function createBackupApp(deps: BackupDeps): Hono {
         const plan = await planFor(clinic);
         if (noBackup(plan)) return refuse(c, 402, 'plan_required');
         if (await overQuota(plan, size)) return refuse(c, 413, 'storage_full');
-        if (await deps.store.count(`up#${plan.scope}#${day()}`, 2 * 86400) > plan.quotas.backupUploadsPerDay) {
+        // An account's daily uploads are counted per folder and added up.
+        const [mine, ...others] = await Promise.all([
+            deps.store.count(`up#${clinic.backupId}#${day()}`, 2 * 86400),
+            ...plan.peers.filter((backupId) => backupId !== clinic.backupId).map((backupId) => deps.store.counted(`up#${backupId}#${day()}`))
+        ]);
+        if (others.reduce((sum, used) => sum + used, mine!) > plan.quotas.backupUploadsPerDay) {
             return refuse(c, 429, 'daily_limit');
         }
         const upload = await deps.storage.startUpload(objectKey(clinic.backupId), size, sha256, BACKUP_LIMITS.uploadUrlSeconds);
@@ -245,13 +252,21 @@ export function createBackupApp(deps: BackupDeps): Hono {
         // Uploads started before the space filled up are counted again here.
         const plan = await planFor(clinic);
         if (noBackup(plan)) return refuse(c, 402, 'plan_required');
-        if (await overQuota(plan, part.bytes)) return refuse(c, 413, 'storage_full');
-        const once = crypto.createHash('sha256').update(uploadId).digest('hex');
-        if (!await deps.store.useNonce(`done#${clinic.backupId}`, once, 2 * 86400)) return refuse(c, 404, 'no_such_upload');
-        await deps.storage.completeUpload(objectKey(clinic.backupId), uploadId, part);
-        await deps.store.recordUpload(clinic.backupId, now(), part.bytes);
-        log({ route: 'complete', backupId: clinic.backupId, status: 200 });
-        return c.json({ ok: true, bytes: part.bytes });
+        // One upload at a time is added to an account, so two cannot both fit
+        // into the last of its space.
+        if (!await deps.store.lock(plan.scope, COMPLETE_LOCK_SECONDS)) return refuse(c, 503, 'busy');
+        try {
+            if (await overQuota(plan, part.bytes)) return refuse(c, 413, 'storage_full');
+            const once = crypto.createHash('sha256').update(uploadId).digest('hex');
+            if (!await deps.store.useNonce(`done#${clinic.backupId}`, once, 2 * 86400)) return refuse(c, 404, 'no_such_upload');
+            await deps.storage.completeUpload(objectKey(clinic.backupId), uploadId, part);
+            await deps.store.recordUpload(clinic.backupId, now(), part.bytes);
+            log({ route: 'complete', backupId: clinic.backupId, status: 200 });
+            return c.json({ ok: true, bytes: part.bytes });
+        } finally {
+            // Left to lapse if this fails; the upload itself already succeeded or not.
+            await deps.store.unlock(plan.scope).catch(() => undefined);
+        }
     });
 
     // ---- A new recovery code for the same folder ----

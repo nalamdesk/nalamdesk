@@ -30,7 +30,7 @@ export const HIU_CONSENT_NOTIFY_PATH = '/api/v3/hiu/consent/request/notify';
 const SHARE_TOKEN_EXPIRY_SECONDS = 15 * 60;
 const BATCH_SIZE = 50;
 // Bounds the decryption work one item can ask for.
-const MAX_RECORDS_PER_PUSH = 100;
+export const MAX_RECORDS_PER_PUSH = 100;
 
 export interface AbdmMailboxItem extends AbdmInboxRow {
     status: 'new' | 'processed' | 'failed';
@@ -367,7 +367,7 @@ function onShareBody(requestId: string | null, acknowledgement: Record<string, u
  * Record envelopes in a push: the local `{ records: [...] }` shape, or the
  * ABDM data push with one sender key material and an `entries` list.
  */
-function envelopesOf(body: any): Array<{ envelope: FideliusEnvelope; careContextRef: string | null }> {
+export function envelopesOf(body: any): Array<{ envelope: FideliusEnvelope; careContextRef: string | null }> {
     if (Array.isArray(body?.entries) && body?.keyMaterial) {
         return body.entries
             .filter((entry: any) => typeof entry?.content === 'string')

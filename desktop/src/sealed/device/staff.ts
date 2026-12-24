@@ -409,6 +409,15 @@ export class StaffSession {
             if (method === 'abdmAcceptShareTokenAndCheckIn') {
                 return records.acceptShareTokenAndCheckIn(payload['tokenId'] ?? payload['id'], userId);
             }
+            if (method === 'abdmHiuGetConsents') return records.getConsents(payload['patientId'] ?? null);
+            if (method === 'abdmHiuImportMedication') {
+                return records.importExternalMedication(Number(payload['patientId']), {
+                    medicine_name: payload['medicine_name'] ?? payload['name'],
+                    dosage: payload['dosage'],
+                    frequency: payload['frequency'],
+                    source: payload['source']
+                }, payload['overrideReason'] ?? null, userId);
+            }
             if (method === 'abdmGetInbox') return records.getPendingInbox();
             if (method === 'abdmAckInbox') return records.ackInbox(payload['id'], userId);
             return invokeDbMethod(records, method, given, this.who!);

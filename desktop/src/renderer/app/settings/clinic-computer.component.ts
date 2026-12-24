@@ -16,7 +16,7 @@ const bridge = () => (globalThis as { nalamdeskSealed?: { computer?: ClinicCompu
   template: `
   <div class="bg-white p-4 md:p-6 rounded-lg shadow-sm border border-gray-200 mt-6" data-testid="clinic-computer">
     <h3 class="text-lg font-medium text-gray-800">Clinic computer</h3>
-    <p class="text-sm text-gray-500 mb-4">One computer that stays on will do ABDM and online booking for every device in the clinic. Closing its window leaves NalamDesk running in the tray. Outside records from ABDM are not available with sealed records yet.</p>
+    <p class="text-sm text-gray-500 mb-4">One computer that stays on will do ABDM and online booking for every device in the clinic. Closing its window leaves NalamDesk running in the tray.</p>
 
     <p *ngIf="error" class="text-sm text-red-600 mb-3" role="alert">{{ error }}</p>
 

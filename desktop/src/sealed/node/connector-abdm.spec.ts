@@ -5,11 +5,14 @@ import * as path from 'node:path';
 import { createJournalServer } from '../../server/sealed-journal/http';
 import { Journal } from '../../server/sealed-journal/journal';
 import { JournalStore } from '../../server/sealed-journal/store';
+import { decompress } from '../../shared/sealed/bytes';
+import { readHeader, unseal } from '../../shared/sealed/envelope';
+import { applyChanges, PAGE_SIZE } from '../../shared/sealed/pages';
 import { ABDM_IDENTITY_METHODS } from '../../server/runtime/abdmIdentityMethods';
 import { ABHA_DECLARATIONS } from '../../shared/abha-consent';
 import { FideliusService } from '../../main/services/FideliusService';
 import { CONNECTOR_METHODS, KeyWrapper } from '../../shared/sealed/connector';
-import { decodeJoinRequest, encodeTicket } from '../../shared/sealed/ticket';
+import { decodeJoinRequest, encodeTicket, importClinicKey, importRoster } from '../../shared/sealed/ticket';
 import { MemoryStore } from '../device/local-store';
 import { StaffSession } from '../device/staff';
 import { loadSqlite, Sqlite3 } from '../engine/load-sqlite';
@@ -104,7 +107,10 @@ const consent = {
 describe('ABDM identity through the clinic computer', () => {
     it('takes every identity method a server has', () => {
         const here = Object.keys(CONNECTOR_METHODS).filter((name) => name.startsWith('abdm') && name !== 'abdmGetConfig');
-        const records = ['abdmHipLinkCode', 'abdmHipLinkVisit', 'abdmReadRecipientKey', 'abdmTransferBundle'];
+        const records = [
+            'abdmHipLinkCode', 'abdmHipLinkVisit', 'abdmReadRecipientKey', 'abdmTransferBundle',
+            'abdmHiuClearExternalRecords', 'abdmHiuFetchRecords', 'abdmHiuGetExternalRecords', 'abdmHiuRequestConsent'
+        ];
         expect(here.sort()).toEqual([...ABDM_IDENTITY_METHODS, ...records].sort());
     });
 
@@ -141,16 +147,6 @@ describe('ABDM identity through the clinic computer', () => {
         const [token] = await ask<any[]>('abdmGetShareTokens');
         await ask('abdmAcceptShareTokenAndCheckIn', { tokenId: token.id });
         expect(await ask<any[]>('abdmGetShareTokens')).toEqual([]);
-    });
-
-    it('leaves what it cannot apply yet in the mailbox', async () => {
-        const { ask, rows } = await paired();
-        const discovery = cloud.callback('/api/v3/hiu/consent/request/on-init', {}, 'request-9');
-        const shared = cloud.share(patient, 'share-2');
-        await ask('cloudSyncNow');
-        await vi.waitFor(() => expect(cloud.acknowledged).toEqual([shared]), { timeout: 5000 });
-        expect(cloud.waiting()).toEqual([discovery]);
-        await vi.waitFor(async () => expect(await rows('SELECT id FROM abdm_mailbox')).toHaveLength(1), { timeout: 5000 });
     });
 
     it('creates an ABHA without the Aadhaar number or code reaching any save, file or log', async () => {
@@ -293,5 +289,158 @@ describe('ABDM linking and records through the clinic computer', { timeout: 3000
         expect(await ask('abdmTransferBundle', { bundle: { resourceType: 'Bundle' } })).toMatchObject({ status: 'mock-loopback' });
         await ask('abdmSaveConfig', { hip_endpoint: 'https://127.0.0.1/push' });
         await vi.waitFor(() => expect(ask('abdmTransferBundle', { bundle: { resourceType: 'Bundle' } })).rejects.toThrow('unreachable'), { timeout: 8000, interval: 200 });
+    });
+});
+
+/** Words only the other hospital's record holds. */
+const THEIR_WORDS = 'Made-up Secretive Diagnosis';
+const theirRecord = {
+    resourceType: 'Bundle', type: 'document', timestamp: '2026-09-01T00:00:00Z',
+    entry: [
+        { resource: { resourceType: 'Composition', title: THEIR_WORDS, date: '2026-09-01T00:00:00Z' } },
+        { resource: { resourceType: 'Condition', code: { text: THEIR_WORDS }, clinicalStatus: 'active' } }
+    ]
+};
+
+/** Whether the words are anywhere in a file under `dir`, unsealed. */
+async function inFiles(dir: string): Promise<string[]> {
+    const found: string[] = [];
+    for (const entry of await fs.readdir(dir, { withFileTypes: true, recursive: true })) {
+        if (!entry.isFile()) continue;
+        const file = path.join(entry.parentPath, entry.name);
+        if ((await fs.readFile(file)).includes(THEIR_WORDS)) found.push(file);
+    }
+    return found;
+}
+
+/** The records as the journal holds them, replayed save by save: how many of those states hold the words. */
+async function replayed(devices: Record<string, Uint8Array>): Promise<{ saves: number; holding: number }> {
+    const [key, roster] = [await importClinicKey(clinic.key), await importRoster(devices)];
+    const snapshot = (await journal.latestSnapshot(clinic.id))!;
+    const opened = await unseal(key, roster, snapshot, { c: clinic.id, k: 'snapshot' });
+    let held = Buffer.from(await decompress(opened.plain, opened.header.size!));
+    const file = {
+        get size() { return held.length; },
+        page: (index: number) => new Uint8Array(held.subarray(index * PAGE_SIZE, (index + 1) * PAGE_SIZE)),
+        write: (source: Uint8Array, offset: number) => { held.set(source, offset); },
+        truncate: (size: number) => { held = size <= held.length ? held.subarray(0, size) : Buffer.concat([held, Buffer.alloc(size - held.length)]); }
+    };
+    let saves = 0, holding = held.includes(THEIR_WORDS) ? 1 : 0;
+    for (let n = opened.header.n + 1; ; n++) {
+        const entry = await journal.entry(clinic.id, n).catch(() => null);
+        if (!entry) return { saves, holding };
+        saves += 1;
+        // A change of devices carries keys, not pages.
+        if (readHeader(entry).r) continue;
+        await applyChanges(file, (await unseal(key, roster, entry, { c: clinic.id, k: 'entry' })).plain);
+        if (held.includes(THEIR_WORDS)) holding += 1;
+    }
+}
+
+/** A doctor's consent request, granted by the patient, with one hospital's details in. */
+async function granted(dataEraseAt = '2099-01-01T00:00:00Z') {
+    const all = await seen();
+    const hiu = '/api/v3/hiu';
+    const asked = await all.ask<any>('abdmHiuRequestConsent', { patientId: 901, abhaAddress: 'linking.test@sbx', hiTypes: ['OPConsultation'] });
+    const [init] = sentTo('/consent/v3/request/init');
+    await all.deliver(`${hiu}/consent/request/on-init`,
+        { consentRequest: { id: 'request-abdm-1' }, response: { requestId: init.headers['request-id'] } }, 'cb-oninit');
+    await all.deliver(`${hiu}/consent/request/notify`,
+        { notification: { consentRequestId: 'request-abdm-1', status: 'GRANTED', consentArtefacts: [{ id: 'artefact-1' }] } }, 'cb-grant');
+    await vi.waitFor(() => expect(sentTo('/consent/v3/fetch')).toHaveLength(1), { timeout: 5000 });
+    await all.deliver(`${hiu}/consent/on-fetch`, {
+        response: { requestId: sentTo('/consent/v3/fetch')[0].headers['request-id'] },
+        consent: {
+            status: 'GRANTED',
+            consentDetail: { consentId: 'artefact-1', hip: { id: 'IN9910000009' }, permission: { dataEraseAt } }
+        }
+    }, 'cb-onfetch');
+    /** Asks the hospital for its records; returns what it needs to answer. */
+    const fetchRecords = async () => {
+        expect(await all.ask('abdmHiuFetchRecords', { consentId: asked.id })).toEqual({ requested: 1 });
+        const request = sentTo('/data-flow/v3/health-information/request').at(-1)!;
+        const push = (transactionId: string) => {
+            const sealed = new FideliusService().encryptBundle(theirRecord, request.body.hiRequest.keyMaterial);
+            return cloud.push({
+                pageNumber: 1, pageCount: 1, transactionId,
+                entries: [{ content: sealed.encryptedData, careContextReference: 'THEIRS-1', checksum: 'not-checked' }],
+                keyMaterial: sealed.keyMaterial
+            });
+        };
+        const answer = (transactionId: string) => all.deliver(`${hiu}/health-information/on-request`, {
+            response: { requestId: request.headers['request-id'] },
+            hiRequest: { transactionId, sessionStatus: 'ACKNOWLEDGED' }
+        }, `cb-onrequest-${transactionId}`);
+        return { request, push, answer };
+    };
+    const external = () => all.ask<any[]>('abdmHiuGetExternalRecords', { patientId: 901 });
+    const revoke = () => all.deliver(`${hiu}/consent/request/notify`,
+        { notification: { consentRequestId: 'request-abdm-1', status: 'REVOKED', consentArtefacts: [{ id: 'artefact-1' }] } }, 'cb-revoke');
+    return { ...all, consentId: asked.id as number, fetchRecords, external, revoke };
+}
+
+describe('outside records on the clinic computer', { timeout: 40000 }, () => {
+    it('keeps them in its own files, and forgets them when the consent ends', async () => {
+        const { desk, ask, rows, fetchRecords, external, revoke } = await granted();
+        const hospital = await fetchRecords();
+        // The push overtakes the answer that names its transaction, and waits.
+        const early = hospital.push('txn-a');
+        await ask('cloudSyncNow');
+        await new Promise((done) => setTimeout(done, 500));
+        expect(cloud.waiting()).toContain(early);
+        // The gateway does not take the first word of how it went.
+        cloud.refuse(1, '/health-information/notify');
+        await hospital.answer('txn-a');
+        await ask('cloudSyncNow');
+        await vi.waitFor(async () => expect(await external()).toHaveLength(1), { timeout: 8000, interval: 200 });
+        expect((await external())[0].parsed.title).toBe(THEIR_WORDS);
+        await vi.waitFor(() => expect(sentTo('/data-flow/v3/health-information/notify')).toHaveLength(1), { timeout: 10000 });
+        expect(await rows('SELECT transfer_status FROM abdm_hiu_artefacts')).toEqual([{ transfer_status: 'transferred' }]);
+
+        // Its keys are this computer's: nothing in the shared records names them or holds what came.
+        expect(await rows('SELECT * FROM abdm_fetched_records')).toEqual([]);
+        expect(await rows('SELECT abdm_hiu_public_key, abdm_hiu_private_protected FROM settings WHERE abdm_hiu_private_protected IS NOT NULL')).toEqual([]);
+        expect(Buffer.from(await desk.copy()).includes(THEIR_WORDS)).toBe(false);
+        // Sealed on disk.
+        expect(await inFiles(root)).toEqual([]);
+
+        await revoke();
+        await vi.waitFor(async () => expect(await external()).toEqual([]), { timeout: 8000, interval: 200 });
+        const outside = path.join(root, 'connector', 'outside');
+        expect(await fs.readdir(outside)).toEqual(['index']);
+        const after = await replayed(desk.devices.current);
+        expect(after.saves).toBeGreaterThan(10);
+        expect(after.holding).toBe(0);
+        expect(Buffer.from(await desk.copy()).includes(THEIR_WORDS)).toBe(false);
+    });
+
+    it('forgets them once the consent\'s time to keep them has passed, with nobody saying so', async () => {
+        const eraseAt = Date.now() + 15_000;
+        const { desk, ask, fetchRecords, external } = await granted(new Date(eraseAt).toISOString());
+        const hospital = await fetchRecords();
+        await hospital.answer('txn-a');
+        hospital.push('txn-a');
+        await ask('cloudSyncNow');
+        await vi.waitFor(async () => expect(await external()).toHaveLength(1), { timeout: 8000, interval: 200 });
+        expect(Date.now()).toBeLessThan(eraseAt);
+
+        await new Promise((done) => setTimeout(done, eraseAt - Date.now() + 100));
+        expect(await external()).toEqual([]);
+        expect(await fs.readdir(path.join(root, 'connector', 'outside'))).toEqual(['index']);
+        expect((await replayed(desk.devices.current)).holding).toBe(0);
+    });
+
+    it('asks each time with a new key pair, and lets staff clear what it holds', async () => {
+        const { ask, fetchRecords, external } = await granted();
+        const first = await fetchRecords();
+        const second = await fetchRecords();
+        expect(second.request.body.hiRequest.keyMaterial.dhPublicKey.keyValue)
+            .not.toBe(first.request.body.hiRequest.keyMaterial.dhPublicKey.keyValue);
+        await second.answer('txn-b');
+        second.push('txn-b');
+        await ask('cloudSyncNow');
+        await vi.waitFor(async () => expect(await external()).toHaveLength(1), { timeout: 8000, interval: 200 });
+        await ask('abdmHiuClearExternalRecords', { patientId: 901 });
+        expect(await external()).toEqual([]);
     });
 });

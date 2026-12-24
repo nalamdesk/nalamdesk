@@ -309,7 +309,9 @@ test('walks every screen on a sealed device with made-up details', async ({ page
         });
         await guarded('patient-details', 'open ABDM external tab', async () => {
             await page.getByRole('button', { name: /^External/ }).click();
-            await textShown(page.locator('[data-testid="external-unavailable"]'), /not available with sealed records/i);
+            // Nothing to show yet, and the clinic computer that would hold records is not chosen.
+            await visible(page.getByRole('button', { name: 'Request records' }));
+            await textShown(page.locator('[data-testid="external-unavailable"]'), /Choose a clinic computer/);
         });
     });
 

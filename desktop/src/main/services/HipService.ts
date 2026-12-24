@@ -23,12 +23,6 @@ export const HIP_ON_CARE_CONTEXT_PATH = '/api/v3/link/on_carecontext';
 export const HIP_CONTEXT_NOTIFY_ACK_PATH = '/api/v3/links/context/on-notify';
 export const HIP_SMS_NOTIFY_ACK_PATH = '/api/v3/patients/sms/on-notify';
 
-/** Every callback `applyCallback` takes. */
-export const HIP_CALLBACK_PATHS: ReadonlySet<string> = new Set([
-    HIP_DISCOVER_PATH, HIP_LINK_INIT_PATH, HIP_LINK_CONFIRM_PATH, HIP_CONSENT_NOTIFY_PATH, HIP_HI_REQUEST_PATH,
-    HIP_ON_GENERATE_TOKEN_PATH, HIP_ON_CARE_CONTEXT_PATH, HIP_CONTEXT_NOTIFY_ACK_PATH, HIP_SMS_NOTIFY_ACK_PATH
-]);
-
 const ON_DISCOVER = '/user-initiated-linking/v3/patient/care-context/on-discover';
 const ON_LINK_INIT = '/user-initiated-linking/v3/link/care-context/on-init';
 const ON_LINK_CONFIRM = '/user-initiated-linking/v3/link/care-context/on-confirm';

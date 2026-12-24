@@ -58,7 +58,7 @@ export async function fakeCloud() {
         if (path === '/pairing/request' && method === 'DELETE') return [204, null];
         if (path === '/pairing/activate') {
             return body.code === FAKE_CODE.replace('-', '')
-                ? [200, { deviceId: 'cloud-device-1', clinicId: CLINIC_ID, hipId: body.hfrId, dataPushUrl: null }]
+                ? [200, { deviceId: 'cloud-device-1', clinicId: CLINIC_ID, hipId: body.hfrId, dataPushUrl: 'https://relay.example.in/push/made-up' }]
                 : [403, { error: 'bad_code', attemptsLeft: 4 }];
         }
         if (path === '/inbox') return [200, { items: inbox, more: false }];
@@ -128,6 +128,8 @@ export async function fakeCloud() {
         /** A patient books online. The clinic must be listed, which gave the key to seal to. */
         book: ({ ref, name, phone, date, time, reason = '' }: FakeBooking) =>
             push('booking-request', { v: 1, ref, clinicId: CLINIC_ID, slotId: `${date}T${time}`, slot: { date, time }, name, phone, reason }),
+        /** A hospital's push of records, as the relay holds it. */
+        push: (body: Record<string, unknown>) => push('abdm-data-push', body),
         /** An ABDM callback, as the relay holds it. */
         callback: (path: string, body: unknown, requestId: string) =>
             push('abdm-callback', { path, headers: { 'request-id': requestId }, body: JSON.stringify(body) }),

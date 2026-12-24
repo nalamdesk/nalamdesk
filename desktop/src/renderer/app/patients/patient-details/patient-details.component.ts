@@ -424,10 +424,7 @@ import { isSealedRecords } from '../../services/sealed-mode';
                 </div>
 
                 <div *ngIf="activeTab === 'external'" class="flex-1 min-h-0 overflow-y-auto p-4 md:p-6 space-y-4">
-                    <div *ngIf="sealed" class="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900" data-testid="external-unavailable">
-                        ABDM outside records are not available with sealed records yet.
-                    </div>
-                    <ng-container *ngIf="!sealed">
+                    <ng-container>
                     <div class="flex items-center justify-between gap-2">
                         <span class="text-xs text-gray-500">{{ externalRecords.length }} outside record(s)</span>
                         <div class="flex items-center gap-2">
@@ -516,6 +513,7 @@ import { isSealedRecords } from '../../services/sealed-mode';
                     </div>
                     <p *ngIf="externalError" class="text-xs text-red-600">{{ externalError }}</p>
                     <p *ngIf="externalNotice" class="text-xs text-gray-600">{{ externalNotice }}</p>
+                    <p *ngIf="externalUnavailable" class="text-xs text-gray-600" data-testid="external-unavailable">{{ externalUnavailable }}</p>
                     </ng-container>
                 </div>
 
@@ -1072,6 +1070,8 @@ export class PatientDetailsComponent implements OnInit {
     loadingExternal = false;
     externalError = '';
     externalNotice = '';
+    /** Why the clinic computer's records cannot be shown: a state, not a fault of this screen. */
+    externalUnavailable = '';
     showConsentForm = false;
     consentBusy = false;
     consentError = '';
@@ -1103,24 +1103,24 @@ export class PatientDetailsComponent implements OnInit {
 
     async loadExternal(): Promise<void> {
         if (!this.patientId) return;
-        if (this.sealed) {
-            this.loadingExternal = false;
-            this.externalError = '';
-            this.externalConsents = [];
-            this.externalRecords = [];
-            this.externalNotice = '';
-            return;
-        }
         this.loadingExternal = true;
         this.externalError = '';
+        this.externalUnavailable = '';
         try {
             const [consents, records] = await Promise.all([
                 this.dataService.invoke<any[]>('abdmHiuGetConsents', { patientId: this.patientId }).catch(() => []),
-                this.dataService.invoke<any[]>('abdmHiuGetExternalRecords', { patientId: this.patientId }).catch(() => [])
+                this.dataService.invoke<any[]>('abdmHiuGetExternalRecords', { patientId: this.patientId }).catch((e) => {
+                    // Sealed records' outside records are on the clinic computer, which may be off.
+                    if (this.sealed) this.externalUnavailable = e instanceof Error ? e.message : 'Could not load outside records.';
+                    return [];
+                })
             ]);
             this.ngZone.run(() => {
                 this.externalConsents = consents || [];
-                this.externalRecords = records || [];
+                // The clinic computer says how many were too large to send.
+                const omitted = (records || []).find((record: any) => record.omitted)?.omitted;
+                this.externalRecords = (records || []).filter((record: any) => !record.omitted);
+                if (omitted) this.externalNotice = `${omitted} older outside record(s) are too large to show here.`;
                 this.loadingExternal = false;
             });
         } catch (e) {
@@ -1139,10 +1139,6 @@ export class PatientDetailsComponent implements OnInit {
     }
 
     async requestExternalConsent(): Promise<void> {
-        if (this.sealed) {
-            this.consentError = 'ABDM outside records are not available with sealed records yet.';
-            return;
-        }
         this.consentError = '';
         const address = this.consentForm.abhaAddress.trim() || this.patient?.abha_address || '';
         if (!address) {
@@ -1194,7 +1190,7 @@ export class PatientDetailsComponent implements OnInit {
     async clearExternalCache(): Promise<void> {
         const confirmed = await this.dialogService.open({
             title: 'Clear outside records?',
-            message: 'Cached records from other facilities will be permanently removed from this device.',
+            message: `Cached records from other facilities will be permanently removed from ${this.sealed ? 'the clinic computer' : 'this device'}.`,
             type: 'confirm',
             confirmText: 'Clear',
             cancelText: 'Keep'

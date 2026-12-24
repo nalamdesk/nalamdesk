@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { sha256Hex } from '../../shared/sealed/bytes';
+import { sha256 } from '../../shared/sealed/bytes';
 import { EnvelopeHeader, NO_ENTRY, readHeader, seal } from '../../shared/sealed/envelope';
+import { follow } from '../../shared/sealed/history';
 import { importClinicKey } from '../../shared/sealed/ticket';
 import { FrameReader, readFrames, signRequest } from '../../shared/sealed/wire';
 import { createJournalServer } from './http';
@@ -62,6 +63,8 @@ const entry = (device: string, n: number, p: string, over: Partial<EnvelopeHeade
 const post = (device: string, envelope: Uint8Array, after: number) => call(device, 'POST', `entries?after=${after}`, envelope);
 const frames = async (response: Response) => readFrames(new Uint8Array(await response.arrayBuffer()));
 const numbers = (envelopes: Uint8Array[]) => envelopes.map((e) => readHeader(e).n);
+/** The head of a history that holds only `first`. */
+const headAfter = async (first: Uint8Array) => (await follow({ n: 0, head: NO_ENTRY }, first)).head;
 
 describe('sealed journal', () => {
     it('stores entries in one order and gives back what a device missed', async () => {
@@ -74,7 +77,7 @@ describe('sealed journal', () => {
         expect(refused.status).toBe(409);
         expect(await frames(refused)).toEqual([first]);
 
-        const second = await entry('doctor', 2, await sha256Hex(first));
+        const second = await entry('doctor', 2, await headAfter(first));
         expect((await post('doctor', second, 1)).status).toBe(201);
         expect(numbers(await frames(await call('desk', 'GET', 'entries?after=0')))).toEqual([1, 2]);
         expect(await frames(await call('desk', 'GET', 'entries?after=2'))).toEqual([]);
@@ -127,7 +130,7 @@ describe('sealed journal', () => {
             while (seen.length < count) seen.push(...numbers(reader.push((await live.read()).value!)));
         };
         await until(1);
-        await post('desk', await entry('desk', 2, await sha256Hex(first)), 1);
+        await post('desk', await entry('desk', 2, await headAfter(first)), 1);
         await until(2);
         expect(seen).toEqual([1, 2]);
         stop.abort();
@@ -137,11 +140,20 @@ describe('sealed journal', () => {
         const first = await entry('desk', 1, NO_ENTRY);
         await post('desk', first, 0);
         expect(numbers(await frames(await call('doctor', 'POST', 'turn?after=0')))).toEqual([1]);
-        const second = await entry('desk', 2, await sha256Hex(first));
+        const second = await entry('desk', 2, await headAfter(first));
         expect((await post('desk', second, 1)).status).toBe(409);
         const waiting = call('desk', 'POST', 'turn?after=1'); // the doctor's turn runs out
         expect((await waiting).status).toBe(200);
         expect((await post('desk', second, 1)).status).toBe(201);
+    });
+
+    it('gives the hashes of the entries, to approved devices only', async () => {
+        const first = await entry('desk', 1, NO_ENTRY);
+        await post('desk', first, 0);
+        const chain = async (after: number) => new Uint8Array(await (await call('doctor', 'GET', `chain?after=${after}`)).arrayBuffer());
+        expect(await chain(0)).toEqual(await sha256(first));
+        expect(await chain(1)).toHaveLength(0);
+        expect((await fetch(`${url}/v1/clinics/${CLINIC}/chain?after=0`)).status).toBe(401);
     });
 
     it('takes snapshots only of its own history', async () => {
@@ -152,10 +164,11 @@ describe('sealed journal', () => {
         expect((await call('desk', 'GET', 'snapshot')).status).toBe(404);
         expect((await call('desk', 'PUT', 'snapshot', await snapshot(2, 'a'.repeat(64)))).status).toBe(409);
         expect((await call('desk', 'PUT', 'snapshot', await snapshot(1, 'a'.repeat(64)))).status).toBe(409);
-        const good = await snapshot(1, await sha256Hex(first));
+        const good = await snapshot(1, await headAfter(first));
         expect((await call('desk', 'PUT', 'snapshot', good)).status).toBe(201);
         expect((await call('desk', 'PUT', 'snapshot', await snapshot(0, NO_ENTRY))).status).toBe(201);
         expect(new Uint8Array(await (await call('doctor', 'GET', 'snapshot')).arrayBuffer())).toEqual(good);
+        expect((await call('doctor', 'GET', 'snapshot?newer=1')).status).toBe(404);
     });
 
     it('carries on from disk after a restart', async () => {
@@ -163,7 +176,7 @@ describe('sealed journal', () => {
         await post('desk', first, 0);
         await app.close();
         await start();
-        expect((await post('desk', await entry('desk', 2, await sha256Hex(first)), 1)).status).toBe(201);
+        expect((await post('desk', await entry('desk', 2, await headAfter(first)), 1)).status).toBe(201);
         expect(await store.lastEntry(CLINIC)).toBe(2);
         expect(await fs.readdir(path.join(root, CLINIC, 'entries'))).toEqual(['000000000001', '000000000002']);
     });

@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { compress, fromBase64Url, sha256Hex, toBase64Url } from './bytes';
+import { compress, fromBase64Url, sha256, toBase64Url } from './bytes';
 import { EnvelopeHeader, NO_ENTRY, readHeader, Roster, seal, unseal, verifySignature } from './envelope';
-import { assertAgrees, assertReaches, follow } from './history';
+import { assertAgrees, assertReaches, follow, link } from './history';
 import { applyChanges, Changes, packChanges, PAGE_SIZE } from './pages';
 import { ClinicTicket, decodeTicket, encodeTicket, importClinicKey, importRoster } from './ticket';
 import { PageFile } from '../../sealed/engine/page-file';
@@ -119,11 +119,23 @@ describe('history', () => {
         return { entries, position };
     };
 
+    it('reaches the same head from the entries\' hashes alone, and only in their order', async () => {
+        const { entries, position } = await chain(3);
+        const digests = await Promise.all(entries.map(sha256));
+        const through = async (order: number[]) => {
+            let at = { n: 0, head: NO_ENTRY };
+            for (const i of order) at = await link(at, digests[i]);
+            return at;
+        };
+        expect(await through([0, 1, 2])).toEqual(position);
+        expect((await through([1, 0, 2])).head).not.toBe(position.head);
+    });
+
     it('follows entries in order only', async () => {
         const { entries } = await chain(3);
         const start = { n: 0, head: NO_ENTRY };
         const first = await follow(start, entries[0]);
-        expect(first).toEqual({ n: 1, head: await sha256Hex(entries[0]) });
+        expect(first).toEqual(await link(start, await sha256(entries[0])));
         await expect(follow(start, entries[1])).rejects.toThrow('Expected entry 1');
         const other = await chain(2);
         await expect(follow(first, other.entries[1])).rejects.toThrow('does not follow');

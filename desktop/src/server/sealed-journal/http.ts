@@ -5,6 +5,7 @@
 import fastifyStatic from '@fastify/static';
 import Fastify, { FastifyInstance, FastifyRequest } from 'fastify';
 import { concatBytes } from '../../shared/sealed/bytes';
+import { readHeader } from '../../shared/sealed/envelope';
 import { CLOCK_SKEW_SECONDS, frame, parseAuthorization, verifyRequest } from '../../shared/sealed/wire';
 import { Journal, Refused } from './journal';
 
@@ -69,11 +70,12 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
     const onRequest = async (request: FastifyRequest) => { callers.set(request, await signedIn(request)); };
     const caller = (request: FastifyRequest) => callers.get(request)!;
 
-    const after = (request: FastifyRequest): number => {
-        const value = Number((request.query as { after?: string }).after ?? 0);
-        if (!Number.isSafeInteger(value) || value < 0) throw new Refused('after must be an entry number', 400);
+    const entryNumber = (request: FastifyRequest, name: 'after' | 'newer'): number => {
+        const value = Number((request.query as Record<string, string | undefined>)[name] ?? 0);
+        if (!Number.isSafeInteger(value) || value < 0) throw new Refused(`${name} must be an entry number`, 400);
         return value;
     };
+    const after = (request: FastifyRequest) => entryNumber(request, 'after');
 
     const body = (request: FastifyRequest): Buffer => {
         if (!Buffer.isBuffer(request.body)) throw new Refused('Expected a sealed envelope', 400);
@@ -85,6 +87,11 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
     app.get('/v1/clinics/:clinic/entries', { onRequest }, async (request, reply) => {
         const { clinic } = caller(request);
         return reply.type(OCTETS).send(framed(await journal.entriesAfter(clinic, after(request))));
+    });
+
+    app.get('/v1/clinics/:clinic/chain', { onRequest }, async (request, reply) => {
+        const { clinic } = caller(request);
+        return reply.type(OCTETS).send(Buffer.from(journal.chainAfter(clinic, after(request))));
     });
 
     app.post('/v1/clinics/:clinic/entries', { onRequest, bodyLimit: MAX_ENTRY_BYTES }, async (request, reply) => {
@@ -113,6 +120,9 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
         const { clinic } = caller(request);
         const snapshot = await journal.latestSnapshot(clinic);
         if (!snapshot) throw new Refused('No snapshot yet', 404);
+        // A device with a copy of its own asks only for one that is well ahead of it.
+        const newer = entryNumber(request, 'newer');
+        if (newer && readHeader(snapshot).n <= newer) throw new Refused('No newer snapshot', 404);
         return reply.type(OCTETS).send(snapshot);
     });
 

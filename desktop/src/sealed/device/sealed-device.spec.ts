@@ -40,8 +40,8 @@ afterEach(async () => {
     await fs.rm(root, { recursive: true, force: true });
 });
 
-async function device(id: string, store = new MemoryStore(), seen = clinic.seen, snapshotEvery?: number) {
-    const sealed = await addDevice(sqlite3, clinic, id, { origin: url, store, seen, fetch: fetchOrFail, snapshotEvery });
+async function device(id: string, store = new MemoryStore(), seen = clinic.seen, snapshotEvery?: number, jumpAfter?: number) {
+    const sealed = await addDevice(sqlite3, clinic, id, { origin: url, store, seen, fetch: fetchOrFail, snapshotEvery, jumpAfter });
     opened.push(sealed);
     return sealed;
 }
@@ -170,6 +170,57 @@ describe('SealedDevice', () => {
         await fs.writeFile(entry, bytes);
         await expect(register(b, 'Second', '9777700001')).rejects.toThrow('signature');
         await expect(b.call('getPatients', [''], desk)).rejects.toThrow('signature');
+    });
+
+    it('joins with an old code by checking hashes, not by fetching every save', async () => {
+        const a = await device('desk', new MemoryStore(), clinic.seen, 4);
+        await a.open();
+        for (let i = 1; i <= 4; i++) await register(a, `Save ${i}`, `900000000${i}`);
+        await a.fingerprint(); // the publish queued after the fourth save has run
+
+        const asked: string[] = [];
+        const watched: typeof fetch = (input, init) => (asked.push(String(input).split('/').pop()!), fetch(input, init));
+        const b = await addDevice(sqlite3, clinic, 'doctor', { origin: url, store: new MemoryStore(), seen: clinic.seen, fetch: watched });
+        opened.push(b);
+        await b.open();
+        expect(b.at).toEqual(a.at);
+        expect(asked).toContain('chain?after=0');
+        // Only the look past the snapshot and at the last entry, none from the start.
+        expect(asked).not.toContain('entries?after=0');
+    });
+
+    it('refuses a snapshot that the journal\'s entries do not lead to', async () => {
+        const a = await device('desk', new MemoryStore(), clinic.seen, 2);
+        await a.open();
+        await register(a, 'One', '9000000011');
+        await register(a, 'Two', '9000000012');
+        await a.fingerprint();
+        const file = path.join(root, clinic.id, 'entries', '000000000001');
+        const bytes = await fs.readFile(file);
+        bytes[bytes.length - 80] ^= 1;
+        await fs.writeFile(file, bytes);
+        await app.close();
+        app = createJournalServer(new Journal(journal));
+        url = await app.listen({ port: 0, host: '127.0.0.1' });
+        await expect((await device('doctor')).open()).rejects.toThrow('does not continue the history');
+    });
+
+    it('takes the newer copy when it returns far behind', async () => {
+        const store = new MemoryStore();
+        const away = await device('doctor', store);
+        await away.open();
+        away.close();
+        const a = await device('desk', new MemoryStore(), clinic.seen, 3);
+        await a.open();
+        for (let i = 1; i <= 4; i++) await register(a, `Away ${i}`, `900000002${i}`);
+        await a.fingerprint();
+
+        const back = await device('doctor', store, clinic.seen, undefined, 2);
+        await back.open();
+        expect(back.at).toEqual(a.at);
+        expect((await back.fingerprint()).database).toBe((await a.fingerprint()).database);
+        // The copy it keeps is now the newer one, with only the save after it.
+        expect((await store.load()).entries).toHaveLength(1);
     });
 
     it('publishes snapshots that a later device opens from', async () => {

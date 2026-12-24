@@ -1,4 +1,5 @@
 /** A device's side of the journal's HTTP interface. Every request is signed. */
+import { SealedError } from '../../shared/sealed/bytes';
 import { readFrames, signRequest } from '../../shared/sealed/wire';
 
 const TIMEOUT_MS = 30_000;
@@ -42,6 +43,13 @@ export class JournalClient {
         return readFrames(await read(await this.expect(this.send('GET', `entries?after=${n}`))));
     }
 
+    /** The hashes of the entries after `n`, without the entries. */
+    async chainAfter(n: number): Promise<Uint8Array[]> {
+        const bytes = await read(await this.expect(this.send('GET', `chain?after=${n}`)));
+        if (bytes.length % 32) throw new SealedError('The reply was cut short');
+        return Array.from({ length: bytes.length / 32 }, (_, i) => bytes.subarray(i * 32, (i + 1) * 32));
+    }
+
     /** On refusal, `missed` holds the entries after `after`. */
     async append(envelope: Uint8Array, after: number): Promise<AppendResult> {
         const response = await this.send('POST', `entries?after=${after}`, envelope);
@@ -55,9 +63,9 @@ export class JournalClient {
         return readFrames(await read(await this.expect(this.send('POST', `turn?after=${after}`))));
     }
 
-    /** Null when the clinic has none yet. */
-    async snapshot(): Promise<Uint8Array | null> {
-        const response = await this.send('GET', 'snapshot', undefined, null);
+    /** Null when the clinic has none, or none past entry `newer`. */
+    async snapshot(newer = 0): Promise<Uint8Array | null> {
+        const response = await this.send('GET', newer ? `snapshot?newer=${newer}` : 'snapshot', undefined, null);
         if (response.status === 404) return null;
         return read(await this.expect(Promise.resolve(response)));
     }

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AbdmMailboxProcessor } from '../cloud/AbdmMailboxProcessor';
 import { TestDatabase } from '../testing/TestDatabase';
+import { twice } from '../testing/twice';
 import { DatabaseService } from './DatabaseService';
 import { FideliusService } from './FideliusService';
 import {
@@ -80,7 +81,16 @@ async function setup(options: { mock?: boolean; pushOk?: boolean; pushHost?: str
         await processor.drain();
         return requestId;
     };
-    return { db, store, hip, calls, pushes, fetchFn, relay, deliver, last: () => calls.at(-1)! };
+    /** Applies one callback without saving its status, running nothing afterwards. */
+    const apply = (path: string, body: unknown, unit = <T>(work: () => T) => work()) => {
+        item += 1;
+        const requestId = `cb-${item}`;
+        return unit(() => processor.applyItem({
+            id: `m${item}`, type: 'abdm-callback', path, request_id: requestId, received_at: null, status: 'new',
+            payload: JSON.stringify({ headers: { 'request-id': requestId }, body: JSON.stringify(body) })
+        }));
+    };
+    return { db, store, hip, calls, pushes, fetchFn, relay, deliver, apply, last: () => calls.at(-1)! };
 }
 
 const granted = (overrides: Record<string, any> = {}) => ({
@@ -247,6 +257,52 @@ describe('HIP discovery and linking from the patient app', () => {
         expect(last().body.error.message).toContain('already linked to another health ID');
         await deliver(HIP_LINK_INIT_PATH, { transactionId: 'd', abhaAddress: 'ravi@sbx', patient: [{ referenceNumber: 'ND-1', ...context }] });
         expect(last().body.error.message).toContain('already linked to another health ID');
+    });
+});
+
+describe('HIP work a sealed save runs twice', () => {
+    const inTwice = (db: TestDatabase) => <T>(work: () => T) => twice(db, work);
+    const discovery = { transactionId: 'txn-d', patient: { id: 'ravi@sbx', name: 'Ravi', gender: 'M', yearOfBirth: 1990 } };
+    const linking = {
+        transactionId: 'txn-d', abhaAddress: 'ravi@sbx',
+        patient: [{ referenceNumber: 'ND-1', careContexts: [{ referenceNumber: 'OP-2026-0001' }] }]
+    };
+    const held = (hip: HipService) => (hip as any).liveCodes.size as number;
+
+    it('keeps one live code for one link request', async () => {
+        const { db, hip, deliver, apply, calls, last } = await setup();
+        await deliver(HIP_DISCOVER_PATH, discovery);
+
+        const outcome = apply(HIP_LINK_INIT_PATH, linking, inTwice(db));
+        // Nothing is held or sent until the save counts.
+        expect(held(hip)).toBe(0);
+        expect(calls).toHaveLength(1);
+        outcome.onSaved?.();
+        await outcome.reply?.();
+
+        expect(held(hip)).toBe(1);
+        expect(hip.linkCode(last().body.link.referenceNumber)).toBe('123456');
+        expect(db.prepare('SELECT COUNT(*) AS n FROM abdm_hip_link_requests').get()).toEqual({ n: 1 });
+    });
+
+    it('holds no code for a save that never counts', async () => {
+        const { hip, deliver, apply } = await setup();
+        await deliver(HIP_DISCOVER_PATH, discovery);
+
+        apply(HIP_LINK_INIT_PATH, linking);
+
+        expect(held(hip)).toBe(0);
+    });
+
+    it('holds a link token only once its callback is saved', async () => {
+        const { db, hip, apply } = await setup();
+        await hip.linkVisit(11);
+
+        const outcome = apply(HIP_ON_GENERATE_TOKEN_PATH, { linkToken: 'link-tok', response: { requestId: 'req-1' } }, inTwice(db));
+        expect(hip.linkToken('ravi@sbx')).toBeNull();
+        outcome.onSaved?.();
+
+        expect(hip.linkToken('ravi@sbx')).toBe('link-tok');
     });
 });
 

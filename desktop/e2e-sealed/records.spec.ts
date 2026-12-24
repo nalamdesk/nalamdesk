@@ -59,6 +59,8 @@ test('two devices save and see each other, and confirmed saves survive closing m
     await second.close();
 
     await deskPage.getByRole('button', { name: 'Save until closed' }).click();
+    // Check pressed now would count only the saves confirmed so far.
+    await expect(deskPage.getByRole('button', { name: 'Check' })).toBeDisabled();
     await expect.poll(async () => parseInt(await deskPage.locator('#status').textContent() ?? '', 10) || 0).toBeGreaterThanOrEqual(15);
     await deskPage.close();
 

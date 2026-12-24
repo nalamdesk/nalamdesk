@@ -73,8 +73,6 @@ async function tenSaves() {
 }
 
 async function saveUntilClosed() {
-    element('save').disabled = true;
-    element('loop').disabled = true;
     for (;;) {
         await save();
         status(`${confirmed().length} saves confirmed. Close the browser now.`);
@@ -95,6 +93,17 @@ async function verify() {
     status('Open.');
 }
 
+/** One job at a time, so that Check never counts while saves are still landing. */
+async function alone(work: () => Promise<void>) {
+    const buttons = ['save', 'loop', 'verify'].map((id) => element(id));
+    for (const button of buttons) button.disabled = true;
+    try {
+        await work();
+    } finally {
+        for (const button of buttons) button.disabled = false;
+    }
+}
+
 const on = (id: string, work: () => Promise<void>) => element(id).addEventListener('click', () => {
     work().catch((error) => {
         report(`ERROR: ${error.message}`);
@@ -111,7 +120,7 @@ on('open', async () => {
         throw error;
     }
 });
-on('save', tenSaves);
-on('loop', saveUntilClosed);
-on('verify', verify);
+on('save', () => alone(tenSaves));
+on('loop', () => alone(saveUntilClosed));
+on('verify', () => alone(verify));
 on('copy', () => navigator.clipboard.writeText(element('results').textContent ?? ''));

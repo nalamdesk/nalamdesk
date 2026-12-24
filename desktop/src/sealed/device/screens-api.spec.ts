@@ -68,7 +68,8 @@ describe('what the screens ask, answered on the device', () => {
         expect(login).toMatchObject({ ok: true, user: { username: 'doctor', role: 'admin', password_reset_required: 0 } });
         await doctor.invoke('savePatient', [{ name: 'Zubeida Testcase', age: 30, gender: 'Female', mobile: '9111100000' }]);
         expect(await doctor.invoke<any[]>('getPatients', [''])).toHaveLength(1);
-        await expect(doctor.invoke('abdmGetConfig', [])).rejects.toThrow('Not available with sealed records yet');
+        // ABDM settings are read here; how the connection stands needs the clinic computer.
+        expect(await doctor.invoke<any>('abdmGetConfig', [])).toMatchObject({ paired: false, unavailable: expect.stringContaining('Choose a clinic computer') });
     });
 
     it('refuses what needs a server itself, whatever the screens ask', async () => {
@@ -76,7 +77,7 @@ describe('what the screens ask, answered on the device', () => {
         for (const method of ['cloudBackupStatus', 'cloudBackupEnable', 'backupRunNow', 'backupList', 'serverVersionStatus']) {
             await expect(doctor.invoke(method, [{}])).rejects.toThrow('Forbidden');
         }
-        await expect(doctor.invoke('abdmSaveConfig', [{}])).rejects.toThrow('Not available with sealed records yet');
+        await expect(doctor.invoke('abdmHiuFetchRecords', [{}])).rejects.toThrow('Not available with sealed records yet');
         await expect(doctor.call('GET', '/api/admin/devices')).rejects.toThrow('Not available with sealed records yet');
     });
 

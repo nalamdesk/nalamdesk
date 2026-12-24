@@ -8,8 +8,12 @@
 export const CONNECTOR_PREFIX = 'connector-';
 export const isConnector = (device: string) => device.startsWith(CONNECTOR_PREFIX);
 
-/** What a device asks the clinic computer for, and who may ask: as on a server. */
-export const CONNECTOR_METHODS: Readonly<Record<string, 'user' | 'desk' | 'admin'>> = {
+/**
+ * What a device asks the clinic computer for, and who may ask: as on a server.
+ * `policy` methods follow the clinic's own roles and overrides.
+ */
+export type ConnectorAccess = 'user' | 'desk' | 'admin' | 'policy';
+export const CONNECTOR_METHODS: Readonly<Record<string, ConnectorAccess>> = {
     cloudGetStatus: 'user',
     cloudListFacilities: 'admin',
     cloudRequestPairing: 'admin',
@@ -21,9 +25,25 @@ export const CONNECTOR_METHODS: Readonly<Record<string, 'user' | 'desk' | 'admin
     cloudPublishSlots: 'admin',
     cloudGetPublishedSlots: 'user',
     cloudSyncNow: 'user',
-    cloudDecide: 'desk'
+    cloudDecide: 'desk',
+    abdmGetConfig: 'policy',
+    abdmTestConnectivity: 'policy',
+    abdmSimulateShare: 'policy',
+    abdmAbhaLookup: 'policy',
+    abdmAbhaRequestOtp: 'policy',
+    abdmAbhaConfirmOtp: 'policy',
+    abdmAbhaRequestLoginOtp: 'policy',
+    abdmAbhaConfirmLoginOtp: 'policy',
+    abdmAbhaContactOtp: 'policy',
+    abdmAbhaVerifyContact: 'policy',
+    abdmAbhaSuggest: 'policy',
+    abdmAbhaSetAddress: 'policy',
+    abdmAbhaFindByMobile: 'policy',
+    abdmAbhaFoundOtp: 'policy',
+    abdmAbhaCard: 'policy'
 };
-export const connectorAllows = (access: 'user' | 'desk' | 'admin', role: string) =>
+/** The `policy` methods are decided by AccessPolicy, which needs the records. */
+export const connectorAllows = (access: Exclude<ConnectorAccess, 'policy'>, role: string) =>
     access === 'user' || role === 'admin' || (access === 'desk' && (role === 'doctor' || role === 'receptionist'));
 
 export const NO_CLINIC_COMPUTER = 'Choose a clinic computer in Settings to use ABDM and online booking.';

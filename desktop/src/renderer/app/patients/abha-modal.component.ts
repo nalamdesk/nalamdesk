@@ -3,7 +3,6 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { jsPDF } from 'jspdf';
 import { DataService } from '../services/api.service';
-import { isSealedRecords } from '../services/sealed-mode';
 import {
     ABHA_DECLARATIONS, ABHA_TERMS_TEXT, ABHA_TERMS_TITLE, abhaBeneficiaryConfirmation, abhaWorkerConfirmation
 } from '../../../shared/abha-consent';
@@ -98,10 +97,7 @@ export function abhaErrorMessage(e: unknown, fallback: string): string {
         </div>
 
         <div class="p-6 space-y-4">
-          <div *ngIf="sealed" class="p-3 rounded-lg border border-blue-200 bg-blue-50 text-blue-800 text-sm" data-testid="abha-unavailable">
-            Health ID (ABHA) linking is not available with sealed records yet.
-          </div>
-          <ng-container *ngIf="!sealed">
+          <ng-container>
           <div *ngIf="mockHint" class="p-3 rounded-lg border border-blue-200 bg-blue-50 text-blue-800 text-xs no-print">
             {{ mockHint }}
           </div>
@@ -322,7 +318,6 @@ export function abhaErrorMessage(e: unknown, fallback: string): string {
   `
 })
 export class AbhaModalComponent {
-    readonly sealed = isSealedRecords();
     @Input() patientId: number | null = null;
     @Input() patientName = '';
     /** The logged-in desk user, named in the healthcare worker's confirmation. */
@@ -392,7 +387,7 @@ export class AbhaModalComponent {
     }
 
     async lookup(): Promise<void> {
-        if (this.sealed || this.busy || !this.address.trim()) return;
+        if (this.busy || !this.address.trim()) return;
         this.busy = true;
         this.error = '';
         this.lookupMiss = false;
@@ -442,7 +437,7 @@ export class AbhaModalComponent {
     }
 
     async requestOtp(): Promise<void> {
-        if (this.sealed || this.busy || this.enrolMissing) return;
+        if (this.busy || this.enrolMissing) return;
         this.busy = true;
         this.error = '';
         try {
@@ -473,7 +468,7 @@ export class AbhaModalComponent {
 
     /** Login code for an already-verified address (returning patient). */
     async requestLoginOtp(): Promise<void> {
-        if (this.sealed || this.busy || !this.verifiedAddress) return;
+        if (this.busy || !this.verifiedAddress) return;
         this.busy = true;
         this.error = '';
         try {
@@ -494,7 +489,7 @@ export class AbhaModalComponent {
     }
 
     async confirmOtp(): Promise<void> {
-        if (this.sealed || this.busy || this.otp.trim().length !== 6) return;
+        if (this.busy || this.otp.trim().length !== 6) return;
         this.busy = true;
         this.error = '';
         try {

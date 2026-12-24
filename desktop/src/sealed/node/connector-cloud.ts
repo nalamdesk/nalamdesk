@@ -4,9 +4,19 @@
  * reads are answered from memory, its saves go through the journal, and other
  * devices ask it for what they need through sealed calls.
  */
+import type { AbdmInboxRow } from '../../main/cloud/AbdmInbox';
+import {
+    AbdmMailboxProcessor, SHARE_PATH,
+    type AbdmItemOutcome, type AbdmMailboxProcessorDeps, type AbdmMailboxStore
+} from '../../main/cloud/AbdmMailboxProcessor';
 import { CloudLink } from '../../main/cloud/CloudLink';
 import type { CloudDeviceRow } from '../../main/cloud/DeviceIdentity';
+import type { HandleResult } from '../../main/cloud/MailboxReader';
+import { AbdmAbhaService } from '../../main/services/AbdmAbhaService';
+import { abdmConfigView, AbdmRelayService } from '../../main/services/AbdmRelayService';
+import { AccessPolicy } from '../../main/services/AccessPolicy';
 import type { Unit } from '../../main/services/unit';
+import { ABDM_IDENTITY_METHODS, abdmIdentityMethod } from '../../server/runtime/abdmIdentityMethods';
 import { createCloudMethods } from '../../server/runtime/clinicMethods';
 import { currentContext, currentFacilityId, runWithContext } from '../../shared/request-context';
 import {
@@ -21,10 +31,10 @@ interface Known {
     chosen: boolean;
     facilities: Array<{ id: number; code: string; name: string }>;
     rows: Map<number, CloudDeviceRow | null>;
-    listed: Set<number>;
+    settings: Map<number, any>;
 }
 
-/** ABDM callbacks and records are left in the mailbox until the connector can apply them. */
+/** Only here to complete the store: the connector applies ABDM items itself. */
 const notYet = (): never => { throw new Error('The clinic computer cannot take this yet'); };
 
 /** A failed save is tried again after this long, doubling up to the second. */
@@ -38,7 +48,7 @@ export function checkCloud({ cloud }: Pick<ConnectorOptions, 'cloud'>): void {
 
 export function connectorCloud(device: SealedDevice, { keyStore, cloud }: Pick<ConnectorOptions, 'keyStore' | 'cloud'>) {
     checkCloud({ cloud });
-    let known: Known = { chosen: false, facilities: [], rows: new Map(), listed: new Set() };
+    let known: Known = { chosen: false, facilities: [], rows: new Map(), settings: new Map() };
     const links = new Map<number, CloudLink>();
     let reading: Promise<unknown> = Promise.resolve();
     let stopped = false;
@@ -91,9 +101,18 @@ export function connectorCloud(device: SealedDevice, { keyStore, cloud }: Pick<C
             chosen: records.getSealedConnector()?.device === device.id,
             facilities,
             rows: new Map(facilities.map(({ id }) => [id, records.getCloudDevice(id)])),
-            listed: new Set(facilities.filter(({ id }) => !!(records.getSettings(id) as any)?.cloud_enabled).map(({ id }) => id))
+            settings: new Map(facilities.map(({ id }) => [id, records.getSettings(id)]))
         };
     };
+
+    // The ABDM services of the facility whoever is asking acts in. What they
+    // hold in memory (codes under way, patients' own tokens) goes nowhere else.
+    const relay = new AbdmRelayService({
+        getSettings: () => known.settings.get(currentFacilityId()),
+        relay: () => linkFor(currentFacilityId()).abdmRelay(),
+        pairedHfrId: () => linkFor(currentFacilityId()).pairing.status().hfrId ?? null
+    });
+    const abha = new AbdmAbhaService({ relay });
 
     /** Takes in the records as they are now, and starts or stops links to match. */
     const refresh = (): Promise<void> => {
@@ -126,6 +145,8 @@ export function connectorCloud(device: SealedDevice, { keyStore, cloud }: Pick<C
                     saveAbdmInboxItem: notYet
                 },
                 unit,
+                applyAbdm: (row) => applyAbdm(facilityId, row),
+                onPairingChange: () => abha.invalidateCert(),
                 keyStore: {
                     status: () => ({ available: true, provider: 'connector' }),
                     protect: (value) => keyStore.protect(value),
@@ -141,12 +162,49 @@ export function connectorCloud(device: SealedDevice, { keyStore, cloud }: Pick<C
         return link;
     }
 
+    const processor = new AbdmMailboxProcessor({
+        store: {
+            abdmMailboxRequestSeen: (path, requestId, exceptId) => inStep((records) => records.abdmMailboxRequestSeen(path, requestId, exceptId)),
+            receiveAbhaShare: (payload) => inStep((records) => records.receiveAbhaShare(payload))
+        } as AbdmMailboxStore,
+        hiu: {} as AbdmMailboxProcessorDeps['hiu'],
+        relay: () => linkFor(currentFacilityId()).abdmRelay(),
+        inFacility: (facilityId, run) => runWithContext({ userId: 0, facilityId }, run)
+    });
+
+    /**
+     * One item, applied once: in the same save as a note of it with nothing of
+     * what it carried. The gateway is answered after that save counts. So far
+     * only a profile shared at the counter; the rest waits in the mailbox.
+     */
+    const applyAbdm = async (facilityId: number, row: AbdmInboxRow): Promise<HandleResult> => {
+        if (row.type !== 'abdm-callback' || row.path !== SHARE_PATH) return 'retry';
+        let outcome: AbdmItemOutcome | null;
+        try {
+            outcome = await unitFor(facilityId)(() => {
+                if (inStep((records) => records.hasAbdmMailboxItem(row.id))) return null;
+                const applied = processor.applyItem({ ...row, status: 'new', facility_id: facilityId });
+                inStep((records) => {
+                    records.saveAbdmInboxItem({ ...row, payload: '' });
+                    records.setAbdmMailboxStatus(row.id, applied.status);
+                });
+                return applied;
+            });
+        } catch (error) {
+            console.warn('[sealed] a shared profile was not saved', error);
+            return 'retry';
+        }
+        outcome?.onSaved?.();
+        void outcome?.reply?.().catch((error) => console.warn('[sealed] the gateway was not answered', error));
+        return 'saved';
+    };
+
     const status = (facilityId: number) => {
         const link = linkFor(facilityId);
         return {
             ...link.pairing.status(),
             facilityId,
-            listingEnabled: known.listed.has(facilityId),
+            listingEnabled: !!known.settings.get(facilityId)?.cloud_enabled,
             mailbox: link.mailboxStatus()
         };
     };
@@ -168,6 +226,24 @@ export function connectorCloud(device: SealedDevice, { keyStore, cloud }: Pick<C
         unit: (work) => unitFor(currentFacilityId())(work)
     });
 
+    const identity = {
+        db: {
+            receiveAbhaShare: (payload: unknown, userId?: number) => inStep((records) => records.receiveAbhaShare(payload as any, userId)),
+            logAudit: (action: string, table: string, recordId: any, userId: any, details: string) =>
+                inStep((records) => records.logAudit(action, table, recordId, userId, details))
+        },
+        relay,
+        abha,
+        unit: <T>(work: () => T) => unitFor(currentFacilityId())(work)
+    };
+    const run = (method: string, args: unknown[], user: { id: number; role: string }): unknown => {
+        if (method === 'abdmGetConfig') return abdmConfigView(known.settings.get(currentFacilityId()), relay);
+        if (ABDM_IDENTITY_METHODS.includes(method)) {
+            return abdmIdentityMethod(method, (args[0] || {}) as Record<string, any>, user, identity);
+        }
+        return methods[method].run(args, user);
+    };
+
     /** Runs what another device asks, if its person may, in this computer's own copy of the records. */
     const handle: CallHandler = async ({ method, args, actor }) => {
         // A newer page asking for what this code does not have.
@@ -176,13 +252,20 @@ export function connectorCloud(device: SealedDevice, { keyStore, cloud }: Pick<C
             const role = await device.run((records) => {
                 if (records.getSealedConnector()?.device !== device.id) throw new Error(NOT_THE_CLINIC_COMPUTER);
                 const held = records.getFacilityRole(actor.userId, actor.facilityId);
-                if (held && connectorAllows(CONNECTOR_METHODS[method], held)) return held;
+                const access = CONNECTOR_METHODS[method];
+                const allowed = !!held && (access === 'policy'
+                    ? new AccessPolicy({
+                        getRoles: () => records.getAllRoles(),
+                        getAllOverrides: () => records.getAllOverrides() as any
+                    }).allows(held, method, actor.userId)
+                    : connectorAllows(access, held));
+                if (allowed) return held;
                 records.auditDenial({ user: { id: actor.userId, role: held ?? 'no-access' }, method, channel: 'ipc' });
                 return null;
             });
             if (!role) throw new Error('Your role does not allow that');
             await refresh();
-            return await runWithContext(actor, async () => methods[method].run(args, { id: actor.userId, role }));
+            return await runWithContext(actor, async () => run(method, args, { id: actor.userId, role }));
         } catch (error: any) {
             throw error?.message === OUTDATED ? new Error(OUTDATED_CONNECTOR) : error;
         }

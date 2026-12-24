@@ -1110,6 +1110,10 @@ export class DatabaseService {
             .run({ ...row, created_at: Date.now(), facility_id: this.facilityId() });
     }
 
+    hasAbdmMailboxItem(id: string): boolean {
+        return !!this.db.prepare('SELECT 1 FROM abdm_mailbox WHERE id = ?').get(id);
+    }
+
     /** New items from every facility's mailbox; the processor applies each as its facility. */
     getNewAbdmMailboxItems(limit: number) {
         return this.db.prepare(`SELECT id, type, path, request_id, received_at, payload, status, facility_id FROM abdm_mailbox

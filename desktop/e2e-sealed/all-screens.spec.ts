@@ -339,7 +339,7 @@ test('walks every screen on a sealed device with made-up details', async ({ page
             await page.locator('#consultation-fee').fill('300');
             await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
             await visible(page.getByText(/Saved successfully/), MEDIUM);
-            await textShown(page.locator('[data-testid="cloud-link-unavailable"]'), /not available with sealed records/i);
+            await textShown(page.locator('[data-testid="cloud-link-unavailable"]'), /Choose a clinic computer/);
             await textShown(page.locator('[data-testid="server-version-unavailable"]'), /not available with sealed records/i);
         });
 
@@ -425,7 +425,7 @@ test('walks every screen on a sealed device with made-up details', async ({ page
     await step('online-booking', async () => {
         await clickSidebar('Online Booking');
         await visible(page.getByRole('heading', { name: 'Online Booking Management', exact: true }), MEDIUM);
-        await textShown(page.locator('[data-testid="booking-setup-banner"]'), /not available with sealed records/i, MEDIUM);
+        await textShown(page.locator('[data-testid="booking-setup-banner"]'), /Choose a clinic computer/, MEDIUM);
     });
 
     await step('visit', async () => {

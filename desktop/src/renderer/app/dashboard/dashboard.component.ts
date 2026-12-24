@@ -127,7 +127,7 @@ export function greetingForLocalHour(hour: number): string {
                  </ng-container>
              </div>
              <div *ngIf="cloudPaired === false" class="text-xs text-gray-500 mt-2 whitespace-normal">
-                 {{ sealed ? 'Not available with sealed records yet.' : 'Pair with NalamDesk Cloud in Settings to take bookings.' }}
+                 {{ sealed ? 'Choose a clinic computer and pair it in Settings to take bookings.' : 'Pair with NalamDesk Cloud in Settings to take bookings.' }}
              </div>
              <div *ngIf="cloudPaired !== false" class="stat-actions mt-2">
                  <button class="btn btn-xs btn-outline btn-info gap-1" (click)="refresh()" [disabled]="isSyncing">
@@ -344,12 +344,10 @@ export class DashboardComponent implements OnInit, OnDestroy {
     this.isSyncing = true;
     try {
       // The local dashboard still loads when the cloud can't be reached.
-      if (!this.sealed) {
-        try {
-          await this.cloudService.syncNow();
-        } catch (e) {
-          console.error(e);
-        }
+      try {
+        await this.cloudService.syncNow();
+      } catch (e) {
+        console.error(e);
       }
       await this.loadData();
     } catch (e) {
@@ -406,7 +404,9 @@ export class DashboardComponent implements OnInit, OnDestroy {
         this.doctorName = settings.doctor_name;
       }
 
-      await this.loadCloudPairing();
+      // With sealed records this asks the clinic computer, which may be slow to answer.
+      if (this.sealed) void this.loadCloudPairing();
+      else await this.loadCloudPairing();
 
       // Load Requests
       const reqs = await this.dataService.invoke<any>('getAppointmentRequests');
@@ -436,16 +436,13 @@ export class DashboardComponent implements OnInit, OnDestroy {
   }
 
   private async loadCloudPairing() {
-    if (this.sealed) {
-      this.ngZone.run(() => { this.cloudPaired = false; });
-      return;
-    }
     try {
       const status = await this.cloudService.getStatus();
       this.ngZone.run(() => { this.cloudPaired = status ? status.state === 'paired' : null; });
-    } catch {
+    } catch (e: any) {
       // Unknown is shown as before: the card keeps its sync button.
-      this.ngZone.run(() => { this.cloudPaired = null; });
+      const none = this.sealed && String(e?.message).startsWith('Choose a clinic computer');
+      this.ngZone.run(() => { this.cloudPaired = none ? false : null; });
     }
   }
 

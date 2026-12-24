@@ -11,7 +11,17 @@ export const isConnector = (device: string) => device.startsWith(CONNECTOR_PREFI
 /** What a device asks the clinic computer for, and who may ask: as on a server. */
 export const CONNECTOR_METHODS: Readonly<Record<string, 'user' | 'desk' | 'admin'>> = {
     cloudGetStatus: 'user',
-    cloudListFacilities: 'admin'
+    cloudListFacilities: 'admin',
+    cloudRequestPairing: 'admin',
+    cloudCancelPairing: 'admin',
+    cloudActivatePairing: 'admin',
+    cloudForgetPairing: 'admin',
+    cloudEnableListing: 'admin',
+    cloudDisableListing: 'admin',
+    cloudPublishSlots: 'admin',
+    cloudGetPublishedSlots: 'user',
+    cloudSyncNow: 'user',
+    cloudDecide: 'desk'
 };
 export const connectorAllows = (access: 'user' | 'desk' | 'admin', role: string) =>
     access === 'user' || role === 'admin' || (access === 'desk' && (role === 'doctor' || role === 'receptionist'));

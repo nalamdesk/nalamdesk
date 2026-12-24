@@ -73,10 +73,17 @@ const transport: ServerTransport = {
 
 // Only the desktop app gives its pages a connector of their own.
 const desktop = (globalThis as { nalamdeskConnector?: DesktopConnector }).nalamdeskConnector;
-const computer = clinicComputer(async (op, arg) => {
+const chooser = clinicComputer(async (op, arg) => {
     await ready;
     return records.request(op, arg);
 }, desktop);
+// This page's own choice changes what the other cards show, and no other device's save tells it.
+const changed = <T>(work: Promise<T>) => work.finally(() => publish('resync', {}));
+const computer: ClinicComputer = {
+    status: () => chooser.status(),
+    choose: () => changed(chooser.choose()),
+    remove: () => changed(chooser.remove())
+};
 
 (globalThis as { nalamdeskSealed?: { transport: ServerTransport; computer: ClinicComputer } }).nalamdeskSealed = { transport, computer };
 void ready.catch((error) => console.error('[sealed] could not open the records', error));

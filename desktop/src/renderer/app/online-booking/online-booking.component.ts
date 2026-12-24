@@ -19,8 +19,8 @@ import { isSealedRecords } from '../services/sealed-mode';
 
       <div *ngIf="cloudPaired === false" role="status" data-testid="booking-setup-banner"
            class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-        <p class="font-semibold">{{ sealed ? 'Online booking is not available with sealed records yet' : "Online booking isn't set up on this computer" }}</p>
-        <p *ngIf="!sealed" class="mt-1">You can plan slots here, but patients only see them after an admin pairs this clinic with NalamDesk Cloud in Settings → General and turns on online booking. Until then, Update Availability won't publish anything.</p>
+        <p class="font-semibold">{{ setupProblem || (sealed ? "Online booking isn't set up for this clinic" : "Online booking isn't set up on this computer") }}</p>
+        <p class="mt-1">You can plan slots here, but patients only see them after an admin pairs {{ sealed ? 'the clinic computer' : 'this clinic' }} with NalamDesk Cloud in Settings → General and turns on online booking. Until then, Update Availability won't publish anything.</p>
       </div>
 
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -143,28 +143,31 @@ export class OnlineBookingComponent implements OnInit, OnDestroy {
 
   /** False when this computer is not paired with NalamDesk Cloud; null while unknown. */
   cloudPaired: boolean | null = null;
+  /** Why the clinic computer could not say, with sealed records. */
+  setupProblem = '';
 
   async ngOnInit() {
-    if (this.sealed) {
-      this.cloudPaired = false;
-      return;
-    }
     void this.loadCloudPairing();
     // New or decided requests show at once (#216): main's push in the app,
     // the server's events stream for clients. The requests are saved
     // already, so this reloads the list without asking the cloud again.
     this.stopRequestsListener = this.cloud.onRequestsChanged(() => this.reloadSaved());
-    await this.loadRequests();
+    // With sealed records the clinic computer fetches the mail and its saves arrive
+    // by themselves, so it is asked only when someone presses Refresh.
+    const poll = () => this.loadRequests(this.sealed ? { sync: false } : {});
+    await poll();
     // Poll every 30s locally for UI updates
-    this.refreshInterval = setInterval(() => this.loadRequests(), 30000);
+    this.refreshInterval = setInterval(poll, 30000);
   }
 
   async loadCloudPairing() {
     try {
       const status = await this.cloud.getStatus();
       this.cloudPaired = status ? status.state === 'paired' : null;
-    } catch {
-      this.cloudPaired = null;
+      if (this.sealed && this.cloudPaired) await this.onDateChange();
+    } catch (e: any) {
+      this.cloudPaired = this.sealed ? false : null;
+      this.setupProblem = this.sealed ? String(e?.message || '') : '';
     }
   }
 
@@ -221,7 +224,8 @@ export class OnlineBookingComponent implements OnInit, OnDestroy {
     this.publishedSlots.clear();
     this.selectedSlots.clear();
 
-    if (this.sealed || !this.selectedDate) return;
+    // With sealed records only the clinic computer knows, once it has said this clinic is paired.
+    if (!this.selectedDate || (this.sealed && !this.cloudPaired)) return;
 
     console.log('[OnlineBooking] Fetching slots for:', this.selectedDate);
     try {
@@ -258,14 +262,6 @@ export class OnlineBookingComponent implements OnInit, OnDestroy {
   }
 
   async publishSlots() {
-    if (this.sealed) {
-      await this.dialogService?.open({
-        title: 'Not available',
-        message: 'Online booking is not available with sealed records yet.',
-        type: 'info'
-      });
-      return;
-    }
     try {
       const slotsToPublish = Array.from(this.selectedSlots).map(time => ({
         date: this.selectedDate,
@@ -280,6 +276,8 @@ export class OnlineBookingComponent implements OnInit, OnDestroy {
       await this.onDateChange();
     } catch (e) {
       console.error(e);
+      // What went wrong with the clinic computer is worth saying.
+      if (this.sealed) return this.showDecisionError('Publish failed', e);
       await this.dialogService?.open({
         title: 'Publish failed',
         message: 'Availability could not be updated. Please retry.',
@@ -289,17 +287,15 @@ export class OnlineBookingComponent implements OnInit, OnDestroy {
   }
 
   isRefreshing = false;
-  // A change announced mid-refresh reloads once the refresh ends.
+  // A change announced mid-refresh reloads once the refresh ends, and a
+  // Refresh pressed meanwhile still fetches the mail.
   private reloadPending = false;
+  private syncPending = false;
 
   async loadRequests(options: { sync?: boolean } = {}) {
-    if (this.sealed) {
-      this.requests = [];
-      this.isRefreshing = false;
-      return;
-    }
     if (this.isRefreshing) {
       if (options.sync === false) this.reloadPending = true;
+      else this.syncPending = true;
       return;
     }
 
@@ -315,7 +311,10 @@ export class OnlineBookingComponent implements OnInit, OnDestroy {
       // ensure distinct animation time
       setTimeout(() => {
         this.isRefreshing = false;
-        if (this.reloadPending) {
+        if (this.syncPending) {
+          this.syncPending = this.reloadPending = false;
+          this.loadRequests().catch(() => undefined);
+        } else if (this.reloadPending) {
           this.reloadPending = false;
           this.reloadSaved();
         }
@@ -331,9 +330,9 @@ export class OnlineBookingComponent implements OnInit, OnDestroy {
   private async syncFromCloud(): Promise<void> {
     try {
       await this.cloud.syncNow();
-    } catch (e) {
+    } catch (e: any) {
       console.error('Failed to sync requests', e);
-      this.toastService?.warning('Could not reach NalamDesk Cloud. Showing the requests already on this computer.', 'Not refreshed');
+      this.toastService?.warning((this.sealed && e?.message) || 'Could not reach NalamDesk Cloud. Showing the requests already on this computer.', 'Not refreshed');
     }
   }
 
@@ -354,7 +353,6 @@ export class OnlineBookingComponent implements OnInit, OnDestroy {
   }
 
   async accept(req: any) {
-    if (this.sealed) return;
     // A callback request has no slot: the appointment needs the date and time staff set.
     const { date, time } = req.date ? { date: req.date, time: req.time } : this.callbackSlot(req.id);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '') || !/^\d{2}:\d{2}$/.test(time || '')) {
@@ -390,7 +388,6 @@ export class OnlineBookingComponent implements OnInit, OnDestroy {
   }
 
   async reject(req: any) {
-    if (this.sealed) return;
     const confirmed = await this.dialogService?.open({
       title: 'Reject booking?',
       message: req.date

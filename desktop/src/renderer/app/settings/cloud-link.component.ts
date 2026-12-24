@@ -21,10 +21,10 @@ import { isSealedRecords } from '../services/sealed-mode';
       <h3 class="text-lg font-medium text-gray-800">NalamDesk Cloud</h3>
       <p class="text-sm text-gray-500 mb-4">Pairs this facility with its HFR ID, for ABDM and online booking. Each facility pairs on its own HFR ID; switch facility to pair another.</p>
 
-      <p *ngIf="sealed" class="text-sm text-gray-600" data-testid="cloud-link-unavailable">NalamDesk Cloud pairing is not available with sealed records yet.</p>
-      <p *ngIf="error && !sealed" class="text-sm text-red-600 mb-3" role="alert">{{ error }}</p>
+      <!-- With sealed records: no clinic computer yet, or it is off. -->
+      <p *ngIf="loadError" class="text-sm text-gray-600 mb-3" data-testid="cloud-link-unavailable">{{ loadError }}</p>
+      <p *ngIf="error" class="text-sm text-red-600 mb-3" role="alert">{{ error }}</p>
 
-      <ng-container *ngIf="!sealed">
       <ng-container *ngIf="status as s">
         <p *ngIf="!s.configured" class="text-sm text-gray-600">Cloud pairing is not available in this build.</p>
 
@@ -38,7 +38,7 @@ import { isSealedRecords } from '../services/sealed-mode';
                   <input id="cloud-hfr" class="input input-bordered w-full font-mono" [(ngModel)]="hfrId" placeholder="IN2710000123" maxlength="12" autocomplete="off" />
                 </div>
                 <div>
-                  <label class="block text-sm font-medium text-gray-700 mb-1" for="cloud-label">Name for this computer</label>
+                  <label class="block text-sm font-medium text-gray-700 mb-1" for="cloud-label">{{ sealed ? 'Name for the clinic computer' : 'Name for this computer' }}</label>
                   <input id="cloud-label" class="input input-bordered w-full" [(ngModel)]="label" placeholder="Reception PC" maxlength="60" />
                 </div>
               </div>
@@ -114,9 +114,8 @@ import { isSealedRecords } from '../services/sealed-mode';
           </div>
         </ng-container>
       </ng-container>
-      </ng-container>
 
-      <div *ngIf="!sealed && isAdmin && facilities.length > 1" class="mt-4 pt-4 border-t border-gray-100" data-testid="cloud-facilities">
+      <div *ngIf="isAdmin && facilities.length > 1" class="mt-4 pt-4 border-t border-gray-100" data-testid="cloud-facilities">
         <h4 class="font-medium text-gray-800 mb-2">Pairing by facility</h4>
         <ul class="divide-y divide-gray-100 text-sm">
           <li *ngFor="let f of facilities" class="flex flex-wrap items-center justify-between gap-2 py-2">
@@ -148,30 +147,40 @@ export class CloudLinkComponent implements OnInit, OnDestroy {
     busy = false;
     checking = false;
     error = '';
+    /** Why the clinic computer could not say how things stand. */
+    loadError = '';
     showListingForm = false;
     facilities: FacilityCloudStatus[] = [];
     listing = { name: '', city: '', specialty: '' };
     private unsubscribe: () => void = () => undefined;
+    /** A clinic computer that was just chosen takes a moment to answer. */
+    private retry: ReturnType<typeof setTimeout> | null = null;
 
     constructor(private cloud: CloudService, private ngZone: NgZone) { }
 
     ngOnInit(): void {
-        if (this.sealed) return;
         this.unsubscribe = this.cloud.onPairingChanged(() => this.ngZone.run(() => { void this.refresh(); }));
         void this.refresh();
     }
 
     ngOnDestroy() {
         this.unsubscribe();
+        if (this.retry) clearTimeout(this.retry);
+        this.retry = null;
     }
 
     async refresh() {
-        if (this.sealed) return;
         try {
             const status = await this.cloud.getStatus();
-            this.ngZone.run(() => { this.status = status; });
+            this.ngZone.run(() => { this.status = status; this.loadError = ''; });
         } catch (e) {
-            this.ngZone.run(() => { this.error = messageOf(e); });
+            this.ngZone.run(() => {
+                if (this.sealed) this.loadError = messageOf(e);
+                else this.error = messageOf(e);
+            });
+            if (this.sealed && !this.retry) {
+                this.retry = setTimeout(() => { this.retry = null; void this.refresh(); }, 5000);
+            }
         }
         await this.refreshFacilities();
     }
@@ -217,7 +226,6 @@ export class CloudLinkComponent implements OnInit, OnDestroy {
 
     /** Fetches the cloud mailbox now (the same as Refresh on Online Booking). */
     async checkNow() {
-        if (this.sealed) return;
         this.checking = true;
         this.error = '';
         try {
@@ -250,7 +258,6 @@ export class CloudLinkComponent implements OnInit, OnDestroy {
     }
 
     private async run(action: () => Promise<CloudStatus>) {
-        if (this.sealed) return;
         this.busy = true;
         this.error = '';
         try {

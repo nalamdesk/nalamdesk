@@ -173,13 +173,20 @@ its result shows at once. Neither side sends a call twice.
 While the records name it as the clinic computer, the connector keeps one
 NalamDesk Cloud link per paired facility, as a server does
 (`sealed/node/connector-cloud.ts`). It reads pairing rows from a copy in
-memory and saves them through the journal. A device asks it for one of the
-methods in `shared/sealed/connector.ts`; the person's role is checked on that
-device and again on the connector, and both note a refusal. So far the methods
-only tell how the cloud connection stands. Booking requests and ABDM callbacks
-are left in the mailbox until the connector can apply them. It accepts only the
-sandbox relay and booking addresses (`abdm-sandbox.`, `book-sandbox.` or this
-computer), and takes them from the environment of a source run.
+memory and saves them through the journal. The `cloud*` methods of a server
+(pairing, listing, times, the mailbox, accepting and declining a booking) run
+on it: a device asks with a call, and the person's role is checked on that
+device and again on the connector, and both note a refusal. A booking request
+is saved and only then acknowledged; its row, keyed by the booking reference,
+is what keeps it from being applied twice. A save that fails leaves the request
+in the mailbox, and the connector fetches it again within seconds. The request
+lists are read from each device's own records. ABDM callbacks are left in the
+mailbox until the connector can apply them. It accepts only the sandbox relay
+and booking addresses (`abdm-sandbox.`, `book-sandbox.` or this computer), and
+takes them from the environment of a source run.
+
+`e2e-sealed/booking.spec.ts` books online against a made-up cloud
+(`sealed/testing/fake-cloud.ts`) and accepts on a second browser.
 
 A call names who is acting, and the connector takes the sending device's word
 for it: every approved device holds the clinic key and can already write any
@@ -188,8 +195,7 @@ cryptography, which the outside security review must weigh.
 
 ## Not built yet
 
-Device names, replacing the recovery code, saving without internet, pairing,
-ABDM and booking. `e2e-sealed/all-screens.spec.ts` walks the screens that do work.
+Device names, replacing the recovery code, saving without internet and ABDM. `e2e-sealed/all-screens.spec.ts` walks the screens that do work.
 The check page acts as made-up staff and checks no role. The check page's join
 code and device keys are made by its tool, which real clinics must never use.
 No real patient data before an outside security review.

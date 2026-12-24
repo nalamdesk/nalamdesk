@@ -2,11 +2,11 @@ import log from 'electron-log';
 import { BookingInboxService, type BookingRequestStore, type ClinicCloudTransport } from '../booking/BookingInboxService';
 import type { Unit } from '../services/unit';
 import type { DeviceKeyStore } from '../services/DeviceKeyStore';
-import { AbdmInboxHandler, type AbdmInboxStore } from './AbdmInbox';
+import { AbdmInboxHandler, openAbdmItem, type AbdmInboxRow, type AbdmInboxStore, type AbdmInboxType } from './AbdmInbox';
 import { CloudPairingService, type PairingStatus } from './CloudPairingService';
 import type { CloudDeviceStore } from './DeviceIdentity';
 import { Doorbell, type DoorbellDeps, type DoorbellState } from './Doorbell';
-import { MailboxReader, type ListedItem, type MailboxTransport, type MailboxHandler } from './MailboxReader';
+import { MailboxReader, type ListedItem, type MailboxTransport, type MailboxHandler, type HandleResult } from './MailboxReader';
 import { SignedCloudClient, type AbdmRelaySend, type Audience } from './SignedCloudClient';
 
 // Hourly: cheap when nothing is due.
@@ -99,6 +99,8 @@ export interface CloudLinkDeps {
     runWork?: <T>(work: () => Promise<T>) => Promise<T>;
     /** Wraps each database step, where the store saves only when a step ends: a sealed clinic's connector. */
     unit?: Unit;
+    /** Applies an opened ABDM item itself, in place of saving it for the mailbox processor. */
+    applyAbdm?: (row: AbdmInboxRow) => Promise<HandleResult>;
 }
 
 /**
@@ -147,12 +149,19 @@ export class CloudLink {
             })
         };
         const abdm = { store: deps.store, clinicId: () => sealing.clinicId(), privateKey: () => sealing.privateKey() };
+        const apply = deps.applyAbdm;
+        const abdmHandler = (type: AbdmInboxType): MailboxHandler => !apply ? new AbdmInboxHandler(type, abdm) : {
+            handle: (item) => {
+                const row = openAbdmItem(type, item, abdm);
+                return row ? apply(row) : 'dropped';
+            }
+        };
         this.mailbox = new MailboxReader({
             transport: mailboxTransport(this.client, deps.fetchFn),
             handlers: {
                 'booking-request': booking,
-                'abdm-callback': new AbdmInboxHandler('abdm-callback', abdm),
-                'abdm-data-push': new AbdmInboxHandler('abdm-data-push', abdm)
+                'abdm-callback': abdmHandler('abdm-callback'),
+                'abdm-data-push': abdmHandler('abdm-data-push')
             },
             nowMs: deps.nowMs,
             runWork: deps.runWork,

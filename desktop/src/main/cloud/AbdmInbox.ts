@@ -33,18 +33,23 @@ export interface AbdmInboxDeps {
     privateKey: () => crypto.KeyObject;
 }
 
+/** Opens one sealed item. Null when it can never be read, so it is dropped. */
+export function openAbdmItem(type: AbdmInboxType, item: MailboxItem, deps: Pick<AbdmInboxDeps, 'privateKey' | 'clinicId'>): AbdmInboxRow | null {
+    try {
+        const plain = openSealed(item.sealed, deps.privateKey(), deps.clinicId(), type).toString('utf8');
+        return type === 'abdm-callback' ? callbackRow(item.id, plain) : { id: item.id, type, path: null, request_id: null, received_at: null, payload: plain };
+    } catch (error) {
+        log.warn(`[ABDM inbox] Dropping unreadable ${type}: ${(error as Error).message}`);
+        return null;
+    }
+}
+
 export class AbdmInboxHandler implements MailboxHandler {
     constructor(private readonly type: AbdmInboxType, private readonly deps: AbdmInboxDeps) {}
 
     handle(item: MailboxItem): HandleResult {
-        let row: AbdmInboxRow;
-        try {
-            const plain = openSealed(item.sealed, this.deps.privateKey(), this.deps.clinicId(), this.type).toString('utf8');
-            row = this.type === 'abdm-callback' ? callbackRow(item.id, plain) : { id: item.id, type: this.type, path: null, request_id: null, received_at: null, payload: plain };
-        } catch (error) {
-            log.warn(`[ABDM inbox] Dropping unreadable ${this.type}: ${(error as Error).message}`);
-            return 'dropped';
-        }
+        const row = openAbdmItem(this.type, item, this.deps);
+        if (!row) return 'dropped';
         try {
             this.deps.store.saveAbdmInboxItem(row);
             return 'saved';

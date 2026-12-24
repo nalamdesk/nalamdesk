@@ -180,8 +180,20 @@ device and again on the connector, and both note a refusal. A booking request
 is saved and only then acknowledged; its row, keyed by the booking reference,
 is what keeps it from being applied twice. A save that fails leaves the request
 in the mailbox, and the connector fetches it again within seconds. The request
-lists are read from each device's own records. ABDM callbacks are left in the
-mailbox until the connector can apply them. It accepts only the sandbox relay
+lists are read from each device's own records.
+
+It also runs ABDM's identity calls (creating and verifying an ABHA, the card,
+the connection test), so codes under way and patients' own tokens stay in its
+memory. Aadhaar numbers and OTPs travel only in sealed calls. A profile shared
+at the counter is applied in one save with a note of the item and nothing of
+what it carried, and the gateway is answered after that save counts. The item
+stays in the mailbox until the gateway has taken the answer, or it has been
+tried five times. Every
+other ABDM callback and data push is left in the mailbox until the connector
+can apply it. The connection's state is its to say; the ABDM settings are read
+from each device's records.
+
+The connector accepts only the sandbox relay
 and booking addresses (`abdm-sandbox.`, `book-sandbox.` or this computer), and
 takes them from the environment of a source run.
 
@@ -195,7 +207,8 @@ cryptography, which the outside security review must weigh.
 
 ## Not built yet
 
-Device names, replacing the recovery code, saving without internet and ABDM. `e2e-sealed/all-screens.spec.ts` walks the screens that do work.
+Device names, replacing the recovery code, saving without internet, and ABDM
+linking, discovery and outside records. `e2e-sealed/all-screens.spec.ts` walks the screens that do work.
 The check page acts as made-up staff and checks no role. The check page's join
 code and device keys are made by its tool, which real clinics must never use.
 No real patient data before an outside security review.

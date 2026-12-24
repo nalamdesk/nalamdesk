@@ -302,7 +302,7 @@ test('walks every screen on a sealed device with made-up details', async ({ page
                 await link.click();
                 const modal = page.getByRole('dialog', { name: 'Link health ID' });
                 await visible(modal);
-                await textShown(modal.locator('[data-testid="abha-unavailable"]'), /not available with sealed records/i);
+                await visible(modal.locator('[data-testid="abha-panel"]').getByText('Health ID address or ABHA number'));
                 await modal.getByRole('button', { name: 'Close' }).first().click();
                 await expect.soft(modal).toBeHidden({ timeout: SHORT });
             }
@@ -402,7 +402,7 @@ test('walks every screen on a sealed device with made-up details', async ({ page
 
         await tab('settings/abdm', async () => {
             await page.getByRole('button', { name: 'ABDM', exact: true }).click();
-            await textShown(page.locator('[data-testid="abdm-unavailable"]'), /not available with sealed records/i);
+            await textShown(page.locator('[data-testid="abdm-connection-unavailable"]'), /Choose a clinic computer/);
         });
     });
 

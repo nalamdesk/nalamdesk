@@ -7,6 +7,7 @@ import { AccessPolicy } from '../../main/services/AccessPolicy';
 import type { DatabaseService } from '../../main/services/DatabaseService';
 import { chooseFacility } from '../../main/services/FacilitySession';
 import { ALLOWED_IPC_METHODS } from '../../shared/access';
+import { abdmSettingsPatch, abdmSettingsView } from '../../shared/abdm-config';
 import { invokeDbMethod } from '../../shared/ipc-db-args';
 import { EXPORT_PASSWORD_MIN, sealExport } from './export-file';
 import type { SealedDevice } from './sealed-device';
@@ -293,11 +294,22 @@ export class StaffSession {
         if (await this.role() !== 'admin') throw new Error('Only an administrator can do that');
     }
 
+    private policyFor(records: DatabaseService): AccessPolicy {
+        return this.policy ??= new AccessPolicy({
+            getRoles: () => records.getAllRoles(),
+            getAllOverrides: () => records.getAllOverrides() as any
+        });
+    }
+
     /** One of the clinic computer's methods: the role is checked here, and again there. */
     private async askConnector(method: string, args: unknown[]): Promise<unknown> {
         const asked = await this.device.run((records) => {
             const role = this.roleIn(records);
-            if (!connectorAllows(CONNECTOR_METHODS[method], role)) {
+            const access = CONNECTOR_METHODS[method];
+            const allowed = access === 'policy'
+                ? this.policyFor(records).allows(role, method, this.who!.userId)
+                : connectorAllows(access, role);
+            if (!allowed) {
                 records.auditDenial({ user: { id: this.who!.userId, role }, method, channel: 'ipc' });
                 return { refused: true as const };
             }
@@ -308,18 +320,37 @@ export class StaffSession {
         return this.device.ask(asked.to, method, args, this.who!);
     }
 
+    /**
+     * The facility's ABDM settings are in the records; how the connection
+     * stands is the clinic computer's to say, and it may be off.
+     */
+    private async abdmConfig(): Promise<unknown> {
+        const settings = await this.device.run((records) => {
+            const role = this.roleIn(records);
+            if (!this.policyFor(records).allows(role, 'abdmGetConfig', this.who!.userId)) {
+                throw new Error('Your role does not allow that');
+            }
+            return records.getSettings();
+        });
+        const view = { ...abdmSettingsView(settings), mock: false, forced_mock: !!(settings as any)?.abdm_mock, paired: false, paired_hfr_id: '' };
+        try {
+            const there = await this.askConnector('abdmGetConfig', []) as Record<string, unknown>;
+            const { mock, forced_mock, paired, paired_hfr_id } = there;
+            return { ...view, mock, forced_mock, paired, paired_hfr_id };
+        } catch (error: any) {
+            return { ...view, unavailable: String(error?.message ?? error) };
+        }
+    }
+
     /** One of the records methods, if this person's role allows it. */
     async call(method: string, args: unknown[]): Promise<unknown> {
+        if (method === 'abdmGetConfig') return this.abdmConfig();
         if (Object.prototype.hasOwnProperty.call(CONNECTOR_METHODS, method)) return this.askConnector(method, args);
         let denied: { id: number; role: string } | null = null;
         const answered = this.device.run(async (records) => {
             const role = this.roleIn(records);
             const { userId } = this.who!;
-            this.policy ??= new AccessPolicy({
-                getRoles: () => records.getAllRoles(),
-                getAllOverrides: () => records.getAllOverrides() as any
-            });
-            if (!ALLOWED_IPC_METHODS.includes(method) || !this.policy.allows(role, method, userId)) {
+            if (!ALLOWED_IPC_METHODS.includes(method) || !this.policyFor(records).allows(role, method, userId)) {
                 denied = { id: userId, role };
                 throw new Error('Your role does not allow that');
             }
@@ -328,6 +359,18 @@ export class StaffSession {
             if (method === 'saveUser' && !input?.id) assertPassword(String(input?.role).toLowerCase(), input?.password);
             // These take who is acting from the session, never from the page.
             const given = method === 'saveUser' || method === 'deleteUser' ? [input, userId] : cleared;
+            // ABDM's own names for two writes, as a server takes them.
+            const payload = (given[0] || {}) as Record<string, any>;
+            if (method === 'abdmSaveConfig') return records.saveSettings(abdmSettingsPatch(payload));
+            if (method === 'abdmLinkAbha') {
+                return records.linkAbhaAddress(payload['patientId'], {
+                    abhaAddress: payload['abhaAddress'] ?? null, abhaName: payload['abhaName'] ?? null
+                }, userId);
+            }
+            // The desktop's name for what the records call something else.
+            if (method === 'abdmAcceptShareTokenAndCheckIn') {
+                return records.acceptShareTokenAndCheckIn(payload['tokenId'] ?? payload['id'], userId);
+            }
             return invokeDbMethod(records, method, given, this.who!);
         });
         return answered.catch(async (error) => {

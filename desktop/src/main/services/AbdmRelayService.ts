@@ -1,4 +1,5 @@
 import * as crypto from 'node:crypto';
+import { abdmSettingsView } from '../../shared/abdm-config';
 import { CloudUnavailableError, type AbdmRelaySend, type AbdmRequestHeaders } from '../cloud/SignedCloudClient';
 
 export type AbdmUpstream = 'abha' | 'gateway';
@@ -164,18 +165,12 @@ export function redactAbdmSnippet(text: string): string {
 
 /** The ABDM settings the desk sees: registry identity, the relay connection, and no secrets. */
 export function abdmConfigView(settings: any, relay: AbdmRelayService): Record<string, unknown> {
-    const s = settings || {};
     const status = relay.status();
     return {
         mock: status.mode === 'mock',
         forced_mock: status.forced_mock,
         paired: status.paired,
         paired_hfr_id: status.hfr_id || '',
-        hip_id: s.abdm_hip_id || '',
-        counter_id: s.abdm_counter_id || '',
-        hfr_id: s.abdm_hfr_id || '',
-        hpr_id: s.abdm_hpr_id || '',
-        hip_endpoint: s.abdm_hip_endpoint || '',
-        has_recipient_key: !!s.abdm_recipient_key
+        ...abdmSettingsView(settings)
     };
 }

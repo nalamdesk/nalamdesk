@@ -41,8 +41,15 @@ export async function fakeCloud() {
     let items = 0;
     const decisions = new Map<string, string>();
     const acknowledged: string[] = [];
+    const shareAnswers: any[] = [];
+    let refusals = 0;
 
     const route = (method: string, path: string, body: any): [number, unknown] => {
+        if (path === '/abdm/gateway/patient-share/v3/on-share') {
+            if (refusals > 0) { refusals--; return [503, { error: 'unavailable' }]; }
+            shareAnswers.push(body);
+            return [202, {}];
+        }
         if (path === '/pairing/request' && method === 'POST') return [202, { requestId: 'request-1', expiresAt: Date.now() + 3_600_000 }];
         if (path === '/pairing/request' && method === 'DELETE') return [204, null];
         if (path === '/pairing/activate') {
@@ -98,6 +105,15 @@ export async function fakeCloud() {
         url: `http://localhost:${(server.address() as { port: number }).port}`,
         decisions,
         acknowledged,
+        /** What the clinic told the gateway about each shared profile. */
+        shareAnswers,
+        /** The gateway refuses the next `times` answers. */
+        refuseShareAnswers: (times: number) => { refusals = times; },
+        /** A patient shares their profile at the counter. The clinic must be listed, as for a booking. */
+        share: (patient: Record<string, unknown>, requestId: string) => push('abdm-callback', {
+            path: '/api/v3/hip/patient/share', headers: { 'request-id': requestId },
+            body: JSON.stringify({ metaData: { context: 'counter-1' }, profile: { patient } })
+        }),
         /** Items not yet acknowledged. */
         waiting: () => inbox.map((item) => item.id),
         /** A patient books online. The clinic must be listed, which gave the key to seal to. */

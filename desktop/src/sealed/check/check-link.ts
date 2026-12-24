@@ -8,14 +8,15 @@ import { fromBase64Url, toBase64Url } from '../../shared/sealed/bytes';
 export interface CheckLink {
     device: string;
     signingKey: Uint8Array;
+    boxKey: Uint8Array;
     ticket: string;
 }
 
-export const encodeCheckLink = ({ device, signingKey, ticket }: CheckLink) =>
-    `${device}~${toBase64Url(signingKey)}~${ticket}`;
+export const encodeCheckLink = ({ device, signingKey, boxKey, ticket }: CheckLink) =>
+    `${device}~${toBase64Url(signingKey)}~${toBase64Url(boxKey)}~${ticket}`;
 
 export function decodeCheckLink(fragment: string): CheckLink {
-    const [device, key, ticket] = fragment.replace(/^#/, '').split('~');
-    if (!device || !key || !ticket) throw new Error('Open the full link that was made for this device');
-    return { device, signingKey: fromBase64Url(key), ticket };
+    const [device, signing, box, ticket] = fragment.replace(/^#/, '').split('~');
+    if (!device || !signing || !box || !ticket) throw new Error('Open the full link that was made for this device');
+    return { device, signingKey: fromBase64Url(signing), boxKey: fromBase64Url(box), ticket };
 }

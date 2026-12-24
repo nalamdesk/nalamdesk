@@ -9,6 +9,8 @@ export interface OpenRequest {
     device: string;
     /** The device's Ed25519 signing key, PKCS#8. */
     signingKey: Uint8Array;
+    /** The device's X25519 key for receiving a new clinic key, PKCS#8. */
+    boxKey: Uint8Array;
 }
 
 export interface Operations {

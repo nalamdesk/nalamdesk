@@ -30,9 +30,9 @@ async function main() {
     console.log = log;
 
     log(`Clinic ${clinic.id}: ${patients} patients, ${visits} visits, ${(clinic.counts.databaseBytes / 1e6).toFixed(1)} MB`);
-    const ticket = encodeTicket({ clinic: clinic.id, key: clinic.key, devices: clinic.devices, seen: clinic.seen });
+    const ticket = encodeTicket({ clinic: clinic.id, keys: [clinic.key], devices: clinic.devices, seen: clinic.seen });
     for (const device of devices) {
-        const link = encodeCheckLink({ device, signingKey: clinic.signingKeys[device], ticket });
+        const link = encodeCheckLink({ device, signingKey: clinic.signingKeys[device], boxKey: clinic.boxKeys[device], ticket });
         log(`\n${device}:\n${origin}/#${link}`);
     }
 }

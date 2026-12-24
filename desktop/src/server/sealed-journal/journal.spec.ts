@@ -34,7 +34,8 @@ beforeEach(async () => {
     for (const device of ['desk', 'doctor']) {
         const pair = await subtle.generateKey('Ed25519', true, ['sign', 'verify']) as CryptoKeyPair;
         signers[device] = pair.privateKey;
-        publicKeys[device] = new Uint8Array(await subtle.exportKey('raw', pair.publicKey));
+        // A signing key, then a receiving key that the service never uses.
+        publicKeys[device] = new Uint8Array([...new Uint8Array(await subtle.exportKey('raw', pair.publicKey)), ...new Uint8Array(32)]);
     }
     store = new JournalStore(root);
     await store.createClinic(CLINIC, publicKeys);
@@ -59,7 +60,7 @@ async function call(device: string, method: string, target: string, body?: Uint8
 }
 
 const entry = (device: string, n: number, p: string, over: Partial<EnvelopeHeader> = {}, signer = signers[device]) =>
-    seal(key, signer, { v: 1, c: CLINIC, k: 'entry', n, p, d: device, ...over }, new TextEncoder().encode(`save ${n}`));
+    seal(key, signer, { v: 1, c: CLINIC, k: 'entry', n, p, d: device, e: 0, ...over }, new TextEncoder().encode(`save ${n}`));
 const post = (device: string, envelope: Uint8Array, after: number) => call(device, 'POST', `entries?after=${after}`, envelope);
 const frames = async (response: Response) => readFrames(new Uint8Array(await response.arrayBuffer()));
 const numbers = (envelopes: Uint8Array[]) => envelopes.map((e) => readHeader(e).n);
@@ -158,7 +159,7 @@ describe('sealed journal', () => {
 
     it('follows the changes of devices that are signed into the history', async () => {
         const stranger = await subtle.generateKey('Ed25519', true, ['sign', 'verify']) as CryptoKeyPair;
-        const key64 = toBase64Url(new Uint8Array(await subtle.exportKey('raw', stranger.publicKey)));
+        const key64 = toBase64Url(new Uint8Array([...new Uint8Array(await subtle.exportKey('raw', stranger.publicKey)), ...new Uint8Array(32)]));
         // A device cannot remove itself, nor add an id that is taken.
         expect((await post('desk', await entry('desk', 1, NO_ENTRY, { r: { remove: 'desk' } }), 0)).status).toBe(400);
         expect((await post('desk', await entry('desk', 1, NO_ENTRY, { r: { add: ['doctor', key64] } }), 0)).status).toBe(400);
@@ -166,6 +167,10 @@ describe('sealed journal', () => {
         const first = await entry('desk', 1, NO_ENTRY, { r: { remove: 'doctor' } });
         expect((await post('desk', first, 0)).status).toBe(201);
         expect((await call('doctor', 'GET', 'entries?after=0')).status).toBe(403);
+        // What follows a removal is sealed with the next key.
+        const after = await headAfter(first);
+        expect((await post('desk', await entry('desk', 2, after), 1)).status).toBe(400);
+        expect((await post('desk', await entry('desk', 2, after, { e: 1 }), 1)).status).toBe(201);
         await app.close();
         await start(); // the removal is read back from the entries
         expect((await call('doctor', 'GET', 'entries?after=0')).status).toBe(403);
@@ -194,7 +199,7 @@ describe('sealed journal', () => {
         const first = await entry('desk', 1, NO_ENTRY);
         await post('desk', first, 0);
         const snapshot = (n: number, p: string) => seal(key, signers['desk'],
-            { v: 1, c: CLINIC, k: 'snapshot', n, p, d: 'desk', size: 4 }, new Uint8Array(4));
+            { v: 1, c: CLINIC, k: 'snapshot', n, p, d: 'desk', e: 0, size: 4 }, new Uint8Array(4));
         expect((await call('desk', 'GET', 'snapshot')).status).toBe(404);
         expect((await call('desk', 'PUT', 'snapshot', await snapshot(2, 'a'.repeat(64)))).status).toBe(409);
         expect((await call('desk', 'PUT', 'snapshot', await snapshot(1, 'a'.repeat(64)))).status).toBe(409);

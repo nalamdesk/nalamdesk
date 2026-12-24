@@ -44,7 +44,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: sankara-sabapathy/openreview@v0.18.2
+      - uses: sankara-sabapathy/openreview@5addb8033d50c40a71d3de8e89e34212a1ee6611 # v0.18.2
         env:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
           PR_NUMBER: ${{ inputs.pr }}

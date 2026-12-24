@@ -334,7 +334,7 @@ app-prescription .rx-table {
     --ag-cell-horizontal-padding: 24px;
     /* More spacious */
     --ag-header-column-separator-display: none;
-    --ag-input-focus-border-color: #3b82f6;
+    --ag-input-focus-border-color: theme('colors.blue.500');
     /* blue-500 */
     --ag-borders: solid 1px;
     --ag-border-color: #e2e8f0;

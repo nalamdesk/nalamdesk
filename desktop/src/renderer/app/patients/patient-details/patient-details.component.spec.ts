@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, xdescribe, it, expect, vi, beforeEach } from 'vitest';
 import { PatientDetailsComponent } from './patient-details.component';
 import { FormBuilder } from '@angular/forms';
@@ -1401,6 +1403,54 @@ describe('PatientDetailsComponent', () => {
             } finally {
                 (URL as any).createObjectURL = original;
             }
+        });
+    });
+
+    describe('calm clinical safety card (#401)', () => {
+        const source = readFileSync(resolve(__dirname, 'patient-details.component.ts'), 'utf8');
+        const start = source.indexOf('<!-- Clinical Safety Summary Card -->');
+        const end = source.indexOf('<!-- RIGHT COL: Tabbed Clinical Chart -->', start);
+        const card = source.slice(start, end);
+
+        it('lists high-risk allergies first without mutating source order', () => {
+            const allergies = [
+                { substance: 'Penicillin', criticality: 'low' },
+                { substance: 'Peanuts', severity: 'severe' },
+                { substance: 'Aspirin', severity: 'life-threatening' },
+                { substance: 'Latex', criticality: 'high' }
+            ];
+            component.safetyContext = { has_active_allergies: true, active_allergies: allergies };
+
+            expect(component.sortedAllergies.map((a) => a.substance))
+                .toEqual(['Peanuts', 'Aspirin', 'Latex', 'Penicillin']);
+            expect(component.isHighRiskAllergy(allergies[1])).toBe(true);
+            expect(component.isHighRiskAllergy(allergies[0])).toBe(false);
+            expect(allergies.map((a) => a.substance)).toEqual(['Penicillin', 'Peanuts', 'Aspirin', 'Latex']);
+            expect(component.sortedAllergies).not.toBe(allergies);
+        });
+
+        it('renders plain divided rows with substances and high risk', () => {
+            expect(card).not.toContain('Allergy Alert');
+            expect(card).not.toContain('bg-red-50/70');
+            expect(card).toContain('divide-y divide-gray-200 text-sm');
+            expect(card.match(/<button type="button"/g)).toHaveLength(3);
+            expect(card.match(/w-full flex items-start justify-between gap-3 py-2 text-left hover:bg-gray-50/g)).toHaveLength(3);
+            expect(card).toContain("(click)=\"activeTab = 'allergies'\"");
+            expect(card).toContain("(click)=\"activeTab = 'conditions'\"");
+            expect(card).toContain("(click)=\"activeTab = 'medications'\"");
+            expect(card).toContain('*ngFor="let a of sortedAllergies"');
+            expect(card).toContain('font-semibold text-gray-900">{{ a.substance }}');
+            expect(card).toContain('isHighRiskAllergy(a)');
+            expect(card).toContain('<span *ngIf="isHighRiskAllergy(a)" class="text-red-700 font-semibold">High risk</span>');
+            expect(card).toContain('M12 9v3.75m-9.303 3.376');
+        });
+
+        it('keeps the three safety states honest and the row counts', () => {
+            expect(card).toContain('*ngIf="safetyContext && !safetyContext.has_active_allergies" class="text-xs text-gray-600" data-testid="allergy-none"');
+            expect(card).toContain("{{ 'No allergies recorded' | t }}");
+            expect(card).toContain("{{ safetyContext ? '0 Active' : 'Unavailable' }}");
+            expect(card).toContain('active_conditions?.length || 0');
+            expect(card).toContain('active_medications?.length || 0');
         });
     });
 });

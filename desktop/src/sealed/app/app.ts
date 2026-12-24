@@ -9,9 +9,6 @@ import { RecordsClient } from '../worker/records-client';
 import type { DeviceKind } from '../device/identity';
 import { scan } from './scan';
 
-/** Until staff sign in. */
-const ACTOR = { userId: 1, facilityId: 1 };
-
 const element = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const field = (id: string) => element<HTMLInputElement>(id).value.trim();
 const status = (text: string) => { element('status').textContent = text; };
@@ -21,6 +18,8 @@ const origin = location.origin;
 
 const records = new RecordsClient('records.worker.js');
 let open = false;
+/** The signed-in person's role, or null. */
+let role: string | null = null;
 
 async function code(canvas: string, text: string) {
     try {
@@ -35,7 +34,8 @@ async function code(canvas: string, text: string) {
 async function arrive(standing: Standing) {
     show('none', standing.state === 'none');
     show('waiting', standing.state === 'waiting');
-    show('member', standing.state === 'member' && open);
+    show('member', standing.state === 'member' && !!role);
+    show('sign-in', standing.state === 'member' && open && !role);
     show('recovery', standing.state === 'member' && !!standing.recoveryCode);
     if (standing.state === 'none') status('This browser is not part of a clinic.');
     if (standing.state === 'waiting') {
@@ -49,20 +49,65 @@ async function arrive(standing: Standing) {
         status('Opening…');
         const { offline } = await records.request('resume', { origin });
         open = true;
-        show('member');
-        status(offline ? 'Open, without the service: saves will not work.' : 'Open.');
+        show('sign-in');
+        status(offline ? 'Open, without the service: saves will not work. Sign in.' : 'Open. Sign in.');
     }
+}
+
+async function signIn() {
+    const password = element<HTMLInputElement>('password').value;
+    const newPassword = element('change').hidden ? undefined : element<HTMLInputElement>('new-password').value;
+    status('Signing in…');
+    const result = await records.request('signIn', { username: field('username'), password, newPassword });
+    if ('mustChangePassword' in result) {
+        show('change');
+        status('That password was temporary. Choose your own, then sign in again.');
+        return;
+    }
+    role = result.staff.role;
+    for (const id of ['password', 'new-password']) element<HTMLInputElement>(id).value = '';
+    show('change', false);
+    show('sign-in', false);
+    element('who').textContent = `${result.staff.name}, ${role}`;
+    show('admin', role === 'admin');
     await refresh();
+    show('member');
+    status('Signed in.');
+}
+
+async function signOut() {
+    await records.request('signOut', undefined);
+    // A fresh page holds nothing the last person saw.
+    location.reload();
+}
+
+async function addStaff() {
+    status('Adding…');
+    await records.request('call', {
+        method: 'saveUser',
+        args: [{ name: field('staff-name'), username: field('staff-username'), password: element<HTMLInputElement>('staff-password').value, role: field('staff-role') }]
+    });
+    for (const id of ['staff-name', 'staff-username', 'staff-password']) element<HTMLInputElement>(id).value = '';
+    await refresh();
+    status('Added.');
 }
 
 async function refresh() {
+    if (!role) return;
     const { n, code: digits } = await records.request('checkCode', undefined);
     element('save-number').textContent = String(n);
     element('check-code').textContent = digits;
-    const found = await records.request('call', { method: 'getPatients', args: [''], actor: ACTOR }) as unknown[];
+    const found = await records.request('call', { method: 'getPatients', args: [''] }) as unknown[];
     element('patients').textContent = String(found.length);
     const { self, current } = await records.request('devices', undefined);
     element('self').textContent = self;
+    if (role !== 'admin') return;
+    const users = await records.request('call', { method: 'getUsers', args: [] }) as Array<{ name: string; username: string; role: string }>;
+    element('staff').replaceChildren(...users.map((user) => {
+        const item = document.createElement('li');
+        item.textContent = `${user.name} (${user.username}), ${user.role}`;
+        return item;
+    }));
     element('devices').replaceChildren(...current.map((device) => {
         const item = document.createElement('li');
         item.textContent = device === self ? `${device} (this one) ` : `${device} `;
@@ -95,7 +140,7 @@ async function addPatient() {
     const random = crypto.getRandomValues(new Uint32Array(1))[0] % 100_000_000;
     const mobile = `7${String(random).padStart(8, '0')}2`;
     status('Saving…');
-    await records.request('call', { method: 'savePatient', args: [{ name: `Made up ${mobile}`, age: 40, gender: 'Female', mobile }], actor: ACTOR });
+    await records.request('call', { method: 'savePatient', args: [{ name: `Made up ${mobile}`, age: 40, gender: 'Female', mobile }] });
     await refresh();
     status('Saved.');
 }
@@ -141,7 +186,16 @@ const go = async (work: () => Promise<Standing>, saying: string) => {
 };
 
 on('ask', () => go(() => records.request('askToJoin', { kind: kind() }), 'Making keys…'));
-on('start', () => go(() => records.request('start', { origin, invite: field('invite'), kind: kind() }), 'Starting the clinic…'));
+on('start', () => go(async () => {
+    const password = element<HTMLInputElement>('admin-password');
+    const admin = { name: field('admin-name'), username: field('admin-username'), password: password.value };
+    const standing = await records.request('start', { origin, invite: field('invite'), kind: kind(), admin });
+    password.value = '';
+    return standing;
+}, 'Starting the clinic…'));
+on('enter', signIn);
+on('leave', signOut);
+on('add-staff', addStaff);
 on('recover', () => go(() => records.request('recover', { origin, code: field('code'), kind: kind() }), 'Checking the code…'));
 on('join', () => go(() => records.request('join', { ticket: field('ticket') }), 'Joining…'));
 on('wrote', async () => {

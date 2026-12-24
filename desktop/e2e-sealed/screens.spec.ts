@@ -45,6 +45,12 @@ async function read(page: Page, canvas: string) {
     return jsQR(new Uint8ClampedArray(pixels), width, height)?.data;
 }
 
+const ADMIN = 'a long made-up password';
+async function signIn(page: Page, username: string, password: string) {
+    await page.getByLabel('Username', { exact: true }).locator('visible=true').fill(username);
+    await page.locator('#password').fill(password);
+    await press(page, 'Sign in');
+}
 const status = (page: Page) => page.locator('#status');
 const press = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click();
 
@@ -52,8 +58,11 @@ test('starts a clinic, joins a second device by its codes, recovers on a third, 
     const first = await machine(browser, 'first');
     const invite = execFileSync('node', ['dist/sealed-tools/invite.js', '--data', data], { cwd: desktop, encoding: 'utf8' }).trim();
     await first.getByLabel('Invitation').fill(invite);
+    await first.locator('#admin-name').fill('Dr. Test');
+    await first.locator('#admin-username').fill('doctor');
+    await first.locator('#admin-password').fill(ADMIN);
     await press(first, 'Start');
-    await expect(status(first)).toHaveText('Open.');
+    await expect(status(first)).toHaveText('Open. Sign in.');
     const recoveryCode = (await first.locator('#recovery-code').textContent())!;
     expect(recoveryCode).toMatch(/^(\w{4}-){6}\w{4}$/);
 
@@ -63,8 +72,16 @@ test('starts a clinic, joins a second device by its codes, recovers on a third, 
     await press(first, 'I have written it down');
     await expect(first.locator('#recovery')).toBeHidden();
     await first.reload();
-    await expect(status(first)).toHaveText('Open.');
+    await expect(status(first)).toHaveText('Open. Sign in.');
     await expect(first.locator('#recovery')).toBeHidden();
+    await expect(first.locator('#member')).toBeHidden();
+    await signIn(first, 'doctor', ADMIN);
+    await expect(status(first)).toHaveText('Signed in.');
+    await first.locator('#staff-name').fill('Front Desk');
+    await first.locator('#staff-username').fill('desk');
+    await first.locator('#staff-password').fill('temporary-1');
+    await press(first, 'Add');
+    await expect(first.locator('#staff')).toContainText('Front Desk (desk), receptionist');
 
     const second = await machine(browser, 'second');
     await second.getByLabel('This device is a').selectOption('phone');
@@ -80,7 +97,15 @@ test('starts a clinic, joins a second device by its codes, recovers on a third, 
     expect(joinCode).toBe(await first.locator('#join-code').inputValue());
     await second.locator('#ticket').fill(joinCode);
     await press(second, 'Join');
-    await expect(status(second)).toHaveText('Open.');
+    await expect(status(second)).toHaveText('Open. Sign in.');
+    // The new device signs the receptionist in, who sees no staff or device controls.
+    await signIn(second, 'desk', 'temporary-1');
+    await expect(status(second)).toContainText('temporary');
+    await second.locator('#new-password').fill('my own words');
+    await press(second, 'Sign in');
+    await expect(status(second)).toHaveText('Signed in.');
+    await expect(second.locator('#who')).toHaveText('Front Desk, receptionist');
+    await expect(second.locator('#admin')).toBeHidden();
     await press(first, 'Done');
     await expect(first.locator('#join-code')).toHaveValue('');
 
@@ -91,7 +116,8 @@ test('starts a clinic, joins a second device by its codes, recovers on a third, 
     const third = await machine(browser, 'third');
     await third.getByLabel('Recovery code').fill(recoveryCode.toLowerCase());
     await press(third, 'Open with the code');
-    await expect(status(third)).toHaveText('Open.');
+    await expect(status(third)).toHaveText('Open. Sign in.');
+    await signIn(third, 'doctor', ADMIN);
     await expect(third.locator('#patients')).toHaveText('1');
 
     const phone = (await second.locator('#self').textContent())!;
@@ -104,6 +130,6 @@ test('starts a clinic, joins a second device by its codes, recovers on a third, 
 
     // And the browser is still that device after it is closed and opened again.
     await third.reload();
-    await expect(status(third)).toHaveText('Open.');
+    await signIn(third, 'doctor', ADMIN);
     await expect(third.locator('#patients')).toHaveText('1');
 });

@@ -398,6 +398,13 @@ export class DatabaseService {
         return { success: false, error: 'INVALID_CREDENTIALS' };
     }
 
+    /** A password the person chose for themselves: nothing more to reset. */
+    async setOwnPassword(userId: number, password: string) {
+        const argon2 = await import('argon2');
+        this.db.prepare('UPDATE users SET password = ?, password_reset_required = 0 WHERE id = ?')
+            .run(await argon2.hash(password), Number(userId));
+    }
+
     async saveUser(user: any, actingUserId?: number) {
         const argon2 = await import('argon2');
 

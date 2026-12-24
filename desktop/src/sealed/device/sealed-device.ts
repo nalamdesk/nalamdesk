@@ -208,15 +208,19 @@ export class SealedDevice {
 
     /** Runs one of the records methods, as the screens do on a server. */
     call(method: string, args: unknown[], actor: RequestContext): Promise<unknown> {
+        return this.run((records) => invokeDbMethod(records, method, args, actor));
+    }
+
+    /** Runs `work` on the records, and saves whatever it wrote. */
+    run<T>(work: (records: DatabaseService) => T | Promise<T>): Promise<T> {
         return this.exclusively(async () => {
             for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
                 const db = this.database;
                 db.record();
-                let value: unknown;
+                let value: T | undefined;
                 let failure: { error: unknown } | null = null;
                 try {
-                    value = await auditContext.run({ deviceId: this.options.device },
-                        () => invokeDbMethod(this.records, method, args, actor));
+                    value = await auditContext.run({ deviceId: this.options.device }, () => work(this.records));
                 } catch (error) {
                     failure = { error };
                 }
@@ -224,7 +228,7 @@ export class SealedDevice {
                 // A method that wrote and then threw keeps what it wrote, as on a server.
                 if (changes && !await this.commit(changes)) continue;
                 if (failure) throw failure.error;
-                return value;
+                return value as T;
             }
             throw new Error('NOT SAVED: other devices kept saving first. Try again.');
         });

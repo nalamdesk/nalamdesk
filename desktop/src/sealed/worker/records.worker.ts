@@ -12,12 +12,17 @@ import { recover, signUp } from '../device/sign-up';
 import { JournalClient, JournalError } from '../device/journal-client';
 import { deleteDatabase, IndexedDbStore } from '../device/local-store';
 import { SealedDevice } from '../device/sealed-device';
+import { StaffSession } from '../device/staff';
 import type { DeviceList, OpenRequest, Operations, Reply, Request, Standing } from './protocol';
+import { verify } from './shims/argon2';
+import { cedarReady } from './shims/cedar';
 import { hashReady } from './shims/crypto';
 
 const scope = self as unknown as { postMessage(reply: Reply): void; onmessage: ((event: MessageEvent<Request>) => void) | null; location: Location; navigator: any };
 
 let device: SealedDevice | null = null;
+/** Who is signed in. Not used by the check page, whose clinic has no accounts. */
+let staff: StaffSession | null = null;
 let release: (() => void) | null = null;
 
 /**
@@ -49,7 +54,7 @@ interface Membership {
 
 const engine = async () => {
     const sqlite3 = await loadSqlite(new URL('sqlite3.wasm', scope.location.href).href);
-    await hashReady;
+    await Promise.all([hashReady, cedarReady(new URL('cedar.wasm', scope.location.href).href)]);
     return sqlite3;
 };
 
@@ -79,7 +84,9 @@ async function openDevice({ origin, ticket: code, device: id, signingKey, boxKey
 }
 
 /** For the check page, whose links carry a device's private keys. */
+let checking = false;
 async function open(request: OpenRequest) {
+    checking = true;
     return openDevice({
         ...request,
         signingKey: await importSigningKey(request.signingKey),
@@ -103,11 +110,11 @@ const notYet = async () => {
     if ((await loadIdentity())?.ticket) throw new Error('This browser already belongs to a clinic');
 };
 
-async function start({ origin, invite, kind }: Operations['start']['arg']) {
+async function start({ origin, invite, kind, admin }: Operations['start']['arg']) {
     await notYet();
     const { identity, keep } = await newIdentity(kind);
     const { ticket, recoveryCode } = await signUp({
-        sqlite3: await engine(), origin, invite,
+        sqlite3: await engine(), origin, invite, admin,
         device: { id: identity.device, publicKeys: identity.publicKeys, signingKey: identity.signingKey }
     });
     await keep({ ticket, recoveryCode });
@@ -135,17 +142,36 @@ async function recoverHere({ origin, code, kind }: Operations['recover']['arg'])
 async function resume(origin: string) {
     const me = await loadIdentity();
     if (!me?.ticket) throw new Error('This browser does not belong to a clinic yet');
-    return openDevice({ origin, ticket: me.ticket, device: me.device, signingKey: me.signingKey, boxKey: me.boxKey });
+    const report = await openDevice({ origin, ticket: me.ticket, device: me.device, signingKey: me.signingKey, boxKey: me.boxKey });
+    staff = new StaffSession(opened(), verify);
+    return report;
+}
+
+const signedIn = () => {
+    if (!staff) throw new Error('The records are not open');
+    return staff;
+};
+
+async function call({ method, args, actor }: Operations['call']['arg']) {
+    if (checking) return opened().call(method, args, actor!);
+    return signedIn().call(method, args);
 }
 
 async function approve(text: string) {
+    await signedIn().requireAdmin();
     const request = decodeJoinRequest(text.trim());
     const join = await opened().addDevice(request.device, request.publicKeys);
     const { clinic } = decodeTicket((await loadIdentity())!.ticket!);
     return { device: request.device, ticket: encodeTicket({ clinic, ...join }) };
 }
 
-function devices(): DeviceList {
+async function remove(id: string) {
+    await signedIn().requireAdmin();
+    await opened().removeDevice(id);
+}
+
+async function devices(): Promise<DeviceList> {
+    await signedIn().role();
     const { current, former } = opened().devices;
     const real = (map: object) => Object.keys(map).filter((id) => !isRecoveryDevice(id)).sort();
     return { self: opened().id, current: real(current), removed: real(former) };
@@ -161,6 +187,7 @@ async function forget() {
     if (!removed) throw new Error('This device still belongs to the clinic');
     device?.close();
     device = null;
+    staff = null;
     release?.();
     await deleteDatabase(`nalamdesk-sealed-${clinic}-${me.device}`);
     await forgetIdentity();
@@ -180,14 +207,17 @@ function run(request: Request): unknown {
         case 'forget': return forget();
         case 'wroteDown': return updateIdentity({ recoveryCode: undefined });
         case 'approve': return approve(request.arg.request);
-        case 'remove': return opened().removeDevice(request.arg.device);
+        case 'signIn': return signedIn().signIn(request.arg.username, request.arg.password, request.arg.newPassword);
+        case 'signOut': return signedIn().signOut();
+        case 'remove': return remove(request.arg.device);
         case 'devices': return devices();
         case 'checkCode': return opened().checkCode();
-        case 'call': return opened().call(request.arg.method, request.arg.args, request.arg.actor);
+        case 'call': return call(request.arg);
         case 'fingerprint': return opened().fingerprint();
         case 'close':
             device?.close();
             device = null;
+            staff = null;
             release?.();
             return;
     }

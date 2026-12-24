@@ -82,7 +82,7 @@ but no patient records.
 
 ## WhatsApp messages
 
-Staff can press **Send on WhatsApp** to open a confirmation or reminder for a
+Staff can press the **WhatsApp** button to open a confirmation or reminder for a
 patient. It carries the clinic's name and the appointment date and time. Nothing
 is sent until the person presses send in their own WhatsApp. Opening it gives
 WhatsApp (Meta) the patient's number and the drafted text. NalamDesk receives

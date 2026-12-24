@@ -78,10 +78,10 @@ import { whatsappNumber } from '../shared/services/whatsapp';
              </div>
            </h2>
            
-           <div *ngIf="accepted" data-testid="accepted-booking" class="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-gray-800">
+           <div *ngIf="accepted" data-testid="accepted-booking" class="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-gray-200 bg-white p-3 text-sm text-gray-900">
              <span class="min-w-0 flex-1">{{ 'Booked {name} on {date} at {time}.' | t:{ name: accepted.name, date: accepted.date, time: accepted.time } }}</span>
              <app-whatsapp-button [phone]="accepted.phone" [date]="accepted.date" [time]="accepted.time" [clinic]="clinicName"></app-whatsapp-button>
-             <button (click)="accepted = null" class="btn btn-xs btn-ghost" [attr.aria-label]="'Dismiss' | t">✕</button>
+             <button type="button" (click)="accepted = null" class="btn btn-sm btn-ghost btn-square text-gray-600 max-md:h-11 max-md:w-11" [attr.aria-label]="'Dismiss' | t">✕</button>
            </div>
 
            <div *ngIf="requests.length === 0" class="text-center py-10 text-gray-500">

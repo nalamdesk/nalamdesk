@@ -309,6 +309,7 @@ export const HI: Record<string, string> = {
     "By using NalamDesk you accept these terms.": "NalamDesk का उपयोग करके आप इन शर्तों को स्वीकार करते हैं।",
     "Terms of Use": "उपयोग की शर्तें",
     "Privacy Policy": "गोपनीयता नीति",
+    'WhatsApp': 'व्हाट्सऐप',
     'Send on WhatsApp': 'व्हाट्सऐप पर भेजें',
     'Hello, your appointment at {clinic} is on {date} at {time}.': 'नमस्ते, {clinic} में आपका अपॉइंटमेंट {date} को {time} बजे है।',
     'Hello, your appointment at {clinic} is on {date}.': 'नमस्ते, {clinic} में आपका अपॉइंटमेंट {date} को है।',

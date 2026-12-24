@@ -21,8 +21,11 @@ import { isSealedRecords } from '../../../services/sealed-mode';
     imports: [CommonModule, TranslatePipe],
     template: `
     <a *ngIf="link as href" [href]="href" target="_blank" rel="noopener noreferrer" (click)="open($event, href)"
-       data-testid="whatsapp-send" class="btn btn-xs btn-ghost border border-green-300 text-green-700 gap-1">
-      {{ 'Send on WhatsApp' | t }}
+       data-testid="whatsapp-send" [attr.aria-label]="compact ? ('Send on WhatsApp' | t) : null" [attr.title]="compact ? ('Send on WhatsApp' | t) : null"
+       class="btn btn-sm btn-ghost flex-nowrap gap-1.5 whitespace-nowrap font-medium text-gray-700 max-md:h-11"
+       [class.border]="!compact" [class.border-gray-300]="!compact">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-12.6 7.3L3 20l1.3-5.2A8.4 8.4 0 1 1 21 11.5Z"/></svg>
+      {{ (compact ? 'WhatsApp' : 'Send on WhatsApp') | t }}
     </a>
   `
 })
@@ -31,6 +34,8 @@ export class WhatsappButtonComponent {
     @Input() date = '';
     @Input() time: string | undefined;
     @Input() clinic = '';
+    /** In a list row: the short label, without a border. */
+    @Input() compact = false;
 
     private i18n = inject(I18nService);
     private dialog = inject(DialogService);

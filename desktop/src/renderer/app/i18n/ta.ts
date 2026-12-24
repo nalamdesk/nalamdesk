@@ -309,6 +309,7 @@ export const TA: Record<string, string> = {
     "By using NalamDesk you accept these terms.": "நலம்டெஸ்க்கைப் பயன்படுத்துவதன் மூலம் இந்த விதிமுறைகளை ஏற்கிறீர்கள்.",
     "Terms of Use": "பயன்பாட்டு விதிமுறைகள்",
     "Privacy Policy": "தனியுரிமைக் கொள்கை",
+    'WhatsApp': 'வாட்ஸ்அப்',
     'Send on WhatsApp': 'வாட்ஸ்அப்பில் அனுப்பு',
     'Hello, your appointment at {clinic} is on {date} at {time}.': 'வணக்கம், {clinic} இல் உங்கள் சந்திப்பு {date} அன்று {time} மணிக்கு உள்ளது.',
     'Hello, your appointment at {clinic} is on {date}.': 'வணக்கம், {clinic} இல் உங்கள் சந்திப்பு {date} அன்று உள்ளது.',

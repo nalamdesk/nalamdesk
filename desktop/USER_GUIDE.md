@@ -81,7 +81,7 @@ If your clinic runs NalamDesk Server with a trusted certificate, you can add Nal
     *   **Print:** Click "Print" (or "Download PDF" on a past visit) to print the stored prescription with the clinic, doctor, patient and prescription number. Every print after the first is marked as a copy. A print taken before the visit is finished is marked provisional.
 
 ### WhatsApp confirmations and reminders
-*   On **Appointments**, each upcoming booking with a mobile number has **Send on WhatsApp**. After you accept an online request, the same button appears above the request list.
+*   On **Appointments**, each upcoming booking with a mobile number has a **WhatsApp** button. After you accept an online request, the same button appears above the request list.
 *   WhatsApp opens with the message typed. Read it, change it if you like, and press send. The computer needs WhatsApp or WhatsApp Web signed in to the clinic's number.
 *   For tomorrow's reminders, pick tomorrow's date on **Appointments** and send one for each patient. Send only to patients who agreed to receive messages.
 

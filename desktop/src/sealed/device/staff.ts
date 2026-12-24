@@ -98,7 +98,9 @@ export class StaffSession {
             }
             const input = args[0] as any;
             if (method === 'saveUser' && !input?.id) assertPassword(String(input?.role).toLowerCase(), input?.password);
-            return invokeDbMethod(records, method, args, this.who!);
+            // These take who is acting from the session, never from the page.
+            const given = method === 'saveUser' || method === 'deleteUser' ? [args[0], userId] : args;
+            return invokeDbMethod(records, method, given, this.who!);
         });
     }
 }

@@ -69,6 +69,8 @@ describe('staff on a sealed device', () => {
         await expect(session.call('saveUser', [{ ...desk, password: 'short' }])).rejects.toThrow('at least 6');
         await expect(session.call('saveUser', [{ ...desk, role: 'admin' }])).rejects.toThrow('at least 12');
         await session.call('saveUser', [desk]);
+        const audit = await session.call('getAuditLogs', []) as Array<{ action: string; user_id: number }>;
+        expect(audit.find((row) => row.action === 'USER_CREATE')?.user_id).toBe(1);
 
         expect(await session.signIn('desk', 'temporary-1')).toEqual({ mustChangePassword: true });
         await expect(session.call('getPatients', [''])).rejects.toThrow('Sign in first');

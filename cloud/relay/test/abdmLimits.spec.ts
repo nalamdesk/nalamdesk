@@ -1,7 +1,8 @@
 import { ConditionalCheckFailedException } from '@aws-sdk/client-dynamodb';
+import { PLANS } from '@nalamdesk/cloud-shared';
 import { describe, expect, it } from 'vitest';
 import { ABDM_LIMITS, DynamoClinicQuota, istDay, secondsUntilIstMidnight } from '../src/abdmLimits.js';
-import { CLINIC_ID, harness, HIP_ID } from './helpers.js';
+import { CLINIC_ID, harness, HIP_ID, plansWith } from './helpers.js';
 
 const signedHeaders = { 'content-type': 'application/json', 'x-hip-id': HIP_ID, 'x-nd-device': 'dev-1', 'x-nd-signature': 'sig' };
 const ABHA_PATH = '/abdm/abha/v3/enrollment/request/otp';
@@ -26,7 +27,8 @@ function memoryQuota(cap: number, fail = false) {
 
 describe('ABDM limits', () => {
     it('are tight enough to protect the shared client ID', () => {
-        expect(ABDM_LIMITS).toEqual({ perDevicePerSecond: 2, perDeviceBurst: 10, clinicDailyCalls: 2000 });
+        expect(ABDM_LIMITS).toEqual({ perDevicePerSecond: 2, perDeviceBurst: 10 });
+        expect(PLANS.legacy.abdmCallsPerDay).toBe(2000);
     });
 
     describe('per device', () => {
@@ -106,6 +108,45 @@ describe('ABDM limits', () => {
         });
     });
 
+    describe('by plan (#403)', () => {
+        const starter = { accountId: 'acc_1', members: [], plan: 'starter', status: 'active', source: 'manual' };
+
+        it('refuses a clinic without ABDM once plans are enforced, without counting or calling ABDM', async () => {
+            const quota = memoryQuota(1000);
+            const h = await harness({ clinicQuota: quota, plans: plansWith(null, 'free') });
+            const refused = await call(h);
+            expect(refused.status).toBe(402);
+            expect(await refused.json()).toEqual({ error: 'plan_required' });
+            expect(h.upstreamCalls).toHaveLength(0);
+            expect(quota.counts.size).toBe(0);
+            expect(h.logs.at(-1)).toMatchObject({ status: 402, code: 'plan_required' });
+        });
+
+        it('counts a clinic on a plan against the plan\'s cap', async () => {
+            const taken: [string, number][] = [];
+            const h = await harness({
+                clinicQuota: { take: async (scope, _now, cap) => { taken.push([scope, cap]); return true; } },
+                plans: plansWith(starter, 'free')
+            });
+            expect((await call(h)).status).toBe(200);
+            expect(taken).toEqual([[CLINIC_ID, 2000]]);
+        });
+
+        it('keeps a clinic without an account on the old limit until enforcement', async () => {
+            const taken: [string, number][] = [];
+            const h = await harness({ clinicQuota: { take: async (scope, _now, cap) => { taken.push([scope, cap]); return true; } } });
+            expect((await call(h)).status).toBe(200);
+            expect(taken).toEqual([[CLINIC_ID, 2000]]);
+        });
+
+        it('keeps calling ABDM when the account cannot be read, and logs it', async () => {
+            const plans = plansWith(null, 'free');
+            const h = await harness({ plans: { fallback: plans.fallback, for: async () => { throw new Error('dynamo down'); } } });
+            expect((await call(h)).status).toBe(200);
+            expect(h.logs.some((entry) => entry.code === 'quota_unavailable')).toBe(true);
+        });
+    });
+
     describe('IST days', () => {
         it('turns over at 18:30 UTC', () => {
             expect(istDay(Date.UTC(2026, 11, 12, 18, 29, 59))).toBe('2026-12-12');
@@ -116,11 +157,30 @@ describe('ABDM limits', () => {
     });
 
     describe('DynamoClinicQuota', () => {
+        it('takes the account\'s other clinics out of the cap, without moving this clinic\'s own counter', async () => {
+            const sent: any[] = [];
+            const spent: Record<string, string> = { cln_2: '1500' };
+            const quota = new DynamoClinicQuota('nonces', {
+                client: {
+                    send: async (command: any) => {
+                        sent.push(command.input);
+                        if (command.input.UpdateExpression) return {};
+                        const id = command.input.Key.nonceKey.S.split('#')[2];
+                        return { Item: { hits: { N: spent[id] } } };
+                    }
+                } as any
+            });
+            expect(await quota.take('cln_1', 0, 2000, ['cln_1', 'cln_2'])).toBe(true);
+            expect(sent.at(-1)).toMatchObject({ Key: { nonceKey: { S: 'rl#abdm-clinic#cln_1#1970-01-01' } }, ExpressionAttributeValues: { ':cap': { N: '500' } } });
+            spent.cln_2 = '2000';
+            expect(await quota.take('cln_1', 0, 2000, ['cln_1', 'cln_2'])).toBe(false);
+        });
+
         it('counts with a conditional update in the nonces table, keyed by clinic and IST day', async () => {
             const sent: any[] = [];
             const quota = new DynamoClinicQuota('nonces', { client: { send: async (command: any) => { sent.push(command.input); return {}; } } as any });
             const now = Date.UTC(2026, 11, 12, 18, 45);
-            expect(await quota.take('cln_1', now)).toBe(true);
+            expect(await quota.take('cln_1', now, 2000)).toBe(true);
             expect(sent[0]).toMatchObject({
                 TableName: 'nonces',
                 Key: { nonceKey: { S: 'rl#abdm-clinic#cln_1#2026-12-13' } },
@@ -135,9 +195,9 @@ describe('ABDM limits', () => {
             const refusing = new DynamoClinicQuota('nonces', {
                 client: { send: async () => { throw new ConditionalCheckFailedException({ message: 'no', $metadata: {} }); } } as any
             });
-            expect(await refusing.take('cln_1', 0)).toBe(false);
+            expect(await refusing.take('cln_1', 0, 2000)).toBe(false);
             const broken = new DynamoClinicQuota('nonces', { client: { send: async () => { throw new Error('throttled'); } } as any });
-            await expect(broken.take('cln_1', 0)).rejects.toThrow('throttled');
+            await expect(broken.take('cln_1', 0, 2000)).rejects.toThrow('throttled');
         });
     });
 });

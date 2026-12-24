@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { PLANS } from '@nalamdesk/cloud-shared';
 import { BACKUP_LIMITS } from '../src/limits.js';
 import { backupMessages, objectKey } from '../src/protocol.js';
 import { keyPair, setup } from './helpers.js';
@@ -123,7 +124,7 @@ describe('copies', () => {
         const cloud = setup({ autoApprove: true });
         const upload = keyPair();
         await cloud.enrol(keyPair(), upload);
-        for (let i = 0; i < BACKUP_LIMITS.uploadsPerDay; i++) expect((await cloud.upload(upload, file(`v${i}`))).status).toBe(200);
+        for (let i = 0; i < PLANS.legacy.backupUploadsPerDay; i++) expect((await cloud.upload(upload, file(`v${i}`))).status).toBe(200);
         expect((await cloud.upload(upload, file('one more'))).body).toEqual({ error: 'daily_limit' });
     });
 });
@@ -180,7 +181,7 @@ describe('an approved clinic trying to store more than it asked to', () => {
         const data = file('0123456789');
         const early = await cloud.startUpload(upload, data);
         await cloud.storage.handle('PUT', early.body.url, data);
-        pretendStored(BACKUP_LIMITS.maxStoredBytes - 5);
+        pretendStored(PLANS.legacy.backupStoredBytes - 5);
         expect((await cloud.startUpload(upload, data)).body).toEqual({ error: 'storage_full' });
         expect((await cloud.complete(upload, early.body.uploadId)).body).toEqual({ error: 'storage_full' });
         expect(stored()).toHaveLength(1);

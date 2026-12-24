@@ -1,5 +1,5 @@
 import * as crypto from 'node:crypto';
-import { ed25519PublicKeyRaw, signRequest } from '@nalamdesk/cloud-shared';
+import { createEntitlements, ed25519PublicKeyRaw, signRequest, type Account, type PlanId } from '@nalamdesk/cloud-shared';
 import { createBackupApp } from '../src/app.js';
 import { MemoryBackupStorage, MemoryBackupStore } from '../src/memory.js';
 import { backupMessages, keyId } from '../src/protocol.js';
@@ -14,11 +14,14 @@ export function keyPair() {
 }
 export type Pair = ReturnType<typeof keyPair>;
 
-export function setup(options: { autoApprove?: boolean; storageBase?: string } = {}) {
+export function setup(options: { autoApprove?: boolean; storageBase?: string; floor?: PlanId } = {}) {
     const store = new MemoryBackupStore();
     const storage = new MemoryBackupStorage(options.storageBase ?? BASE);
     const clock = { now: NOW };
-    const app = createBackupApp({ store, storage, autoApprove: options.autoApprove ?? false, nowMs: () => clock.now, logger: () => {} });
+    // Backup ID to plan account; empty means no plan was ever set.
+    const accounts = new Map<string, Account>();
+    const plans = createEntitlements({ accountFor: async (member) => accounts.get(member.id) ?? null }, options.floor ?? 'legacy', () => clock.now);
+    const app = createBackupApp({ store, storage, plans, autoApprove: options.autoApprove ?? false, nowMs: () => clock.now, logger: () => {} });
 
     const sign = (message: string, key: Pair) => crypto.sign(null, Buffer.from(message), key.privateKey).toString('base64url');
 
@@ -62,5 +65,5 @@ export function setup(options: { autoApprove?: boolean; storageBase?: string } =
         return key!.backupId;
     }
 
-    return { app, store, storage, clock, sign, enrol, call, startUpload, complete, upload, approve, BASE };
+    return { app, store, storage, clock, accounts, sign, enrol, call, startUpload, complete, upload, approve, BASE };
 }

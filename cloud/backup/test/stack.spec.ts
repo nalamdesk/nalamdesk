@@ -38,3 +38,15 @@ describe('backup stack', () => {
         expect(env(template(true))).toBe('true');
     });
 });
+
+describe('backup stack and cloud plans (#403)', () => {
+    it('only reads accounts, and leaves enforcement off unless asked', () => {
+        const stack = template();
+        const reads = Object.values(stack.findResources('AWS::IAM::Policy'))
+            .flatMap((policy) => policy.Properties.PolicyDocument.Statement)
+            .filter((s: any) => JSON.stringify(s.Resource).includes('accountstablename'));
+        expect(reads.flatMap((s: any) => [s.Action].flat())).toEqual(['dynamodb:GetItem']);
+        const env = Object.values(stack.findResources('AWS::Lambda::WebFunctionRevision'))[0]!.Properties.ServiceConfig.EnvironmentVariables;
+        expect(env.PLAN_DEFAULT).toBe('legacy');
+    });
+});

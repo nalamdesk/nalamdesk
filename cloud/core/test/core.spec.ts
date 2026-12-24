@@ -68,6 +68,13 @@ describe('Core stacks', () => {
         });
     });
 
+    it('keeps cloud plan accounts, retained with point-in-time recovery', () => {
+        core.hasResourceProperties('AWS::DynamoDB::GlobalTable', {
+            KeySchema: [{ AttributeName: 'pk', KeyType: 'HASH' }],
+            Replicas: [Match.objectLike({ DeletionProtectionEnabled: true, PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true } })]
+        });
+    });
+
     it('gives the ops console a public PKCE client and a managed login domain', () => {
         core.hasResourceProperties('AWS::Cognito::UserPoolClient', {
             GenerateSecret: false,
@@ -173,7 +180,7 @@ describe('Core stacks', () => {
     });
 
     it('publishes the shared names in Parameter Store', () => {
-        for (const name of ['devices-table-name', 'code-bucket-name', 'hosted-zone-id', 'bridge-certificate-arn', 'bridge-domain', 'clinic-ids-table-name', 'ops-client-id', 'ops-auth-domain',
+        for (const name of ['devices-table-name', 'code-bucket-name', 'hosted-zone-id', 'bridge-certificate-arn', 'bridge-domain', 'clinic-ids-table-name', 'accounts-table-name', 'ops-client-id', 'ops-auth-domain',
             'mailbox-table-name', 'mailbox-bucket-name', 'iot-data-endpoint', 'iot-policy-name', 'doorbell-topic-prefix', 'device-presence-table-name']) {
             core.hasResourceProperties('AWS::SSM::Parameter', { Name: `/nalamdesk/sandbox/core/${name}` });
         }

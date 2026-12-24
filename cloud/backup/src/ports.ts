@@ -55,6 +55,11 @@ export interface BackupStore {
     useNonce(keyId: string, nonce: string, ttlSeconds: number): Promise<boolean>;
     /** Adds one to a counter that expires, and returns the new total. */
     count(bucket: string, ttlSeconds: number): Promise<number>;
+    /** A counter's total, without adding to it. */
+    counted(bucket: string): Promise<number>;
+    /** False while someone else holds the lock; it lapses after `ttlSeconds`. */
+    lock(name: string, ttlSeconds: number): Promise<boolean>;
+    unlock(name: string): Promise<void>;
 }
 
 export interface StoredCopy {

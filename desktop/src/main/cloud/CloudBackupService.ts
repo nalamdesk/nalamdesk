@@ -82,6 +82,8 @@ const MESSAGES: Record<string, string> = {
     pending: 'Waiting for NalamDesk to approve this clinic. Backups upload once approved.',
     replaced: 'Another computer now backs up to this clinic\'s folder. Turn cloud backup on again here to take it back.',
     too_large: 'This backup is larger than cloud backup accepts.',
+    busy: 'Cloud backup is busy with another upload. The next backup tries again.',
+    plan_required: 'Cloud backup needs a paid NalamDesk Cloud plan. Stored copies can still be restored.',
     daily_limit: 'The daily limit for cloud backup is used up. It resumes tomorrow.',
     unknown_key: 'No cloud backup was found for this recovery code.',
     key_in_use: 'This recovery code cannot be used for cloud backup. Make a new recovery code and try again.',

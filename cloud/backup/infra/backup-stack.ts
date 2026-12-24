@@ -24,6 +24,8 @@ export interface BackupStackProps extends cdk.StackProps {
     codeDir: string;
     /** Staff approve each clinic unless this is true (-c autoApprove=true). */
     autoApprove: boolean;
+    /** `free` turns plan enforcement on (#403); otherwise every clinic keeps the limits from before plans. */
+    planDefault?: string;
     /** With both, the API is on backup.<zone>; without, on CloudFront's own name. */
     zoneName?: string;
     certificate?: acm.ICertificate;
@@ -69,6 +71,7 @@ export class BackupStack extends cdk.Stack {
             removalPolicy: cdk.RemovalPolicy.RETAIN
         });
 
+        const accountsTableName = core('accounts-table-name');
         const functionName = `nalamdesk-backup-api-${stage}`;
         const role = new iam.Role(this, 'ApiRole', {
             assumedBy: new iam.ServicePrincipal('lambda.amazonaws.com'),
@@ -88,6 +91,11 @@ export class BackupStack extends cdk.Stack {
         role.addToPolicy(new iam.PolicyStatement({
             actions: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem', 'dynamodb:Scan'],
             resources: [this.table.tableArn]
+        }));
+        // Cloud plans (#403): the API only reads a clinic's account.
+        role.addToPolicy(new iam.PolicyStatement({
+            actions: ['dynamodb:GetItem'],
+            resources: [this.formatArn({ service: 'dynamodb', resource: 'table', resourceName: accountsTableName })]
         }));
         // Start and finish an upload, check what arrived, read a copy. No delete.
         role.addToPolicy(new iam.PolicyStatement({
@@ -122,7 +130,9 @@ export class BackupStack extends cdk.Stack {
                     NODE_ENV: 'production',
                     BACKUP_TABLE: this.table.tableName,
                     BACKUP_BUCKET: this.bucket.bucketName,
-                    BACKUP_AUTO_APPROVE: String(props.autoApprove)
+                    BACKUP_AUTO_APPROVE: String(props.autoApprove),
+                    ACCOUNTS_TABLE: accountsTableName,
+                    PLAN_DEFAULT: props.planDefault === 'free' ? 'free' : 'legacy'
                 },
                 telemetryConfig: { loggingConfig: { logGroup: logGroups[0]!.logGroupName, applicationLogLevel: 'INFO', systemLogLevel: 'WARN' } }
             }

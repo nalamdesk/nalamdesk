@@ -27,6 +27,8 @@ export interface RelayStackProps extends StackProps {
     codeDir: string;
     /** Expected `iss` on gateway callback JWTs, once NHA confirms it (#152). */
     gatewayIssuer?: string;
+    /** `free` turns plan enforcement on (#403); otherwise every clinic keeps the limits from before plans. */
+    planDefault?: string;
 }
 
 export const RELAY_LIMITS = {
@@ -66,6 +68,7 @@ export class RelayStack extends Stack {
         const noncesTableName = core('nonces-table-name');
         const pairingTableName = core('pairing-table-name');
         const clinicIdsTableName = core('clinic-ids-table-name');
+        const accountsTableName = core('accounts-table-name');
         const codeBucket = Bucket.fromBucketName(this, 'CodeBucket', core('code-bucket-name'));
         const mailboxTableName = core('mailbox-table-name');
         const mailboxBucket = Bucket.fromBucketName(this, 'MailboxBucket', core('mailbox-bucket-name'));
@@ -140,13 +143,17 @@ export class RelayStack extends Stack {
             resources: [devicesTableArn]
         }));
         role.addToPolicy(new PolicyStatement({ actions: ['dynamodb:Query'], resources: [`${devicesTableArn}/index/byHipId`] }));
-        role.addToPolicy(new PolicyStatement({ actions: ['dynamodb:PutItem', 'dynamodb:UpdateItem'], resources: [tableArn(noncesTableName)] }));
+        // GetItem: an account's daily ABDM cap counts its other clinics too (#403).
+        role.addToPolicy(new PolicyStatement({ actions: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem'], resources: [tableArn(noncesTableName)] }));
         role.addToPolicy(new PolicyStatement({
             actions: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem', 'dynamodb:DeleteItem', 'dynamodb:Scan'],
             resources: [tableArn(pairingTableName)]
         }));
         // The clinic row also names the active device; activation updates it in its transaction.
         role.addToPolicy(new PolicyStatement({ actions: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem'], resources: [tableArn(clinicIdsTableName)] }));
+
+        // Cloud plans (#403): the relay only reads a clinic's account.
+        role.addToPolicy(new PolicyStatement({ actions: ['dynamodb:GetItem'], resources: [tableArn(accountsTableName)] }));
 
         // The mailbox (#155): put sealed items, list and acknowledge them for
         // the paired desktop, and purge a replaced device's mail.
@@ -221,6 +228,8 @@ export class RelayStack extends Stack {
                     NONCES_TABLE: noncesTableName,
                     PAIRING_TABLE: pairingTableName,
                     CLINIC_IDS_TABLE: clinicIdsTableName,
+                    ACCOUNTS_TABLE: accountsTableName,
+                    PLAN_DEFAULT: props.planDefault === 'free' ? 'free' : 'legacy',
                     PAIRING_PEPPER_PARAM: relayParam(stage, 'pairing-pepper'),
                     BRIDGE_URL: `https://${bridgeDomain}`,
                     OPS_USER_POOL_ID: core('ops-user-pool-id'),

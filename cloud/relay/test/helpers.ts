@@ -1,5 +1,6 @@
 import * as crypto from 'node:crypto';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
+import { createEntitlements, type PlanId } from '@nalamdesk/cloud-shared';
 import { createRelayApp, type RelayDeps } from '../src/app.js';
 import { ABDM_ENVIRONMENTS } from '../src/environments.js';
 import { createGatewayJwtVerifier } from '../src/gatewayJwt.js';
@@ -26,6 +27,10 @@ export async function gatewaySigner() {
         new SignJWT(claims).setProtectedHeader({ alg: 'RS256', kid: 'gw-1' }).setIssuedAt().setExpirationTime(expiresIn).sign(privateKey);
     return { keys, sign };
 }
+
+/** Plans as the relay sees them: one account, or none, above a floor. */
+export const plansWith = (account: Record<string, unknown> | null, floor: PlanId = 'legacy') =>
+    createEntitlements({ accountFor: async () => account as any }, floor);
 
 export interface Harness {
     app: ReturnType<typeof createRelayApp>;
@@ -92,6 +97,7 @@ export async function harness(overrides: Partial<RelayDeps> = {}): Promise<Harne
         },
         verifyGatewayJwt: createGatewayJwtVerifier({ certsUrl: 'https://example.invalid/certs', keys }),
         clinicQuota: { take: async () => true },
+        plans: plansWith(null),
         logger: (entry) => logs.push(entry),
         fetchFn: async (url, init) => {
             upstreamCalls.push({ url: String(url), init: init ?? {} });

@@ -1,9 +1,6 @@
 export const BACKUP_LIMITS = {
     /** One backup file. A clinic with 20,000 visits makes about 65 MB. */
     maxUploadBytes: 1024 * 1024 * 1024,
-    uploadsPerDay: 6,
-    /** Every stored copy of one clinic together. A daily 1 GiB backup needs 31 GiB. */
-    maxStoredBytes: 40 * 1024 * 1024 * 1024,
     downloadsPerDay: 50,
     enrolPerIpPerHour: 5,
     enrolPerIpPerDay: 20,

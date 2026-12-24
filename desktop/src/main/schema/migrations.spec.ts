@@ -33,8 +33,8 @@ describe('Database Migrations', () => {
             });
         });
 
-        it('should have 68 migrations total', () => {
-            expect(MIGRATIONS).toHaveLength(68);
+        it('should have 69 migrations total', () => {
+            expect(MIGRATIONS).toHaveLength(69);
         });
     });
 

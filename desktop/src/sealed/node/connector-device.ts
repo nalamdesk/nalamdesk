@@ -10,7 +10,7 @@ import { JournalClient } from '../device/journal-client';
 import { SealedDevice } from '../device/sealed-device';
 import { loadSqlite } from '../engine/load-sqlite';
 import { FileStore } from './file-store';
-import { acceptJoinCode, joinRequest, loadIdentity } from './identity';
+import { acceptJoinCode, identity, joinRequest, loadIdentity } from './identity';
 
 export { acceptJoinCode, joinRequest };
 
@@ -36,5 +36,5 @@ export async function openConnector(options: ConnectorOptions): Promise<Connecto
     };
 }
 
-const module_: ConnectorModule = { joinRequest, acceptJoinCode, openConnector };
+const module_: ConnectorModule = { identity, joinRequest, acceptJoinCode, openConnector };
 export default module_;

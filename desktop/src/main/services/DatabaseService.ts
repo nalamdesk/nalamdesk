@@ -1071,6 +1071,22 @@ export class DatabaseService {
         this.db.prepare('DELETE FROM cloud_device WHERE facility_id = ?').run(Number(facilityId));
     }
 
+    // The clinic computer of a clinic with sealed records. Who may change it is
+    // checked by the sealed staff session: no server or desktop offers these.
+    getSealedConnector(): { device: string; label: string } | null {
+        const row = this.db.prepare('SELECT device_id, label FROM sealed_connector WHERE id = 1').get() as any;
+        return row ? { device: String(row.device_id), label: String(row.label) } : null;
+    }
+
+    saveSealedConnector(device: string, label: string, actingUserId: number) {
+        this.db.prepare('INSERT OR REPLACE INTO sealed_connector(id, device_id, label, chosen_by) VALUES(1, ?, ?, ?)')
+            .run(device, label, actingUserId);
+    }
+
+    clearSealedConnector() {
+        this.db.prepare('DELETE FROM sealed_connector').run();
+    }
+
     /** Facilities with a cloud identity: the ones whose cloud work starts at launch. */
     listCloudDeviceFacilities(): number[] {
         try {

@@ -6,7 +6,7 @@
 import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
 import { fromBase64Url, toBase64Url } from '../../shared/sealed/bytes';
-import type { KeyWrapper } from '../../shared/sealed/connector';
+import { CONNECTOR_PREFIX, KeyWrapper } from '../../shared/sealed/connector';
 import { decodeTicket, encodeJoinRequest } from '../../shared/sealed/ticket';
 import { importBoxKey, importSigningKey, newDeviceKeys } from '../device/device-keys';
 import { readWhole, writeSafely } from './files';
@@ -55,12 +55,17 @@ export async function loadIdentity(dir: string, keyStore: KeyWrapper) {
     };
 }
 
+export async function identity(dir: string, keyStore: KeyWrapper): Promise<{ device: string; joined: boolean } | null> {
+    const found = await read(dir, keyStore);
+    return found && { device: found.device, joined: !!found.secrets.ticket };
+}
+
 export async function joinRequest(dir: string, keyStore: KeyWrapper): Promise<string> {
     const found = await read(dir, keyStore);
     if (found) return encodeJoinRequest({ device: found.device, publicKeys: found.publicKeys });
     const keys = await newDeviceKeys(true);
     const exported = async (key: CryptoKey) => toBase64Url(new Uint8Array(await globalThis.crypto.subtle.exportKey('pkcs8', key)));
-    const device = `connector-${randomBytes(3).toString('hex')}`;
+    const device = `${CONNECTOR_PREFIX}${randomBytes(3).toString('hex')}`;
     await keep(dir, keyStore, device, keys.publicKeys,
         { signingKey: await exported(keys.signingKey), boxKey: await exported(keys.boxKey) });
     return encodeJoinRequest({ device, publicKeys: keys.publicKeys });

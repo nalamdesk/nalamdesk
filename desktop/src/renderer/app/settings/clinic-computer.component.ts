@@ -1,0 +1,107 @@
+import { Component, OnInit } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import type { ClinicComputer, ClinicComputerStatus } from '../../../shared/sealed/connector';
+import { DialogService } from '../shared/services/dialog.service';
+
+const bridge = () => (globalThis as { nalamdeskSealed?: { computer?: ClinicComputer } }).nalamdeskSealed?.computer;
+
+/**
+ * With sealed records, one computer does ABDM and online booking for every
+ * device. An administrator chooses it here, on that computer.
+ */
+@Component({
+  selector: 'app-clinic-computer',
+  standalone: true,
+  imports: [CommonModule],
+  template: `
+  <div class="bg-white p-4 md:p-6 rounded-lg shadow-sm border border-gray-200 mt-6" data-testid="clinic-computer">
+    <h3 class="text-lg font-medium text-gray-800">Clinic computer</h3>
+    <p class="text-sm text-gray-500 mb-4">One computer that stays on will do ABDM and online booking for every device in the clinic. Neither is available with sealed records yet.</p>
+
+    <p *ngIf="error" class="text-sm text-red-600 mb-3" role="alert">{{ error }}</p>
+
+    <ng-container *ngIf="status as s">
+      <p class="text-sm text-gray-700" data-testid="clinic-computer-chosen">
+        <ng-container *ngIf="s.chosen; else none">
+          <strong>{{ s.chosen.label }}</strong> is the clinic computer<span *ngIf="isThis">, which is this one</span>.
+        </ng-container>
+        <ng-template #none>No clinic computer is chosen.</ng-template>
+      </p>
+      <p *ngIf="warning" class="text-sm text-amber-700 mt-1" data-testid="clinic-computer-warning">{{ warning }}</p>
+      <p *ngIf="!s.here" class="text-sm text-gray-500 mt-2">To choose one, open NalamDesk on that computer and go to Settings.</p>
+
+      <div class="flex flex-wrap gap-2 mt-3">
+        <button *ngIf="s.here && !inUseHere" type="button" class="btn btn-primary btn-sm" [disabled]="busy" (click)="choose()">Use this computer</button>
+        <button *ngIf="s.chosen" type="button" class="btn btn-outline btn-sm" [disabled]="busy" (click)="remove()">Stop using it</button>
+      </div>
+    </ng-container>
+  </div>
+  `
+})
+export class ClinicComputerComponent implements OnInit {
+  status: ClinicComputerStatus | null = null;
+  error = '';
+  busy = false;
+
+  constructor(private dialog: DialogService) { }
+
+  ngOnInit() {
+    return this.load();
+  }
+
+  get isThis(): boolean {
+    const { chosen, here } = this.status ?? { chosen: null, here: null };
+    return !!chosen && here?.device === chosen.device;
+  }
+
+  /** Chosen, and working: there is nothing to set up again. */
+  get inUseHere(): boolean {
+    return this.isThis && !this.status!.chosen!.removed && this.status!.here!.state !== 'failed';
+  }
+
+  get warning(): string {
+    const { chosen, here } = this.status ?? { chosen: null, here: null };
+    if (!chosen) return '';
+    if (chosen.removed) return 'It was removed from the clinic. Choose another.';
+    if (!this.isThis) return '';
+    if (here!.state === 'failed') return here!.problem || 'This computer is not working as the clinic computer. Set it up again.';
+    if (here!.state === 'offline') return 'It cannot reach the service at the moment.';
+    return '';
+  }
+
+  private async load() {
+    try {
+      this.status = await bridge()!.status();
+    } catch (error: any) {
+      this.error = error?.message || 'Could not read the clinic computer.';
+    }
+  }
+
+  private async act(work: () => Promise<void>) {
+    this.busy = true;
+    this.error = '';
+    try {
+      await work();
+    } catch (error: any) {
+      this.error = error?.message || 'That did not work.';
+    } finally {
+      await this.load();
+      this.busy = false;
+    }
+  }
+
+  choose() {
+    return this.act(() => bridge()!.choose());
+  }
+
+  async remove() {
+    const confirmed = await this.dialog.open({
+      title: 'Stop using the clinic computer?',
+      message: `${this.status!.chosen!.label} stops doing ABDM and online booking and is removed from the clinic's devices.`,
+      type: 'confirm',
+      confirmText: 'Stop using it',
+      cancelText: 'Cancel'
+    });
+    if (confirmed) await this.act(() => bridge()!.remove());
+  }
+}

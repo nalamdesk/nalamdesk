@@ -141,9 +141,11 @@ describe('SetupComponent practice profile', () => {
         value.clinicName = 'Clinic';
         value.doctorName = 'Doc';
         value.standardsMode = 'international';
+        value.acceptedTerms = true;
         await value.finishSetup();
         expect(setup).toHaveBeenCalledWith(expect.objectContaining({
-            clinicDetails: expect.objectContaining({ standards_mode: 'international' })
+            clinicDetails: expect.objectContaining({ standards_mode: 'international' }),
+            termsVersion: expect.any(String)
         }));
         expect(value.step).toBe(4);
     });

@@ -7,6 +7,8 @@ import { DialogService } from '../shared/services/dialog.service';
 import { ToastService } from '../shared/services/toast.service';
 import { jsPDF } from 'jspdf';
 import { parseJoinLink } from '../../../shared/join-link';
+import { TERMS_VERSION } from '../../../shared/terms';
+import { LegalLinksComponent } from '../shared/components/legal-links.component';
 
 const CONNECT_ERRORS: Record<string, string> = {
   INVALID_ADDRESS: 'Enter the server address, for example nalamdesk.myclinic.in or 192.168.1.20:3443.',
@@ -40,7 +42,7 @@ export function connectErrorMessage(error?: string, byLink = false): string {
 @Component({
   selector: 'app-setup',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, LegalLinksComponent],
   template: `
     <div class="min-h-screen flex items-center justify-center bg-gray-900 text-white p-6">
       <div class="bg-gray-800 rounded-lg shadow-2xl w-full max-w-2xl border border-gray-700 overflow-hidden">
@@ -290,11 +292,25 @@ export function connectErrorMessage(error?: string, byLink = false): string {
               </div>
             </div>
 
+            <div class="mt-6 rounded border border-gray-600 p-4 text-sm text-gray-300" data-testid="setup-terms">
+              <p class="font-semibold text-white">Terms and disclaimer</p>
+              <p class="mt-1 text-xs">
+                NalamDesk is beta software, provided "as is" without warranty of any kind. It does not give medical advice.
+                The clinic is responsible for clinical decisions, patient data and backups. To the maximum extent permitted
+                by law, NalamDesk accepts no liability for any loss or damage.
+              </p>
+              <p class="mt-2 text-xs text-blue-300"><app-legal-links></app-legal-links></p>
+              <label class="mt-3 flex items-start gap-2 cursor-pointer">
+                <input type="checkbox" class="mt-0.5" [(ngModel)]="acceptedTerms" data-testid="setup-accept-terms">
+                <span>I have read and accept the Terms of Use and Privacy Policy, for myself and for this clinic.</span>
+              </label>
+            </div>
+
             <div class="mt-8 flex justify-between">
               <button (click)="step = 2" class="text-gray-400 hover:text-white">Back</button>
               <button 
                 (click)="finishSetup()" 
-                [disabled]="!clinicName || !doctorName || isSubmitting"
+                [disabled]="!clinicName || !doctorName || !acceptedTerms || isSubmitting"
                 class="px-6 py-2 bg-blue-600 hover:bg-blue-700 rounded text-white font-medium disabled:opacity-50 disabled:cursor-not-allowed">
                 {{ isSubmitting ? 'Securing Vault...' : 'Save & Secure' }}
               </button>
@@ -362,6 +378,7 @@ export class SetupComponent implements OnInit {
   doctorName = '';
   standardsMode: 'india_abdm' | 'international' = 'india_abdm';
 
+  acceptedTerms = false;
   isSubmitting = false;
   recoveryCode = '';
 
@@ -539,7 +556,8 @@ export class SetupComponent implements OnInit {
           standards_mode: this.standardsMode,
           cloud_enabled: 0
         },
-        adminDetails: {}
+        adminDetails: {},
+        termsVersion: this.acceptedTerms ? TERMS_VERSION : undefined
       });
 
       if (result.success && result.recoveryCode) {

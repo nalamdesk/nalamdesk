@@ -12,12 +12,16 @@ on:
       - master
     paths:
       - 'landing/**'
+      - 'docs/TERMS.md'
+      - 'docs/PRIVACY.md'
       - '.github/workflows/deploy-landing.yml'
   push:
     branches:
       - master
     paths:
       - 'landing/**'
+      - 'docs/TERMS.md'
+      - 'docs/PRIVACY.md'
       - '.github/workflows/deploy-landing.yml'
 
 jobs:

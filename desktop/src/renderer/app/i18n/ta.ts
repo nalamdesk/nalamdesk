@@ -306,4 +306,7 @@ export const TA: Record<string, string> = {
     'Finish this consultation without a diagnosis?': 'நோய் கண்டறிதல் இல்லாமல் இந்த ஆலோசனையை முடிக்கவா?',
     'Finish without diagnosis': 'கண்டறிதல் இல்லாமல் முடி',
     'Add diagnosis': 'கண்டறிதலைச் சேர்',
+    "By using NalamDesk you accept these terms.": "நலம்டெஸ்க்கைப் பயன்படுத்துவதன் மூலம் இந்த விதிமுறைகளை ஏற்கிறீர்கள்.",
+    "Terms of Use": "பயன்பாட்டு விதிமுறைகள்",
+    "Privacy Policy": "தனியுரிமைக் கொள்கை"
 };

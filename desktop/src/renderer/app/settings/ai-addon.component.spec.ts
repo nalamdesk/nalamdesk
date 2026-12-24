@@ -33,7 +33,10 @@ describe('AiAddonComponent', () => {
     const { fixture, find, settle, ai } = await render(absent);
     expect(find('ai-install')!.textContent).toContain('415 MB');
     expect(ai.install).not.toHaveBeenCalled();
+    expect((find('ai-install') as HTMLButtonElement).disabled).toBe(true);
 
+    find('ai-terms')!.click();
+    await settle();
     find('ai-install')!.click();
     await settle();
     expect(find('ai-progress')!.textContent).toContain('100 of 415 MB');

@@ -16,6 +16,8 @@ export const MAX_CALL_BYTES = 1024 * 1024;
 export const MAX_REPLY_BYTES = 8 * 1024 * 1024;
 /** How long the service holds a call for its reply. */
 export const CALL_WAIT_MS = 60_000;
+/** How many calls from one device the journal holds at once. */
+export const CALLS_AT_ONCE = 4;
 
 export interface CallHeader {
     v: 1;

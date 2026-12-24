@@ -22,7 +22,8 @@ import { FrameReader } from '../../shared/sealed/wire';
 import { BrowserDatabase } from '../engine/database';
 import type { Sqlite3 } from '../engine/load-sqlite';
 import type { PageChanges } from '../engine/page-file';
-import { AnswerOptions, answerCalls, askDevice, CallContext, CallHandler } from './calls';
+import { CALLS_AT_ONCE } from '../../shared/sealed/calls';
+import { AnswerOptions, answerCalls, askDevice, atOnce, CallContext, CallHandler } from './calls';
 import { JournalClient, JournalError, Unreachable } from './journal-client';
 import type { Anchor, DeviceStore } from './local-store';
 
@@ -589,11 +590,14 @@ export class SealedDevice {
         });
     }
 
+    /** A screen can ask for more at once than the journal holds for one device. */
+    private readonly inTurn = atOnce(CALLS_AT_ONCE);
+
     /** Asks the clinic computer `to` to run a method that needs its outside connections. */
     async ask(to: string, method: string, args: unknown[], actor: RequestContext): Promise<unknown> {
         void this.database; // throws unless the records are open and trusted
         try {
-            return await askDevice(this.callContext(), to, method, args, actor);
+            return await this.inTurn(() => askDevice(this.callContext(), to, method, args, actor));
         } catch (error) {
             if (isRemoval(error)) this.raise((error as Error).message);
             throw error;

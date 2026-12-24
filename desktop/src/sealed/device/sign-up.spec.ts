@@ -191,7 +191,8 @@ describe('the recovery code', () => {
     });
 });
 
-describe('an export file', () => {
+// Each test makes slow keys on purpose, and one packs megabytes.
+describe('an export file', { timeout: 30_000 }, () => {
     const password = 'a long export password';
 
     it('starts a new clinic holding the same records and accounts, under a new code', async () => {

@@ -131,7 +131,7 @@ describe('staff on a sealed device', () => {
         expect(csv).toContain('"ACCESS_LOG_EXPORTED"');
         expect(csv).toContain('"\'=1+1"');
         expect(csv).not.toContain(',"=1+1"');
-    });
+    }, 30_000);
 
     it('stops a deactivated account at its next step', async () => {
         await session.signIn('desk', 'my own words');

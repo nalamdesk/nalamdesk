@@ -50,14 +50,14 @@ jobs:
 
       - name: Install dependencies
         run: |
-          for dir in cloud/shared cloud/backup; do
-            (cd "$dir" && npm ci --ignore-scripts --prefer-offline --no-audit --no-fund)
-          done
+          (cd cloud/backup && npm ci --ignore-scripts --prefer-offline --no-audit --no-fund)
 
       - name: Test
+        # Backup first: once cloud/shared has its own copy of the AWS SDK,
+        # backup's typecheck sees two sets of types and fails.
         run: |
-          (cd cloud/shared && npm run typecheck && npm test)
           (cd cloud/backup && npm run typecheck && npm test)
+          (cd cloud/shared && npm ci --ignore-scripts --prefer-offline --no-audit --no-fund && npm run typecheck && npm test)
 
       - name: Get temporary AWS credentials
         # Pinned by commit: this step holds the AWS session.

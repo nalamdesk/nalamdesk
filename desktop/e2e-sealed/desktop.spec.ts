@@ -1,4 +1,4 @@
-import { _electron as electron, expect, Page, test } from '@playwright/test';
+import { _electron as electron, ElectronApplication, expect, Page, test } from '@playwright/test';
 import { ChildProcess, execFileSync, spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -40,6 +40,25 @@ async function start() {
     return { app, page };
 }
 
+/**
+ * The connector, a second device in the app's main process. It stands in for a
+ * keychain: a CI runner has none that the app will trust.
+ */
+type Ask = { step: 'request' } | { step: 'join'; code: string } | { step: 'open' } | { step: 'look' } | { step: 'close' };
+
+const connector = (app: ElectronApplication, ask: Ask) => app.evaluate(async (_electron, { ask, loader, dir, service }) => {
+    const main = process.mainModule!;
+    const module = await main.require(loader).loadConnector();
+    const keys = { protect: (b: Buffer) => Buffer.from(b.map((x) => x ^ 0x5a)), unprotect: (b: Buffer) => Buffer.from(b.map((x) => x ^ 0x5a)) };
+    const held = globalThis as any;
+    if (ask.step === 'request') return module.joinRequest(dir, keys);
+    if (ask.step === 'join') return module.acceptJoinCode(dir, keys, ask.code);
+    if (ask.step === 'open') held.connector = await module.openConnector({ dir, keyStore: keys, service });
+    if (ask.step === 'close') return held.connector.close();
+    const patients = await held.connector.call('getPatients', [''], { userId: 0, facilityId: 1 });
+    return { offline: held.connector.offline, patients: patients.length };
+}, { ask, loader: path.join(desktop, 'dist/main/sealed/connector.js'), dir: path.join(data, 'connector'), service: `http://localhost:${PORT}` }) as Promise<any>;
+
 const status = (page: Page) => page.locator('#status');
 const press = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click();
 
@@ -66,15 +85,28 @@ test('the desktop app is one of the clinic\'s devices, running its own pages', a
     await signIn(page);
     await press(page, 'Add a made-up patient');
     await expect(status(page)).toHaveText('Saved.');
+
+    // The connector asks to join, is approved here, and follows the window's saves.
+    await page.locator('#joining').fill(await connector(app, { step: 'request' }));
+    await press(page, 'Approve');
+    await expect(page.locator('#approved-device')).toHaveText(/^connector-[0-9a-f]{6}$/);
+    await connector(app, { step: 'join', code: await page.locator('#join-code').inputValue() });
+    expect(await connector(app, { step: 'open' })).toEqual({ offline: false, patients: 1 });
+    await press(page, 'Add a made-up patient');
+    await expect.poll(() => connector(app, { step: 'look' })).toEqual({ offline: false, patients: 2 });
+    await connector(app, { step: 'close' });
     await app.close();
 
     // What it keeps is still there the next time, and a save it cannot send is not kept.
     ({ app, page } = await start());
     await signIn(page);
-    await expect(page.locator('#patients')).toHaveText('1');
+    await expect(page.locator('#patients')).toHaveText('2');
     journal.kill();
     await press(page, 'Add a made-up patient');
     await expect(status(page)).toContainText('could not be confirmed');
-    await expect(page.locator('#patients')).toHaveText('1');
+    await expect(page.locator('#patients')).toHaveText('2');
+    // The connector opens again from its own files, with the service gone.
+    expect(await connector(app, { step: 'open' })).toEqual({ offline: true, patients: 2 });
+    await connector(app, { step: 'close' });
     await app.close();
 });

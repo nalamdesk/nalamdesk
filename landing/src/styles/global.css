@@ -97,9 +97,18 @@
 .detail p + p {
   margin-top: 12px;
 }
-.detail section a {
+/* Links inside running text, on the detail and legal pages. */
+.detail p a,
+.legal a {
   color: #1558b8;
+  font-weight: 500;
   text-decoration: underline;
+  text-decoration-color: #9fc0ee;
+  text-underline-offset: 3px;
+}
+.detail p a:hover,
+.legal a:hover {
+  text-decoration-color: currentColor;
 }
 @media (min-width: 768px) {
   .detail > section {

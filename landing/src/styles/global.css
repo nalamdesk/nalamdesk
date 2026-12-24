@@ -74,20 +74,23 @@
   border-top: 1px solid var(--color-line);
   padding-block: 28px;
 }
-.detail h2 {
-  font-family: var(--font-display);
-  font-size: 24px;
-  font-weight: 700;
-  line-height: 1.2;
-  letter-spacing: -0.015em;
-}
-.detail p {
-  max-width: 65ch;
-  line-height: 1.6;
-  color: #334155;
-}
-.detail p + p {
-  margin-top: 12px;
+/* In a layer, so a page can restyle them with utility classes. */
+@layer components {
+  .detail h2 {
+    font-family: var(--font-display);
+    font-size: 24px;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: -0.015em;
+  }
+  .detail p {
+    max-width: 65ch;
+    line-height: 1.6;
+    color: #334155;
+  }
+  .detail p + p {
+    margin-top: 12px;
+  }
 }
 /* Links inside running text, on the detail and legal pages. */
 .detail p a,

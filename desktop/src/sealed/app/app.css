@@ -1,0 +1,7 @@
+body { font: 16px/1.5 system-ui, sans-serif; max-width: 34rem; margin: 1rem auto; padding: 0 1rem; }
+button, input, select, textarea { font: inherit; padding: 0.35rem 0.6rem; }
+textarea { width: 100%; box-sizing: border-box; font-family: ui-monospace, monospace; font-size: 0.8rem; }
+canvas, video { max-width: 100%; }
+.warning { background: #fff3cd; padding: 0.5rem 0.75rem; }
+.hint { color: #555; font-size: 0.9rem; }
+.code { font-family: ui-monospace, monospace; letter-spacing: 0.05em; overflow-wrap: anywhere; }

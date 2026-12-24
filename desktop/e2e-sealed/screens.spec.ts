@@ -1,0 +1,109 @@
+import { Browser, expect, Page, test } from '@playwright/test';
+import { ChildProcess, execFileSync, spawn } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import jsQR from 'jsqr';
+
+const desktop = path.join(__dirname, '..');
+const PORT = 3912;
+const origin = `http://localhost:${PORT}`;
+
+let data: string;
+let journal: ChildProcess;
+
+test.beforeAll(async () => {
+    data = fs.mkdtempSync(path.join(os.tmpdir(), 'sealed-screens-'));
+    journal = spawn('node', ['dist/sealed-tools/journal.js'], {
+        cwd: desktop, stdio: 'inherit',
+        env: { ...process.env, NALAMDESK_SEALED_RECORDS: '1', NALAMDESK_SEALED_DATA: data, NALAMDESK_SEALED_PORT: String(PORT), NALAMDESK_SEALED_WEB: 'dist/sealed-web' }
+    });
+    await expect.poll(() => fetch(origin).then((r) => r.status, () => 0)).toBe(200);
+});
+
+test.afterAll(() => {
+    journal?.kill();
+    fs.rmSync(data, { recursive: true, force: true });
+});
+
+/** A browser of its own, as another machine would be. */
+async function machine(browser: Browser, name: string) {
+    const page = await (await browser.newContext()).newPage();
+    page.on('console', (message) => console.log(`[${name}] ${message.type()}: ${message.text()}`));
+    page.on('pageerror', (error) => console.log(`[${name}] page error: ${error.message}`));
+    await page.goto(`${origin}/app.html`);
+    await expect(page.locator('#status')).toHaveText('This browser is not part of a clinic.');
+    return page;
+}
+
+/** What the camera of another device would read off this canvas. */
+async function read(page: Page, canvas: string) {
+    const { pixels, width, height } = await page.locator(canvas).evaluate((element: HTMLCanvasElement) => {
+        const { data, width, height } = element.getContext('2d')!.getImageData(0, 0, element.width, element.height);
+        return { pixels: Array.from(data), width, height };
+    });
+    return jsQR(new Uint8ClampedArray(pixels), width, height)?.data;
+}
+
+const status = (page: Page) => page.locator('#status');
+const press = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click();
+
+test('starts a clinic, joins a second device by its codes, recovers on a third, and removes one', async ({ browser }) => {
+    const first = await machine(browser, 'first');
+    const invite = execFileSync('node', ['dist/sealed-tools/invite.js', '--data', data], { cwd: desktop, encoding: 'utf8' }).trim();
+    await first.getByLabel('Invitation').fill(invite);
+    await press(first, 'Start');
+    await expect(status(first)).toHaveText('Open.');
+    const recoveryCode = (await first.locator('#recovery-code').textContent())!;
+    expect(recoveryCode).toMatch(/^(\w{4}-){6}\w{4}$/);
+
+    // The code stays on the screen until it is said to be written down.
+    await first.reload();
+    await expect(first.locator('#recovery-code')).toHaveText(recoveryCode);
+    await press(first, 'I have written it down');
+    await expect(first.locator('#recovery')).toBeHidden();
+    await first.reload();
+    await expect(status(first)).toHaveText('Open.');
+    await expect(first.locator('#recovery')).toBeHidden();
+
+    const second = await machine(browser, 'second');
+    await second.getByLabel('This device is a').selectOption('phone');
+    await press(second, 'Ask to join');
+    await expect(status(second)).toContainText('Waiting to be approved as phone-');
+    const request = (await read(second, '#request-qr'))!;
+    expect(request).toBe(await second.locator('#request').inputValue());
+
+    await first.locator('#joining').fill(request);
+    await press(first, 'Approve');
+    await expect(first.locator('#approved')).toBeVisible();
+    const joinCode = (await read(first, '#join-qr'))!;
+    expect(joinCode).toBe(await first.locator('#join-code').inputValue());
+    await second.locator('#ticket').fill(joinCode);
+    await press(second, 'Join');
+    await expect(status(second)).toHaveText('Open.');
+    await press(first, 'Done');
+    await expect(first.locator('#join-code')).toHaveValue('');
+
+    await press(first, 'Add a made-up patient');
+    await expect(second.locator('#patients')).toHaveText('1');
+    await expect(second.locator('#check-code')).toHaveText((await first.locator('#check-code').textContent())!);
+
+    const third = await machine(browser, 'third');
+    await third.getByLabel('Recovery code').fill(recoveryCode.toLowerCase());
+    await press(third, 'Open with the code');
+    await expect(status(third)).toHaveText('Open.');
+    await expect(third.locator('#patients')).toHaveText('1');
+
+    const phone = (await second.locator('#self').textContent())!;
+    await press(third, `Remove ${phone}`);
+    await third.getByRole('button', { name: `Remove ${phone}` }).click();
+    await expect(status(third)).toHaveText(`${phone} is removed.`);
+    await expect(status(second)).toContainText('removed from the clinic');
+    await press(second, 'Clear this device');
+    await expect(status(second)).toHaveText('This browser is not part of a clinic.');
+
+    // And the browser is still that device after it is closed and opened again.
+    await third.reload();
+    await expect(status(third)).toHaveText('Open.');
+    await expect(third.locator('#patients')).toHaveText('1');
+});

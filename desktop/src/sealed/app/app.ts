@@ -1,0 +1,190 @@
+/**
+ * The screens that make a browser one of a clinic's devices: starting a clinic,
+ * joining one by scanning, the recovery code, and adding and removing devices.
+ * Keys and records stay in the worker.
+ */
+import { toCanvas } from 'qrcode';
+import type { Standing } from '../worker/protocol';
+import { RecordsClient } from '../worker/records-client';
+import type { DeviceKind } from '../device/identity';
+import { scan } from './scan';
+
+/** Until staff sign in. */
+const ACTOR = { userId: 1, facilityId: 1 };
+
+const element = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const field = (id: string) => element<HTMLInputElement>(id).value.trim();
+const status = (text: string) => { element('status').textContent = text; };
+const show = (id: string, shown = true) => { element(id).hidden = !shown; };
+const kind = () => element<HTMLSelectElement>('kind').value as DeviceKind;
+const origin = location.origin;
+
+const records = new RecordsClient('records.worker.js');
+let open = false;
+
+async function code(canvas: string, text: string) {
+    try {
+        await toCanvas(element<HTMLCanvasElement>(canvas), text, { errorCorrectionLevel: 'L', margin: 2 });
+        show(canvas);
+    } catch {
+        show(canvas, false); // too long for a QR code: copy it instead
+    }
+}
+
+/** Shows the screen for where this browser stands, opening the records if it can. */
+async function arrive(standing: Standing) {
+    show('none', standing.state === 'none');
+    show('waiting', standing.state === 'waiting');
+    show('member', standing.state === 'member' && open);
+    show('recovery', standing.state === 'member' && !!standing.recoveryCode);
+    if (standing.state === 'none') status('This browser is not part of a clinic.');
+    if (standing.state === 'waiting') {
+        status(`Waiting to be approved as ${standing.device}.`);
+        element<HTMLTextAreaElement>('request').value = standing.request;
+        await code('request-qr', standing.request);
+    }
+    if (standing.state !== 'member') return;
+    element('recovery-code').textContent = standing.recoveryCode ?? '';
+    if (!open) {
+        status('Opening…');
+        const { offline } = await records.request('resume', { origin });
+        open = true;
+        show('member');
+        status(offline ? 'Open, without the service: saves will not work.' : 'Open.');
+    }
+    await refresh();
+}
+
+async function refresh() {
+    const { n, code: digits } = await records.request('checkCode', undefined);
+    element('save-number').textContent = String(n);
+    element('check-code').textContent = digits;
+    const found = await records.request('call', { method: 'getPatients', args: [''], actor: ACTOR }) as unknown[];
+    element('patients').textContent = String(found.length);
+    const { self, current } = await records.request('devices', undefined);
+    element('self').textContent = self;
+    element('devices').replaceChildren(...current.map((device) => {
+        const item = document.createElement('li');
+        item.textContent = device === self ? `${device} (this one) ` : `${device} `;
+        if (device !== self) {
+            const remove = document.createElement('button');
+            remove.textContent = 'Remove';
+            remove.setAttribute('aria-label', `Remove ${device}`);
+            remove.addEventListener('click', () => act(() => removeDevice(device, remove)));
+            item.append(remove);
+        }
+        return item;
+    }));
+}
+
+/** Asks twice, on the button itself: a removal cannot be undone. */
+async function removeDevice(device: string, button: HTMLButtonElement) {
+    if (!button.dataset['sure']) {
+        button.dataset['sure'] = 'yes';
+        button.textContent = 'Press again to remove for good';
+        status(`${device} will get nothing new. It keeps the records it already holds.`);
+        return;
+    }
+    status(`Removing ${device}…`);
+    await records.request('remove', { device });
+    await refresh();
+    status(`${device} is removed.`);
+}
+
+async function addPatient() {
+    const random = crypto.getRandomValues(new Uint32Array(1))[0] % 100_000_000;
+    const mobile = `7${String(random).padStart(8, '0')}2`;
+    status('Saving…');
+    await records.request('call', { method: 'savePatient', args: [{ name: `Made up ${mobile}`, age: 40, gender: 'Female', mobile }], actor: ACTOR });
+    await refresh();
+    status('Saved.');
+}
+
+async function approve() {
+    status('Approving…');
+    const { device, ticket } = await records.request('approve', { request: field('joining') });
+    element('approved-device').textContent = device;
+    element<HTMLTextAreaElement>('join-code').value = ticket;
+    element<HTMLTextAreaElement>('joining').value = '';
+    await code('join-qr', ticket);
+    show('approved');
+    await refresh();
+    status(`${device} is approved.`);
+}
+
+function forgetJoinCode() {
+    element<HTMLTextAreaElement>('join-code').value = '';
+    const canvas = element<HTMLCanvasElement>('join-qr');
+    canvas.width = canvas.height = 0;
+    show('approved', false);
+}
+
+/** One job at a time, with what went wrong said on the screen. */
+let busy = false;
+async function act(work: () => Promise<unknown>) {
+    if (busy) return;
+    busy = true;
+    try {
+        await work();
+    } catch (error: any) {
+        if (String(error.message).includes('removed from the clinic')) stopped(error.message);
+        else status(error.message);
+    } finally {
+        busy = false;
+    }
+}
+
+const on = (id: string, work: () => Promise<unknown>) => element(id).addEventListener('click', () => void act(work));
+const go = async (work: () => Promise<Standing>, saying: string) => {
+    status(saying);
+    await arrive(await work());
+};
+
+on('ask', () => go(() => records.request('askToJoin', { kind: kind() }), 'Making keys…'));
+on('start', () => go(() => records.request('start', { origin, invite: field('invite'), kind: kind() }), 'Starting the clinic…'));
+on('recover', () => go(() => records.request('recover', { origin, code: field('code'), kind: kind() }), 'Checking the code…'));
+on('join', () => go(() => records.request('join', { ticket: field('ticket') }), 'Joining…'));
+on('wrote', async () => {
+    await records.request('wroteDown', undefined);
+    element('recovery-code').textContent = '';
+    show('recovery', false);
+});
+on('add-patient', addPatient);
+on('approve', approve);
+on('done', async () => forgetJoinCode());
+
+let stopScan: AbortController | null = null;
+element('stop-scan').addEventListener('click', () => stopScan?.abort());
+document.querySelectorAll<HTMLButtonElement>('button.scan').forEach((button) => {
+    button.addEventListener('click', () => void act(async () => {
+        stopScan = new AbortController();
+        show('camera');
+        try {
+            const found = await scan(element<HTMLVideoElement>('video'), stopScan.signal);
+            if (found) {
+                element<HTMLTextAreaElement>(button.dataset['into']!).value = found;
+                status('Read. Check it, then press the button below it.');
+            }
+        } finally {
+            show('camera', false);
+        }
+    }));
+});
+
+/** A removed device can be cleared, and can then ask to join afresh. */
+const stopped = (message: string) => {
+    status(`STOPPED: ${message}`);
+    if (message.includes('removed from the clinic')) {
+        show('member', false);
+        show('removed');
+    }
+};
+on('forget', async () => {
+    await records.request('forget', undefined);
+    location.reload();
+});
+
+records.onChange = () => void act(refresh);
+records.onAlarm = stopped;
+
+void act(async () => arrive(await records.request('standing', undefined)));

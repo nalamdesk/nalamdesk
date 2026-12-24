@@ -11,6 +11,7 @@ Nothing in the desktop app, the server or the web app uses this yet.
 | `../server/sealed-journal/` | The service that orders saves. Does not start unless `NALAMDESK_SEALED_RECORDS=1` |
 | `device/` | One staff device: open, save, catch up, keep a sealed local copy |
 | `worker/` | Runs the device off the page's thread; stand-ins for the few Node modules the records code imports |
+| `app/` | The page to start, join or recover a clinic, and to add and remove devices |
 | `check/` | The page for the go or no-go check on real phones and browsers |
 | `tools/` | Makes a made-up two-year clinic for that check, and sign-up invitations |
 | `testing/` | Runs the existing database specs on that engine, and builds made-up clinics |
@@ -19,6 +20,18 @@ Nothing in the desktop app, the server or the web app uses this yet.
 on the browser engine. Specs that share a database file between connections
 stay on Node's engine, because a browser holds its one database in memory.
 
+## The screens
+
+`app/` is the page at `/app.html` for a browser to become one of a clinic's
+devices: start a clinic, ask to join one, or open it with the recovery code.
+Joining takes two scans. The new device shows its name and public keys, an
+approved one reads them and shows a join code, and the new device reads that.
+The join code holds the clinic's keys and is never sent to the service. Each
+code can be copied and pasted instead.
+
+What a browser keeps is encrypted under a key it will not hand out, but whoever
+can use that browser can open the clinic. Staff sign-in is still to come.
+
 ## Trying it, with made-up records only
 
     npm run build:sealed
@@ -26,7 +39,8 @@ stay on Node's engine, because a browser holds its one database in memory.
     NALAMDESK_SEALED_RECORDS=1 NALAMDESK_SEALED_DATA=/tmp/journal \
         NALAMDESK_SEALED_WEB=dist/sealed-web npm run sealed:journal
 
-Open one of the printed links. A browser opens sealed records only over HTTPS
+Open one of the printed links, or go to `/app.html` and start an empty clinic
+with an invitation (see below). A browser opens sealed records only over HTTPS
 or on `localhost`, so a phone needs the journal behind a TLS proxy. Making the
 two-year clinic takes a few minutes; `--patients` and `--visits` make it
 smaller. `npm run e2e:sealed` runs the page in Chromium, Firefox and WebKit.
@@ -73,9 +87,9 @@ is being held back, or has not been online.
 
 ## Not built yet
 
-The screens for all of the above and for showing and scanning join codes,
-sign-in and staff roles (the check page acts as made-up staff and no role is
-checked), moving between app versions, saving without internet,
+The clinic's own screens on these devices, staff sign-in and roles (the pages
+here act as made-up staff and no role is checked), device names, replacing the
+recovery code, moving between app versions, saving without internet,
 ABDM and booking. The check page's join code and device keys are made by its
 tool, which real clinics must never use. No real patient data before an outside
 security review.

@@ -148,6 +148,7 @@
     "jsdom": "^27.4.0",
     "jspdf": "^4.0.0",
     "jspdf-autotable": "^5.0.7",
+    "jsqr": "^1.4.0",
     "nodemon": "^3.1.11",
     "postcss": "^8.5.6",
     "qrcode": "^1.5.4",

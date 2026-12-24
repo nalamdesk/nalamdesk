@@ -1,4 +1,4 @@
-// Builds the sealed records check page, its worker and the made-up clinic tool:
+// Builds the sealed records pages, their worker and the tools:
 //   dist/sealed-web/    served by the journal (NALAMDESK_SEALED_WEB)
 //   dist/sealed-tools/  the journal and the clinic tool, run with node
 // Not part of the app's build or packaging.
@@ -26,6 +26,9 @@ async function build() {
     });
     await esbuild.build({ ...browser, entryPoints: [path.join(source, 'check', 'check.ts')], outfile: path.join(web, 'check.js') });
     for (const file of ['index.html', 'check.css']) fs.copyFileSync(path.join(source, 'check', file), path.join(web, file));
+    await esbuild.build({ ...browser, entryPoints: [path.join(source, 'app', 'app.ts')], outfile: path.join(web, 'app.js') });
+    fs.copyFileSync(path.join(source, 'app', 'index.html'), path.join(web, 'app.html'));
+    fs.copyFileSync(path.join(source, 'app', 'app.css'), path.join(web, 'app.css'));
     fs.copyFileSync(require.resolve('@sqlite.org/sqlite-wasm/sqlite3.wasm'), path.join(web, 'sqlite3.wasm'));
     await esbuild.build({
         entryPoints: {

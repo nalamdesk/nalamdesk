@@ -106,6 +106,8 @@ export class SealedDevice {
         this.keys = [...options.keys];
     }
 
+    get id(): string { return this.options.device; }
+
     /** The number and hash of the last save this device holds. */
     get at(): Position { return { ...this.position }; }
 

@@ -187,6 +187,7 @@
                 <p class="text-xs text-gray-500">Packaged desktop builds check a clinic update feed. This app does not claim full code-signature verification unless a later signed release channel is configured.</p>
             </div>
 
+            <app-clinic-computer *ngIf="sealed && currentUser?.role === 'admin'"></app-clinic-computer>
             <app-cloud-link *ngIf="canManageBackups" [isAdmin]="currentUser?.role === 'admin'"></app-cloud-link>
         </div>
 

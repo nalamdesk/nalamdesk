@@ -4,6 +4,42 @@
  * share; the code is in `src/sealed/node`.
  */
 
+/** A connector's device is named so, which the clinic's list of devices shows. */
+export const CONNECTOR_PREFIX = 'connector-';
+export const isConnector = (device: string) => device.startsWith(CONNECTOR_PREFIX);
+
+/** Where this computer's connector stands, as the desktop app reports it. */
+export interface ConnectorStatus {
+    /** This computer's connector device, once it has asked to join. */
+    device: string | null;
+    state: 'none' | 'waiting' | 'running' | 'offline' | 'failed';
+    /** The computer's own name. */
+    name: string;
+    problem?: string;
+}
+
+/** All that the desktop app lets its pages do with the connector. No key reaches a page. */
+export interface DesktopConnector {
+    request(): Promise<string>;
+    join(code: string): Promise<void>;
+    status(): Promise<ConnectorStatus>;
+    stop(): Promise<void>;
+}
+
+export interface ClinicComputerStatus {
+    chosen: { device: string; label: string; removed: boolean } | null;
+    /** Null where this is not the desktop app, so this computer cannot be chosen. */
+    here: ConnectorStatus | null;
+}
+
+/** What the clinic's screens can do about the clinic computer. */
+export interface ClinicComputer {
+    status(): Promise<ClinicComputerStatus>;
+    /** Makes this computer the clinic computer. */
+    choose(): Promise<void>;
+    remove(): Promise<void>;
+}
+
 /** Wraps the connector's private keys under the computer's keychain; `DeviceKeyStore` is one. */
 export interface KeyWrapper {
     protect(value: Buffer): Buffer;
@@ -35,6 +71,8 @@ export interface ConnectorDevice {
 }
 
 export interface ConnectorModule {
+    /** This computer's connector device, and whether it holds a join code; null before it asks to join. */
+    identity(dir: string, keyStore: KeyWrapper): Promise<{ device: string; joined: boolean } | null>;
     /** Makes this computer's connector keys on first use; returns what an approved device must approve. */
     joinRequest(dir: string, keyStore: KeyWrapper): Promise<string>;
     /** Keeps the join code made for that request, and returns the connector's device name. */

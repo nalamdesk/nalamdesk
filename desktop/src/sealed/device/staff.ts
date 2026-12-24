@@ -10,6 +10,7 @@ import { ALLOWED_IPC_METHODS } from '../../shared/access';
 import { invokeDbMethod } from '../../shared/ipc-db-args';
 import { EXPORT_PASSWORD_MIN, sealExport } from './export-file';
 import type { SealedDevice } from './sealed-device';
+import { isConnector } from '../../shared/sealed/connector';
 
 /** As the server asks: longer for the people who manage everything. */
 export const MIN_PASSWORD = { admin: 12, staff: 6 };
@@ -235,6 +236,46 @@ export class StaffSession {
             await records.setOwnPassword(user.id, password);
             records.logAudit('PASSWORD_RESET', 'users', user.id, user.id, 'Replaced with the recovery code');
         });
+    }
+
+    /** The clinic computer chosen for ABDM and online booking, and whether it has since been removed. */
+    async connector(): Promise<{ device: string; label: string; removed: boolean } | null> {
+        const chosen = await this.device.run((records) => {
+            this.roleIn(records);
+            return records.getSealedConnector();
+        });
+        return chosen && { ...chosen, removed: !this.approved(chosen.device) };
+    }
+
+    /** By an administrator, once the computer has been approved as a device. */
+    async chooseConnector(device: string, label: string): Promise<void> {
+        await this.device.run((records) => {
+            if (this.roleIn(records) !== 'admin') throw new Error('Only an administrator can do that');
+            if (!isConnector(device) || !this.approved(device)) throw new Error('That computer has not been approved');
+            const { userId } = this.who!;
+            const name = String(label).trim().slice(0, 60) || 'Clinic computer';
+            records.saveSealedConnector(device, name, userId);
+            records.logAudit('CLINIC_COMPUTER_CHOSEN', 'users', userId, userId, `Chose ${name} (${device})`);
+        });
+    }
+
+    /** Stops using the clinic computer, and removes it from the clinic's devices. */
+    async removeConnector(): Promise<void> {
+        const chosen = await this.device.run((records) => {
+            if (this.roleIn(records) !== 'admin') throw new Error('Only an administrator can do that');
+            const found = records.getSealedConnector();
+            if (!found) return null;
+            const { userId } = this.who!;
+            records.clearSealedConnector();
+            records.logAudit('CLINIC_COMPUTER_REMOVED', 'users', userId, userId, `Stopped using ${found.label} (${found.device})`);
+            return found;
+        });
+        // Only ever a clinic computer's own device, never the one in use here.
+        if (chosen && isConnector(chosen.device) && this.approved(chosen.device)) await this.device.removeDevice(chosen.device);
+    }
+
+    private approved(device: string): boolean {
+        return Object.prototype.hasOwnProperty.call(this.device.devices.current, device);
     }
 
     /** The role now, so that a change made on another device counts at once. */

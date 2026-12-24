@@ -26,6 +26,7 @@ import { ServerConnectionService } from '../services/server-connection.service';
 import { TranslatePipe } from '../i18n/t.pipe';
 import { DialogDirective } from '../shared/directives/dialog.directive';
 import { isSealedRecords } from '../services/sealed-mode';
+import { ClinicComputerComponent } from './clinic-computer.component';
 
 /** A backup file on the NalamDesk Server, as `backupList` describes it. */
 export interface ServerBackup {
@@ -39,7 +40,7 @@ export interface ServerBackup {
 @Component({
   selector: 'app-settings',
   standalone: true,
-  imports: [TranslatePipe, CommonModule, FormsModule, SharedTableComponent, ActionRendererComponent, DatePickerComponent, CatalogSettingsComponent, CloudLinkComponent, CloudBackupComponent, JoinedComputersComponent, FacilitiesAdminComponent, ServerVersionComponent, DialogDirective, AiAddonComponent],
+  imports: [TranslatePipe, CommonModule, FormsModule, SharedTableComponent, ActionRendererComponent, DatePickerComponent, CatalogSettingsComponent, CloudLinkComponent, ClinicComputerComponent, CloudBackupComponent, JoinedComputersComponent, FacilitiesAdminComponent, ServerVersionComponent, DialogDirective, AiAddonComponent],
   templateUrl: './settings.component.html',
   styles: [`
     :host { display: block; height: 100%; }

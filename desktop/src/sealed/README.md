@@ -147,8 +147,14 @@ process, on Node. It has its own name (`connector-xxxxxx`) and keys, is
 approved and removed like any device, and keeps its identity, wrapped by the
 keychain, and its sealed copy as files (`node/`). A file cut short by a crash
 is fetched again. `npm run build:sealed` bundles it into
-`dist/sealed-connector/`, which `main/sealed/connector.ts` loads. Nothing
-starts it yet.
+`dist/sealed-connector/`, which `main/sealed/connector.ts` loads.
+
+An administrator chooses the clinic computer on that computer, in Settings:
+the app makes the connector's keys, the records worker approves them like any
+device's, and the choice is saved in the records (`screens/clinic-computer.ts`).
+The page can only ask the app to make a join request, take a join code, report
+where things stand, or stop. The app opens the connector when it starts, and
+deletes its files once it is removed from the clinic.
 
 ## Calls to the connector
 

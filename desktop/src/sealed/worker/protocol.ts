@@ -60,6 +60,10 @@ export interface Operations {
     /** Approves the device behind a join request. */
     approve: { arg: { request: string }; result: { device: string; ticket: string } };
     remove: { arg: { device: string }; result: void };
+    /** The clinic computer: see `StaffSession`. */
+    connector: { arg: undefined; result: { device: string; label: string; removed: boolean } | null };
+    chooseConnector: { arg: { device: string; label: string }; result: void };
+    removeConnector: { arg: undefined; result: void };
     devices: { arg: undefined; result: DeviceList };
     checkCode: { arg: undefined; result: { n: number; code: string } };
     open: { arg: OpenRequest; result: OpenReport };

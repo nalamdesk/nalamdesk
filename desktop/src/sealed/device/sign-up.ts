@@ -96,6 +96,10 @@ export async function restore(options: RestoreOptions): Promise<SignedUp> {
         if (!db.prepare('SELECT 1 FROM users WHERE org_admin = 1 AND active = 1').get()) {
             throw new Error('The records in that file have no administrator');
         }
+        // The new clinic has new devices: no computer of the old one is its
+        // clinic computer, and a pairing made for the old one is not carried over.
+        records.clearSealedConnector();
+        db.prepare('DELETE FROM cloud_device').run();
         records.logAudit('RECORDS_RESTORED', 'users', null, null, 'Started a clinic from an export file');
         bytes = db.file.bytes().slice();
     } finally {

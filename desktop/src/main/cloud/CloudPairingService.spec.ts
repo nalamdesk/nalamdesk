@@ -66,6 +66,7 @@ function memoryDb() {
     return {
         /** Every later save of the pairing row fails. */
         failSaves: () => { failure.error = new Error('The save did not count.'); },
+        keepSaving: () => { failure.error = null; },
         getCloudDevice: () => (row ? { ...row } : null),
         saveCloudDevice: (next: CloudDeviceRow) => write(() => { row = { ...next }; }),
         clearCloudDevice: () => write(() => { row = null; }),
@@ -397,6 +398,20 @@ describe('a save that does not count', () => {
         expect(changes).toEqual([]);
     });
 
+    it('keeps a pairing the relay accepted, to save it on the next try', async () => {
+        const { pairing, cloud, db, changes } = setup();
+        await pairing.request({ hfrId: HFR, label: 'PC' });
+        const code = cloud.approve();
+        db.failSaves();
+        await expect(pairing.activate({ code })).rejects.toThrow('did not count');
+        db.keepSaving();
+
+        await expect(pairing.activate({ code })).resolves.toMatchObject({ state: 'paired', deviceId: 'dev_abcdefghjkmnpqrs' });
+
+        expect(paths(cloud).filter((path) => path === '/pairing/activate')).toHaveLength(1);
+        expect(changes).toEqual(['requested', 'paired']);
+    });
+
     it('sends no new signing key to the relay', async () => {
         const { pairing, cloud, db, clock } = setup();
         await pairing.request({ hfrId: HFR, label: 'PC' });
@@ -422,6 +437,33 @@ describe('a save that does not count', () => {
 
         expect(mqtt.clients).toEqual([]);
         expect(db.raw()!.iot_certificate_pem ?? null).toBeNull();
+    });
+});
+
+describeStores('changes of pairing sent together', () => {
+    it('asks with one pair of keys for two requests', async () => {
+        const { pairing, cloud, db } = setup();
+        const [first, second] = await Promise.all([
+            pairing.request({ hfrId: HFR, label: 'PC' }), pairing.request({ hfrId: HFR, label: 'PC' })
+        ]);
+        expect(second.keyFingerprint).toBe(first.keyFingerprint);
+        expect(cloud.state.request!.signingPublicKey).toBe(db.raw()!.signing_public);
+        await expect(pairing.activate({ code: cloud.approve() })).resolves.toMatchObject({ state: 'paired' });
+    });
+
+    it('will not forget a computer that a code on its way is pairing', async () => {
+        const { pairing, cloud, db } = setup();
+        await pairing.request({ hfrId: HFR, label: 'PC' });
+        const paired = pairing.activate({ code: cloud.approve() });
+        await expect(pairing.forget()).rejects.toMatchObject({ code: 'still_paired' });
+        await paired;
+        expect(db.raw()).toMatchObject({ state: 'paired' });
+    });
+
+    it('saves no doorbell change while a restore refuses work', async () => {
+        const { pairing, db } = setup({ runWork: async () => { throw new Error('Restoring'); } });
+        await expect(pairing.clearDoorbellIdentity()).rejects.toThrow('Restoring');
+        expect(db.raw()).toBeNull();
     });
 });
 

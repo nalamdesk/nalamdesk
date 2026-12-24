@@ -103,6 +103,10 @@ export class CloudPairingService {
     private cache: LoadedKeys | null = null;
     /** The last write of the pairing row; the next one waits for it. */
     private writes: Promise<unknown> = Promise.resolve();
+    /** The last change of pairing; the next one waits for it. */
+    private changes: Promise<unknown> = Promise.resolve();
+    /** A pairing the relay accepted whose save did not count: the code is spent, so it is kept to be saved again. */
+    private unsaved: CloudDeviceRow | null = null;
     private readonly nowMs: () => number;
 
     constructor(private readonly deps: CloudPairingDeps) {
@@ -111,6 +115,19 @@ export class CloudPairingService {
 
     private work<T>(task: () => Promise<T>): Promise<T> {
         return this.deps.runWork ? this.deps.runWork(task) : task();
+    }
+
+    /**
+     * Changes of pairing run one at a time, each from reading the row to the
+     * last save of it: a second click, or a forget sent while a code is being
+     * spent, sees what the first one left.
+     */
+    private alone<T>(task: () => Promise<T>): Promise<T> {
+        return this.work(() => {
+            const run = this.changes.then(task);
+            this.changes = run.catch(() => undefined);
+            return run;
+        });
     }
 
     // ---- State ----
@@ -191,8 +208,8 @@ export class CloudPairingService {
         }
     }
 
-    async saveDoorbellIdentity(key: crypto.KeyObject, issued: { certificatePem: string; endpoint: string; clientId: string; topic: string }): Promise<void> {
-        await this.write((row) => {
+    saveDoorbellIdentity(key: crypto.KeyObject, issued: { certificatePem: string; endpoint: string; clientId: string; topic: string }): Promise<void> {
+        return this.work(() => this.write((row) => {
             if (!row || row.state !== 'paired' || row.device_id !== issued.clientId) throw new PairingError('not_paired', 'This computer is not paired.');
             return {
                 ...row,
@@ -204,16 +221,16 @@ export class CloudPairingService {
                 iot_client_id: issued.clientId,
                 updated_at: this.nowMs()
             };
-        });
+        }));
     }
 
     /** Forgets the doorbell certificate, so the next connection asks for a new one. */
-    async clearDoorbellIdentity(): Promise<void> {
-        await this.write((row) => (row?.iot_client_id ? {
+    clearDoorbellIdentity(): Promise<void> {
+        return this.work(() => this.write((row) => (row?.iot_client_id ? {
             ...row,
             iot_private_protected: null, iot_public: null, iot_certificate_pem: null, iot_endpoint: null, iot_topic: null, iot_client_id: null,
             updated_at: this.nowMs()
-        } : undefined));
+        } : undefined)));
     }
 
     private keys(): LoadedKeys | null {
@@ -271,7 +288,7 @@ export class CloudPairingService {
      * them; a refusal puts back what was there before.
      */
     request(input: { hfrId: string; label: string }): Promise<PairingStatus> {
-        return this.work(() => this.requestNow(input));
+        return this.alone(() => this.requestNow(input));
     }
 
     private async requestNow(input: { hfrId: string; label: string }): Promise<PairingStatus> {
@@ -290,6 +307,7 @@ export class CloudPairingService {
         // Wrap before anything leaves the computer: without the keychain there is nothing to pair.
         const signingWrapped = reuse ? reuse.row.signing_private_protected : protectPrivateKey(this.deps.keyStore, signing.privateKey);
         const sealingWrapped = reuse ? reuse.row.sealing_private_protected : protectPrivateKey(this.deps.keyStore, sealing.privateKey);
+        this.unsaved = null;
 
         const send = () => {
             const timestamp = String(Math.round(this.deps.client.now()));
@@ -338,7 +356,7 @@ export class CloudPairingService {
 
     /** Withdraws an open request. The local request is dropped even if the cloud has already let it lapse. */
     cancel(): Promise<PairingStatus> {
-        return this.work(() => this.cancelNow());
+        return this.alone(() => this.cancelNow());
     }
 
     private async cancelNow(): Promise<PairingStatus> {
@@ -354,13 +372,14 @@ export class CloudPairingService {
         let response = await send();
         if (this.deps.client.adjustClock(response)) response = await send();
         if (response.status !== 204 && response.status !== 404) throw failure(response);
+        this.unsaved = null;
         await this.write(() => null);
         return this.changed();
     }
 
     /** Spends the code NalamDesk staff read to the clinic. */
     activate(input: { code: string }): Promise<PairingStatus> {
-        return this.work(() => this.activateNow(input));
+        return this.alone(() => this.activateNow(input));
     }
 
     private async activateNow(input: { code: string }): Promise<PairingStatus> {
@@ -369,6 +388,7 @@ export class CloudPairingService {
         const keys = this.keys();
         if (!keys || keys.row.state !== 'requested') throw new PairingError('no_request', MESSAGES['no_request'] as string);
         const { row } = keys;
+        if (this.unsaved?.signing_public === row.signing_public) return this.savePaired(this.unsaved);
         const send = () => {
             const timestamp = String(Math.round(this.deps.client.now()));
             const signature = signMessage(keys.signing, pairingMessages.activate({
@@ -392,7 +412,7 @@ export class CloudPairingService {
             throw new PairingError('bad_response', 'NalamDesk Cloud sent an unexpected answer. Try again.');
         }
         const now = this.nowMs();
-        await this.write(() => ({
+        return this.savePaired({
             ...row,
             state: 'paired',
             request_id: null,
@@ -403,7 +423,13 @@ export class CloudPairingService {
             paired_at: now,
             revoked_reason: null,
             updated_at: now
-        }));
+        });
+    }
+
+    private async savePaired(paired: CloudDeviceRow): Promise<PairingStatus> {
+        this.unsaved = paired;
+        await this.write(() => paired);
+        this.unsaved = null;
         return this.changed();
     }
 
@@ -433,11 +459,14 @@ export class CloudPairingService {
      * is unpaired by NalamDesk staff (or by pairing its replacement), so the
      * cloud never trusts a key this computer merely says it dropped.
      */
-    async forget(): Promise<PairingStatus> {
-        const state = this.status().state;
-        if (state === 'paired') throw new PairingError('still_paired', 'This computer is still paired. Ask NalamDesk support to revoke it, or pair its replacement.');
-        await this.write(() => null);
-        return this.changed();
+    forget(): Promise<PairingStatus> {
+        return this.alone(async () => {
+            const state = this.status().state;
+            if (state === 'paired') throw new PairingError('still_paired', 'This computer is still paired. Ask NalamDesk support to revoke it, or pair its replacement.');
+            this.unsaved = null;
+            await this.write(() => null);
+            return this.changed();
+        });
     }
 
     // ---- Key rotation ----
@@ -450,7 +479,7 @@ export class CloudPairingService {
      * the old key valid for 10 minutes for calls in flight.
      */
     rotateSigningKeyIfDue(): Promise<boolean> {
-        return this.work(() => this.rotateSigningKeyIfDueNow());
+        return this.alone(() => this.rotateSigningKeyIfDueNow());
     }
 
     private async rotateSigningKeyIfDueNow(): Promise<boolean> {

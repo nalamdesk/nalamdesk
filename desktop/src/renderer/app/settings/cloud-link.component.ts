@@ -217,6 +217,7 @@ export class CloudLinkComponent implements OnInit, OnDestroy {
 
     /** Fetches the cloud mailbox now (the same as Refresh on Online Booking). */
     async checkNow() {
+        if (this.sealed) return;
         this.checking = true;
         this.error = '';
         try {
@@ -249,6 +250,7 @@ export class CloudLinkComponent implements OnInit, OnDestroy {
     }
 
     private async run(action: () => Promise<CloudStatus>) {
+        if (this.sealed) return;
         this.busy = true;
         this.error = '';
         try {

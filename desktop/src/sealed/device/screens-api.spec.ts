@@ -71,6 +71,15 @@ describe('what the screens ask, answered on the device', () => {
         await expect(doctor.invoke('abdmGetConfig', [])).rejects.toThrow('Not available with sealed records yet');
     });
 
+    it('refuses what needs a server itself, whatever the screens ask', async () => {
+        await doctor.login('doctor', admin.password);
+        for (const method of ['cloudBackupStatus', 'cloudBackupEnable', 'backupRunNow', 'backupList', 'serverVersionStatus']) {
+            await expect(doctor.invoke(method, [{}])).rejects.toThrow('Forbidden');
+        }
+        await expect(doctor.invoke('abdmSaveConfig', [{}])).rejects.toThrow('Not available with sealed records yet');
+        await expect(doctor.call('GET', '/api/admin/devices')).rejects.toThrow('Not available with sealed records yet');
+    });
+
     it('asks for the administrator password before making another administrator', async () => {
         const second = { name: 'Second', username: 'second', password: 'another long password', role: 'admin' };
         await expect(doctor.invoke('saveUser', [second])).rejects.toThrow('ADMIN_PASSWORD_REQUIRED');

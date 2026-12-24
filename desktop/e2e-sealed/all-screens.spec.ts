@@ -37,6 +37,8 @@ interface Finding {
 const findings: Finding[] = [];
 const seenFindings = new Set<string>();
 let currentScreen = 'start';
+/** Set once the walk signs in as the staff member. */
+let asStaff = false;
 
 function record(screen: string, kind: string, raw: unknown): void {
     const text = String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, 500);
@@ -67,14 +69,23 @@ test.beforeAll(async () => {
     await expect.poll(() => fetch(origin).then((r) => r.status, () => 0)).toBe(200);
 });
 
-test.afterAll(() => {
-    journal?.kill();
+test.afterAll(async () => {
+    // Its files can only go once it has stopped writing them.
+    if (journal && journal.exitCode === null) {
+        const stopped = new Promise((done) => journal.once('exit', done));
+        journal.kill();
+        await stopped;
+    }
     fs.rmSync(data, { recursive: true, force: true });
 });
 
 const invitation = () => execFileSync('node', ['dist/sealed-tools/invite.js', '--data', data], { cwd: desktop, encoding: 'utf8' }).trim();
 
 test('walks every screen on a sealed device with made-up details', async ({ page }) => {
+    findings.length = 0;
+    seenFindings.clear();
+    currentScreen = 'start';
+    asStaff = false;
     test.setTimeout(600_000);
     page.setDefaultTimeout(SHORT);
 
@@ -108,10 +119,11 @@ test('walks every screen on a sealed device with made-up details', async ({ page
         if (url.endsWith('/favicon.ico')) return;
         // WebKit's note on a viewport hint in the app's page that only others read.
         if (text.startsWith('Viewport argument key "interactive-widget" not recognized')) return;
+        // Only once signed in as them, so an administrator's refusal still fails.
         // The staff doctor (doctor2, role doctor) is not granted getDailyClose by
         // the seeded role permissions, so the dashboard logs Forbidden. Fixing that
         // needs the shared role grants.
-        if (text.startsWith('[Dashboard] Daily close unavailable Error: Forbidden')) return;
+        if (asStaff && text.startsWith('[Dashboard] Daily close unavailable Error: Forbidden')) return;
         record(currentScreen, 'console error', url ? `${text} (${url})` : text);
     });
 
@@ -577,6 +589,7 @@ test('walks every screen on a sealed device with made-up details', async ({ page
     });
 
     await step('staff-login', async () => {
+        asStaff = true;
         await guarded('staff-login', 'sign in as the new staff member', async () => {
             await page.locator('#username').fill(STAFF_USERNAME);
             await page.locator('#password').fill(STAFF_TEMP_PASSWORD);

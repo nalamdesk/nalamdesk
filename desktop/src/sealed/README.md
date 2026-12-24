@@ -7,6 +7,7 @@ Nothing in the desktop app, the server or the web app uses this yet.
 | Folder | What it holds |
 | --- | --- |
 | `engine/` | SQLite's browser build, called like `better-sqlite3`, reporting the pages each save wrote |
+| `../shared/sealed/` | The sealed save format: envelopes, packed pages, history rules, join codes |
 | `testing/` | Runs the existing database specs on that engine |
 
 `npm run test:browser-engine` runs the main specs with every in-memory database

@@ -8,7 +8,7 @@ import { decodeJoinRequest, decodeTicket, encodeJoinRequest, encodeTicket } from
 import { loadSqlite } from '../engine/load-sqlite';
 import { importBoxKey, importSigningKey } from '../device/device-keys';
 import { forgetIdentity, loadIdentity, newIdentity, updateIdentity } from '../device/identity';
-import { recover, signUp } from '../device/sign-up';
+import { assertRecoveryCodeOf, recover, signUp } from '../device/sign-up';
 import { JournalClient, JournalError } from '../device/journal-client';
 import { deleteDatabase, IndexedDbStore } from '../device/local-store';
 import { SealedDevice } from '../device/sealed-device';
@@ -157,6 +157,12 @@ async function call({ method, args, actor }: Operations['call']['arg']) {
     return signedIn().call(method, args);
 }
 
+async function forgotPassword({ origin, code, username, password }: Operations['forgotPassword']['arg']) {
+    const me = await loadIdentity();
+    await assertRecoveryCodeOf(decodeTicket(me!.ticket!).clinic, origin, code);
+    await signedIn().replaceAdminPassword(username, password);
+}
+
 async function approve(text: string) {
     await signedIn().requireAdmin();
     const request = decodeJoinRequest(text.trim());
@@ -209,6 +215,8 @@ function run(request: Request): unknown {
         case 'approve': return approve(request.arg.request);
         case 'signIn': return signedIn().signIn(request.arg.username, request.arg.password, request.arg.newPassword);
         case 'signOut': return signedIn().signOut();
+        case 'resetPassword': return signedIn().resetPassword(request.arg.username, request.arg.temporary);
+        case 'forgotPassword': return forgotPassword(request.arg);
         case 'remove': return remove(request.arg.device);
         case 'devices': return devices();
         case 'checkCode': return opened().checkCode();

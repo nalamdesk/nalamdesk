@@ -43,6 +43,10 @@ export interface Operations {
     /** `newPassword` replaces a temporary one. */
     signIn: { arg: { username: string; password: string; newPassword?: string }; result: SignIn };
     signOut: { arg: undefined; result: void };
+    /** By a signed-in administrator, for someone else. */
+    resetPassword: { arg: { username: string; temporary: string }; result: void };
+    /** For an administrator who forgot theirs, with the recovery code. */
+    forgotPassword: { arg: { origin: string; code: string; username: string; password: string }; result: void };
     /** The recovery code is written down; stop keeping it. */
     wroteDown: { arg: undefined; result: void };
     /** Approves the device behind a join request. */

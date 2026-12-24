@@ -81,6 +81,31 @@ async function signOut() {
     location.reload();
 }
 
+/** A secret is cleared from its box once it has been used. */
+const take = (id: string) => {
+    const input = element<HTMLInputElement>(id);
+    const value = input.value;
+    input.value = '';
+    return value;
+};
+
+async function resetPassword() {
+    status('Resetting…');
+    const username = field('reset-username');
+    await records.request('resetPassword', { username, temporary: element<HTMLInputElement>('reset-password').value });
+    take('reset-password');
+    element<HTMLInputElement>('reset-username').value = '';
+    status(`${username} can sign in with the temporary password, and then chooses their own.`);
+}
+
+async function forgotPassword() {
+    status('Checking the code…');
+    const password = element<HTMLInputElement>('reset-admin-password').value;
+    await records.request('forgotPassword', { origin, code: field('reset-code'), username: field('reset-admin'), password });
+    for (const id of ['reset-code', 'reset-admin', 'reset-admin-password']) take(id);
+    status('The new password is set. Sign in with it.');
+}
+
 async function addStaff() {
     status('Adding…');
     await records.request('call', {
@@ -205,6 +230,8 @@ on('start', () => go(async () => {
 on('enter', signIn);
 on('leave', signOut);
 on('add-staff', addStaff);
+on('reset', resetPassword);
+on('forgot', forgotPassword);
 on('recover', () => go(() => records.request('recover', { origin, code: field('code'), kind: kind() }), 'Checking the code…'));
 on('join', () => go(() => records.request('join', { ticket: field('ticket') }), 'Joining…'));
 on('wrote', async () => {

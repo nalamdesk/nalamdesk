@@ -90,6 +90,12 @@ export async function signUp(options: SignUpOptions): Promise<SignedUp> {
     return { ticket, recoveryCode };
 }
 
+/** Refuses a code that is not this clinic's. */
+export async function assertRecoveryCodeOf(clinic: string, origin: string, code: string, send?: typeof fetch): Promise<void> {
+    const held = await openRecovery(code, await fetchRecovery(origin, await recoveryLocator(code), send));
+    if (decodeTicket(held.ticket).clinic !== clinic) throw new Error('That recovery code is for another clinic');
+}
+
 export interface RecoverOptions {
     sqlite3: Sqlite3;
     origin: string;

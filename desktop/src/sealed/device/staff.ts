@@ -31,6 +31,12 @@ export function assertPassword(role: string, password: unknown) {
     }
 }
 
+function activeUser(records: DatabaseService, username: string): any {
+    const user: any = records.getUserByUsername(username);
+    if (!user || user.active === 0) throw new Error(`There is no account ${username}`);
+    return user;
+}
+
 export class StaffSession {
     private who: { userId: number; facilityId: number } | null = null;
     private policy: AccessPolicy | null = null;
@@ -67,6 +73,34 @@ export class StaffSession {
 
     signOut() {
         this.who = null;
+    }
+
+    /** An administrator gives someone who forgot theirs a temporary password. */
+    async resetPassword(username: string, temporary: string): Promise<void> {
+        await this.device.run(async (records) => {
+            if (this.roleIn(records) !== 'admin') throw new Error('Only an administrator can do that');
+            const { userId } = this.who!;
+            const user = activeUser(records, username);
+            if (Number(user.id) === userId) throw new Error('This is your own account');
+            assertPassword(Number(user.org_admin) === 1 ? 'admin' : 'staff', temporary);
+            await records.setTemporaryPassword(user.id, temporary);
+            records.logAudit('PASSWORD_RESET', 'users', user.id, userId, `Reset the password of ${user.username}`);
+        });
+    }
+
+    /**
+     * For an administrator who forgot theirs. Nobody is signed in, so the
+     * caller must first have checked the clinic's recovery code.
+     */
+    async replaceAdminPassword(username: string, password: string): Promise<void> {
+        this.signOut();
+        assertPassword('admin', password);
+        await this.device.run(async (records) => {
+            const user = activeUser(records, username);
+            if (Number(user.org_admin) !== 1) throw new Error('That account is not an administrator');
+            await records.setOwnPassword(user.id, password);
+            records.logAudit('PASSWORD_RESET', 'users', user.id, user.id, 'Replaced with the recovery code');
+        });
     }
 
     /** The role now, so that a change made on another device counts at once. */

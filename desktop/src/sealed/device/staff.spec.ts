@@ -89,6 +89,29 @@ describe('staff on a sealed device', () => {
         await expect(session.requireAdmin()).rejects.toThrow('administrator');
     });
 
+    it('lets only an administrator reset a forgotten password, to a temporary one', async () => {
+        await session.signIn('desk', 'my own words');
+        await expect(session.resetPassword('desk', 'temporary-2')).rejects.toThrow('administrator');
+        await session.signIn('doctor', admin.password);
+        await expect(session.resetPassword('nobody', 'temporary-2')).rejects.toThrow('no account');
+        await expect(session.resetPassword('doctor', 'temporary-2-long')).rejects.toThrow('your own');
+        await expect(session.resetPassword('desk', 'short')).rejects.toThrow('at least 6');
+        await session.resetPassword('desk', 'temporary-2');
+        await expect(session.signIn('desk', 'my own words')).rejects.toThrow('Wrong username or password');
+        expect(await session.signIn('desk', 'temporary-2')).toEqual({ mustChangePassword: true });
+        await session.signIn('desk', 'temporary-2', 'my own words');
+    });
+
+    it('replaces an administrator\'s password only for an administrator\'s account', async () => {
+        await expect(session.replaceAdminPassword('desk', 'a brand new long one')).rejects.toThrow('not an administrator');
+        await expect(session.replaceAdminPassword('doctor', 'too short')).rejects.toThrow('at least 12');
+        await session.replaceAdminPassword('doctor', 'a brand new long one');
+        // It leaves nobody signed in.
+        await expect(session.call('getPatients', [''])).rejects.toThrow('Sign in first');
+        expect(await session.signIn('doctor', 'a brand new long one')).toHaveProperty('staff');
+        await session.replaceAdminPassword('doctor', admin.password);
+    });
+
     it('stops a deactivated account at its next step', async () => {
         await session.signIn('desk', 'my own words');
         const id = await device.run((records) => (records.getUserByUsername('desk') as any).id);

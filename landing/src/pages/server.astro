@@ -1,23 +1,90 @@
 ---
 import Detail from '../layouts/Detail.astro';
 import { serverDocs } from '../lib/links';
+
+const clients = ['Reception', 'Consult room', 'Pharmacy'];
+
+const cards = [
+  {
+    title: 'Works through an outage',
+    body: 'Computers on the clinic network keep working without internet.',
+    icon: '<path d="M2 2l20 20"/><path d="M8.5 16.5a5 5 0 0 1 7 0"/><path d="M5 13a10 10 0 0 1 5.24-2.76"/><path d="M16.85 11.25a10 10 0 0 1 2.22 1.68"/><path d="M2 8.82a15 15 0 0 1 4.17-2.65"/><path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76"/><path d="M12 20h.01"/>',
+  },
+  {
+    title: 'App or browser',
+    body: 'Each computer joins once with a one-time code.',
+    icon: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/><path d="M7 6.5h.01"/><path d="M10 6.5h.01"/>',
+  },
+  {
+    title: 'Branches and departments',
+    body: 'A role per person per facility, and a switcher in the top bar.',
+    icon: '<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4"/><path d="M8 6h.01M16 6h.01M12 6h.01M12 10h.01M12 14h.01M16 10h.01M16 14h.01M8 10h.01M8 14h.01"/>',
+  },
+  {
+    title: 'Records stay on the server',
+    body: 'Joined computers hold no patient records.',
+    icon: '<rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><path d="M6 6h.01M6 18h.01"/>',
+  },
+];
+
+const specs = [
+  { label: 'Runs on', value: 'Docker, Debian or Ubuntu package, Windows service' },
+  { label: 'Processors', value: 'amd64, arm64' },
+  { label: 'Off-site copies', value: 'Network share or S3 storage' },
+];
 ---
-<Detail title="NalamDesk Server" description="Run NalamDesk on every computer in the clinic from a server you own. Works through an internet outage." heading="One computer, or the whole clinic" intro="A clinic with one computer needs only the app. When reception, consult rooms and the pharmacy share a queue, run NalamDesk Server on a machine you own and connect every computer to it.">
-  <section>
-    <h2>Your server, your records</h2>
-    <div><p>Docker, a Debian or Ubuntu package, or a Windows service, on amd64 or arm64. Installed on the clinic network, it keeps every computer working through an internet outage.</p></div>
-  </section>
-  <section>
-    <h2>App or browser</h2>
-    <div><p>Each computer joins once with a one-time code that pins the server's certificate. Staff then use the NalamDesk app or a browser. Joined computers hold no patient records.</p></div>
-  </section>
-  <section>
-    <h2>Branches and departments</h2>
-    <div><p>Run several facilities from one server, with hospital departments, a role per person per facility, and a switcher in the top bar.</p></div>
-  </section>
-  <section>
-    <h2>Backups</h2>
-    <div><p>Daily encrypted backups with off-site copies to a share or S3 storage.</p></div>
-  </section>
-  <a href={serverDocs} class="btn mt-4">Set up NalamDesk Server</a>
+<Detail
+  title="NalamDesk Server"
+  description="Run NalamDesk on every computer in the clinic from a server you own. Works through an internet outage."
+  heading="One computer, or the whole clinic"
+  intro="Reception, consult rooms and the pharmacy share one queue through a server you own."
+>
+  <div class="rounded-2xl bg-cobalt-soft p-5 md:p-8">
+    <div class="flex flex-col md:flex-row md:items-center">
+      <div class="grid gap-3 md:w-[28%] md:shrink-0">
+        {clients.map((name) => (
+          <div class="rounded-xl border border-line bg-white px-4 py-3 text-center font-semibold text-ink">{name}</div>
+        ))}
+      </div>
+      <div class="mx-auto h-5 w-0.5 shrink-0 bg-line md:mx-0 md:h-0.5 md:w-8" aria-hidden="true"></div>
+      <div class="rounded-2xl border border-line bg-white p-5 text-center md:flex-1">
+        <p class="font-display text-[20px] font-bold leading-tight text-ink">NalamDesk Server</p>
+        <p class="mt-1 text-[15px] text-slate2">On your clinic network</p>
+      </div>
+      <div class="mx-auto h-5 w-0.5 shrink-0 bg-line md:mx-0 md:h-0.5 md:w-8" aria-hidden="true"></div>
+      <div class="rounded-2xl border border-line bg-white p-5 text-center md:w-[24%] md:shrink-0">
+        <p class="font-display text-[20px] font-bold leading-tight text-ink">Backup</p>
+        <p class="mt-1 text-[15px] text-slate2">Encrypted, every day</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="mt-6 grid gap-6 md:grid-cols-2">
+    {cards.map(({ title, body, icon }) => (
+      <div class="rounded-2xl border border-line bg-white p-6">
+        <span class="grid size-10 place-items-center rounded-xl bg-cobalt-soft text-cobalt">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" set:html={icon} />
+        </span>
+        <h2 class="mt-5 text-[20px] leading-tight text-ink">{title}</h2>
+        <p class="mt-2">{body}</p>
+      </div>
+    ))}
+  </div>
+
+  <div class="mt-14 overflow-hidden rounded-2xl border border-line bg-white md:mt-[88px]">
+    <table class="w-full border-collapse text-left align-top">
+      <tbody>
+        {specs.map(({ label, value }, i) => (
+          <tr class={i > 0 ? 'border-t border-line' : ''}>
+            <th scope="row" class="w-[38%] px-5 py-4 align-top font-semibold text-ink">{label}</th>
+            <td class="px-5 py-4 text-slate-700">{value}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="mt-8">
+    <a href={serverDocs} class="btn max-md:w-full">Set up NalamDesk Server</a>
+  </div>
 </Detail>

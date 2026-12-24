@@ -1,18 +1,111 @@
 ---
 import Detail from '../layouts/Detail.astro';
 import { dhis } from '../lib/links';
+
+const h2 = 'text-[clamp(26px,2.8vw,36px)] font-extrabold leading-[1.12] tracking-[-0.02em] text-balance';
+const link = 'inline-block py-1 font-semibold text-cobalt hover:text-cobalt-dark hover:underline';
+const iconTile = 'grid size-10 shrink-0 place-items-center rounded-xl bg-cobalt-soft text-cobalt';
+const card = 'flex flex-col rounded-2xl border border-line bg-white p-6';
+
+const statuses = [
+  { name: 'ABHA creation from Aadhaar', status: 'In testing', tone: 'soft' },
+  { name: 'Health ID linking', status: 'In testing', tone: 'soft' },
+  { name: 'Scan and share check-in', status: 'In testing', tone: 'soft' },
+  { name: 'Consent-based outside records', status: 'In testing', tone: 'soft' },
+  { name: 'FHIR-style vitals with LOINC and UCUM', status: 'Available', tone: 'soft' },
+  { name: 'Full FHIR conformance', status: 'In development', tone: 'muted' },
+];
+
+const steps = [
+  {
+    title: 'Get an HFR ID',
+    body: 'Each facility uses its own.',
+    icon: '<path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-5h6v5" />',
+  },
+  {
+    title: 'Pair in the app',
+    body: 'Through NalamDesk Cloud.',
+    icon: '<rect x="7" y="2" width="10" height="20" rx="2" /><path d="M11 18h2" />',
+  },
+  {
+    title: 'Use the ABDM relay',
+    body: 'A separate paid in-app service.',
+    icon: '<path d="M4 8h15l-3-3M20 16H5l3 3" />',
+  },
+];
+
+const figures = [
+  {
+    value: '₹10',
+    label: 'per eligible record',
+    icon: '<rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 8h8M8 12h8M8 16h5" />',
+  },
+  {
+    value: 'Above 100',
+    label: 'records a month',
+    icon: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />',
+  },
+  {
+    value: 'Oct 2026 to Mar 2027',
+    label: 'current terms, which NHA can change',
+    icon: '<rect x="3" y="5" width="18" height="16" rx="2" /><path d="M8 3v4M16 3v4M3 10h18" />',
+  },
+];
 ---
-<Detail title="ABDM and government incentives, NalamDesk" description="Where NalamDesk stands on ABHA, ABDM and FHIR, and how the Digital Health Incentive Scheme works." heading="ABDM is in testing" intro="Two interoperability tracks are underway and ship behind the beta flag. Neither is certified yet.">
-  <section>
-    <h2>ABHA and ABDM</h2>
-    <div><p>ABDM v3: ABHA creation from Aadhaar, Health ID linking, scan-and-share counter check-in, and consent-based outside records. Each facility pairs through NalamDesk Cloud on its own HFR ID. The gateway runs in mock mode until a facility is paired.</p><p>The ABDM relay is a separate paid in-app service.</p></div>
-  </section>
-  <section>
-    <h2>FHIR-aligned records</h2>
-    <div><p>Vitals are stored as FHIR-style observations with LOINC codes and UCUM units, and every amendment keeps its chain. Full FHIR conformance is in development.</p></div>
-  </section>
-  <section>
-    <h2>Government incentives</h2>
-    <div><p>NalamDesk is still in ABDM sandbox testing, so DHIS incentives cannot yet be earned through it.</p><p>The National Health Authority's <a href={dhis}>Digital Health Incentive Scheme (DHIS)</a> pays facilities registered in the Health Facility Registry (HFR). For health records linked to KYC-verified ABHA accounts, the current rate is ₹10 per eligible record above 100 a month. The current terms run from October 2026 to March 2027, and NHA can change them.</p><p>You register and claim through your own HFR profile, and the incentive belongs to you. NalamDesk takes no share of it. Connecting to ABDM is a separate matter: it uses the NalamDesk ABDM relay, a paid in-app service.</p></div>
-  </section>
+<Detail
+  title="ABDM and government incentives, NalamDesk"
+  description="Where NalamDesk stands on ABHA, ABDM and FHIR, and how the Digital Health Incentive Scheme works."
+  heading="ABDM is in testing"
+  intro="Two tracks are under way. Neither is certified yet."
+>
+  <div class="overflow-hidden rounded-2xl border border-line bg-white">
+    <table class="w-full border-collapse text-left">
+      <tbody>
+        {statuses.map(({ name, status, tone }) => (
+          <tr class="border-b border-line last:border-b-0">
+            <th scope="row" class="py-3.5 pl-4 pr-3 text-left font-medium text-slate-700 sm:pl-6">{name}</th>
+            <td class="py-3.5 pl-3 pr-4 text-right sm:pr-6">
+              <span class={`inline-block whitespace-nowrap rounded-full px-3 py-1 text-[15px] font-medium ${tone === 'soft' ? 'bg-cobalt-soft text-cobalt-dark' : 'bg-slate-100 text-slate-700'}`}>{status}</span>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="mt-14 md:mt-[88px]">
+    <h2 class={h2}>How a clinic connects</h2>
+    <ol class="mt-8 grid gap-6 md:grid-cols-3">
+      {steps.map((step, i) => (
+        <li class={card}>
+          <div class="flex items-center justify-between gap-3">
+            <span class={iconTile}>
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><Fragment set:html={step.icon} /></svg>
+            </span>
+            <span class="grid size-8 shrink-0 place-items-center rounded-full bg-cobalt-soft text-[15px] font-semibold text-cobalt-dark">{i + 1}</span>
+          </div>
+          <h3 class="mt-5 font-display text-[20px] font-bold leading-tight text-ink">{step.title}</h3>
+          <p class="mt-2">{step.body}</p>
+        </li>
+      ))}
+    </ol>
+  </div>
+
+  <div class="mt-14 md:mt-[88px]">
+    <h2 class={h2}>Government incentives</h2>
+    <div class="mt-8 grid gap-6 md:grid-cols-3">
+      {figures.map(({ value, label, icon }) => (
+        <div class={card}>
+          <span class={iconTile}>
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><Fragment set:html={icon} /></svg>
+          </span>
+          <p class="mt-5 font-display text-[24px] font-extrabold leading-tight tracking-[-0.02em] text-ink">{value}</p>
+          <p class="mt-1">{label}</p>
+        </div>
+      ))}
+    </div>
+    <p class="mt-8">NalamDesk is still in the ABDM sandbox, so incentives cannot yet be earned through it. You claim through your own HFR profile, and NalamDesk takes no share.</p>
+    <p>The rate is for records linked to KYC-verified ABHA accounts at HFR-registered facilities.</p>
+    <a href={dhis} class={`mt-3 ${link}`}>About the DHIS scheme</a>
+  </div>
 </Detail>

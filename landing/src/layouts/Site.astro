@@ -30,7 +30,7 @@ const footer = [
   {
     heading: 'Resources',
     links: [
-      ['Download', '/#get'],
+      ['Download', '/download/'],
       ['Documentation', docs],
       ['Questions', '/questions/'],
       ['Source code', repo],
@@ -87,7 +87,6 @@ const footer = [
     // A release does not rebuild the site: show the newest version, not the one at build time.
     import { latestVersion } from '../lib/version';
     const version = await latestVersion();
-    const label = document.querySelector('[data-version]');
-    if (version && label) label.textContent = version;
+    if (version) document.querySelectorAll('[data-version]').forEach((label) => (label.textContent = version));
   </script>
 </Base>

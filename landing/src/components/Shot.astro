@@ -4,13 +4,14 @@ interface Props {
   alt: string;
   phoneAlt?: string;
   size: [number, number];
-  phoneSize: [number, number];
+  /** Leave out when there is no separate phone image. */
+  phoneSize?: [number, number];
   eager?: boolean;
 }
 const { name, alt, phoneAlt = alt, size, phoneSize, eager = false } = Astro.props;
 const loading = eager ? 'eager' : 'lazy';
 ---
 <div class="overflow-hidden rounded-2xl bg-[#f3f4f6] shadow-[0_0_0_1px_#d5deea,0_24px_60px_-18px_#0a2a5e66]">
-  <img src={`/screens/${name}.webp`} alt={alt} width={size[0]} height={size[1]} loading={loading} class="hidden h-auto w-full md:block" />
-  <img src={`/screens/${name}-phone.webp`} alt={phoneAlt} width={phoneSize[0]} height={phoneSize[1]} loading={loading} class="h-auto w-full md:hidden" />
+  <img src={`/screens/${name}.webp`} alt={alt} width={size[0]} height={size[1]} loading={loading} class:list={['h-auto w-full', phoneSize && 'hidden md:block']} />
+  {phoneSize && <img src={`/screens/${name}-phone.webp`} alt={phoneAlt} width={phoneSize[0]} height={phoneSize[1]} loading={loading} class="h-auto w-full md:hidden" />}
 </div>

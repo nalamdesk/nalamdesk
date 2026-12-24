@@ -2,28 +2,42 @@
 import Detail from '../layouts/Detail.astro';
 import { disclaimer } from '../lib/disclaimer';
 import { license } from '../lib/links';
+
+const faqs = [
+  {
+    question: 'Is NalamDesk ready for my clinic?',
+    answer: `${disclaimer} The installers are not yet code signed, so Windows may display a warning.`,
+  },
+  {
+    question: 'Can I work without internet?',
+    answer: 'Yes. On one computer, queue, consult, print, billing and backup all run offline. With <a href="/server/">NalamDesk Server</a> on the clinic network, every computer keeps working through an internet outage.',
+  },
+  {
+    question: 'What does it cost?',
+    answer: `NalamDesk is <a href="${license}">free software under AGPL-3.0</a>. The beta is a free download for Windows and Linux. Pricing for the hosted service has not been announced. The ABDM relay is a separate paid in-app service.`,
+  },
+  {
+    question: 'Is my data safe?',
+    answer: 'With the desktop app or your own NalamDesk Server, records are stored encrypted on your hardware. Nothing clinical goes to NalamDesk Cloud unless you turn on private backup in the desktop app, and that copy is encrypted before it leaves your computer and opens only with your recovery code. The hosted service, coming soon, will keep records on servers we operate.',
+  },
+  {
+    question: 'What if I forget the password?',
+    answer: 'There is no password reset. The recovery code from setup plus the admin password restores a backup. Store both securely.',
+  },
+];
 ---
 <Detail title="Questions, NalamDesk" description="Is my data safe, does it work offline, what does it cost, and is NalamDesk ready for your clinic." heading="Questions">
-  <section>
-    <h2>Is NalamDesk ready for my clinic?</h2>
-    <div><p>{disclaimer} The installers are not yet code signed, so Windows may display a warning.</p></div>
-  </section>
-  <section>
-    <h2>Can I work without internet?</h2>
-    <div><p>Yes. On one computer, queue, consult, print, billing and backup all run offline. With <a href="/server/">NalamDesk Server</a> on the clinic network, every computer keeps working through an internet outage.</p></div>
-  </section>
-  <section>
-    <h2>What does it cost?</h2>
-    <div><p>NalamDesk is <a href={license}>free software under AGPL-3.0</a>. The beta is a free download for Windows and Linux. Pricing for the hosted service has not been announced. The ABDM relay is a separate paid in-app service.</p></div>
-  </section>
-  <section>
-    <h2>Is my data safe?</h2>
-    <div><p>With the desktop app or your own NalamDesk Server, records are stored encrypted on your hardware. Nothing clinical goes to NalamDesk Cloud unless you turn on private backup in the desktop app, and that copy is encrypted before it leaves your computer and opens only with your recovery code. The hosted service, coming soon, will keep records on servers we operate.</p></div>
-  </section>
-  <section>
-    <h2>What if I forget the password?</h2>
-    <div><p>There is no password reset. The recovery code from setup plus the admin password restores a backup. Store both securely.</p></div>
-  </section>
+  <div class="border-t border-line">
+    {faqs.map(({ question, answer }, i) => (
+      <details class="group border-b border-line" open={i === 0}>
+        <summary class="flex min-h-[64px] cursor-pointer list-none items-center justify-between gap-6 py-4 font-display text-[20px] font-bold leading-tight [&::-webkit-details-marker]:hidden">
+          <span>{question}</span>
+          <svg class="shrink-0 text-cobalt group-open:rotate-180" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+        </summary>
+        <p class="max-w-[65ch] pb-6 text-[17px] text-slate-700" set:html={answer}></p>
+      </details>
+    ))}
+  </div>
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",

@@ -66,11 +66,18 @@ test('starts a clinic, joins a second device by its codes, recovers on a third, 
     const recoveryCode = (await first.locator('#recovery-code').textContent())!;
     expect(recoveryCode).toMatch(/^(\w{4}-){6}\w{4}$/);
 
-    // The code stays on the screen until it is said to be written down.
+    // The code stays on the screen until it is said to be written down. The
+    // service is slow to answer here, so that the button is pressed while the
+    // records are still opening: the press must not be lost.
+    await first.context().route('**/v1/clinics/**', async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        await route.continue().catch(() => undefined);
+    });
     await first.reload();
     await expect(first.locator('#recovery-code')).toHaveText(recoveryCode);
     await press(first, 'I have written it down');
     await expect(first.locator('#recovery')).toBeHidden();
+    await first.context().unrouteAll({ behavior: 'ignoreErrors' });
     await first.reload();
     await expect(status(first)).toHaveText('Open. Sign in.');
     await expect(first.locator('#recovery')).toBeHidden();

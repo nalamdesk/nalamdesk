@@ -164,22 +164,31 @@ function forgetJoinCode() {
     show('approved', false);
 }
 
-/** One job at a time, with what went wrong said on the screen. */
-let busy = false;
-async function act(work: () => Promise<unknown>) {
-    if (busy) return;
-    busy = true;
-    try {
-        await work();
-    } catch (error: any) {
-        if (String(error.message).includes('removed from the clinic')) stopped(error.message);
-        else status(error.message);
-    } finally {
-        busy = false;
-    }
+/** One job at a time, in the order asked, with what went wrong said on the screen. */
+let tail: Promise<void> = Promise.resolve();
+function queue(work: () => Promise<unknown>) {
+    tail = tail.then(async () => {
+        try {
+            await work();
+        } catch (error: any) {
+            if (String(error.message).includes('removed from the clinic')) stopped(error.message);
+            else status(error.message);
+        }
+    });
+    return tail;
 }
 
-const on = (id: string, work: () => Promise<unknown>) => element(id).addEventListener('click', () => void act(work));
+/** A job someone asked for: the buttons wait for it, so that no press is lost or made twice. */
+let asked = 0;
+const lock = (locked: boolean) => document.querySelectorAll<HTMLButtonElement>('button:not(#stop-scan)')
+    .forEach((button) => { button.disabled = locked; });
+function act(work: () => Promise<unknown>) {
+    asked++;
+    lock(true);
+    void queue(work).then(() => { if (!--asked) lock(false); });
+}
+
+const on = (id: string, work: () => Promise<unknown>) => element(id).addEventListener('click', () => act(work));
 const go = async (work: () => Promise<Standing>, saying: string) => {
     status(saying);
     await arrive(await work());
@@ -210,7 +219,7 @@ on('done', async () => forgetJoinCode());
 let stopScan: AbortController | null = null;
 element('stop-scan').addEventListener('click', () => stopScan?.abort());
 document.querySelectorAll<HTMLButtonElement>('button.scan').forEach((button) => {
-    button.addEventListener('click', () => void act(async () => {
+    button.addEventListener('click', () => act(async () => {
         stopScan = new AbortController();
         show('camera');
         try {
@@ -238,7 +247,7 @@ on('forget', async () => {
     location.reload();
 });
 
-records.onChange = () => void act(refresh);
+records.onChange = () => void queue(refresh);
 records.onAlarm = stopped;
 
-void act(async () => arrive(await records.request('standing', undefined)));
+act(async () => arrive(await records.request('standing', undefined)));

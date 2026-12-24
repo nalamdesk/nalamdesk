@@ -7,6 +7,7 @@ import { toCanvas } from 'qrcode';
 import type { Standing } from '../worker/protocol';
 import { RecordsClient } from '../worker/records-client';
 import type { DeviceKind } from '../device/identity';
+import { PRIVACY_URL, TERMS_URL } from '../../shared/terms';
 import { scan } from './scan';
 
 const element = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -15,6 +16,9 @@ const status = (text: string) => { element('status').textContent = text; };
 const show = (id: string, shown = true) => { element(id).hidden = !shown; };
 const kind = () => element<HTMLSelectElement>('kind').value as DeviceKind;
 const origin = location.origin;
+
+element<HTMLAnchorElement>('terms-link').href = TERMS_URL;
+element<HTMLAnchorElement>('privacy-link').href = PRIVACY_URL;
 
 const records = new RecordsClient('records.worker.js');
 let open = false;
@@ -256,29 +260,44 @@ function act(work: () => Promise<unknown>) {
 }
 
 const on = (id: string, work: () => Promise<unknown>) => element(id).addEventListener('click', () => act(work));
+const accepted = () => element<HTMLInputElement>('accept-terms').checked;
+const ifAccepted = (work: () => Promise<unknown>) => () => {
+    if (!accepted()) {
+        status('Accept the terms first.');
+        return Promise.resolve();
+    }
+    return work();
+};
 const go = async (work: () => Promise<Standing>, saying: string) => {
     status(saying);
     await arrive(await work());
 };
 
-on('ask', () => go(() => records.request('askToJoin', { kind: kind() }), 'Making keys…'));
-on('start', () => go(async () => {
+on('ask', ifAccepted(() => go(() => records.request('askToJoin', { kind: kind() }), 'Making keys…')));
+on('start', ifAccepted(() => go(async () => {
     const password = element<HTMLInputElement>('admin-password');
     const admin = { name: field('admin-name'), username: field('admin-username'), password: password.value };
     const standing = await records.request('start', { origin, invite: field('invite'), kind: kind(), admin });
     password.value = '';
     return standing;
-}, 'Starting the clinic…'));
+}, 'Starting the clinic…')));
 on('enter', signIn);
 on('leave', signOut);
 on('add-staff', addStaff);
 on('export', exportRecords);
 on('access-log', accessLog);
-on('restore', restore);
+on('restore', ifAccepted(restore));
 on('reset', resetPassword);
 on('forgot', forgotPassword);
-on('recover', () => go(() => records.request('recover', { origin, code: field('code'), kind: kind() }), 'Checking the code…'));
-on('join', () => go(() => records.request('join', { ticket: field('ticket') }), 'Joining…'));
+on('recover', ifAccepted(() => go(() => records.request('recover', { origin, code: field('code'), kind: kind() }), 'Checking the code…')));
+on('join', () => {
+    // A waiting device already accepted when it asked to join.
+    if (!element('none').hidden && !accepted()) {
+        status('Accept the terms first.');
+        return Promise.resolve();
+    }
+    return go(() => records.request('join', { ticket: field('ticket') }), 'Joining…');
+});
 on('wrote', async () => {
     await records.request('wroteDown', undefined);
     element('recovery-code').textContent = '';

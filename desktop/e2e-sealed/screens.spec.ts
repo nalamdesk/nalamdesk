@@ -63,6 +63,9 @@ test('starts a clinic, joins a second device by its codes, recovers on a third, 
     await first.locator('#admin-username').fill('doctor');
     await first.locator('#admin-password').fill(ADMIN);
     await press(first, 'Start');
+    await expect(status(first)).toHaveText('Accept the terms first.');
+    await first.locator('#accept-terms').check();
+    await press(first, 'Start');
     await expect(status(first)).toHaveText('Open. Sign in.');
     const recoveryCode = (await first.locator('#recovery-code').textContent())!;
     expect(recoveryCode).toMatch(/^(\w{4}-){6}\w{4}$/);
@@ -93,6 +96,7 @@ test('starts a clinic, joins a second device by its codes, recovers on a third, 
 
     const second = await machine(browser, 'second');
     await second.getByLabel('This device is a').selectOption('phone');
+    await second.locator('#accept-terms').check();
     await press(second, 'Ask to join');
     await expect(status(second)).toContainText('Waiting to be approved as phone-');
     const request = (await read(second, '#request-qr'))!;
@@ -122,6 +126,7 @@ test('starts a clinic, joins a second device by its codes, recovers on a third, 
     await expect(second.locator('#check-code')).toHaveText((await first.locator('#check-code').textContent())!);
 
     const third = await machine(browser, 'third');
+    await third.locator('#accept-terms').check();
     await third.getByLabel('Recovery code', { exact: true }).fill(recoveryCode.toLowerCase());
     await press(third, 'Open with the code');
     await expect(status(third)).toHaveText('Open. Sign in.');
@@ -153,6 +158,7 @@ test('starts a clinic, joins a second device by its codes, recovers on a third, 
     expect(fs.readFileSync(await log.path(), 'utf8')).toContain('"RECORDS_EXPORTED"');
 
     const fourth = await machine(browser, 'fourth');
+    await fourth.locator('#accept-terms').check();
     await fourth.getByText('Start a clinic from an export file').click();
     await fourth.locator('#restore-invite').fill(invitation());
     await fourth.locator('#restore-file').setInputFiles(await exported.path());

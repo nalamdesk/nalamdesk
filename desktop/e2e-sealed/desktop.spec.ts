@@ -59,6 +59,7 @@ test('the desktop app is one of the clinic\'s devices, running its own pages', a
     await page.locator('#admin-name').fill('Dr. Test');
     await page.locator('#admin-username').fill('doctor');
     await page.locator('#admin-password').fill(PASSWORD);
+    await page.locator('#accept-terms').check();
     await press(page, 'Start');
     await expect(status(page)).toHaveText('Open. Sign in.');
     await press(page, 'I have written it down');

@@ -42,6 +42,7 @@ async function signInClinic(page: Page) {
     await page.locator('#admin-name').fill('Dr. Test');
     await page.locator('#admin-username').fill('doctor');
     await page.locator('#admin-password').fill(PASSWORD);
+    await page.locator('#accept-terms').check();
     await page.getByRole('button', { name: 'Start', exact: true }).click();
     await expect(page.locator('#status')).toHaveText('Open. Sign in.');
 }

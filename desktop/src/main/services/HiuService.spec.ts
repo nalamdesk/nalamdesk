@@ -424,6 +424,19 @@ describeUnits('HiuService (live through the relay)', () => {
         await expect(oldStore.svc.requestConsent({ abhaAddress: 'a@sbx', hiTypes: ['Prescription'] })).rejects.toThrow('not configured for live');
     });
 
+    it('sends through the relay object, whose send reads its own state', async () => {
+        const relay = {
+            sent: [] as string[],
+            isMockMode: () => false,
+            async send(_base: string, _method: string, path: string) { this.sent.push(path); return {}; }
+        };
+        const { svc } = live({ relay });
+
+        await svc.requestConsent({ abhaAddress: 'a@sbx', hiTypes: ['Prescription'] });
+
+        expect(relay.sent).toHaveLength(1);
+    });
+
     it('records the consent manager ID from on-init and applies a notify that came first', async () => {
         const { svc, store } = live();
         const row = await svc.requestConsent({ abhaAddress: 'a@sbx', hiTypes: ['Prescription'] });

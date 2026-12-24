@@ -154,9 +154,10 @@ export class HiuService {
     }
 
     private async gateway(path: string, body: unknown, requestId?: string): Promise<any> {
-        const send = this.deps.relay?.send;
-        if (!send) throw new Error('This computer is not paired with NalamDesk Cloud, so ABDM is in mock mode.');
-        return send('gateway', 'POST', path, body, { 'request-id': requestId ?? this.newRequestId() });
+        const relay = this.deps.relay;
+        if (!relay?.send) throw new Error('This computer is not paired with NalamDesk Cloud, so ABDM is in mock mode.');
+        // Called on the relay itself: its send() reads its own settings through "this".
+        return relay.send('gateway', 'POST', path, body, { 'request-id': requestId ?? this.newRequestId() });
     }
 
     private liveStore() {

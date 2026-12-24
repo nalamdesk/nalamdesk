@@ -5,13 +5,14 @@
  */
 import { DatabaseService } from '../../main/services/DatabaseService';
 import { runWithContext } from '../../shared/request-context';
-import { compress, concatBytes, hex } from '../../shared/sealed/bytes';
+import { compress, hex } from '../../shared/sealed/bytes';
 import { NO_ENTRY, seal } from '../../shared/sealed/envelope';
 import type { Position } from '../../shared/sealed/history';
 import { importClinicKey } from '../../shared/sealed/ticket';
 import type { JournalStore } from '../../server/sealed-journal/store';
 import { BrowserDatabase } from '../engine/database';
 import type { Sqlite3 } from '../engine/load-sqlite';
+import { importBoxKey, importSigningKey, newDeviceKeys } from '../device/device-keys';
 import { JournalClient } from '../device/journal-client';
 import type { DeviceStore } from '../device/local-store';
 import { SealedDevice } from '../device/sealed-device';
@@ -103,19 +104,13 @@ function fill(db: BrowserDatabase, records: DatabaseService, patients: number, v
     })();
 }
 
-/** New keys for a device. A real one keeps its private keys to itself. */
+/** New keys for a device, written out. A real one keeps its private keys to itself. */
 export async function madeUpDevice() {
-    const { subtle } = globalThis.crypto;
-    const signing = await subtle.generateKey('Ed25519', true, ['sign', 'verify']) as CryptoKeyPair;
-    const box = await subtle.generateKey('X25519', true, ['deriveBits']) as CryptoKeyPair;
-    const publicKeys = concatBytes([
-        new Uint8Array(await subtle.exportKey('raw', signing.publicKey)),
-        new Uint8Array(await subtle.exportKey('raw', box.publicKey))
-    ]);
+    const made = await newDeviceKeys(true);
+    const exported = async (key: CryptoKey) => new Uint8Array(await globalThis.crypto.subtle.exportKey('pkcs8', key));
     return {
-        publicKeys, signing: signing.privateKey,
-        signingKey: new Uint8Array(await subtle.exportKey('pkcs8', signing.privateKey)),
-        boxKey: new Uint8Array(await subtle.exportKey('pkcs8', box.privateKey))
+        publicKeys: made.publicKeys, signing: made.signingKey,
+        signingKey: await exported(made.signingKey), boxKey: await exported(made.boxKey)
     };
 }
 
@@ -167,8 +162,8 @@ export interface AddDeviceOptions {
 
 /** One of the clinic's devices, not yet opened. */
 export async function addDevice(sqlite3: Sqlite3, clinic: MadeUpClinic, device: string, options: AddDeviceOptions) {
-    const signingKey = await globalThis.crypto.subtle.importKey('pkcs8', clinic.signingKeys[device], 'Ed25519', false, ['sign']);
-    const boxKey = await globalThis.crypto.subtle.importKey('pkcs8', clinic.boxKeys[device], 'X25519', false, ['deriveBits']);
+    const signingKey = await importSigningKey(clinic.signingKeys[device]);
+    const boxKey = await importBoxKey(clinic.boxKeys[device]);
     return new SealedDevice({
         sqlite3, clinic: clinic.id, device, signingKey, boxKey,
         keys: options.keys ?? [clinic.key], devices: options.devices ?? clinic.devices, former: options.former,

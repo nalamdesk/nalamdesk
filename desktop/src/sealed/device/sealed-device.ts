@@ -12,6 +12,7 @@ import type { RequestContext } from '../../shared/request-context';
 import { compress, decompress, fromBase64Url, SealedError, sha256, sha256Hex, toBase64Url } from '../../shared/sealed/bytes';
 import { changeDevices, Devices, epochOf } from '../../shared/sealed/devices';
 import { CLINIC_KEY_BYTES, unwrapKey, wrapKey } from '../../shared/sealed/keys';
+import { isRecoveryDevice } from '../../shared/sealed/recovery';
 import { importClinicKey, importRoster } from '../../shared/sealed/ticket';
 import { readHeader, seal, unseal, DeviceChange, Roster, verifySignature } from '../../shared/sealed/envelope';
 import { assertAgrees, assertReaches, follow, Position, link } from '../../shared/sealed/history';
@@ -230,6 +231,7 @@ export class SealedDevice {
      * clinic key. The removed one keeps the records it already holds.
      */
     async removeDevice(id: string): Promise<void> {
+        if (isRecoveryDevice(id)) throw new Error('The recovery code cannot be removed: nothing would open the records without a device');
         await this.change({ remove: id });
         // A new device must not be handed a copy that the removed one signed.
         await this.publishSnapshot();

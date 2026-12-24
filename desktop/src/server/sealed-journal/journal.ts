@@ -7,6 +7,7 @@ import { concatBytes, SealedError } from '../../shared/sealed/bytes';
 import { changeDevices, Devices, epochOf } from '../../shared/sealed/devices';
 import { EnvelopeHeader, EnvelopeKind, NO_ENTRY, readHeader, Roster, verifySignature } from '../../shared/sealed/envelope';
 import { link, packStep, Position, Step, stepOf } from '../../shared/sealed/history';
+import { LOCATOR_PATTERN } from '../../shared/sealed/recovery';
 import { importRoster } from '../../shared/sealed/ticket';
 import { JournalStore } from './store';
 
@@ -28,6 +29,16 @@ export interface Listener {
     send(envelope: Uint8Array): void;
     /** The device was removed. */
     drop(): void;
+}
+
+/** What a new clinic is made of. */
+export interface SignUp {
+    invite: string;
+    clinic: string;
+    devices: Record<string, Uint8Array>;
+    /** The records as they are at the start, sealed and signed by one of the devices. */
+    snapshot: Uint8Array;
+    recovery: { locator: string; sealed: Uint8Array };
 }
 
 interface Waiter {
@@ -53,10 +64,40 @@ interface Clinic {
     holder: { device: string; timer: NodeJS.Timeout } | null;
 }
 
+const sameDevices = (a: Record<string, Uint8Array>, b: Record<string, Uint8Array>) =>
+    Object.keys(a).length === Object.keys(b).length &&
+    Object.entries(a).every(([id, key]) => Object.prototype.hasOwnProperty.call(b, id) && Buffer.from(key).equals(b[id]));
+
 export class Journal {
     private readonly clinics = new Map<string, Promise<Clinic | null>>();
 
     constructor(private readonly store: JournalStore, private readonly turnMs = TURN_MS) { }
+
+    /**
+     * Creates a clinic for the holder of an invitation. Sent again after a lost
+     * reply, it succeeds again.
+     */
+    async signUp({ invite, clinic, devices, snapshot, recovery }: SignUp): Promise<void> {
+        let header;
+        let roster: Roster;
+        try {
+            header = readHeader(snapshot);
+            roster = await importRoster(devices);
+        } catch {
+            throw new Refused('Not a clinic sign-up', 400);
+        }
+        if (header.k !== 'snapshot' || header.c !== clinic || header.n !== 0 || header.p !== NO_ENTRY || header.e !== 0 ||
+            !Object.prototype.hasOwnProperty.call(roster, header.d) || !await verifySignature(snapshot, roster[header.d])) {
+            throw new Refused('The first copy of the records does not match the clinic', 400);
+        }
+        // Checked before the invitation is spent on them.
+        const existing = await this.store.devices(clinic);
+        if (existing && !sameDevices(existing, devices)) throw new Refused('That clinic id is taken', 409);
+        if (!await this.store.claimInvite(invite, clinic)) throw new Refused('That invitation has been used', 403);
+        if (!await this.store.addRecovery(recovery.locator, recovery.sealed)) throw new Refused('Make a new recovery code', 409);
+        // The clinic exists once its devices are on disk, so they go last.
+        await this.store.addClinic(clinic, devices, snapshot);
+    }
 
     /** Null for a clinic that does not exist. */
     clinic(id: string): Promise<Clinic | null> {
@@ -210,6 +251,15 @@ export class Journal {
 
     latestSnapshot(clinic: Clinic) {
         return this.store.latestSnapshot(clinic.id);
+    }
+
+    hasInvite(invite: string) {
+        return this.store.hasInvite(invite);
+    }
+
+    /** A clinic's sealed recovery, or null. */
+    async recovery(locator: string): Promise<Buffer | null> {
+        return LOCATOR_PATTERN.test(locator) ? this.store.recovery(locator) : null;
     }
 
     private endTurn(clinic: Clinic) {

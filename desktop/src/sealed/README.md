@@ -12,7 +12,7 @@ Nothing in the desktop app, the server or the web app uses this yet.
 | `device/` | One staff device: open, save, catch up, keep a sealed local copy |
 | `worker/` | Runs the device off the page's thread; stand-ins for the few Node modules the records code imports |
 | `check/` | The page for the go or no-go check on real phones and browsers |
-| `tools/` | Makes a made-up two-year clinic for that check |
+| `tools/` | Makes a made-up two-year clinic for that check, and sign-up invitations |
 | `testing/` | Runs the existing database specs on that engine, and builds made-up clinics |
 
 `npm run test:browser-engine` runs the main specs with every in-memory database
@@ -43,11 +43,32 @@ the clinic to a new key, sealed separately to each device that stays. The
 removed device keeps what it had already fetched, and can still open that copy
 without internet.
 
+## Signing up and the recovery code
+
+`signUp` in `device/sign-up.ts` starts a clinic from its first device: the
+device makes the clinic key and empty records, and the service is sent only
+public keys, a sealed snapshot and a sealed recovery. Signing up needs an
+invitation, which works once:
+
+    npm run sealed:invite -- --data /tmp/journal
+
+`signUp` returns a recovery code to write down. It stands for one more device on
+the clinic's list, whose private keys the service keeps sealed under the code,
+so it is handed every new clinic key and stays good after removals. `recover`
+uses it to approve a new device. Whoever holds the code has the whole clinic,
+and nobody can make a new one for a clinic that loses both the code and its last
+device.
+
+Two things for the outside review. A recovering device has seen none of the
+history, so the service could show it an older one and it would not know. And a
+service working with a removed device could show it the history from before the
+removal. The code cannot yet be replaced with a new one.
+
 ## Not built yet
 
-The recovery code, clinic sign-up, the screens that show and scan join codes,
+The screens for all of the above and for showing and scanning join codes,
 sign-in and staff roles (the check page acts as made-up staff and no role is
 checked), the check code, moving between app versions, saving without internet,
-ABDM and booking. The join code and the devices' keys are made by the tool
-above, which real clinics must never use. No real patient data before an
-outside security review.
+ABDM and booking. The check page's join code and device keys are made by its
+tool, which real clinics must never use. No real patient data before an outside
+security review.

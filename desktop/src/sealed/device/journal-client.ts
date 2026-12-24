@@ -33,6 +33,41 @@ export interface JournalClientOptions {
 
 const read = async (response: Response) => new Uint8Array(await response.arrayBuffer());
 
+const refusal = async (response: Response) => {
+    const body = await response.json().catch(() => ({}));
+    return new JournalError(body.error ?? `The service answered ${response.status}`, response.status);
+};
+
+/** A request with no clinic device behind it. */
+async function unsigned(send: typeof fetch, url: string, init: RequestInit): Promise<Response> {
+    let response: Response;
+    try {
+        response = await send(url, { ...init, cache: 'no-store', signal: AbortSignal.timeout(TIMEOUT_MS) });
+    } catch {
+        throw new Unreachable();
+    }
+    if (!response.ok) throw await refusal(response);
+    return response;
+}
+
+/** Creates a clinic. Tried again if no answer comes: the service takes it once. */
+export async function sendSignUp(origin: string, invite: string, body: object, send: typeof fetch = fetch): Promise<void> {
+    const init = { method: 'POST', headers: { authorization: `Invite ${invite}`, 'content-type': 'application/json' }, body: JSON.stringify(body) };
+    for (let attempt = 1; ; attempt++) {
+        try {
+            await unsigned(send, `${origin}/v1/clinics`, init);
+            return;
+        } catch (error) {
+            if (!(error instanceof Unreachable) || attempt === 3) throw error;
+            await new Promise((resolve) => setTimeout(resolve, attempt * 1000));
+        }
+    }
+}
+
+export async function fetchRecovery(origin: string, locator: string, send: typeof fetch = fetch): Promise<Uint8Array> {
+    return read(await unsigned(send, `${origin}/v1/recovery/${locator}`, { method: 'GET' }));
+}
+
 export class JournalClient {
     /** Seconds to add to this device's clock to match the journal's. */
     private clockOffset = 0;
@@ -58,7 +93,7 @@ export class JournalClient {
         const response = await this.send('POST', `entries?after=${after}`, envelope);
         if (response.status === 201) return { stored: true };
         if (response.status === 409) return { stored: false, missed: readFrames(await read(response)) };
-        throw await this.refusal(response);
+        throw await refusal(response);
     }
 
     /** Waits for this device's turn and returns what it missed. */
@@ -84,13 +119,8 @@ export class JournalClient {
 
     private async expect(sending: Promise<Response>): Promise<Response> {
         const response = await sending;
-        if (!response.ok) throw await this.refusal(response);
+        if (!response.ok) throw await refusal(response);
         return response;
-    }
-
-    private async refusal(response: Response) {
-        const body = await response.json().catch(() => ({}));
-        return new JournalError(body.error ?? `The service answered ${response.status}`, response.status);
     }
 
     private async send(method: string, target: string, body?: Uint8Array, signal?: AbortSignal | null, retried = false): Promise<Response> {

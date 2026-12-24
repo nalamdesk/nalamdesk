@@ -5,15 +5,22 @@
  *     entries/<n>        sealed saves, numbered from 1, never rewritten
  *     snapshots/<n>      sealed copies of the database as of entry n
  *
+ * Beside the clinics, under names no clinic can take:
+ *
+ *     .invites/<hash>         an invitation to sign up one clinic
+ *     .invites/<hash>.used    the clinic that used it
+ *     .recovery/<locator>     a clinic's recovery, sealed under its code
+ *
  * A file is complete and on disk before it takes its name, so a crash leaves
  * either the whole entry or none of it.
  */
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { fromBase64Url, toBase64Url } from '../../shared/sealed/bytes';
 import { ID_PATTERN } from '../../shared/sealed/envelope';
 import { DEVICE_KEY_BYTES } from '../../shared/sealed/keys';
+import { LOCATOR_PATTERN } from '../../shared/sealed/recovery';
 
 const SNAPSHOTS_KEPT = 2;
 
@@ -31,13 +38,75 @@ export class JournalStore {
 
     /** Registers a clinic and its devices. Refuses an id that is taken. */
     async createClinic(clinic: string, devices: Record<string, Uint8Array>) {
+        await this.makeFolders(clinic, devices);
+        if (!await this.writeDevices(clinic, devices)) throw new Error(`Clinic ${clinic} already exists`);
+    }
+
+    /**
+     * A clinic with its first snapshot, which is on disk before the clinic
+     * exists. Safe to run again for the same clinic.
+     */
+    async addClinic(clinic: string, devices: Record<string, Uint8Array>, snapshot: Uint8Array) {
+        await this.makeFolders(clinic, devices);
+        await this.addSnapshot(clinic, 0, snapshot);
+        await this.writeDevices(clinic, devices);
+    }
+
+    private async makeFolders(clinic: string, devices: Record<string, Uint8Array>) {
         for (const [id, key] of Object.entries(devices)) {
             if (!ID_PATTERN.test(id) || key.length !== DEVICE_KEY_BYTES) throw new Error(`Not a device: ${id}`);
         }
         await fs.mkdir(this.folder(clinic, 'entries'), { recursive: true });
         await fs.mkdir(this.folder(clinic, 'snapshots'), { recursive: true });
+    }
+
+    private writeDevices(clinic: string, devices: Record<string, Uint8Array>) {
         const json = JSON.stringify({ devices: Object.fromEntries(Object.entries(devices).map(([id, key]) => [id, toBase64Url(key)])) });
-        if (!await this.writeNew(this.folder(clinic, 'clinic.json'), Buffer.from(json))) throw new Error(`Clinic ${clinic} already exists`);
+        return this.writeNew(this.folder(clinic, 'clinic.json'), Buffer.from(json));
+    }
+
+    /** A code that lets one clinic sign up. Only its hash is kept. */
+    async createInvite(): Promise<string> {
+        const invite = randomBytes(16).toString('base64url');
+        await fs.mkdir(path.join(this.root, '.invites'), { recursive: true });
+        await this.writeNew(this.inviteFile(invite), Buffer.alloc(0));
+        return invite;
+    }
+
+    hasInvite(invite: string): Promise<boolean> {
+        return fs.access(this.inviteFile(invite)).then(() => true, () => false);
+    }
+
+    /** Ties an invitation to the first clinic that uses it. False for any other. */
+    async claimInvite(invite: string, clinic: string): Promise<boolean> {
+        if (!await this.hasInvite(invite)) return false;
+        const used = `${this.inviteFile(invite)}.used`;
+        return await this.writeNew(used, Buffer.from(clinic)) || await fs.readFile(used, 'utf8') === clinic;
+    }
+
+    /** False when something else is filed under that name. The same again is fine. */
+    async addRecovery(locator: string, sealed: Uint8Array): Promise<boolean> {
+        const file = this.recoveryFile(locator);
+        await fs.mkdir(path.dirname(file), { recursive: true });
+        return await this.writeNew(file, sealed) || (await fs.readFile(file)).equals(sealed);
+    }
+
+    async recovery(locator: string): Promise<Buffer | null> {
+        try {
+            return await fs.readFile(this.recoveryFile(locator));
+        } catch (error) {
+            if (isMissing(error)) return null;
+            throw error;
+        }
+    }
+
+    private inviteFile(invite: string) {
+        return path.join(this.root, '.invites', createHash('sha256').update(invite).digest('hex'));
+    }
+
+    private recoveryFile(locator: string) {
+        if (!LOCATOR_PATTERN.test(locator)) throw new Error('Not a recovery locator');
+        return path.join(this.root, '.recovery', locator);
     }
 
     async devices(clinic: string): Promise<Record<string, Uint8Array> | null> {

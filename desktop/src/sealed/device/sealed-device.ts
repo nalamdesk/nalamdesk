@@ -11,7 +11,7 @@ import { invokeDbMethod } from '../../shared/ipc-db-args';
 import type { RequestContext } from '../../shared/request-context';
 import { compress, decompress, SealedError, sha256Hex } from '../../shared/sealed/bytes';
 import { readHeader, Roster, seal, unseal } from '../../shared/sealed/envelope';
-import { assertAgrees, assertReaches, follow, Position } from '../../shared/sealed/history';
+import { assertAgrees, assertReaches, follow, Position, link } from '../../shared/sealed/history';
 import { applyChanges, packChanges } from '../../shared/sealed/pages';
 import { FrameReader } from '../../shared/sealed/wire';
 import { BrowserDatabase } from '../engine/database';
@@ -22,6 +22,8 @@ import type { DeviceStore } from './local-store';
 
 /** The device that stores an entry whose number divides by this publishes a snapshot. */
 const SNAPSHOT_EVERY = 500;
+/** A returning device this far behind a snapshot opens it instead of running every save since. */
+const JUMP_AFTER = 1000;
 /** More kept entries than this and the device folds them into its own snapshot. */
 const KEPT_ENTRIES = 200;
 const ATTEMPTS = 20;
@@ -45,6 +47,7 @@ export interface SealedDeviceOptions {
     onAlarm?: (message: string) => void;
     cacheMb?: number;
     snapshotEvery?: number;
+    jumpAfter?: number;
 }
 
 export interface OpenReport {
@@ -114,6 +117,7 @@ export class SealedDevice {
                 lap('replay');
                 let offline = false;
                 try {
+                    if (stored.snapshot) await this.jumpAhead();
                     await this.catchUp();
                     await this.assertJournalHoldsOurs();
                 } catch (error) {
@@ -224,15 +228,21 @@ export class SealedDevice {
         this.position = snapshot;
     }
 
+    /** Takes a newer copy from the journal when that is quicker than catching up. */
+    private async jumpAhead() {
+        const envelope = await this.options.journal.snapshot(this.position.n + (this.options.jumpAfter ?? JUMP_AFTER));
+        if (!envelope) return;
+        await this.attach(envelope);
+        await this.options.store.putSnapshot(envelope, this.known);
+    }
+
     /** A snapshot newer than anything seen must continue the history seen. */
     private async assertExtends(snapshot: Position) {
         let position = this.known;
         while (position.n < snapshot.n) {
-            const entries = await this.options.journal.entriesAfter(position.n);
-            if (!entries.length) break;
-            for (const entry of entries) {
-                if (position.n < snapshot.n) position = await follow(position, entry);
-            }
+            const digests = await this.options.journal.chainAfter(position.n);
+            if (!digests.length) break;
+            for (const digest of digests.slice(0, snapshot.n - position.n)) position = await link(position, digest);
         }
         if (position.n !== snapshot.n || position.head !== snapshot.head) {
             throw new SealedError('The snapshot does not continue the history this device knows');
@@ -247,7 +257,8 @@ export class SealedDevice {
         if (!this.position.n) return;
         const [last] = await this.options.journal.entriesAfter(this.position.n - 1);
         if (!last) throw new SealedError(`An old copy was offered: the service no longer holds entry ${this.position.n}`);
-        if (await sha256Hex(last) !== this.position.head) {
+        const held = await follow({ n: this.position.n - 1, head: readHeader(last).p }, last);
+        if (held.head !== this.position.head) {
             throw new SealedError('This is a different history from the one this device knows');
         }
     }

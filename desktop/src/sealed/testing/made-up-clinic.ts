@@ -138,6 +138,7 @@ export interface AddDeviceOptions {
     seen: Position;
     fetch?: typeof fetch;
     snapshotEvery?: number;
+    jumpAfter?: number;
 }
 
 /** One of the clinic's devices, not yet opened. */
@@ -147,6 +148,7 @@ export async function addDevice(sqlite3: Sqlite3, clinic: MadeUpClinic, device: 
         sqlite3, clinic: clinic.id, device, signingKey,
         key: await importClinicKey(clinic.key), roster: await importRoster(clinic.devices),
         journal: new JournalClient({ origin: options.origin, clinic: clinic.id, device, signingKey, fetch: options.fetch }),
-        store: options.store, seen: options.seen, snapshotEvery: options.snapshotEvery
+        store: options.store, seen: options.seen,
+        snapshotEvery: options.snapshotEvery, jumpAfter: options.jumpAfter
     });
 }

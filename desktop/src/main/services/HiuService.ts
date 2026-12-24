@@ -6,8 +6,14 @@ import {
     type FideliusEnvelope,
     type FideliusKeyMaterial
 } from './FideliusService';
+import { serverUnit, type Unit } from './unit';
 
 export interface HiuDeps {
+    /**
+     * Wraps each database step of the async calls. The other methods are
+     * steps already: their caller wraps them.
+     */
+    unit?: Unit;
     getSettings?: () => any;
     getHiuPrivateProtected?: () => string | null;
     saveHiuPrivateProtected?: (value: string) => unknown;
@@ -130,6 +136,10 @@ export class HiuService {
     }
 
     constructor(private readonly deps: HiuDeps = {}) { }
+
+    private unit<T>(work: () => T): Promise<T> {
+        return (this.deps.unit ?? serverUnit)(work);
+    }
 
     private nowMs(): number {
         return this.deps.nowMs ? this.deps.nowMs() : Date.now();
@@ -295,18 +305,20 @@ export class HiuService {
         const store = this.deps.store;
         if (!store) throw new Error('Consent store is not configured.');
         if (!this.isMock()) return this.requestConsentLive(input, actingUserId);
-        const created = store.createConsentRequest({
-            patientId: input?.patientId ?? null,
-            abhaAddress: input?.abhaAddress,
-            hiTypes: input?.hiTypes,
-            dateFrom: input?.dateFrom ?? null,
-            dateTo: input?.dateTo ?? null,
-            gatewayRequestId: `mock-consent-${this.nowMs()}-${crypto.randomBytes(4).toString('hex')}`
-        }, actingUserId);
-        // Out-of-order gateway notifications may already wait in the inbox;
-        // apply any that match, best-effort.
-        this.reconcilePendingNotifies();
-        return created;
+        return this.unit(() => {
+            const created = store.createConsentRequest({
+                patientId: input?.patientId ?? null,
+                abhaAddress: input?.abhaAddress,
+                hiTypes: input?.hiTypes,
+                dateFrom: input?.dateFrom ?? null,
+                dateTo: input?.dateTo ?? null,
+                gatewayRequestId: `mock-consent-${this.nowMs()}-${crypto.randomBytes(4).toString('hex')}`
+            }, actingUserId);
+            // Out-of-order gateway notifications may already wait in the inbox;
+            // apply any that match, best-effort.
+            this.reconcilePendingNotifies();
+            return created;
+        });
     }
 
     /**
@@ -370,22 +382,28 @@ export class HiuService {
     async fetchForConsent(consentId: number, actingUserId?: number): Promise<any> {
         const store = this.deps.store;
         if (!store) throw new Error('Consent store is not configured.');
-        const consent = store.getConsentById(Number(consentId));
-        if (!consent) throw new Error('Consent request not found.');
-        if (consent.status && consent.status !== 'granted') {
-            throw new Error('Records can only be fetched for a granted consent.');
-        }
-        if (!this.isMock()) return this.requestHealthInformation(consent);
-        const bundle = this.buildMockClinicalBundle(consent);
-        const envelope = new FideliusService().encryptBundle(bundle, this.keyMaterial());
-        const decrypted = this.decryptRecord(envelope);
-        return store.storeFetchedRecord({
-            consentId: Number(consent.id),
-            patientId: consent.patient_id ?? null,
-            careContextRef: null,
-            bundleJson: JSON.stringify(decrypted),
-            expiresAt: HiuService.retentionExpiry(this.nowMs())
-        }, actingUserId);
+        const granted = () => {
+            const consent = store.getConsentById(Number(consentId));
+            if (!consent) throw new Error('Consent request not found.');
+            if (consent.status && consent.status !== 'granted') {
+                throw new Error('Records can only be fetched for a granted consent.');
+            }
+            return consent;
+        };
+        if (!this.isMock()) return this.requestHealthInformation(await this.unit(granted));
+        return this.unit(() => {
+            const consent = granted();
+            const bundle = this.buildMockClinicalBundle(consent);
+            const envelope = new FideliusService().encryptBundle(bundle, this.keyMaterial());
+            const decrypted = this.decryptRecord(envelope);
+            return store.storeFetchedRecord({
+                consentId: Number(consent.id),
+                patientId: consent.patient_id ?? null,
+                careContextRef: null,
+                bundleJson: JSON.stringify(decrypted),
+                expiresAt: HiuService.retentionExpiry(this.nowMs())
+            }, actingUserId);
+        });
     }
 
     private async requestConsentLive(input: HiuConsentRequest, actingUserId?: number): Promise<any> {
@@ -396,15 +414,17 @@ export class HiuService {
         if (unknown.length > 0) throw new Error(`Unknown health information type: ${unknown.join(', ')}`);
         const range = this.dateRange(input?.dateFrom, input?.dateTo);
         const requestId = this.newRequestId();
-        const created = store.createConsentRequest({
-            patientId: input?.patientId ?? null,
-            abhaAddress: input?.abhaAddress,
-            hiTypes,
-            dateFrom: input?.dateFrom ?? null,
-            dateTo: input?.dateTo ?? null,
-            gatewayRequestId: requestId
-        }, actingUserId);
-        const requester = this.deps.requester?.(actingUserId) ?? { name: 'Clinic', hprId: null };
+        const { created, requester } = await this.unit(() => ({
+            created: store.createConsentRequest({
+                patientId: input?.patientId ?? null,
+                abhaAddress: input?.abhaAddress,
+                hiTypes,
+                dateFrom: input?.dateFrom ?? null,
+                dateTo: input?.dateTo ?? null,
+                gatewayRequestId: requestId
+            }, actingUserId),
+            requester: this.deps.requester?.(actingUserId) ?? { name: 'Clinic', hprId: null }
+        }));
         const body = {
             consent: {
                 purpose: { text: 'Care Management', code: 'CAREMGT', refUri: PURPOSE_OF_USE_URI },
@@ -426,7 +446,7 @@ export class HiuService {
         try {
             await this.gateway(CONSENT_INIT, body, requestId);
         } catch (error) {
-            store.discardConsentRequest(Number(created.id));
+            await this.unit(() => store.discardConsentRequest(Number(created.id)));
             throw error;
         }
         return created;
@@ -548,10 +568,11 @@ export class HiuService {
     async fetchArtefactDetails(consentId: number): Promise<void> {
         if (this.isMock()) return;
         const store = this.liveStore();
-        for (const artefact of store.getHiuArtefacts(consentId)) {
-            if (artefact.status !== 'granted' || artefact.hip_id) continue;
+        const wanted = await this.unit(() => store.getHiuArtefacts(consentId)
+            .filter((artefact) => artefact.status === 'granted' && !artefact.hip_id));
+        for (const artefact of wanted) {
             const requestId = this.newRequestId();
-            store.updateHiuArtefact(artefact.id, { fetch_request_id: requestId });
+            await this.unit(() => store.updateHiuArtefact(artefact.id, { fetch_request_id: requestId }));
             await this.gateway(CONSENT_FETCH, { consentId: artefact.id }, requestId);
         }
     }
@@ -568,16 +589,19 @@ export class HiuService {
         const store = this.liveStore();
         const dataPushUrl = String(this.deps.dataPushUrl?.() ?? '').trim();
         if (!dataPushUrl) throw new Error('This computer has no data push address yet; pair it with NalamDesk Cloud again.');
-        const artefacts = store.getHiuArtefacts(Number(consent.id)).filter((a) => a.status === 'granted');
-        if (artefacts.length === 0) throw new Error('The consent manager has not sent the granted consent yet. Try again shortly.');
-        const keyMaterial = this.keyMaterial();
+        // The key material is read here too: its first use writes the keypair.
+        const { artefacts, keyMaterial } = await this.unit(() => {
+            const granted = store.getHiuArtefacts(Number(consent.id)).filter((a) => a.status === 'granted');
+            if (granted.length === 0) throw new Error('The consent manager has not sent the granted consent yet. Try again shortly.');
+            return { artefacts: granted, keyMaterial: this.keyMaterial() };
+        });
         const fallback = this.dateRange(consent.date_from, consent.date_to);
         let requested = 0;
         for (const artefact of artefacts) {
             const requestId = this.newRequestId();
-            store.updateHiuArtefact(artefact.id, {
+            await this.unit(() => store.updateHiuArtefact(artefact.id, {
                 hi_request_id: requestId, transaction_id: null, transfer_status: 'requested', error: null
-            });
+            }));
             await this.gateway(HI_REQUEST, {
                 hiRequest: {
                     consent: { id: artefact.id },

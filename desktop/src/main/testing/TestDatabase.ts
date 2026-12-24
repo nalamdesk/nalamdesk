@@ -30,13 +30,15 @@ export class TestDatabase {
     transaction<T extends (...args: any[]) => any>(operation: T): T & { immediate: T } {
         if (this.sqlite.transaction) return this.sqlite.transaction(operation);
         const run = ((...args: any[]) => {
-            this.sqlite.exec('BEGIN IMMEDIATE');
+            // Inside another transaction it nests, as better-sqlite3 does.
+            const nested = this.sqlite.isTransaction;
+            this.sqlite.exec(nested ? 'SAVEPOINT nested' : 'BEGIN IMMEDIATE');
             try {
                 const value = operation(...args);
-                this.sqlite.exec('COMMIT');
+                this.sqlite.exec(nested ? 'RELEASE nested' : 'COMMIT');
                 return value;
             } catch (error) {
-                this.sqlite.exec('ROLLBACK');
+                this.sqlite.exec(nested ? 'ROLLBACK TO nested; RELEASE nested' : 'ROLLBACK');
                 throw error;
             }
         }) as T & { immediate: T };

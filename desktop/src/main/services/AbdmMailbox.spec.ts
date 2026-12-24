@@ -53,6 +53,44 @@ describe('cloud mailbox ABDM items on a real database', () => {
     });
 });
 
+describe('copies of outside records in the mailbox', () => {
+    const push = (id: string) => ({ id, type: 'abdm-data-push' as const, path: null, request_id: null, received_at: null, payload: '{"entries":["sealed-record"]}' });
+    const payloads = (db: TestDatabase) => db.prepare('SELECT id, payload FROM abdm_mailbox ORDER BY id').all();
+
+    it('drops a data push once handled, whether it was kept or refused', async () => {
+        const db = new TestDatabase();
+        const service = new DatabaseService();
+        service.setDb(db);
+        await service.migrate();
+        ['m1', 'm2', 'm3'].forEach((id) => service.saveAbdmInboxItem(push(id)));
+        service.saveAbdmInboxItem({ ...push('m4'), type: 'abdm-callback', payload: '{}' });
+
+        service.setAbdmMailboxStatus('m1', 'processed');
+        service.setAbdmMailboxStatus('m2', 'failed');
+        service.setAbdmMailboxStatus('m4', 'processed');
+
+        expect(payloads(db)).toEqual([
+            { id: 'm1', payload: '' }, { id: 'm2', payload: '' },
+            { id: 'm3', payload: push('m3').payload }, { id: 'm4', payload: '{}' }
+        ]);
+        db.close();
+    });
+
+    it('drops pushes an earlier version handled when the retention sweep runs', async () => {
+        const db = new TestDatabase();
+        const service = new DatabaseService();
+        service.setDb(db);
+        await service.migrate();
+        ['m1', 'm2'].forEach((id) => service.saveAbdmInboxItem(push(id)));
+        db.prepare("UPDATE abdm_mailbox SET status = 'processed' WHERE id = 'm1'").run();
+
+        service.expireFetchedRecords();
+
+        expect(payloads(db)).toEqual([{ id: 'm1', payload: '' }, { id: 'm2', payload: push('m2').payload }]);
+        db.close();
+    });
+});
+
 describe('ABDM credentials after the move to the relay', () => {
     it('clears the Client ID, secret, callback password and gateway choice from an existing install', async () => {
         const db = new TestDatabase();

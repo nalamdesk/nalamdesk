@@ -77,6 +77,27 @@ describe('BrowserDatabase, called like better-sqlite3', () => {
     });
 });
 
+describe('BrowserDatabase and expired outside records', () => {
+    it('leaves no text of an expired record anywhere in the file', async () => {
+        const db = open();
+        const service = new DatabaseService();
+        service.setDb(db);
+        await service.migrate();
+        // One record that fits its page, and one long enough to spill into others.
+        for (const [marker, repeat] of [['short-outside-text', 1], ['long-outside-text', 2000]] as const) {
+            service.storeFetchedRecord({ bundleJson: JSON.stringify({ text: marker.repeat(repeat) }), expiresAt: '2000-01-01 00:00:00' });
+        }
+        const file = () => Buffer.from(db.file.bytes());
+        expect(file().includes('short-outside-text')).toBe(true);
+
+        service.expireFetchedRecords();
+
+        expect(file().includes('short-outside-text')).toBe(false);
+        expect(file().includes('long-outside-text')).toBe(false);
+        db.close();
+    });
+});
+
 describe('BrowserDatabase, recording saves', () => {
     const count = (db: BrowserDatabase) => db.prepare('SELECT COUNT(*) AS n FROM people').get().n;
 

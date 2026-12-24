@@ -27,8 +27,8 @@ const REISSUE_AFTER_FAILURES = 6;
 
 export interface DoorbellIdentitySource {
     doorbellIdentity(): DoorbellIdentity | null;
-    saveDoorbellIdentity(key: crypto.KeyObject, issued: { certificatePem: string; endpoint: string; clientId: string; topic: string }): void;
-    clearDoorbellIdentity(): void;
+    saveDoorbellIdentity(key: crypto.KeyObject, issued: { certificatePem: string; endpoint: string; clientId: string; topic: string }): void | Promise<void>;
+    clearDoorbellIdentity(): void | Promise<void>;
     deviceId(): string | null;
 }
 
@@ -60,7 +60,7 @@ export async function issueDoorbellIdentity(deps: Pick<DoorbellDeps, 'identity' 
         throw new Error(`Doorbell certificate refused (${body.error || response.status}).`);
     }
     if (!wanted()) throw new Error('The doorbell stopped.');
-    deps.identity.saveDoorbellIdentity(key, { certificatePem: body.certificatePem, endpoint: body.endpoint, clientId: body.clientId, topic: body.topic });
+    await deps.identity.saveDoorbellIdentity(key, { certificatePem: body.certificatePem, endpoint: body.endpoint, clientId: body.clientId, topic: body.topic });
     const stored = deps.identity.doorbellIdentity();
     if (!stored) throw new Error('The doorbell certificate could not be stored.');
     return stored;
@@ -130,7 +130,7 @@ export class Doorbell {
             identity = await work(async () => {
                 if (!wanted()) return null;
                 if (this.failures >= REISSUE_AFTER_FAILURES) {
-                    this.deps.identity.clearDoorbellIdentity();
+                    await this.deps.identity.clearDoorbellIdentity();
                     this.failures = 0;
                 }
                 return this.deps.identity.doorbellIdentity() ?? await issueDoorbellIdentity(this.deps, wanted);

@@ -101,6 +101,12 @@ function failure(response: CloudResponse): PairingError {
 
 export class CloudPairingService {
     private cache: LoadedKeys | null = null;
+    /** The last write of the pairing row; the next one waits for it. */
+    private writes: Promise<unknown> = Promise.resolve();
+    /** The last change of pairing; the next one waits for it. */
+    private changes: Promise<unknown> = Promise.resolve();
+    /** A pairing the relay accepted whose save did not count: the code is spent, so it is kept to be saved again. */
+    private unsaved: CloudDeviceRow | null = null;
     private readonly nowMs: () => number;
 
     constructor(private readonly deps: CloudPairingDeps) {
@@ -109,6 +115,19 @@ export class CloudPairingService {
 
     private work<T>(task: () => Promise<T>): Promise<T> {
         return this.deps.runWork ? this.deps.runWork(task) : task();
+    }
+
+    /**
+     * Changes of pairing run one at a time, each from reading the row to the
+     * last save of it: a second click, or a forget sent while a code is being
+     * spent, sees what the first one left.
+     */
+    private alone<T>(task: () => Promise<T>): Promise<T> {
+        return this.work(() => {
+            const run = this.changes.then(task);
+            this.changes = run.catch(() => undefined);
+            return run;
+        });
     }
 
     // ---- State ----
@@ -189,30 +208,29 @@ export class CloudPairingService {
         }
     }
 
-    saveDoorbellIdentity(key: crypto.KeyObject, issued: { certificatePem: string; endpoint: string; clientId: string; topic: string }): void {
-        const row = this.deps.store.getCloudDevice();
-        if (!row || row.state !== 'paired' || row.device_id !== issued.clientId) throw new PairingError('not_paired', 'This computer is not paired.');
-        this.save({
-            ...row,
-            iot_private_protected: protectPrivateKey(this.deps.keyStore, key),
-            iot_public: rawPublicKey(key),
-            iot_certificate_pem: issued.certificatePem,
-            iot_endpoint: issued.endpoint,
-            iot_topic: issued.topic,
-            iot_client_id: issued.clientId,
-            updated_at: this.nowMs()
-        });
+    saveDoorbellIdentity(key: crypto.KeyObject, issued: { certificatePem: string; endpoint: string; clientId: string; topic: string }): Promise<void> {
+        return this.work(() => this.write((row) => {
+            if (!row || row.state !== 'paired' || row.device_id !== issued.clientId) throw new PairingError('not_paired', 'This computer is not paired.');
+            return {
+                ...row,
+                iot_private_protected: protectPrivateKey(this.deps.keyStore, key),
+                iot_public: rawPublicKey(key),
+                iot_certificate_pem: issued.certificatePem,
+                iot_endpoint: issued.endpoint,
+                iot_topic: issued.topic,
+                iot_client_id: issued.clientId,
+                updated_at: this.nowMs()
+            };
+        }));
     }
 
     /** Forgets the doorbell certificate, so the next connection asks for a new one. */
-    clearDoorbellIdentity(): void {
-        const row = this.deps.store.getCloudDevice();
-        if (!row || !row.iot_client_id) return;
-        this.save({
+    clearDoorbellIdentity(): Promise<void> {
+        return this.work(() => this.write((row) => (row?.iot_client_id ? {
             ...row,
             iot_private_protected: null, iot_public: null, iot_certificate_pem: null, iot_endpoint: null, iot_topic: null, iot_client_id: null,
             updated_at: this.nowMs()
-        });
+        } : undefined)));
     }
 
     private keys(): LoadedKeys | null {
@@ -235,9 +253,23 @@ export class CloudPairingService {
         }
     }
 
-    private save(row: CloudDeviceRow): void {
-        this.deps.store.saveCloudDevice(row);
-        this.cache = null;
+    /**
+     * The only way the pairing row is written. A sealed clinic's connector
+     * takes a while to save, so writes run one after another, each made from
+     * the row as it is when its turn comes: a row to save, null to clear it,
+     * or undefined to leave it. The promise settles once the write counts, and
+     * nothing that depends on it is sent before.
+     */
+    private write(change: (row: CloudDeviceRow | null) => CloudDeviceRow | null | undefined): Promise<void> {
+        const run = this.writes.then(async () => {
+            const next = change(this.deps.store.getCloudDevice());
+            if (next === undefined) return;
+            if (next) await this.deps.store.saveCloudDevice(next);
+            else await this.deps.store.clearCloudDevice();
+            this.cache = null;
+        });
+        this.writes = run.catch(() => undefined);
+        return run;
     }
 
     private changed(): PairingStatus {
@@ -256,7 +288,7 @@ export class CloudPairingService {
      * them; a refusal puts back what was there before.
      */
     request(input: { hfrId: string; label: string }): Promise<PairingStatus> {
-        return this.work(() => this.requestNow(input));
+        return this.alone(() => this.requestNow(input));
     }
 
     private async requestNow(input: { hfrId: string; label: string }): Promise<PairingStatus> {
@@ -275,6 +307,7 @@ export class CloudPairingService {
         // Wrap before anything leaves the computer: without the keychain there is nothing to pair.
         const signingWrapped = reuse ? reuse.row.signing_private_protected : protectPrivateKey(this.deps.keyStore, signing.privateKey);
         const sealingWrapped = reuse ? reuse.row.sealing_private_protected : protectPrivateKey(this.deps.keyStore, sealing.privateKey);
+        this.unsaved = null;
 
         const send = () => {
             const timestamp = String(Math.round(this.deps.client.now()));
@@ -306,30 +339,24 @@ export class CloudPairingService {
             revoked_reason: null,
             updated_at: now
         });
-        if (!reuse) this.save(requested('', now + REQUEST_TTL_MS));
+        if (!reuse) await this.write(() => requested('', now + REQUEST_TTL_MS));
 
         let response = await send();
         if (this.deps.client.adjustClock(response)) response = await send();
         if (response.status !== 202) {
-            if (!reuse) {
-                if (current) this.save(current);
-                else {
-                    this.deps.store.clearCloudDevice();
-                    this.cache = null;
-                }
-            }
+            if (!reuse) await this.write(() => current);
             throw failure(response);
         }
         // The relay's expiry is on its clock; keep it on this computer's, which may be off.
         const expiresAt = Number(response.body?.expiresAt);
         const localExpiry = Number.isFinite(expiresAt) ? expiresAt - (this.deps.client.now() - this.nowMs()) : now + REQUEST_TTL_MS;
-        this.save({ ...requested(String(response.body?.requestId ?? ''), localExpiry), updated_at: this.nowMs() });
+        await this.write(() => ({ ...requested(String(response.body?.requestId ?? ''), localExpiry), updated_at: this.nowMs() }));
         return this.changed();
     }
 
     /** Withdraws an open request. The local request is dropped even if the cloud has already let it lapse. */
     cancel(): Promise<PairingStatus> {
-        return this.work(() => this.cancelNow());
+        return this.alone(() => this.cancelNow());
     }
 
     private async cancelNow(): Promise<PairingStatus> {
@@ -345,14 +372,14 @@ export class CloudPairingService {
         let response = await send();
         if (this.deps.client.adjustClock(response)) response = await send();
         if (response.status !== 204 && response.status !== 404) throw failure(response);
-        this.deps.store.clearCloudDevice();
-        this.cache = null;
+        this.unsaved = null;
+        await this.write(() => null);
         return this.changed();
     }
 
     /** Spends the code NalamDesk staff read to the clinic. */
     activate(input: { code: string }): Promise<PairingStatus> {
-        return this.work(() => this.activateNow(input));
+        return this.alone(() => this.activateNow(input));
     }
 
     private async activateNow(input: { code: string }): Promise<PairingStatus> {
@@ -361,6 +388,7 @@ export class CloudPairingService {
         const keys = this.keys();
         if (!keys || keys.row.state !== 'requested') throw new PairingError('no_request', MESSAGES['no_request'] as string);
         const { row } = keys;
+        if (this.unsaved?.signing_public === row.signing_public) return this.savePaired(this.unsaved);
         const send = () => {
             const timestamp = String(Math.round(this.deps.client.now()));
             const signature = signMessage(keys.signing, pairingMessages.activate({
@@ -374,8 +402,7 @@ export class CloudPairingService {
             const error = failure(response);
             // The relay has dropped the request; so does this computer.
             if (error.code === 'request_voided' || error.code === 'no_request') {
-                this.deps.store.clearCloudDevice();
-                this.cache = null;
+                await this.write(() => null);
                 this.changed();
             }
             throw error;
@@ -385,7 +412,7 @@ export class CloudPairingService {
             throw new PairingError('bad_response', 'NalamDesk Cloud sent an unexpected answer. Try again.');
         }
         const now = this.nowMs();
-        this.save({
+        return this.savePaired({
             ...row,
             state: 'paired',
             request_id: null,
@@ -397,6 +424,12 @@ export class CloudPairingService {
             revoked_reason: null,
             updated_at: now
         });
+    }
+
+    private async savePaired(paired: CloudDeviceRow): Promise<PairingStatus> {
+        this.unsaved = paired;
+        await this.write(() => paired);
+        this.unsaved = null;
         return this.changed();
     }
 
@@ -409,11 +442,14 @@ export class CloudPairingService {
      */
     markRevoked(reason: string, deviceId?: string): Promise<void> {
         return this.work(async () => {
-            const row = this.deps.store.getCloudDevice();
-            if (!row || row.state !== 'paired') return;
-            if (deviceId !== undefined && row.device_id !== deviceId) return;
-            this.save({ ...row, state: 'revoked', revoked_reason: reason, updated_at: this.nowMs() });
-            this.changed();
+            let revoked = false;
+            await this.write((row) => {
+                if (!row || row.state !== 'paired') return undefined;
+                if (deviceId !== undefined && row.device_id !== deviceId) return undefined;
+                revoked = true;
+                return { ...row, state: 'revoked', revoked_reason: reason, updated_at: this.nowMs() };
+            });
+            if (revoked) this.changed();
         });
     }
 
@@ -423,12 +459,14 @@ export class CloudPairingService {
      * is unpaired by NalamDesk staff (or by pairing its replacement), so the
      * cloud never trusts a key this computer merely says it dropped.
      */
-    forget(): PairingStatus {
-        const state = this.status().state;
-        if (state === 'paired') throw new PairingError('still_paired', 'This computer is still paired. Ask NalamDesk support to revoke it, or pair its replacement.');
-        this.deps.store.clearCloudDevice();
-        this.cache = null;
-        return this.changed();
+    forget(): Promise<PairingStatus> {
+        return this.alone(async () => {
+            const state = this.status().state;
+            if (state === 'paired') throw new PairingError('still_paired', 'This computer is still paired. Ask NalamDesk support to revoke it, or pair its replacement.');
+            this.unsaved = null;
+            await this.write(() => null);
+            return this.changed();
+        });
     }
 
     // ---- Key rotation ----
@@ -441,7 +479,7 @@ export class CloudPairingService {
      * the old key valid for 10 minutes for calls in flight.
      */
     rotateSigningKeyIfDue(): Promise<boolean> {
-        return this.work(() => this.rotateSigningKeyIfDueNow());
+        return this.alone(() => this.rotateSigningKeyIfDueNow());
     }
 
     private async rotateSigningKeyIfDueNow(): Promise<boolean> {
@@ -451,17 +489,20 @@ export class CloudPairingService {
         if (this.nowMs() - keys.row.signing_created_at < SIGNING_KEY_MAX_AGE_MS) return false;
         const next = newSigningKey();
         const now = this.nowMs();
-        this.save({
-            ...keys.row,
+        const wrapped = protectPrivateKey(this.deps.keyStore, next.privateKey);
+        await this.write((row) => (row && row.signing_public === keys.row.signing_public ? {
+            ...row,
             signing_public: next.publicKey,
-            signing_private_protected: protectPrivateKey(this.deps.keyStore, next.privateKey),
+            signing_private_protected: wrapped,
             signing_created_at: now,
-            previous_signing_public: keys.row.signing_public,
-            previous_signing_private_protected: keys.row.signing_private_protected,
+            previous_signing_public: row.signing_public,
+            previous_signing_private_protected: row.signing_private_protected,
             updated_at: now
-        });
+        } : undefined));
         const saved = this.keys();
         if (!saved) throw new PairingError('keys_unavailable', 'The new signing key could not be read back.');
+        // The computer was paired afresh while this waited its turn.
+        if (saved.row.signing_public !== next.publicKey) return false;
         return this.finishRotation(saved);
     }
 
@@ -481,10 +522,9 @@ export class CloudPairingService {
         if (!done) throw failure(response);
         // Re-read the row: the doorbell certificate (or a revocation) may have
         // been saved while the relay call was out, and must not be written over.
-        const current = this.deps.store.getCloudDevice();
-        if (current && current.signing_public === row.signing_public && current.previous_signing_public === oldKey) {
-            this.save({ ...current, previous_signing_public: null, previous_signing_private_protected: null, updated_at: this.nowMs() });
-        }
+        await this.write((current) => (current && current.signing_public === row.signing_public && current.previous_signing_public === oldKey
+            ? { ...current, previous_signing_public: null, previous_signing_private_protected: null, updated_at: this.nowMs() }
+            : undefined));
         return true;
     }
 }

@@ -44,9 +44,11 @@ export interface CloudDeviceRow {
 }
 
 export interface CloudDeviceStore {
+    /** Answers at once, from the database or from a copy held in memory. */
     getCloudDevice(): CloudDeviceRow | null;
-    saveCloudDevice(row: CloudDeviceRow): void;
-    clearCloudDevice(): void;
+    /** A store may take a while to save; the promise settles once the save counts. */
+    saveCloudDevice(row: CloudDeviceRow): void | Promise<void>;
+    clearCloudDevice(): void | Promise<void>;
 }
 
 export interface KeyPair {

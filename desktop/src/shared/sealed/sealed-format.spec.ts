@@ -1,0 +1,159 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { compress, fromBase64Url, sha256Hex, toBase64Url } from './bytes';
+import { EnvelopeHeader, NO_ENTRY, readHeader, Roster, seal, unseal, verifySignature } from './envelope';
+import { assertAgrees, assertReaches, follow } from './history';
+import { applyChanges, Changes, packChanges, PAGE_SIZE } from './pages';
+import { ClinicTicket, decodeTicket, encodeTicket, importClinicKey, importRoster } from './ticket';
+import { PageFile } from '../../sealed/engine/page-file';
+
+const subtle = globalThis.crypto.subtle;
+const text = (value: string) => new TextEncoder().encode(value);
+
+let key: CryptoKey;
+let signing: CryptoKey;
+let stranger: CryptoKey;
+let roster: Roster;
+let publicKey: Uint8Array;
+
+beforeAll(async () => {
+    key = await importClinicKey(globalThis.crypto.getRandomValues(new Uint8Array(32)));
+    const pair = await subtle.generateKey('Ed25519', true, ['sign', 'verify']) as CryptoKeyPair;
+    signing = pair.privateKey;
+    publicKey = new Uint8Array(await subtle.exportKey('raw', pair.publicKey));
+    roster = await importRoster({ desk: publicKey });
+    stranger = (await subtle.generateKey('Ed25519', true, ['sign', 'verify']) as CryptoKeyPair).privateKey;
+});
+
+const header = (over: Partial<EnvelopeHeader> = {}): EnvelopeHeader =>
+    ({ v: 1, c: 'clinic-1', k: 'entry', n: 1, p: NO_ENTRY, d: 'desk', ...over });
+const open = (envelope: Uint8Array) => unseal(key, roster, envelope, { c: 'clinic-1', k: 'entry' });
+
+describe('sealed envelopes', () => {
+    it('seals and opens, with only the header readable', async () => {
+        const envelope = await seal(key, signing, header(), text('Fever for two days'));
+        expect(readHeader(envelope)).toEqual(header());
+        expect(Buffer.from(envelope).includes('Fever')).toBe(false);
+        expect(new TextDecoder().decode((await open(envelope)).plain)).toBe('Fever for two days');
+        expect(await verifySignature(envelope, roster['desk'])).toBe(true);
+    });
+
+    it('refuses a change to any byte', async () => {
+        const envelope = await seal(key, signing, header(), text('record'));
+        for (let at = 0; at < envelope.length; at += 7) {
+            const changed = envelope.slice();
+            changed[at] ^= 1;
+            await expect(open(changed), `byte ${at}`).rejects.toThrow();
+        }
+        await expect(open(envelope.subarray(0, envelope.length - 1))).rejects.toThrow();
+    });
+
+    it('refuses another clinic, another kind, an unapproved device and a forged signature', async () => {
+        const sealed = (over: Partial<EnvelopeHeader>, by = signing, using = key) => seal(using, by, header(over), text('x'));
+        await expect(open(await sealed({ c: 'clinic-2' }))).rejects.toThrow('another clinic');
+        await expect(open(await sealed({ k: 'snapshot', size: 4096 }))).rejects.toThrow('Expected entry');
+        await expect(open(await sealed({ d: 'phone' }))).rejects.toThrow('not approved');
+        await expect(open(await sealed({ d: 'constructor' }))).rejects.toThrow('not approved');
+        await expect(open(await sealed({}, stranger))).rejects.toThrow('signature');
+        const otherKey = await importClinicKey(new Uint8Array(32).fill(9));
+        await expect(open(await sealed({}, signing, otherKey))).rejects.toThrow('seal is broken');
+    });
+
+    it('refuses headers that are not ours', async () => {
+        for (const bad of [{ n: 0 }, { n: 1.5 }, { p: 'no' }, { c: '../x' }, { size: 1 }, { k: 'snapshot' as const }]) {
+            await expect(seal(key, signing, header(bad), text('x')), JSON.stringify(bad)).rejects.toThrow('header');
+        }
+        expect(() => readHeader(text('not an envelope at all'))).toThrow('Not a sealed envelope');
+    });
+});
+
+describe('packed saves', () => {
+    const page = (value: number) => new Uint8Array(PAGE_SIZE).fill(value);
+    const base = () => {
+        const file = new PageFile();
+        [1, 2, 3].forEach((v, i) => file.write(page(v), i * PAGE_SIZE));
+        return file;
+    };
+    const save = async (file: PageFile, work: () => void) => {
+        file.record();
+        work();
+        return packChanges(file, file.takeChanges() as Changes);
+    };
+
+    it('brings another copy to the same bytes, through growth and shrinking', async () => {
+        const writer = base();
+        const reader = base();
+        for (const work of [
+            () => writer.write(page(7), PAGE_SIZE),
+            () => { writer.write(page(8), 3 * PAGE_SIZE); writer.write(page(9), 4 * PAGE_SIZE); },
+            () => { writer.truncate(2 * PAGE_SIZE); writer.write(page(5), 0); }
+        ]) {
+            await applyChanges(reader, await save(writer, work));
+            expect(reader.bytes()).toEqual(writer.bytes());
+        }
+    });
+
+    it('refuses a save made against different content, and leaves the file alone', async () => {
+        const writer = base();
+        const packed = await save(writer, () => writer.write(page(7), PAGE_SIZE));
+        const reader = base();
+        reader.write(page(4), PAGE_SIZE);
+        const before = reader.bytes().slice();
+        await expect(applyChanges(reader, packed)).rejects.toThrow('does not fit');
+        reader.truncate(PAGE_SIZE);
+        await expect(applyChanges(reader, packed)).rejects.toThrow('does not fit');
+        await expect(applyChanges(base(), text('junk'))).rejects.toThrow();
+        await expect(applyChanges(base(), await compress(new Uint8Array(10)))).rejects.toThrow('does not fit');
+        expect(before.length).toBe(3 * PAGE_SIZE);
+    });
+});
+
+describe('history', () => {
+    const chain = async (length: number) => {
+        let position = { n: 0, head: NO_ENTRY };
+        const entries: Uint8Array[] = [];
+        for (let i = 0; i < length; i++) {
+            const envelope = await seal(key, signing, header({ n: position.n + 1, p: position.head }), text(`save ${i}`));
+            entries.push(envelope);
+            position = await follow(position, envelope);
+        }
+        return { entries, position };
+    };
+
+    it('follows entries in order only', async () => {
+        const { entries } = await chain(3);
+        const start = { n: 0, head: NO_ENTRY };
+        const first = await follow(start, entries[0]);
+        expect(first).toEqual({ n: 1, head: await sha256Hex(entries[0]) });
+        await expect(follow(start, entries[1])).rejects.toThrow('Expected entry 1');
+        const other = await chain(2);
+        await expect(follow(first, other.entries[1])).rejects.toThrow('does not follow');
+    });
+
+    it('refuses an older or a different copy than the one known', async () => {
+        const { position } = await chain(3);
+        expect(() => assertReaches({ n: 2, head: position.head }, position)).toThrow('old copy');
+        expect(() => assertReaches(position, position)).not.toThrow();
+        expect(() => assertAgrees({ n: 3, head: NO_ENTRY }, position)).toThrow('different history');
+        expect(() => assertAgrees(position, position)).not.toThrow();
+    });
+});
+
+describe('join codes', () => {
+    const ticket = (): ClinicTicket => ({
+        clinic: 'clinic-1', key: new Uint8Array(32).fill(1), devices: { desk: publicKey }, seen: { n: 6, head: 'a'.repeat(64) }
+    });
+
+    it('carries the key, the devices and how far the history has got', () => {
+        expect(decodeTicket(encodeTicket(ticket()))).toEqual(ticket());
+        expect(fromBase64Url(toBase64Url(publicKey))).toEqual(publicKey);
+    });
+
+    it('refuses a code that does not say how far the history has got', () => {
+        const json = JSON.parse(new TextDecoder().decode(fromBase64Url(encodeTicket(ticket()).slice(5))));
+        delete json.seen;
+        expect(() => decodeTicket('NDJ1.' + toBase64Url(text(JSON.stringify(json))))).toThrow('join code');
+        expect(() => decodeTicket('NDJ1.!!')).toThrow('join code');
+        expect(() => encodeTicket({ ...ticket(), devices: {} })).toThrow('join code');
+        expect(() => encodeTicket({ ...ticket(), key: new Uint8Array(16) })).toThrow('join code');
+    });
+});

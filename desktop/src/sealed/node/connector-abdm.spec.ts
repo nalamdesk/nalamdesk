@@ -120,6 +120,19 @@ describe('ABDM identity through the clinic computer', () => {
         expect(await rows("SELECT payload, status FROM abdm_mailbox")).toEqual([{ payload: '', status: 'processed' }, { payload: '', status: 'processed' }]);
     });
 
+    it('keeps a share in the mailbox until the gateway has taken the answer', async () => {
+        const { ask, rows } = await paired();
+        cloud.refuseShareAnswers(1);
+        const shared = cloud.share(patient, 'share-3');
+        await ask('cloudSyncNow');
+        await vi.waitFor(async () => expect(await rows('SELECT token_no FROM abdm_share_tokens')).toHaveLength(1), { timeout: 5000 });
+        expect(cloud.waiting()).toEqual([shared]);
+
+        await vi.waitFor(() => expect(cloud.shareAnswers).toHaveLength(1), { timeout: 10000, interval: 200 });
+        await vi.waitFor(() => expect(cloud.acknowledged).toEqual([shared]), { timeout: 5000 });
+        expect(await rows('SELECT token_no FROM abdm_share_tokens')).toHaveLength(1);
+    });
+
     it('lets the front desk check in a patient who shared their profile', async () => {
         const { ask } = await chosen();
         await ask('abdmSimulateShare');

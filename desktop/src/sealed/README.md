@@ -186,7 +186,9 @@ It also runs ABDM's identity calls (creating and verifying an ABHA, the card,
 the connection test), so codes under way and patients' own tokens stay in its
 memory. Aadhaar numbers and OTPs travel only in sealed calls. A profile shared
 at the counter is applied in one save with a note of the item and nothing of
-what it carried, and the gateway is answered after that save counts. Every
+what it carried, and the gateway is answered after that save counts. The item
+stays in the mailbox until the gateway has taken the answer, or it has been
+tried five times. Every
 other ABDM callback and data push is left in the mailbox until the connector
 can apply it. The connection's state is its to say; the ABDM settings are read
 from each device's records.

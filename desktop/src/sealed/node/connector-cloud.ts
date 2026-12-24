@@ -40,6 +40,8 @@ const notYet = (): never => { throw new Error('The clinic computer cannot take t
 /** A failed save is tried again after this long, doubling up to the second. */
 const RECHECK_MS = 2000;
 const RECHECK_MAX_MS = 30000;
+/** How often a gateway answer is tried while its item waits in the mailbox. */
+const REPLY_TRIES = 5;
 
 export function checkCloud({ cloud }: Pick<ConnectorOptions, 'cloud'>): void {
     assertSandbox(cloud?.relayUrl ?? null, 'abdm-sandbox');
@@ -172,6 +174,27 @@ export function connectorCloud(device: SealedDevice, { keyStore, cloud }: Pick<C
         inFacility: (facilityId, run) => runWithContext({ userId: 0, facilityId }, run)
     });
 
+    /** A share's answer that the gateway has not taken, by mailbox item. */
+    const unanswered = new Map<string, { reply: () => Promise<void>; tries: number }>();
+
+    /** The item stays in the mailbox until its answer goes through, or has been tried often enough. */
+    const answer = async (facilityId: number, id: string, reply: () => Promise<void>): Promise<HandleResult> => {
+        try {
+            await reply();
+            delays.delete(facilityId);
+        } catch (error) {
+            const tries = (unanswered.get(id)?.tries ?? 0) + 1;
+            console.warn('[sealed] the gateway was not answered', error);
+            if (tries < REPLY_TRIES) {
+                unanswered.set(id, { reply, tries });
+                recheck(facilityId);
+                return 'retry';
+            }
+        }
+        unanswered.delete(id);
+        return 'saved';
+    };
+
     /**
      * One item, applied once: in the same save as a note of it with nothing of
      * what it carried. The gateway is answered after that save counts. So far
@@ -179,6 +202,9 @@ export function connectorCloud(device: SealedDevice, { keyStore, cloud }: Pick<C
      */
     const applyAbdm = async (facilityId: number, row: AbdmInboxRow): Promise<HandleResult> => {
         if (row.type !== 'abdm-callback' || row.path !== SHARE_PATH) return 'retry';
+        // Applied before: only its answer is still owed.
+        const owed = unanswered.get(row.id);
+        if (owed) return answer(facilityId, row.id, owed.reply);
         let outcome: AbdmItemOutcome | null;
         try {
             outcome = await unitFor(facilityId)(() => {
@@ -195,8 +221,7 @@ export function connectorCloud(device: SealedDevice, { keyStore, cloud }: Pick<C
             return 'retry';
         }
         outcome?.onSaved?.();
-        void outcome?.reply?.().catch((error) => console.warn('[sealed] the gateway was not answered', error));
-        return 'saved';
+        return outcome?.reply ? answer(facilityId, row.id, outcome.reply) : 'saved';
     };
 
     const status = (facilityId: number) => {

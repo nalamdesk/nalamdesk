@@ -42,9 +42,11 @@ export async function fakeCloud() {
     const decisions = new Map<string, string>();
     const acknowledged: string[] = [];
     const shareAnswers: any[] = [];
+    let refusals = 0;
 
     const route = (method: string, path: string, body: any): [number, unknown] => {
         if (path === '/abdm/gateway/patient-share/v3/on-share') {
+            if (refusals > 0) { refusals--; return [503, { error: 'unavailable' }]; }
             shareAnswers.push(body);
             return [202, {}];
         }
@@ -105,6 +107,8 @@ export async function fakeCloud() {
         acknowledged,
         /** What the clinic told the gateway about each shared profile. */
         shareAnswers,
+        /** The gateway refuses the next `times` answers. */
+        refuseShareAnswers: (times: number) => { refusals = times; },
         /** A patient shares their profile at the counter. The clinic must be listed, as for a booking. */
         share: (patient: Record<string, unknown>, requestId: string) => push('abdm-callback', {
             path: '/api/v3/hip/patient/share', headers: { 'request-id': requestId },

@@ -8,7 +8,7 @@ import { runWithContext } from '../../shared/request-context';
 import { compress, hex } from '../../shared/sealed/bytes';
 import { NO_ENTRY, seal } from '../../shared/sealed/envelope';
 import type { Position } from '../../shared/sealed/history';
-import { importClinicKey, importRoster } from '../../shared/sealed/ticket';
+import { importClinicKey } from '../../shared/sealed/ticket';
 import type { JournalStore } from '../../server/sealed-journal/store';
 import { BrowserDatabase } from '../engine/database';
 import type { Sqlite3 } from '../engine/load-sqlite';
@@ -139,6 +139,9 @@ export interface AddDeviceOptions {
     fetch?: typeof fetch;
     snapshotEvery?: number;
     jumpAfter?: number;
+    /** From a join code made after the clinic's devices changed. */
+    devices?: Record<string, Uint8Array>;
+    former?: Record<string, Uint8Array>;
 }
 
 /** One of the clinic's devices, not yet opened. */
@@ -146,7 +149,7 @@ export async function addDevice(sqlite3: Sqlite3, clinic: MadeUpClinic, device: 
     const signingKey = await globalThis.crypto.subtle.importKey('pkcs8', clinic.signingKeys[device], 'Ed25519', false, ['sign']);
     return new SealedDevice({
         sqlite3, clinic: clinic.id, device, signingKey,
-        key: await importClinicKey(clinic.key), roster: await importRoster(clinic.devices),
+        key: await importClinicKey(clinic.key), devices: options.devices ?? clinic.devices, former: options.former,
         journal: new JournalClient({ origin: options.origin, clinic: clinic.id, device, signingKey, fetch: options.fetch }),
         store: options.store, seen: options.seen,
         snapshotEvery: options.snapshotEvery, jumpAfter: options.jumpAfter

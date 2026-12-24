@@ -3,8 +3,9 @@
  * hash over every entry in it, each entry names the head it was made on, and a
  * device refuses a history that is shorter than, or different from, the
  * furthest point it knows of: what it saw itself, or what the join code carried
- * when it joined. A head moves on by the entry's hash alone, so a device can
- * check a long history from 32 bytes per entry.
+ * when it joined. A head moves on by the entry's hash and by whether the entry
+ * changes the list of devices, so a device can check a long history from 33
+ * bytes per entry and cannot be kept from noticing such a change.
  */
 import { concatBytes, SealedError, sha256, sha256Hex } from './bytes';
 import { readHeader } from './envelope';
@@ -15,10 +16,34 @@ export interface Position {
     head: string;
 }
 
-/** The position after the entry whose SHA-256 is `digest`. */
-export async function link(position: Position, digest: Uint8Array): Promise<Position> {
+/** What one entry adds to the history. */
+export interface Step {
+    /** SHA-256 of the whole entry. */
+    digest: Uint8Array;
+    changesDevices: boolean;
+}
+
+export const STEP_BYTES = 33;
+
+export const packStep = ({ digest, changesDevices }: Step): Uint8Array =>
+    concatBytes([new Uint8Array([changesDevices ? 1 : 0]), digest]);
+
+export function unpackSteps(bytes: Uint8Array): Step[] {
+    if (bytes.length % STEP_BYTES) throw new SealedError('The reply was cut short');
+    return Array.from({ length: bytes.length / STEP_BYTES }, (_, i) => {
+        const at = i * STEP_BYTES;
+        return { changesDevices: bytes[at] !== 0, digest: bytes.subarray(at + 1, at + STEP_BYTES) };
+    });
+}
+
+export async function stepOf(envelope: Uint8Array): Promise<Step> {
+    return { digest: await sha256(envelope), changesDevices: readHeader(envelope).r !== undefined };
+}
+
+/** The position after one more entry. */
+export async function link(position: Position, step: Step): Promise<Position> {
     const before = new TextEncoder().encode(position.head);
-    return { n: position.n + 1, head: await sha256Hex(concatBytes([before, digest])) };
+    return { n: position.n + 1, head: await sha256Hex(concatBytes([before, packStep(step)])) };
 }
 
 /** The position after `envelope`, if it is the entry that follows `position`. */
@@ -28,7 +53,7 @@ export async function follow(position: Position, envelope: Uint8Array): Promise<
         throw new SealedError(`Expected entry ${position.n + 1}, got ${header.k} ${header.n}`);
     }
     if (header.p !== position.head) throw new SealedError(`Entry ${header.n} does not follow entry ${position.n}`);
-    return link(position, await sha256(envelope));
+    return link(position, await stepOf(envelope));
 }
 
 /** Refuses a position that contradicts the furthest one known. */

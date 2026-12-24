@@ -6,6 +6,7 @@ import fastifyStatic from '@fastify/static';
 import Fastify, { FastifyInstance, FastifyRequest } from 'fastify';
 import { concatBytes } from '../../shared/sealed/bytes';
 import { readHeader } from '../../shared/sealed/envelope';
+import { importRoster } from '../../shared/sealed/ticket';
 import { CLOCK_SKEW_SECONDS, frame, parseAuthorization, verifyRequest } from '../../shared/sealed/wire';
 import { Journal, Refused } from './journal';
 
@@ -56,12 +57,18 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
         // Said first, so that a device with a wrong clock can correct itself.
         if (auth && Math.abs(seconds - auth.time) > CLOCK_SKEW_SECONDS) throw new Refused(`Clock ${seconds}`, 401);
         const clinic = auth && await journal.clinic((request.params as { clinic: string }).clinic).catch(() => null);
-        const known = clinic && auth && Object.prototype.hasOwnProperty.call(clinic.roster, auth.device);
-        if (!known || !await verifyRequest(clinic.roster[auth.device],
-            { method: request.method, url: request.url, device: auth.device, time: auth.time }, auth.signature)) {
-            throw new Refused('Not an approved device', 401);
+        const has = (map: object) => !!auth && Object.prototype.hasOwnProperty.call(map, auth.device);
+        const signedBy = async (key: CryptoKey) => verifyRequest(key,
+            { method: request.method, url: request.url, device: auth!.device, time: auth!.time }, auth!.signature);
+        if (clinic && auth && has(clinic.roster) && await signedBy(clinic.roster[auth.device])) {
+            return { clinic, device: auth.device };
         }
-        return { clinic, device: auth.device };
+        // Said only to the removed device itself, so that it can stop.
+        if (clinic && auth && has(clinic.devices.former) &&
+            await signedBy((await importRoster({ former: clinic.devices.former[auth.device] }))['former'])) {
+            throw new Refused('This device was removed from the clinic', 403);
+        }
+        throw new Refused('Not an approved device', 401);
     };
 
     // Checked before the body is read, so that a stranger cannot make the
@@ -70,7 +77,7 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
     const onRequest = async (request: FastifyRequest) => { callers.set(request, await signedIn(request)); };
     const caller = (request: FastifyRequest) => callers.get(request)!;
 
-    const entryNumber = (request: FastifyRequest, name: 'after' | 'newer'): number => {
+    const entryNumber = (request: FastifyRequest, name: 'after' | 'newer' | 'limit'): number => {
         const value = Number((request.query as Record<string, string | undefined>)[name] ?? 0);
         if (!Number.isSafeInteger(value) || value < 0) throw new Refused(`${name} must be an entry number`, 400);
         return value;
@@ -86,7 +93,8 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
 
     app.get('/v1/clinics/:clinic/entries', { onRequest }, async (request, reply) => {
         const { clinic } = caller(request);
-        return reply.type(OCTETS).send(framed(await journal.entriesAfter(clinic, after(request))));
+        const limit = entryNumber(request, 'limit') || undefined;
+        return reply.type(OCTETS).send(framed(await journal.entriesAfter(clinic, after(request), limit)));
     });
 
     app.get('/v1/clinics/:clinic/chain', { onRequest }, async (request, reply) => {
@@ -128,7 +136,7 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
 
     // Held open: what the device missed, then each new entry as it is stored.
     app.get('/v1/clinics/:clinic/live', { onRequest }, async (request, reply) => {
-        const { clinic } = caller(request);
+        const { clinic, device } = caller(request);
         const from = after(request);
         if (clinic.listeners.size >= MAX_LISTENERS) throw new Refused('Too many connections for this clinic', 429);
         reply.hijack();
@@ -139,7 +147,7 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
             else stream.write(frame(envelope));
         };
         // Listening before reading what was missed loses nothing; a device skips repeats.
-        const stop = journal.listen(clinic, send);
+        const stop = journal.listen(clinic, { device, send, drop: () => stream.destroy() });
         const heartbeat = setInterval(() => stream.write(new Uint8Array(4)), HEARTBEAT_MS);
         heartbeat.unref?.();
         stream.on('close', () => { stop(); clearInterval(heartbeat); });

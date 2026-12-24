@@ -126,7 +126,7 @@ describe('SealedDevice', () => {
         const joining = await device('doctor', new MemoryStore(), seen);
         await expect(joining.open()).rejects.toThrow('old copy');
         await expect(joining.call('getPatients', [''], desk)).rejects.toThrow('not open');
-        const returning = await device('desk', Object.assign(new MemoryStore(), { known: seen }));
+        const returning = await device('desk', Object.assign(new MemoryStore(), { known: { ...seen, current: clinic.devices, former: {} } }));
         await expect(returning.open()).rejects.toThrow('old copy');
     });
 
@@ -221,6 +221,75 @@ describe('SealedDevice', () => {
         expect((await back.fingerprint()).database).toBe((await a.fingerprint()).database);
         // The copy it keeps is now the newer one, with only the save after it.
         expect((await store.load()).entries).toHaveLength(1);
+    });
+
+    /** A device the clinic does not have yet, with its own new signing key. */
+    async function newcomer(id: string) {
+        const pair = await globalThis.crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify']) as CryptoKeyPair;
+        clinic.signingKeys[id] = new Uint8Array(await globalThis.crypto.subtle.exportKey('pkcs8', pair.privateKey));
+        return new Uint8Array(await globalThis.crypto.subtle.exportKey('raw', pair.publicKey));
+    }
+
+    async function join(id: string, code: { devices: Record<string, Uint8Array>; former: Record<string, Uint8Array>; seen: { n: number; head: string } },
+        store = new MemoryStore()) {
+        const sealed = await addDevice(sqlite3, clinic, id, { origin: url, store, fetch: fetchOrFail, ...code });
+        opened.push(sealed);
+        return sealed;
+    }
+
+    it('adds a device that can then open and save, and every device learns of it', async () => {
+        const a = await device('desk');
+        const b = await device('doctor');
+        await a.open();
+        await b.open();
+        const code = await a.addDevice('nurse', await newcomer('nurse'));
+        const c = await join('nurse', code);
+        await c.open();
+        await register(c, 'From The New One', '9123400001');
+        expect(await found(a, '9123400001')).toEqual([]); // not caught up yet
+        await register(b, 'After It', '9123400002');
+        expect(Object.keys(b.devices.current).sort()).toEqual(['desk', 'doctor', 'nurse']);
+        expect(await found(b, '91234')).toHaveLength(2);
+    });
+
+    it('stops a removed device at once, and keeps what it saved before', async () => {
+        const store = new MemoryStore();
+        const a = await device('desk');
+        const b = await device('doctor', store);
+        await a.open();
+        await b.open();
+        await register(b, 'Before Removal', '9123400003');
+        await a.removeDevice('doctor');
+        expect(a.devices.former['doctor']).toBeDefined();
+
+        await expect(register(b, 'Too Late', '9123400004')).rejects.toThrow('removed from the clinic');
+        await expect(b.call('getPatients', [''], desk)).rejects.toThrow('removed from the clinic');
+        expect(await found(a, '91234')).toEqual(['Before Removal']);
+        const again = await device('doctor', store);
+        await expect(again.open()).rejects.toThrow('removed from the clinic');
+    });
+
+    it('lets a device join with a code made before another was removed', async () => {
+        const a = await device('desk');
+        await a.open();
+        const b = await device('doctor');
+        await b.open();
+        await register(b, 'Saved Then Removed', '9123400005');
+        const code = await a.addDevice('nurse', await newcomer('nurse'));
+        await a.removeDevice('doctor');
+
+        const c = await join('nurse', code);
+        await c.open();
+        expect(Object.keys(c.devices.current).sort()).toEqual(['desk', 'nurse']);
+        expect(await found(c, '9123400005')).toEqual(['Saved Then Removed']);
+    });
+
+    it('will not add an id again, or let a device remove itself', async () => {
+        const a = await device('desk');
+        await a.open();
+        await expect(a.addDevice('doctor', await newcomer('other'))).rejects.toThrow('already been a device');
+        await expect(a.removeDevice('desk')).rejects.toThrow('cannot remove itself');
+        await register(a, 'Still Working', '9123400006'); // a mistake does not lock the device
     });
 
     it('publishes snapshots that a later device opens from', async () => {

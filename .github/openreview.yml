@@ -1,15 +1,20 @@
 version: 1
 # Floor for the action release; the workflow `uses:` ref selects it.
-requires_action: ">=0.18.2"
+requires_action: ">=0.19.0"
 
 defaults:
-  on: [opened, reopened, ready_for_review] # the workflow file holds the real triggers
   command: "/review"
-  draft: false
   lang: en
   ignore: ["**.lock", "dist/**", "*.snap", "package-lock.json", "desktop/dist/**"]
   max_diff_chars: 80000
-  max_runtime_s: 1800 # room for retries and the fallback model
+  # Hard wall-clock target: a review should finish in under 5 minutes.
+  # v0.19's per-attempt timeout/deadline clamps keep a hung provider from
+  # stretching the run past this.
+  max_runtime_s: 300
+  max_output_tokens: 64000 # explicit: v0.19 caps calls at 16k by default; Muse reasons at length
+  effort: auto # docs-only -> main only; sensitive/large -> deep
+  analyzers: true # deterministic secret/pattern scan, no model call
+  verify: auto # bounded read-only finding verification on deep reviews
 
 providers:
   # OpenCode Go. DeepSeek V4.1 Flash writes code here, so it does not review it.
@@ -20,15 +25,24 @@ providers:
     model: muse-ember-1.1
     base_url: https://opencode.ai/zen/go/v1
     key_from: secrets.OPENCODE_API_KEY
+    # One attempt per model, then hand over to the fallback. Repeating a
+    # 300s-mid-stream fetch failure three times was the 15-19 minute tail.
+    timeout_s: 150
+    retries: 0
     extra_body: { max_tokens: 64000 } # it reasons at length
     fallback_models:
-      - hy4-flash
+      # Hy4.1 Flash: disable thinking for reviews (docs recommendation). With
+      # reasoning on it burned 25-64k output tokens and hit 300s fetch
+      # failures; with "none" it returns findings JSON in seconds.
+      - { model: hy4-flash, timeout_s: 60, retries: 0, extra_body: { max_tokens: 16000, reasoning_effort: "none" } }
     models:
       second:
         model: hy4-flash
-        extra_body: { max_tokens: 64000 }
+        timeout_s: 60
+        retries: 0
+        extra_body: { max_tokens: 16000, reasoning_effort: "none" }
         fallback_models:
-          - { model: muse-ember-1.1, extra_body: { max_tokens: 64000 } }
+          - { model: muse-ember-1.1, timeout_s: 150, retries: 0, extra_body: { max_tokens: 64000 } }
 
 reviews:
   - id: correctness

@@ -1,34 +1,115 @@
 ---
 import Detail from '../layouts/Detail.astro';
-import { backupDocs, dayCloseDocs } from '../lib/links';
+import Shot from '../components/Shot.astro';
+import { backupDocs, dayCloseDocs, demo } from '../lib/links';
+
+const h2 = 'font-display text-[clamp(26px,2.8vw,36px)] font-extrabold leading-[1.12] tracking-[-0.02em] text-balance';
+const h3 = 'font-display text-[20px] font-bold leading-tight';
+
+const rows: { heading: string; text: string; shot: string; size: [number, number]; phoneSize?: [number, number]; alt: string }[] = [
+  {
+    heading: 'Queue by urgency',
+    text: 'The queue follows clinical urgency, not arrival time.',
+    shot: 'tokens',
+    size: [2250, 750],
+    phoneSize: [780, 1238],
+    alt: "Today's tokens: one patient with the doctor and the next patients in line",
+  },
+  {
+    heading: "Past visits beside today's notes",
+    text: 'Copy the last diagnosis and medicines, then adjust them.',
+    shot: 'visit',
+    size: [2268, 1448],
+    phoneSize: [572, 900],
+    alt: "A consultation with the patient's past visits on the left and today's notes on the right",
+  },
+  {
+    heading: 'Print a clear prescription',
+    text: "Clinic details, doctor's registration number and every medicine line.",
+    shot: 'prescription',
+    size: [1818, 1185],
+    alt: "A printed prescription with clinic details, the doctor's registration number and medicine lines.",
+  },
+  {
+    heading: 'Collect and close the day',
+    text: `Invoices and receipts are numbered without gaps, and the <a href="${dayCloseDocs}">day close</a> totals each payment method.`,
+    shot: 'payments',
+    size: [2284, 1136],
+    phoneSize: [718, 1072],
+    alt: "The payments screen: patients to collect from and a cash, UPI or card payment form",
+  },
+];
+
+const features = [
+  {
+    title: 'Allergy checks',
+    text: 'A conflict stops the prescription until a reason is recorded.',
+    icon: 'M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0zM12 9v4M12 17h.01',
+  },
+  {
+    title: 'Audit trail',
+    text: 'Every change of urgency is recorded with its reason.',
+    icon: 'M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 1 4 0M9 12h6M9 16h6',
+  },
+  {
+    title: 'Doctor sign-off',
+    text: 'Only a licensed doctor can finalise a visit.',
+    icon: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM16 11l2 2 4-4',
+  },
+  {
+    title: 'Daily backup',
+    text: `A <a href="${backupDocs}">local backup</a> every day, kept for 30 days.`,
+    icon: 'M21 5a9 3 0 0 0-18 0v14a9 3 0 0 0 18 0V5M3 12a9 3 0 0 0 18 0',
+  },
+  {
+    title: 'Themes',
+    text: 'Light, dark and high contrast.',
+    icon: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41',
+  },
+  {
+    title: 'Automatic updates',
+    text: 'A failed update leaves your records unchanged.',
+    icon: 'M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16M16 16h5v5',
+  },
+];
 ---
-<Detail title="Features, NalamDesk" description="What NalamDesk does through a clinic day: queue by urgency, consult with allergy checks, print, collect and close." heading="A clinic day, start to finish">
-  <section>
-    <h2>Register once, queue by urgency</h2>
-    <div><p>Find patients by name or mobile, register walk-ins quickly. The queue orders itself by clinical urgency, not arrival time.</p></div>
-  </section>
-  <section>
-    <h2>Accountable triage</h2>
-    <div><p>Reassess urgency any time with a mandatory reason. Every change is recorded in an audit trail. Abnormal vitals are flagged on the queue.</p></div>
-  </section>
-  <section>
-    <h2>Safety checks in every consultation</h2>
-    <div><p>Allergies, active problems and current medicines stay visible. Conflicts stop the prescription until a reason is recorded.</p></div>
-  </section>
-  <section>
-    <h2>Finalized by licensed doctors</h2>
-    <div><p>Encounters bind to a licensed practitioner whose credentials print on the prescription. Scribes and doctors are recorded separately.</p></div>
-  </section>
-  <section>
-    <h2>Print, collect and close</h2>
-    <div><p>Prescriptions print with clinic details. Invoices and receipts carry an unbroken number series per branch. <a href={dayCloseDocs}>Day close</a> reconciles the collection by method and flags what needs review.</p></div>
-  </section>
-  <section>
-    <h2>Automatic daily backup</h2>
-    <div><p>A <a href={backupDocs}>local backup</a> every day, 30 days kept. Restore needs the recovery code plus the admin password. There is no password reset.</p></div>
-  </section>
-  <section>
-    <h2>Themes and updates</h2>
-    <div><p>Light, dark and high contrast themes. Dual unit vitals. Automatic updates come from an approved feed, and a failed update leaves the vault unchanged.</p></div>
-  </section>
+
+<Detail
+  title="Features, NalamDesk"
+  description="What NalamDesk does through a clinic day: queue by urgency, consult with allergy checks, print, collect and close."
+  heading="A clinic day, start to finish"
+>
+  <div class="grid gap-14 md:gap-[88px]">
+    {rows.map((row, i) => {
+      const reverse = i % 2 === 1;
+      return (
+        <div class={`grid items-center gap-6 md:gap-16 ${reverse ? 'md:grid-cols-[minmax(0,7fr)_minmax(0,4fr)]' : 'md:grid-cols-[minmax(0,4fr)_minmax(0,7fr)]'}`}>
+          <div class={reverse ? 'md:order-2' : ''}>
+            <h2 class={h2}>{row.heading}</h2>
+            <p class="mt-4" set:html={row.text} />
+          </div>
+          <Shot name={row.shot} size={row.size} phoneSize={row.phoneSize} alt={row.alt} />
+        </div>
+      );
+    })}
+  </div>
+
+  <div class="mt-14 border-t border-line pt-10 md:mt-[88px]">
+    <h2 class={h2}>Built in</h2>
+    <div class="mt-6 grid gap-6 md:grid-cols-3">
+      {features.map(({ title, text, icon }) => (
+        <div class="rounded-2xl border border-line bg-white p-6">
+          <span class="grid size-10 place-items-center rounded-xl bg-cobalt-soft text-cobalt">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={icon} /></svg>
+          </span>
+          <h3 class={`mt-5 ${h3}`}>{title}</h3>
+          <p class="mt-2" set:html={text} />
+        </div>
+      ))}
+    </div>
+  </div>
+
+  <div class="mt-14 md:mt-[88px]">
+    <a href={demo} class="btn max-md:w-full">Try the demo</a>
+  </div>
 </Detail>

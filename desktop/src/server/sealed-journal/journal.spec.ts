@@ -179,6 +179,6 @@ describe('sealed journal', () => {
     it('does not start unless switched on', () => {
         expect(() => readSettings({})).toThrow('switched off');
         expect(() => readSettings({ NALAMDESK_SEALED_RECORDS: '1' })).toThrow('NALAMDESK_SEALED_DATA');
-        expect(readSettings({ NALAMDESK_SEALED_RECORDS: '1', NALAMDESK_SEALED_DATA: '/x' })).toEqual({ data: '/x', port: 3900, host: '127.0.0.1' });
+        expect(readSettings({ NALAMDESK_SEALED_RECORDS: '1', NALAMDESK_SEALED_DATA: '/x' })).toEqual({ data: '/x', port: 3900, host: '127.0.0.1', webRoot: undefined });
     });
 });

@@ -1,0 +1,101 @@
+/**
+ * What a device keeps between visits: only sealed bytes, and how far the
+ * history it has seen reaches. Without the clinic's key it says nothing.
+ */
+import { readHeader } from '../../shared/sealed/envelope';
+import type { Position } from '../../shared/sealed/history';
+
+export interface Stored {
+    snapshot: Uint8Array | null;
+    /** Entries after the snapshot, oldest first. */
+    entries: Uint8Array[];
+    known: Position | null;
+}
+
+export interface DeviceStore {
+    load(): Promise<Stored>;
+    /** Replaces the snapshot and drops the entries it already holds. */
+    putSnapshot(envelope: Uint8Array, known: Position): Promise<void>;
+    /** `known` is saved with what it covers, so the one never outruns the other. */
+    putEntry(n: number, envelope: Uint8Array, known: Position): Promise<void>;
+    close(): void;
+}
+
+export class MemoryStore implements DeviceStore {
+    snapshot: Uint8Array | null = null;
+    readonly entries = new Map<number, Uint8Array>();
+    known: Position | null = null;
+
+    async load(): Promise<Stored> {
+        const entries = [...this.entries].sort((a, b) => a[0] - b[0]).map(([, envelope]) => envelope);
+        return { snapshot: this.snapshot, entries, known: this.known };
+    }
+
+    async putSnapshot(envelope: Uint8Array, known: Position) {
+        this.snapshot = envelope;
+        this.known = known;
+        const { n } = readHeader(envelope);
+        for (const number of this.entries.keys()) if (number <= n) this.entries.delete(number);
+    }
+
+    async putEntry(n: number, envelope: Uint8Array, known: Position) {
+        this.entries.set(n, envelope);
+        this.known = known;
+    }
+
+    close() { /* nothing is held open */ }
+}
+
+const request = <T>(wanted: IDBRequest<T>) => new Promise<T>((resolve, reject) => {
+    wanted.onsuccess = () => resolve(wanted.result);
+    wanted.onerror = () => reject(wanted.error);
+});
+
+const done = (transaction: IDBTransaction) => new Promise<void>((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error);
+});
+
+export class IndexedDbStore implements DeviceStore {
+    private constructor(private readonly db: IDBDatabase) { }
+
+    static async open(name: string): Promise<IndexedDbStore> {
+        const opening = indexedDB.open(name, 1);
+        opening.onupgradeneeded = () => {
+            opening.result.createObjectStore('meta');
+            opening.result.createObjectStore('entries');
+        };
+        return new IndexedDbStore(await request(opening));
+    }
+
+    async load(): Promise<Stored> {
+        const transaction = this.db.transaction(['meta', 'entries']);
+        const meta = transaction.objectStore('meta');
+        const [snapshot, known, entries] = await Promise.all([
+            request(meta.get('snapshot')),
+            request(meta.get('known')),
+            request(transaction.objectStore('entries').getAll())
+        ]);
+        return { snapshot: snapshot ?? null, known: known ?? null, entries };
+    }
+
+    async putSnapshot(envelope: Uint8Array, known: Position) {
+        const transaction = this.db.transaction(['meta', 'entries'], 'readwrite');
+        transaction.objectStore('meta').put(envelope, 'snapshot');
+        transaction.objectStore('meta').put(known, 'known');
+        transaction.objectStore('entries').delete(IDBKeyRange.upperBound(readHeader(envelope).n));
+        await done(transaction);
+    }
+
+    async putEntry(n: number, envelope: Uint8Array, known: Position) {
+        const transaction = this.db.transaction(['meta', 'entries'], 'readwrite');
+        transaction.objectStore('entries').put(envelope, n);
+        transaction.objectStore('meta').put(known, 'known');
+        await done(transaction);
+    }
+
+    close() {
+        this.db.close();
+    }
+}

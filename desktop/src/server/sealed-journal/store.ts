@@ -1,0 +1,123 @@
+/**
+ * The journal on disk. One folder per clinic:
+ *
+ *     clinic.json        the approved devices' public keys
+ *     entries/<n>        sealed saves, numbered from 1, never rewritten
+ *     snapshots/<n>      sealed copies of the database as of entry n
+ *
+ * A file is complete and on disk before it takes its name, so a crash leaves
+ * either the whole entry or none of it.
+ */
+import * as fs from 'node:fs/promises';
+import * as path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { fromBase64Url, toBase64Url } from '../../shared/sealed/bytes';
+import { ID_PATTERN } from '../../shared/sealed/envelope';
+
+const SNAPSHOTS_KEPT = 2;
+
+const nameOf = (n: number) => String(n).padStart(12, '0');
+const numberOf = (name: string) => /^\d{12}$/.test(name) ? Number(name) : null;
+const isMissing = (error: any) => error?.code === 'ENOENT';
+
+export class JournalStore {
+    constructor(private readonly root: string) { }
+
+    private folder(clinic: string, ...rest: string[]) {
+        if (!ID_PATTERN.test(clinic)) throw new Error('Not a clinic id');
+        return path.join(this.root, clinic, ...rest);
+    }
+
+    /** Registers a clinic and its devices. Refuses an id that is taken. */
+    async createClinic(clinic: string, devices: Record<string, Uint8Array>) {
+        for (const [id, key] of Object.entries(devices)) {
+            if (!ID_PATTERN.test(id) || key.length !== 32) throw new Error(`Not a device: ${id}`);
+        }
+        await fs.mkdir(this.folder(clinic, 'entries'), { recursive: true });
+        await fs.mkdir(this.folder(clinic, 'snapshots'), { recursive: true });
+        const json = JSON.stringify({ devices: Object.fromEntries(Object.entries(devices).map(([id, key]) => [id, toBase64Url(key)])) });
+        if (!await this.writeNew(this.folder(clinic, 'clinic.json'), Buffer.from(json))) throw new Error(`Clinic ${clinic} already exists`);
+    }
+
+    async devices(clinic: string): Promise<Record<string, Uint8Array> | null> {
+        try {
+            const { devices } = JSON.parse(await fs.readFile(this.folder(clinic, 'clinic.json'), 'utf8'));
+            return Object.fromEntries(Object.entries(devices as Record<string, string>).map(([id, key]) => [id, fromBase64Url(key)]));
+        } catch (error) {
+            if (isMissing(error)) return null;
+            throw error;
+        }
+    }
+
+    /** The number of the last entry. Refuses a journal with a hole in it. */
+    async lastEntry(clinic: string): Promise<number> {
+        const numbers = await this.numbers(clinic, 'entries');
+        numbers.forEach((n, i) => {
+            if (n !== i + 1) throw new Error(`The journal of ${clinic} is missing entry ${i + 1}`);
+        });
+        return numbers.length;
+    }
+
+    entry(clinic: string, n: number): Promise<Buffer> {
+        return fs.readFile(this.folder(clinic, 'entries', nameOf(n)));
+    }
+
+    /** False when that number is already taken. */
+    addEntry(clinic: string, n: number, envelope: Uint8Array): Promise<boolean> {
+        return this.writeNew(this.folder(clinic, 'entries', nameOf(n)), envelope);
+    }
+
+    async latestSnapshot(clinic: string): Promise<Buffer | null> {
+        const numbers = await this.numbers(clinic, 'snapshots');
+        const latest = numbers[numbers.length - 1];
+        return latest === undefined ? null : fs.readFile(this.folder(clinic, 'snapshots', nameOf(latest)));
+    }
+
+    /** Keeps the newest few; entries are all kept. */
+    async addSnapshot(clinic: string, n: number, envelope: Uint8Array) {
+        await this.writeNew(this.folder(clinic, 'snapshots', nameOf(n)), envelope);
+        const numbers = await this.numbers(clinic, 'snapshots');
+        for (const old of numbers.slice(0, -SNAPSHOTS_KEPT)) {
+            await fs.rm(this.folder(clinic, 'snapshots', nameOf(old)), { force: true });
+        }
+    }
+
+    private async numbers(clinic: string, kind: 'entries' | 'snapshots'): Promise<number[]> {
+        const names = await fs.readdir(this.folder(clinic, kind));
+        return names.map(numberOf).filter((n): n is number => n !== null).sort((a, b) => a - b);
+    }
+
+    /** Writes a file that must not exist yet. False when it does. */
+    private async writeNew(file: string, contents: Uint8Array): Promise<boolean> {
+        const temporary = `${file}.${randomUUID()}.tmp`;
+        const handle = await fs.open(temporary, 'wx', 0o600);
+        try {
+            await handle.writeFile(contents);
+            await handle.sync();
+        } finally {
+            await handle.close();
+        }
+        try {
+            // Unlike a rename, a link never replaces what is there.
+            await fs.link(temporary, file);
+        } catch (error: any) {
+            if (error?.code === 'EEXIST') return false;
+            throw error;
+        } finally {
+            await fs.rm(temporary, { force: true });
+        }
+        await syncFolder(path.dirname(file));
+        return true;
+    }
+}
+
+/** Makes the new name itself durable. Windows has no such call. */
+async function syncFolder(folder: string) {
+    if (process.platform === 'win32') return;
+    const handle = await fs.open(folder, 'r');
+    try {
+        await handle.sync();
+    } finally {
+        await handle.close();
+    }
+}

@@ -1,0 +1,184 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import * as fs from 'node:fs/promises';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { sha256Hex } from '../../shared/sealed/bytes';
+import { EnvelopeHeader, NO_ENTRY, readHeader, seal } from '../../shared/sealed/envelope';
+import { importClinicKey } from '../../shared/sealed/ticket';
+import { FrameReader, readFrames, signRequest } from '../../shared/sealed/wire';
+import { createJournalServer } from './http';
+import { Journal } from './journal';
+import { readSettings } from './main';
+import { JournalStore } from './store';
+
+const subtle = globalThis.crypto.subtle;
+const CLINIC = 'clinic-1';
+
+let root: string;
+let url: string;
+let store: JournalStore;
+let app: ReturnType<typeof createJournalServer>;
+let key: CryptoKey;
+const signers: Record<string, CryptoKey> = {};
+const publicKeys: Record<string, Uint8Array> = {};
+
+async function start() {
+    app = createJournalServer(new Journal(new JournalStore(root), 300));
+    url = await app.listen({ port: 0, host: '127.0.0.1' });
+}
+
+beforeEach(async () => {
+    root = await fs.mkdtemp(path.join(os.tmpdir(), 'journal-'));
+    key = await importClinicKey(globalThis.crypto.getRandomValues(new Uint8Array(32)));
+    for (const device of ['desk', 'doctor']) {
+        const pair = await subtle.generateKey('Ed25519', true, ['sign', 'verify']) as CryptoKeyPair;
+        signers[device] = pair.privateKey;
+        publicKeys[device] = new Uint8Array(await subtle.exportKey('raw', pair.publicKey));
+    }
+    store = new JournalStore(root);
+    await store.createClinic(CLINIC, publicKeys);
+    await start();
+});
+
+afterEach(async () => {
+    await app.close();
+    await fs.rm(root, { recursive: true, force: true });
+});
+
+async function call(device: string, method: string, target: string, body?: Uint8Array, signal?: AbortSignal,
+    time = Math.floor(Date.now() / 1000), signer = signers[device]) {
+    const pathname = `/v1/clinics/${CLINIC}/${target}`;
+    return fetch(url + pathname, {
+        method, signal, body: body as BodyInit | undefined,
+        headers: {
+            authorization: await signRequest(signer, { method, url: pathname, device, time }),
+            ...(body ? { 'content-type': 'application/octet-stream' } : {})
+        }
+    });
+}
+
+const entry = (device: string, n: number, p: string, over: Partial<EnvelopeHeader> = {}, signer = signers[device]) =>
+    seal(key, signer, { v: 1, c: CLINIC, k: 'entry', n, p, d: device, ...over }, new TextEncoder().encode(`save ${n}`));
+const post = (device: string, envelope: Uint8Array, after: number) => call(device, 'POST', `entries?after=${after}`, envelope);
+const frames = async (response: Response) => readFrames(new Uint8Array(await response.arrayBuffer()));
+const numbers = (envelopes: Uint8Array[]) => envelopes.map((e) => readHeader(e).n);
+
+describe('sealed journal', () => {
+    it('stores entries in one order and gives back what a device missed', async () => {
+        const first = await entry('desk', 1, NO_ENTRY);
+        expect((await post('desk', first, 0)).status).toBe(201);
+        expect((await post('desk', first, 0)).status).toBe(201); // a retry
+
+        const late = await entry('doctor', 1, NO_ENTRY);
+        const refused = await post('doctor', late, 0);
+        expect(refused.status).toBe(409);
+        expect(await frames(refused)).toEqual([first]);
+
+        const second = await entry('doctor', 2, await sha256Hex(first));
+        expect((await post('doctor', second, 1)).status).toBe(201);
+        expect(numbers(await frames(await call('desk', 'GET', 'entries?after=0')))).toEqual([1, 2]);
+        expect(await frames(await call('desk', 'GET', 'entries?after=2'))).toEqual([]);
+    });
+
+    it('gives one of two saves made at the same moment the number', async () => {
+        const both = await Promise.all(['desk', 'doctor'].map(async (device) => post(device, await entry(device, 1, NO_ENTRY), 0)));
+        expect(both.map((r) => r.status).sort()).toEqual([201, 409]);
+    });
+
+    it('refuses what no approved device signed, or what does not follow', async () => {
+        const stranger = (await subtle.generateKey('Ed25519', true, ['sign', 'verify']) as CryptoKeyPair).privateKey;
+        expect((await post('desk', await entry('desk', 1, NO_ENTRY, {}, stranger), 0)).status).toBe(400);
+        expect((await post('desk', await entry('desk', 1, NO_ENTRY, { c: 'clinic-2' }), 0)).status).toBe(400);
+        expect((await post('desk', await entry('doctor', 1, NO_ENTRY), 0)).status).toBe(400);
+        expect((await post('desk', new Uint8Array([1, 2, 3]), 0)).status).toBe(400);
+        expect((await post('desk', await entry('desk', 2, NO_ENTRY), 0)).status).toBe(409);
+        expect((await post('desk', await entry('desk', 1, 'a'.repeat(64)), 0)).status).toBe(409);
+        expect(await store.lastEntry(CLINIC)).toBe(0);
+    });
+
+    it('answers only signed requests from approved devices', async () => {
+        expect((await fetch(`${url}/v1/clinics/${CLINIC}/entries`)).status).toBe(401);
+        expect((await call('desk', 'GET', 'entries', undefined, undefined, undefined, signers['doctor'])).status).toBe(401);
+        const unknown = await fetch(`${url}/v1/clinics/nowhere/entries`, {
+            headers: { authorization: await signRequest(signers['desk'], { method: 'GET', url: '/v1/clinics/nowhere/entries', device: 'desk', time: Math.floor(Date.now() / 1000) }) }
+        });
+        expect(unknown.status).toBe(401);
+        const stale = await call('desk', 'GET', 'entries', undefined, undefined, 1000);
+        expect(stale.status).toBe(401);
+        expect((await stale.json()).error).toMatch(/^Clock \d+$/);
+    });
+
+    it('turns a stranger away before reading what they send', async () => {
+        // A body the service cannot read would get 415 if it were read first.
+        const response = await fetch(`${url}/v1/clinics/${CLINIC}/snapshot`, {
+            method: 'PUT', headers: { 'content-type': 'text/x-unknown' }, body: 'x'.repeat(1000)
+        });
+        expect(response.status).toBe(401);
+    });
+
+    it('sends new entries to a listening device', async () => {
+        const first = await entry('desk', 1, NO_ENTRY);
+        await post('desk', first, 0);
+        const stop = new AbortController();
+        const live = (await call('doctor', 'GET', 'live?after=0', undefined, stop.signal)).body!.getReader();
+        const reader = new FrameReader();
+        const seen: number[] = [];
+        const until = async (count: number) => {
+            while (seen.length < count) seen.push(...numbers(reader.push((await live.read()).value!)));
+        };
+        await until(1);
+        await post('desk', await entry('desk', 2, await sha256Hex(first)), 1);
+        await until(2);
+        expect(seen).toEqual([1, 2]);
+        stop.abort();
+    });
+
+    it('lets a device that lost a race save next, and only for a while', async () => {
+        const first = await entry('desk', 1, NO_ENTRY);
+        await post('desk', first, 0);
+        expect(numbers(await frames(await call('doctor', 'POST', 'turn?after=0')))).toEqual([1]);
+        const second = await entry('desk', 2, await sha256Hex(first));
+        expect((await post('desk', second, 1)).status).toBe(409);
+        const waiting = call('desk', 'POST', 'turn?after=1'); // the doctor's turn runs out
+        expect((await waiting).status).toBe(200);
+        expect((await post('desk', second, 1)).status).toBe(201);
+    });
+
+    it('takes snapshots only of its own history', async () => {
+        const first = await entry('desk', 1, NO_ENTRY);
+        await post('desk', first, 0);
+        const snapshot = (n: number, p: string) => seal(key, signers['desk'],
+            { v: 1, c: CLINIC, k: 'snapshot', n, p, d: 'desk', size: 4 }, new Uint8Array(4));
+        expect((await call('desk', 'GET', 'snapshot')).status).toBe(404);
+        expect((await call('desk', 'PUT', 'snapshot', await snapshot(2, 'a'.repeat(64)))).status).toBe(409);
+        expect((await call('desk', 'PUT', 'snapshot', await snapshot(1, 'a'.repeat(64)))).status).toBe(409);
+        const good = await snapshot(1, await sha256Hex(first));
+        expect((await call('desk', 'PUT', 'snapshot', good)).status).toBe(201);
+        expect((await call('desk', 'PUT', 'snapshot', await snapshot(0, NO_ENTRY))).status).toBe(201);
+        expect(new Uint8Array(await (await call('doctor', 'GET', 'snapshot')).arrayBuffer())).toEqual(good);
+    });
+
+    it('carries on from disk after a restart', async () => {
+        const first = await entry('desk', 1, NO_ENTRY);
+        await post('desk', first, 0);
+        await app.close();
+        await start();
+        expect((await post('desk', await entry('desk', 2, await sha256Hex(first)), 1)).status).toBe(201);
+        expect(await store.lastEntry(CLINIC)).toBe(2);
+        expect(await fs.readdir(path.join(root, CLINIC, 'entries'))).toEqual(['000000000001', '000000000002']);
+    });
+
+    it('never replaces what is stored', async () => {
+        expect(await store.addEntry(CLINIC, 1, new Uint8Array([1]))).toBe(true);
+        expect(await store.addEntry(CLINIC, 1, new Uint8Array([2]))).toBe(false);
+        expect([...await store.entry(CLINIC, 1)]).toEqual([1]);
+        await expect(store.createClinic(CLINIC, publicKeys)).rejects.toThrow('already exists');
+        await expect(store.createClinic('../up', publicKeys)).rejects.toThrow('Not a clinic id');
+    });
+
+    it('does not start unless switched on', () => {
+        expect(() => readSettings({})).toThrow('switched off');
+        expect(() => readSettings({ NALAMDESK_SEALED_RECORDS: '1' })).toThrow('NALAMDESK_SEALED_DATA');
+        expect(readSettings({ NALAMDESK_SEALED_RECORDS: '1', NALAMDESK_SEALED_DATA: '/x' })).toEqual({ data: '/x', port: 3900, host: '127.0.0.1' });
+    });
+});

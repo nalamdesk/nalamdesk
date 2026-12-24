@@ -172,6 +172,24 @@ describe('sealed journal', () => {
         expect((await call('desk', 'GET', 'entries?after=0')).status).toBe(200);
     });
 
+    it('ends the live stream of a device as it is removed, without sending it more', async () => {
+        const stream = (await call('doctor', 'GET', 'live?after=0')).body!.getReader();
+        await stream.read(); // the stream's first, empty frame
+        expect((await post('desk', await entry('desk', 1, NO_ENTRY, { r: { remove: 'doctor' } }), 0)).status).toBe(201);
+        const received: number[] = [];
+        const reader = new FrameReader();
+        try {
+            for (;;) {
+                const { done, value } = await stream.read();
+                if (done) break;
+                received.push(...numbers(reader.push(value)));
+            }
+        } catch {
+            // Cut off rather than closed.
+        }
+        expect(received).toEqual([]);
+    });
+
     it('takes snapshots only of its own history', async () => {
         const first = await entry('desk', 1, NO_ENTRY);
         await post('desk', first, 0);

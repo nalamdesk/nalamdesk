@@ -96,7 +96,11 @@ export class Journal {
     /** Cuts off a device that may no longer save. */
     private cutOff(clinic: Clinic) {
         const gone = (device: string) => !Object.prototype.hasOwnProperty.call(clinic.devices.current, device);
-        for (const listener of clinic.listeners) if (gone(listener.device)) listener.drop();
+        for (const listener of clinic.listeners) {
+            if (!gone(listener.device)) continue;
+            clinic.listeners.delete(listener); // before the change itself is sent out
+            listener.drop();
+        }
         for (const waiter of clinic.waiting.filter((w) => gone(w.device))) {
             clinic.waiting.splice(clinic.waiting.indexOf(waiter), 1);
             waiter.go();
@@ -129,7 +133,7 @@ export class Journal {
             }
             if (clinic.holder && clinic.holder.device !== device) return 'taken';
             if (header.n !== last + 1 || header.p !== clinic.heads[last]) return 'taken';
-            this.assertAllowed(clinic, header);
+            await this.assertAllowed(clinic, header);
             if (!await this.store.addEntry(clinic.id, header.n, envelope)) return 'taken';
             await this.extend(clinic, envelope);
             this.endTurn(clinic);
@@ -142,15 +146,16 @@ export class Journal {
     }
 
     /** Checked in turn with the writes: the sender may have just been removed. */
-    private assertAllowed(clinic: Clinic, header: EnvelopeHeader) {
+    private async assertAllowed(clinic: Clinic, header: EnvelopeHeader) {
         if (!Object.prototype.hasOwnProperty.call(clinic.devices.current, header.d)) {
             throw new Refused('This device was removed from the clinic', 403);
         }
+        if (!header.r) return;
         try {
-            if (header.r) changeDevices(clinic.devices, header.r, header.d);
+            // A key that cannot be loaded would leave a journal that cannot either.
+            await importRoster(changeDevices(clinic.devices, header.r, header.d).current);
         } catch (error) {
-            if (error instanceof SealedError) throw new Refused(error.message, 400);
-            throw error;
+            throw new Refused(error instanceof SealedError ? error.message : 'That is not a device key', 400);
         }
     }
 

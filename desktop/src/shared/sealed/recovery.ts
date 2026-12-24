@@ -44,12 +44,24 @@ const checkBits = async (secret: Uint8Array) => {
     return (digest[0] << 4) | (digest[1] >> 4);
 };
 
+/** Takes bits in at one width and hands them out at another, first ones first. */
+function regroup(values: ArrayLike<number>, from: number, to: number): number[] {
+    const groups: number[] = [];
+    let held = 0;
+    let bits = 0;
+    for (let i = 0; i < values.length; i++) {
+        held = (held << from) | values[i];
+        for (bits += from; bits >= to; bits -= to) groups.push((held >> (bits - to)) & ((1 << to) - 1));
+        held &= (1 << bits) - 1;
+    }
+    return groups;
+}
+
 export async function formatRecoveryCode(secret: Uint8Array): Promise<string> {
-    let value = BigInt(await checkBits(secret));
-    for (let i = secret.length - 1; i >= 0; i--) value |= BigInt(secret[i]) << BigInt(12 + 8 * (secret.length - 1 - i));
-    let text = '';
-    for (let i = 0; i < LENGTH; i++, value >>= 5n) text = ALPHABET[Number(value & 31n)] + text;
-    return text.match(/.{4}/g)!.join('-');
+    // 128 bits of secret and 12 of check make 28 letters exactly.
+    const check = await checkBits(secret);
+    const groups = regroup([...regroup(secret, 8, 4), check >> 8, (check >> 4) & 15, check & 15], 4, 5);
+    return groups.map((digit) => ALPHABET[digit]).join('').match(/.{4}/g)!.join('-');
 }
 
 export const newRecoveryCode = () => formatRecoveryCode(globalThis.crypto.getRandomValues(new Uint8Array(SECRET)));
@@ -57,16 +69,13 @@ export const newRecoveryCode = () => formatRecoveryCode(globalThis.crypto.getRan
 /** The secret in a typed code. Spaces, dashes and small letters are fine. */
 export async function readRecoveryCode(code: string): Promise<Uint8Array> {
     const text = code.toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
-    if (text.length !== LENGTH) throw notACode();
-    let value = 0n;
-    for (const letter of text) {
-        const digit = ALPHABET.indexOf(letter);
-        if (digit < 0) throw notACode();
-        value = (value << 5n) | BigInt(digit);
-    }
-    const secret = new Uint8Array(SECRET);
-    for (let i = SECRET - 1, rest = value >> 12n; i >= 0; i--, rest >>= 8n) secret[i] = Number(rest & 255n);
-    if (Number(value & 0xfffn) !== await checkBits(secret)) throw notACode();
+    const digits = Array.from(text, (letter) => ALPHABET.indexOf(letter));
+    if (digits.length !== LENGTH || digits.includes(-1)) throw notACode();
+    // The 140 bits are the 16 bytes, then the check.
+    const nibbles = regroup(digits, 5, 4);
+    const secret = Uint8Array.from({ length: SECRET }, (_, i) => (nibbles[2 * i] << 4) | nibbles[2 * i + 1]);
+    const check = (nibbles[32] << 8) | (nibbles[33] << 4) | nibbles[34];
+    if (check !== await checkBits(secret)) throw notACode();
     return secret;
 }
 

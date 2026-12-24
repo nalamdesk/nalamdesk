@@ -99,6 +99,7 @@ export class BrowserDatabase {
         this.files.set(this.path, this.file);
         this.connection = new sqlite3.oo1.DB({ filename: this.path, flags: 'c', vfs: VFS_NAME });
         this.exec(`PRAGMA journal_mode = MEMORY; PRAGMA synchronous = OFF; PRAGMA temp_store = MEMORY;
+            PRAGMA secure_delete = ON;
             PRAGMA cache_size = -${Math.round((options.cacheMb ?? 32) * 1024)}; PRAGMA foreign_keys = ON;`);
     }
 

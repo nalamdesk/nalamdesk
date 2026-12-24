@@ -1101,7 +1101,10 @@ export class DatabaseService {
     }
 
     setAbdmMailboxStatus(id: string, status: 'processed' | 'failed') {
-        this.db.prepare('UPDATE abdm_mailbox SET status = ? WHERE id = ?').run(status, id);
+        // A handled data push goes: it is a second copy of the record, which
+        // this computer's key opens, and it would outlive the record's expiry.
+        this.db.prepare(`UPDATE abdm_mailbox SET status = ?,
+            payload = CASE WHEN type = 'abdm-data-push' THEN '' ELSE payload END WHERE id = ?`).run(status, id);
     }
 
     abdmMailboxRequestSeen(path: string, requestId: string, exceptId: string): boolean {
@@ -2233,6 +2236,9 @@ export class DatabaseService {
      * replaced by a tombstone, so retention actually removes clinical data
      * (metadata stays for accountability). PR3 retention job calls this. */
     expireFetchedRecords() {
+        // Pushes handled by an earlier version still hold their copy.
+        this.db.prepare(`UPDATE abdm_mailbox SET payload = ''
+            WHERE type = 'abdm-data-push' AND status != 'new' AND payload != ''`).run();
         return this.db.prepare(`UPDATE abdm_fetched_records
             SET status = 'expired', bundle_json = '{"expired":true}'
             WHERE status = 'cached' AND expires_at IS NOT NULL

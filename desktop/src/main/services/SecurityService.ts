@@ -919,6 +919,9 @@ export class SecurityService {
         try {
             db.pragma(`key = "x'${key.toString('hex')}'"`);
             db.prepare('SELECT count(*) FROM sqlite_master').get();
+            // Deleted and overwritten text is zeroed, so an expired outside
+            // record does not linger in the file's free space.
+            db.pragma('secure_delete = ON');
             this.db = db;
         } catch (error: any) {
             db.close();

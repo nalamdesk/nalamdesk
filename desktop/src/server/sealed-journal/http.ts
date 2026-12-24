@@ -1,0 +1,122 @@
+/**
+ * The journal over HTTP. Every request about a clinic is signed by one of its
+ * approved devices; an unknown clinic and a bad signature get the same answer.
+ */
+import Fastify, { FastifyInstance, FastifyRequest } from 'fastify';
+import { concatBytes } from '../../shared/sealed/bytes';
+import { CLOCK_SKEW_SECONDS, frame, parseAuthorization, verifyRequest } from '../../shared/sealed/wire';
+import { Journal, Refused } from './journal';
+
+export const MAX_ENTRY_BYTES = 32 * 1024 * 1024;
+export const MAX_SNAPSHOT_BYTES = 256 * 1024 * 1024;
+const HEARTBEAT_MS = 25_000;
+const MAX_LISTENERS = 100;
+/** A listener this far behind is dropped; it catches up when it returns. */
+const MAX_BUFFERED = 16 * 1024 * 1024;
+const OCTETS = 'application/octet-stream';
+
+export interface JournalServerOptions {
+    now?: () => number;
+}
+
+export function createJournalServer(journal: Journal, options: JournalServerOptions = {}): FastifyInstance {
+    const now = options.now ?? Date.now;
+    const app = Fastify({ logger: false, forceCloseConnections: true });
+    app.addContentTypeParser(OCTETS, { parseAs: 'buffer' }, (_request, body, done) => done(null, body));
+
+    app.setErrorHandler((error: any, _request, reply) => {
+        const status = error instanceof Refused ? error.status : error.statusCode ?? 500;
+        if (status >= 500) console.error('[journal]', error);
+        reply.status(status).send({ error: status >= 500 ? 'Something went wrong' : error.message });
+    });
+
+    /** The clinic and the approved device that signed the request. */
+    const signedIn = async (request: FastifyRequest) => {
+        const auth = parseAuthorization(request.headers.authorization);
+        const seconds = Math.floor(now() / 1000);
+        // Said first, so that a device with a wrong clock can correct itself.
+        if (auth && Math.abs(seconds - auth.time) > CLOCK_SKEW_SECONDS) throw new Refused(`Clock ${seconds}`, 401);
+        const clinic = auth && await journal.clinic((request.params as { clinic: string }).clinic).catch(() => null);
+        const known = clinic && auth && Object.prototype.hasOwnProperty.call(clinic.roster, auth.device);
+        if (!known || !await verifyRequest(clinic.roster[auth.device],
+            { method: request.method, url: request.url, device: auth.device, time: auth.time }, auth.signature)) {
+            throw new Refused('Not an approved device', 401);
+        }
+        return { clinic, device: auth.device };
+    };
+
+    const after = (request: FastifyRequest): number => {
+        const value = Number((request.query as { after?: string }).after ?? 0);
+        if (!Number.isSafeInteger(value) || value < 0) throw new Refused('after must be an entry number', 400);
+        return value;
+    };
+
+    const body = (request: FastifyRequest): Buffer => {
+        if (!Buffer.isBuffer(request.body)) throw new Refused('Expected a sealed envelope', 400);
+        return request.body;
+    };
+
+    const framed = (entries: Uint8Array[]) => Buffer.from(concatBytes(entries.map(frame)));
+
+    app.get('/v1/clinics/:clinic/entries', async (request, reply) => {
+        const { clinic } = await signedIn(request);
+        return reply.type(OCTETS).send(framed(await journal.entriesAfter(clinic, after(request))));
+    });
+
+    app.post('/v1/clinics/:clinic/entries', { bodyLimit: MAX_ENTRY_BYTES }, async (request, reply) => {
+        const { clinic, device } = await signedIn(request);
+        const from = after(request);
+        if (await journal.append(clinic, body(request), device) === 'stored') return reply.status(201).send();
+        return reply.status(409).type(OCTETS).send(framed(await journal.entriesAfter(clinic, from)));
+    });
+
+    app.post('/v1/clinics/:clinic/turn', async (request, reply) => {
+        const { clinic, device } = await signedIn(request);
+        const from = after(request);
+        const left = new AbortController();
+        reply.raw.on('close', () => left.abort());
+        await journal.turn(clinic, device, left.signal);
+        return reply.type(OCTETS).send(framed(await journal.entriesAfter(clinic, from)));
+    });
+
+    app.put('/v1/clinics/:clinic/snapshot', { bodyLimit: MAX_SNAPSHOT_BYTES }, async (request, reply) => {
+        const { clinic, device } = await signedIn(request);
+        await journal.addSnapshot(clinic, body(request), device);
+        return reply.status(201).send();
+    });
+
+    app.get('/v1/clinics/:clinic/snapshot', async (request, reply) => {
+        const { clinic } = await signedIn(request);
+        const snapshot = await journal.latestSnapshot(clinic);
+        if (!snapshot) throw new Refused('No snapshot yet', 404);
+        return reply.type(OCTETS).send(snapshot);
+    });
+
+    // Held open: what the device missed, then each new entry as it is stored.
+    app.get('/v1/clinics/:clinic/live', async (request, reply) => {
+        const { clinic } = await signedIn(request);
+        const from = after(request);
+        if (clinic.listeners.size >= MAX_LISTENERS) throw new Refused('Too many connections for this clinic', 429);
+        reply.hijack();
+        const stream = reply.raw;
+        stream.writeHead(200, { 'content-type': OCTETS, 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
+        const send = (envelope: Uint8Array) => {
+            if (stream.writableLength > MAX_BUFFERED) stream.destroy();
+            else stream.write(frame(envelope));
+        };
+        // Listening before reading what was missed loses nothing; a device skips repeats.
+        const stop = journal.listen(clinic, send);
+        const heartbeat = setInterval(() => stream.write(new Uint8Array(4)), HEARTBEAT_MS);
+        heartbeat.unref?.();
+        stream.on('close', () => { stop(); clearInterval(heartbeat); });
+        stream.write(new Uint8Array(4));
+        for (let next = from; !stream.destroyed;) {
+            const missed = await journal.entriesAfter(clinic, next);
+            if (!missed.length) break;
+            missed.forEach(send);
+            next += missed.length;
+        }
+    });
+
+    return app;
+}

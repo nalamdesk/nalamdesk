@@ -8,7 +8,7 @@ const file = (text: string) => Buffer.from(text);
 
 const account = (backupIds: string[], extra: Partial<Account> = {}): Account => ({
     accountId: 'acc_1', members: backupIds.map((id) => ({ kind: 'backup' as const, id })), version: 1, updatedAt: NOW,
-    plan: 'starter', addons: [], status: 'active', source: 'manual', ...extra
+    plan: 'starter', status: 'active', source: 'manual', ...extra
 });
 
 async function clinic(cloud: ReturnType<typeof setup>) {
@@ -100,10 +100,10 @@ describe('staff plan commands', () => {
     it('sets, shows, schedules and links, keeping who did it', async () => {
         const { table, store, run } = tools();
         expect(await run(`show backup ${id}`)).toContain('No account');
-        expect(await run(`set backup ${id} pro --addon abdm --by Asha`)).toContain('2000 ABDM calls/day, 40 GiB backup');
+        expect(await run(`set backup ${id} pro --by Asha`)).toContain('10000 ABDM calls/day, 40 GiB backup');
         expect(await run(`set backup ${id} starter --from 2027-01-01 --by Asha`)).toContain('Changes to starter on 2026-12-31T18:30:00.000Z');
         const current = (await store.accountFor({ kind: 'backup', id }))!;
-        expect(current).toMatchObject({ plan: 'pro', addons: ['abdm'], next: { plan: 'starter', addons: [] } });
+        expect(current).toMatchObject({ plan: 'pro', next: { plan: 'starter' } });
         expect(await run(`link ${current.accountId} relay cln_${'b'.repeat(20)} --by Asha`)).toContain(`relay cln_${'b'.repeat(20)}`);
         expect([...table.items.values()].filter((item) => item['actor']).map((item) => item['actor']!.S)).toEqual(['Asha', 'Asha', 'Asha']);
     });
@@ -120,6 +120,7 @@ describe('staff plan commands', () => {
 
     it.each([
         `set backup ${id} pro`,
+        `set backup ${id} pro --addon abdm --by Asha`,
         `set backup ${id} gold --by Asha`,
         `set backup short pro --by Asha`,
         `set relay ${id} pro --by Asha`,

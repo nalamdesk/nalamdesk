@@ -21,28 +21,20 @@ const NONE: Quotas = { abdmCallsPerDay: 0, backupStoredBytes: 0, backupUploadsPe
 
 export const PLANS = {
     free: NONE,
-    starter: { abdmCallsPerDay: 0, backupStoredBytes: 10 * GiB, backupUploadsPerDay: 2, smsPerMonth: 100, emailPerMonth: 500 },
-    pro: { abdmCallsPerDay: 0, backupStoredBytes: 40 * GiB, backupUploadsPerDay: 6, smsPerMonth: 500, emailPerMonth: 2000 },
+    starter: { abdmCallsPerDay: 2000, backupStoredBytes: 10 * GiB, backupUploadsPerDay: 2, smsPerMonth: 100, emailPerMonth: 500 },
+    pro: { abdmCallsPerDay: 10_000, backupStoredBytes: 40 * GiB, backupUploadsPerDay: 6, smsPerMonth: 500, emailPerMonth: 2000 },
     /** What every clinic had before plans. Staff can also grant it. */
     legacy: { abdmCallsPerDay: 2000, backupStoredBytes: 40 * GiB, backupUploadsPerDay: 6, smsPerMonth: 0, emailPerMonth: 0 }
 } satisfies Record<string, Quotas>;
 
-/** Sold on their own, beside a plan or without one. The ABDM relay is one. */
-export const ADDONS = {
-    abdm: { ...NONE, abdmCallsPerDay: 2000 }
-} satisfies Record<string, Quotas>;
-
 export type PlanId = keyof typeof PLANS;
-export type AddonId = keyof typeof ADDONS;
 
 export const isPlanId = (value: unknown): value is PlanId => typeof value === 'string' && Object.hasOwn(PLANS, value);
-export const isAddonId = (value: unknown): value is AddonId => typeof value === 'string' && Object.hasOwn(ADDONS, value);
 
 export type AccountStatus = 'active' | 'trialing' | 'past_due' | 'cancelled';
 
 export interface Subscription {
     plan: PlanId;
-    addons: AddonId[];
     status: AccountStatus;
     /** `manual`: set by staff. `payment`: kept up to date by the payment provider (#404). */
     source: 'manual' | 'payment';
@@ -51,7 +43,7 @@ export interface Subscription {
     /** Epoch ms. A failed payment keeps the plan until then. */
     graceUntil?: number;
     /** A change waiting for the period to end, such as a downgrade. */
-    next?: { plan: PlanId; addons: AddonId[]; at: number };
+    next?: { plan: PlanId; at: number };
 }
 
 /** Epoch ms at which the subscription runs out on its own; Infinity if it does not. */
@@ -70,21 +62,20 @@ export function changed(subscription: Subscription, nowMs: number): Subscription
 }
 
 /** What the subscription buys right now, or null once it has run out. */
-export function inForce(subscription: Subscription, nowMs: number): { plan: PlanId; addons: AddonId[] } | null {
+export function inForce(subscription: Subscription, nowMs: number): PlanId | null {
     const next = changed(subscription, nowMs);
-    if (next) return { plan: next.plan, addons: next.addons };
-    return nowMs >= endsAt(subscription) ? null : { plan: subscription.plan, addons: subscription.addons };
+    if (next) return next.plan;
+    return nowMs >= endsAt(subscription) ? null : subscription.plan;
 }
 
 /**
  * The quotas for a subscription. `floor` is what a clinic gets without paying:
  * `legacy` until plans are enforced, then `free`. No subscription ever gives
- * less than the floor, and each quota is the best of the floor, the plan and
- * the add-ons.
+ * less than the floor: each quota is the better of the floor and the plan.
  */
 export function quotasFor(subscription: Subscription | null, floor: PlanId, nowMs: number): Quotas {
     const bought = subscription ? inForce(subscription, nowMs) : null;
-    const grants: Quotas[] = [PLANS[floor], ...(bought ? [PLANS[bought.plan], ...bought.addons.map((addon) => ADDONS[addon])] : [])];
+    const grants: Quotas[] = [PLANS[floor], ...(bought ? [PLANS[bought]] : [])];
     const best = (key: keyof Quotas) => Math.max(...grants.map((grant) => grant[key]));
     return {
         abdmCallsPerDay: best('abdmCallsPerDay'),

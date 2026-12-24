@@ -6,7 +6,7 @@ import { fakeAccountsTable } from '../src/memoryAccounts.js';
 
 const NOW = Date.UTC(2026, 11, 24, 10, 0, 0);
 const DAY = 86_400_000;
-const paid = (extra: Partial<Subscription> = {}): Subscription => ({ plan: 'pro', addons: [], status: 'active', source: 'payment', ...extra });
+const paid = (extra: Partial<Subscription> = {}): Subscription => ({ plan: 'pro', status: 'active', source: 'payment', ...extra });
 
 describe('plan quotas', () => {
     it('gives nothing without a plan once enforced, and the old limits until then', () => {
@@ -24,10 +24,10 @@ describe('plan quotas', () => {
         expect(quotas.smsPerMonth).toBe(PLANS.starter.smsPerMonth);
     });
 
-    it('sells ABDM on its own, with or without a plan', () => {
-        expect(quotasFor(paid(), 'free', NOW).abdmCallsPerDay).toBe(0);
-        const only = quotasFor(paid({ plan: 'free', addons: ['abdm'] }), 'free', NOW);
-        expect(only).toEqual({ ...PLANS.free, abdmCallsPerDay: 2000 });
+    it('includes ABDM in the paid plans, not in Free', () => {
+        expect(quotasFor(paid({ plan: 'free' }), 'free', NOW).abdmCallsPerDay).toBe(0);
+        expect(quotasFor(paid({ plan: 'starter' }), 'free', NOW).abdmCallsPerDay).toBe(2000);
+        expect(quotasFor(paid(), 'free', NOW).abdmCallsPerDay).toBe(10_000);
     });
 
     it.each<[string, Subscription, boolean]>([
@@ -43,7 +43,7 @@ describe('plan quotas', () => {
     });
 
     it('applies a downgrade when its date comes, not before', () => {
-        const subscription = paid({ next: { plan: 'starter', addons: [], at: NOW + DAY } });
+        const subscription = paid({ next: { plan: 'starter', at: NOW + DAY } });
         expect(quotasFor(subscription, 'free', NOW).smsPerMonth).toBe(PLANS.pro.smsPerMonth);
         expect(quotasFor(subscription, 'free', NOW + DAY).smsPerMonth).toBe(PLANS.starter.smsPerMonth);
     });
@@ -54,19 +54,18 @@ describe('plan quotas', () => {
         ['a trial that ended first', { status: 'trialing', periodEnd: NOW }],
         ['a staff grant that ended first', { source: 'manual', periodEnd: NOW }]
     ])('never brings back a subscription that is %s with a scheduled change', (_name, extra) => {
-        const subscription = paid({ ...extra, next: { plan: 'starter', addons: ['abdm'], at: NOW + DAY } });
+        const subscription = paid({ ...extra, next: { plan: 'starter', at: NOW + DAY } });
         expect(quotasFor(subscription, 'free', NOW + 2 * DAY)).toEqual(PLANS.free);
     });
 
     it('applies a change scheduled for the day the period ends', () => {
-        const subscription = paid({ source: 'manual', periodEnd: NOW + DAY, next: { plan: 'starter', addons: [], at: NOW + DAY } });
+        const subscription = paid({ source: 'manual', periodEnd: NOW + DAY, next: { plan: 'starter', at: NOW + DAY } });
         expect(quotasFor(subscription, 'free', NOW + 2 * DAY).smsPerMonth).toBe(PLANS.starter.smsPerMonth);
     });
 
     it('knows only its own plan names', () => {
         expect(plans.isPlanId('pro')).toBe(true);
         expect(plans.isPlanId('toString')).toBe(false);
-        expect(plans.isAddonId('constructor')).toBe(false);
     });
 });
 
@@ -79,7 +78,7 @@ describe('PlanStore', () => {
         const store = new PlanStore('accounts', table.client, () => NOW);
         expect(await store.accountFor(relay)).toBeNull();
         const first = await store.setSubscription(relay, paid(), 'asha');
-        const second = await store.setSubscription(relay, paid({ plan: 'starter', addons: ['abdm'], next: { plan: 'free', addons: [], at: NOW + DAY } }), 'ravi');
+        const second = await store.setSubscription(relay, paid({ plan: 'starter', next: { plan: 'free', at: NOW + DAY } }), 'ravi');
         expect(second.accountId).toBe(first.accountId);
         expect(await store.accountFor(relay)).toEqual(second);
         const audits = [...table.items.entries()].filter(([pk]) => pk.startsWith('audit#')).map(([, item]) => item);

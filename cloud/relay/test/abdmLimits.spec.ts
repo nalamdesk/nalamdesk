@@ -109,7 +109,7 @@ describe('ABDM limits', () => {
     });
 
     describe('by plan (#403)', () => {
-        const addon = { accountId: 'acc_1', members: [], plan: 'free', addons: ['abdm'], status: 'active', source: 'manual' };
+        const starter = { accountId: 'acc_1', members: [], plan: 'starter', status: 'active', source: 'manual' };
 
         it('refuses a clinic without ABDM once plans are enforced, without counting or calling ABDM', async () => {
             const quota = memoryQuota(1000);
@@ -122,11 +122,11 @@ describe('ABDM limits', () => {
             expect(h.logs.at(-1)).toMatchObject({ status: 402, code: 'plan_required' });
         });
 
-        it('counts an add-on clinic against the add-on\'s cap', async () => {
+        it('counts a clinic on a plan against the plan\'s cap', async () => {
             const taken: [string, number][] = [];
             const h = await harness({
                 clinicQuota: { take: async (scope, _now, cap) => { taken.push([scope, cap]); return true; } },
-                plans: plansWith(addon, 'free')
+                plans: plansWith(starter, 'free')
             });
             expect((await call(h)).status).toBe(200);
             expect(taken).toEqual([[CLINIC_ID, 2000]]);

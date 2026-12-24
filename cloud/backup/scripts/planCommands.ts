@@ -1,9 +1,9 @@
-import { ADDONS, changed, endsAt, isAddonId, isPlanId, PLANS, quotasFor, type Account, type Member, type PlanStore, type Subscription } from '@nalamdesk/cloud-shared';
+import { changed, endsAt, isPlanId, PLANS, quotasFor, type Account, type Member, type PlanStore, type Subscription } from '@nalamdesk/cloud-shared';
 
 export const USAGE = `Usage: npm run plans -- <command> [--stage sandbox|production]
   show <relay|backup> <id>
   set  <relay|backup> <id> <${Object.keys(PLANS).join('|')}> --by <your name>
-       [--addon ${Object.keys(ADDONS).join('|')}] [--until YYYY-MM-DD]  ends on that day
+       [--until YYYY-MM-DD]  ends on that day
        [--from YYYY-MM-DD]   changes on that day, keeping today's plan until then
   link <account-id> <relay|backup> <id> --by <your name>
 The id is the clinic ID for relay (cln_...) and the backup ID for backup.`;
@@ -41,9 +41,9 @@ export async function planCommand(args: string[], store: PlanStore, nowMs: numbe
     };
     const describe = (account: Account | null) => {
         const lines = account
-            ? [`Account ${account.accountId}: ${account.plan}${account.addons.map((a) => ` + ${a}`).join('')} (${account.status}, ${account.source})`,
+            ? [`Account ${account.accountId}: ${account.plan} (${account.status}, ${account.source})`,
                 ...(account.periodEnd ? [`Ends ${new Date(account.periodEnd).toISOString()}`] : []),
-                ...(account.next ? [`Changes to ${[account.next.plan, ...account.next.addons].join(' + ')} on ${new Date(account.next.at).toISOString()}`] : []),
+                ...(account.next ? [`Changes to ${account.next.plan} on ${new Date(account.next.at).toISOString()}`] : []),
                 `Covers ${account.members.map((m) => `${m.kind} ${m.id}`).join(', ')}`]
             : ['No account: no plan has been set.'];
         const enforced = quotasFor(account, 'free', nowMs);
@@ -60,13 +60,13 @@ export async function planCommand(args: string[], store: PlanStore, nowMs: numbe
 
     const target = member(rest[0], rest[1]);
     const plan = rest[2];
-    const addons = flags.get('addon') ?? [];
-    if (!isPlanId(plan) || !addons.every(isAddonId)) throw new Error(USAGE);
+    // A mistyped flag must not be dropped silently: the plan would still be set.
+    if (!isPlanId(plan) || [...flags.keys()].some((name) => !['by', 'until', 'from'].includes(name))) throw new Error(USAGE);
     const actor = by();
     const until = flag('until');
     const from = flag('from');
     if (from && until) throw new Error('Use --from or --until, not both.');
-    const wanted: Subscription = { plan, addons: addons.filter(isAddonId), status: 'active', source: 'manual', ...(until ? { periodEnd: day(until) } : {}) };
+    const wanted: Subscription = { plan, status: 'active', source: 'manual', ...(until ? { periodEnd: day(until) } : {}) };
     if (!from) return describe(await store.setSubscription(target, wanted, actor));
 
     const at = day(from);
@@ -75,14 +75,14 @@ export async function planCommand(args: string[], store: PlanStore, nowMs: numbe
         if (!current) throw new Error('There is no plan to change from. Set it without --from.');
         // A change already in effect is now the plan itself, with no end of its own.
         const applied = changed(current, nowMs);
-        const { plan: was, addons: had, status, source, periodEnd, graceUntil } = current;
+        const { plan: was, status, source, periodEnd, graceUntil } = current;
         const kept: Subscription = applied
-            ? { plan: applied.plan, addons: applied.addons, status: 'active', source }
-            : { plan: was, addons: had, status, source, periodEnd, graceUntil };
+            ? { plan: applied.plan, status: 'active', source }
+            : { plan: was, status, source, periodEnd, graceUntil };
         if (status === 'cancelled' || status === 'past_due' || endsAt(kept) < at) {
             throw new Error('The current plan is cancelled, unpaid or ends before that date. Set the new plan without --from.');
         }
-        return { ...kept, next: { plan, addons: wanted.addons, at } };
+        return { ...kept, next: { plan, at } };
     };
     return describe(await store.setSubscription(target, later, actor));
 }

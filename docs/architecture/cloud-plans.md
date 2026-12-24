@@ -6,19 +6,20 @@ servers need no plan and are not limited by one.
 
 ## Plans
 
-| Quota | Free | Starter | Pro | ABDM add-on |
-| --- | --- | --- | --- | --- |
-| ABDM relay calls a day | 0 | 0 | 0 | 2,000 |
-| Backup stored | 0 | 10 GiB | 40 GiB | |
-| Backup uploads a day | 0 | 2 | 6 | |
-| SMS a month (#405) | 0 | 100 | 500 | |
-| Email a month (#405) | 0 | 500 | 2,000 | |
+| Quota | Free | Starter | Pro |
+| --- | --- | --- | --- |
+| ABDM relay calls a day | 0 | 2,000 | 10,000 |
+| Backup stored | 0 | 10 GiB | 40 GiB |
+| Backup uploads a day | 0 | 2 | 6 |
+| SMS a month (#405) | 0 | 100 | 500 |
+| Email a month (#405) | 0 | 500 | 2,000 |
 
-The ABDM relay is sold on its own, beside a plan or without one. Numbers are
-not final until prices are (#404). They are written once, in
-`cloud/shared/src/plans.ts`.
+ABDM is part of the paid plans, not sold on its own: the government wants
+citizens on ABDM, but for a clinic capturing and sharing the details is extra
+work, so few would buy it separately. Numbers are not final until prices are
+(#404). They are written once, in `cloud/shared/src/plans.ts`.
 
-A fifth plan, `legacy`, is what every clinic had before plans: 2,000 ABDM calls
+A fourth plan, `legacy`, is what every clinic had before plans: 2,000 ABDM calls
 a day, 40 GiB of backup and 6 uploads a day.
 
 ## Enforcement
@@ -36,7 +37,7 @@ listed and can be downloaded; nothing is deleted.
 ## Accounts
 
 The Core `accounts` table (ap-south-1, point-in-time recovery, retained) holds
-each account's plan, add-ons, status and dates, and the members it covers: a
+each account's plan, status and dates, and the members it covers: a
 paired clinic (`cln_...`) or a backup folder. One account can cover several, and
 their usage counts together. Every change writes an audit row saying who made
 it. The table holds no clinical data, names, phone numbers or recovery codes.
@@ -61,7 +62,7 @@ With AWS credentials, from `cloud/backup`:
 ```sh
 npm run plans -- show backup <backup-id> --stage production
 npm run plans -- set backup <backup-id> pro --by Asha --stage production
-npm run plans -- set relay <clinic-id> free --addon abdm --by Asha --stage sandbox
+npm run plans -- set relay <clinic-id> starter --by Asha --stage sandbox
 npm run plans -- set backup <backup-id> starter --from 2027-01-01 --by Asha
 npm run plans -- link <account-id> relay <clinic-id> --by Asha
 ```

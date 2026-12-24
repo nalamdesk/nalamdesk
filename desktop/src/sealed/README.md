@@ -166,8 +166,20 @@ sealed under a key that only that request carried. The connector runs a call
 once, only if a current device signed it, it names this connector, it is at
 most 60 seconds old and it was made after the connector started. Each side
 catches up to the other's last save, so a call sees what was just entered and
-its result shows at once. Neither side sends a call twice. Who may ask for
-what is not checked yet, and nothing takes calls yet.
+its result shows at once. Neither side sends a call twice.
+
+## The connector's cloud work
+
+While the records name it as the clinic computer, the connector keeps one
+NalamDesk Cloud link per paired facility, as a server does
+(`sealed/node/connector-cloud.ts`). It reads pairing rows from a copy in
+memory and saves them through the journal. A device asks it for one of the
+methods in `shared/sealed/connector.ts`; the person's role is checked on that
+device and again on the connector, and both note a refusal. So far the methods
+only tell how the cloud connection stands. Booking requests and ABDM callbacks
+are left in the mailbox until the connector can apply them. It accepts only the
+sandbox relay and booking addresses (`abdm-sandbox.`, `book-sandbox.` or this
+computer), and takes them from the environment of a source run.
 
 A call names who is acting, and the connector takes the sending device's word
 for it: every approved device holds the clinic key and can already write any
@@ -176,8 +188,8 @@ cryptography, which the outside security review must weigh.
 
 ## Not built yet
 
-Device names, replacing the recovery code, saving without internet, ABDM and
-booking. `e2e-sealed/all-screens.spec.ts` walks the screens that do work.
+Device names, replacing the recovery code, saving without internet, pairing,
+ABDM and booking. `e2e-sealed/all-screens.spec.ts` walks the screens that do work.
 The check page acts as made-up staff and checks no role. The check page's join
 code and device keys are made by its tool, which real clinics must never use.
 No real patient data before an outside security review.

@@ -45,7 +45,11 @@ export const CONNECTOR_METHODS: Readonly<Record<string, ConnectorAccess>> = {
     abdmHipLinkCode: 'desk',
     abdmTransferBundle: 'policy',
     // A pasted recipient key can only be read where Node is.
-    abdmReadRecipientKey: 'admin'
+    abdmReadRecipientKey: 'admin',
+    abdmHiuRequestConsent: 'policy',
+    abdmHiuFetchRecords: 'policy',
+    abdmHiuGetExternalRecords: 'policy',
+    abdmHiuClearExternalRecords: 'policy'
 };
 /** The `policy` methods are decided by AccessPolicy, which needs the records. */
 export const connectorAllows = (access: Exclude<ConnectorAccess, 'policy'>, role: string) =>

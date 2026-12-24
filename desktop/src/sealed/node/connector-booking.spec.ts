@@ -117,14 +117,13 @@ describe('online booking through the clinic computer', () => {
         expect(cloud.decisions.get(REF)).toBe('ACCEPTED');
     });
 
-    it('takes a booking that waits behind an ABDM callback, which stays in the mailbox', async () => {
+    it('takes a booking that waits behind an ABDM callback', async () => {
         const { ask, requests } = await listed();
         const callback = cloud.callback('/api/v3/hiu/consent/request/on-init', {}, 'request-9');
         const item = cloud.book(booking(REF));
         await ask('cloudSyncNow');
         await vi.waitFor(async () => expect(await requests()).toHaveLength(1), { timeout: 5000 });
-        expect(cloud.acknowledged).toEqual([item]);
-        expect(cloud.waiting()).toEqual([callback]);
+        await vi.waitFor(() => expect(cloud.acknowledged).toEqual([callback, item]), { timeout: 5000 });
     });
 
     it('leaves a request in the mailbox while it cannot be saved, and fetches it again soon', async () => {

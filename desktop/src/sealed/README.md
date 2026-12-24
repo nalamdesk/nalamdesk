@@ -190,10 +190,18 @@ what it carried, and the gateway is answered after that save counts. The item
 stays in the mailbox until the gateway has taken the answer, or it has been
 tried five times. Linking and sending records run there too, with the code a
 linking patient is read and the gateway's link tokens in its memory only;
-records are pushed to public HTTPS addresses. Callbacks about outside records
-are left in the mailbox until the connector can apply them. The connection's
-state is its to say; the ABDM settings are read
-from each device's records.
+records are pushed to public HTTPS addresses.
+
+Outside records are asked for by the connector, with a key pair and nonce of its
+own for each request, and arrive in its mailbox. They are written to files in
+its `outside/` folder, a file and a random key for each consent artefact, with
+the keys wrapped by the keychain (`sealed/node/outside-records.ts`). The shared
+records hold the consent, its status, the hospital and the dates, and no
+clinical content. Files go when the consent ends or is revoked, at the erase
+date, after 30 days, or when staff clear them. A push that arrives before ABDM
+has confirmed its request waits in the mailbox. A medicine a clinician imports
+becomes part of the clinic's own chart. The connection's state is the
+connector's to say; the ABDM settings are read from each device's records.
 
 The connector accepts only the sandbox relay
 and booking addresses (`abdm-sandbox.`, `book-sandbox.` or this computer), and
@@ -216,8 +224,8 @@ cryptography, which the outside security review must weigh.
 
 ## Not built yet
 
-Device names, replacing the recovery code, saving without internet, and ABDM
-outside records. `e2e-sealed/all-screens.spec.ts` walks the screens that do work.
+Device names, replacing the recovery code, and saving without internet.
+`e2e-sealed/all-screens.spec.ts` walks the screens that do work.
 The check page acts as made-up staff and checks no role. The check page's join
 code and device keys are made by its tool, which real clinics must never use.
 No real patient data before an outside security review.

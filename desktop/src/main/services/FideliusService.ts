@@ -290,11 +290,15 @@ export class FideliusService {
 
     /** Decrypts an envelope with the requester's private key (PEM) and nonce. Verifies integrity. */
     decryptEnvelope(envelope: FideliusEnvelope, requesterPrivateKeyPem: string, requesterNonce: string): unknown {
+        return JSON.parse(this.decryptPlaintext(envelope, requesterPrivateKeyPem, requesterNonce));
+    }
+
+    /** The plain text as it was sealed, which a checksum is taken over. */
+    decryptPlaintext(envelope: FideliusEnvelope, requesterPrivateKeyPem: string, requesterNonce: string): string {
         const sender = parseKeyMaterial(envelope?.keyMaterial);
         const privateKey = crypto.createPrivateKey(requesterPrivateKeyPem);
         const shared = fideliusSharedSecret(privateKey, sender.dhPublicKey.keyValue);
-        const plaintext = fideliusOpen(shared, sender.nonce, requesterNonce, envelope.encryptedData);
-        return JSON.parse(plaintext.toString('utf8'));
+        return fideliusOpen(shared, sender.nonce, requesterNonce, envelope.encryptedData).toString('utf8');
     }
 
     /**

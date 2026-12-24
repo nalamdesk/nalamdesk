@@ -77,7 +77,7 @@ describe('what the screens ask, answered on the device', () => {
         for (const method of ['cloudBackupStatus', 'cloudBackupEnable', 'backupRunNow', 'backupList', 'serverVersionStatus']) {
             await expect(doctor.invoke(method, [{}])).rejects.toThrow('Forbidden');
         }
-        await expect(doctor.invoke('abdmHiuFetchRecords', [{}])).rejects.toThrow('Not available with sealed records yet');
+        await expect(doctor.invoke('abdmHiuGetPublicKey', [{}])).rejects.toThrow('Not available with sealed records yet');
         await expect(doctor.call('GET', '/api/admin/devices')).rejects.toThrow('Not available with sealed records yet');
     });
 

@@ -306,4 +306,7 @@ export const HI: Record<string, string> = {
     'Finish this consultation without a diagnosis?': 'क्या बिना निदान के यह परामर्श पूरा करें?',
     'Finish without diagnosis': 'बिना निदान के पूरा करें',
     'Add diagnosis': 'निदान जोड़ें',
+    "By using NalamDesk you accept these terms.": "NalamDesk का उपयोग करके आप इन शर्तों को स्वीकार करते हैं।",
+    "Terms of Use": "उपयोग की शर्तें",
+    "Privacy Policy": "गोपनीयता नीति"
 };

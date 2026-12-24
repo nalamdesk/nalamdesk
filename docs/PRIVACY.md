@@ -1,6 +1,6 @@
 # Privacy Policy — NalamDesk
 
-**Last updated:** 2026-12-23
+**Last updated:** 2026-12-24
 
 ## Summary
 
@@ -80,6 +80,14 @@ but no patient records.
   not leave the computer, and its output is not saved to the record.
 - Removing it in Settings deletes the downloaded files.
 
+## Online booking
+
+When a patient asks a clinic for an appointment, the details typed into the
+form are locked on the patient's device so that only the clinic can read them.
+NalamDesk forwards the locked copy and deletes it after 48 hours if the clinic
+has not collected it. The clinic is responsible for the details once it has
+them.
+
 ## Data retention and deletion
 
 - Data persists on the clinic device until the clinic deletes it.
@@ -98,7 +106,10 @@ but no patient records.
 
 ## Contact
 
-Privacy questions: `hello@nalamdesk.com`.
+Privacy questions, requests to see, correct or delete data we hold, and
+complaints: `hello@nalamdesk.com`. Patients should ask their clinic about their
+medical records. The [Terms of Use and Disclaimer](https://nalamdesk.com/terms/)
+also apply.
 
 ## Changes
 

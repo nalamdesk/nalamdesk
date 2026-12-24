@@ -9,6 +9,7 @@ import { DialogService } from '../shared/services/dialog.service';
 import { FacilityService, roleLabel } from '../services/facility.service';
 import { TranslatePipe } from '../i18n/t.pipe';
 import { LanguagePickerComponent } from '../i18n/language-picker.component';
+import { LegalLinksComponent } from '../shared/components/legal-links.component';
 
 const JOIN_ERRORS: Record<string, string> = {
   INVALID_CODE: 'That join code is not valid or has expired. Ask an admin for a new one.',
@@ -33,7 +34,7 @@ function defaultBrowserName(): string {
 @Component({
   selector: 'app-login',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, TranslatePipe, LanguagePickerComponent],
+  imports: [CommonModule, FormsModule, RouterModule, TranslatePipe, LanguagePickerComponent, LegalLinksComponent],
   template: `
     <div class="min-h-screen flex items-center justify-center bg-gray-900 text-white p-4">
       <div class="bg-gray-800 p-6 sm:p-8 rounded-lg shadow-xl w-full max-w-sm border border-gray-700">
@@ -174,6 +175,10 @@ function defaultBrowserName(): string {
                     <span class="font-mono text-[10px] max-md:text-xs text-gray-400">{{ runtime.lanAccessUrl }}</span>
                  </div>
             </div>
+        </div>
+        <div class="mt-4 border-t border-gray-700 pt-3 text-center text-xs text-gray-400" data-testid="login-terms">
+          <p>{{ 'By using NalamDesk you accept these terms.' | t }}</p>
+          <p class="mt-1"><app-legal-links></app-legal-links></p>
         </div>
       </div>
     </div>

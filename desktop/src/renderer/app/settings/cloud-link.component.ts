@@ -2,6 +2,7 @@ import { Component, Input, NgZone, OnDestroy, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { CloudService } from '../services/cloud.service';
+import { LegalLinksComponent } from '../shared/components/legal-links.component';
 
 /**
  * Pairing the current facility with NalamDesk Cloud (#154, #215), then
@@ -13,7 +14,7 @@ import { CloudService } from '../services/cloud.service';
 @Component({
     selector: 'app-cloud-link',
     standalone: true,
-    imports: [CommonModule, FormsModule],
+    imports: [CommonModule, FormsModule, LegalLinksComponent],
     template: `
     <div class="bg-white p-4 md:p-6 rounded-lg shadow-sm border border-gray-200 mt-6" data-testid="cloud-link">
       <h3 class="text-lg font-medium text-gray-800">NalamDesk Cloud</h3>
@@ -39,7 +40,12 @@ import { CloudService } from '../services/cloud.service';
                 </div>
               </div>
               <p class="text-xs text-gray-500 mt-2">If another computer is paired for this HFR ID, it stops working once this one is paired.</p>
-              <button type="button" class="btn btn-primary btn-sm mt-3" [disabled]="busy || !hfrId || !label" (click)="request()">Request pairing</button>
+              <label class="flex items-start gap-2 cursor-pointer text-xs text-gray-600 mt-3">
+                <input type="checkbox" class="mt-0.5" [(ngModel)]="acceptedTerms" data-testid="cloud-link-terms">
+                <span>I accept the Terms of Use for NalamDesk Cloud services, such as ABDM and online booking.</span>
+              </label>
+              <p class="text-xs mt-1 link-primary"><app-legal-links></app-legal-links></p>
+              <button type="button" class="btn btn-primary btn-sm mt-3" [disabled]="busy || !hfrId || !label || !acceptedTerms" (click)="request()">Request pairing</button>
             </ng-container>
           </div>
 
@@ -132,6 +138,7 @@ export class CloudLinkComponent implements OnInit, OnDestroy {
     status: CloudStatus | null = null;
     hfrId = '';
     label = '';
+    acceptedTerms = false;
     code = '';
     busy = false;
     checking = false;

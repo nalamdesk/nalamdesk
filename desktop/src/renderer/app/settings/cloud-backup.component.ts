@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { DataService } from '../services/api.service';
 import { DialogService } from '../shared/services/dialog.service';
+import { LegalLinksComponent } from '../shared/components/legal-links.component';
 
 export interface CloudBackupView {
   available: boolean;
@@ -28,7 +29,7 @@ const NEEDS: Record<NonNullable<CloudBackupView['needs']>, string> = {
 @Component({
   selector: 'app-cloud-backup',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, LegalLinksComponent],
   template: `
     <div *ngIf="view?.available" class="bg-white p-4 md:p-6 rounded-lg shadow-sm border border-gray-200 mb-6" data-testid="cloud-backup">
       <h3 class="text-lg font-medium text-gray-800 mb-2">Private Cloud Backup</h3>
@@ -72,7 +73,15 @@ const NEEDS: Record<NonNullable<CloudBackupView['needs']>, string> = {
             <input id="cloud-backup-code" name="recoveryCode" type="password" [(ngModel)]="recoveryCode" autocomplete="off"
                    class="input input-bordered input-sm w-full font-mono" placeholder="The code you saved when the clinic was set up">
           </div>
-          <button type="submit" class="btn btn-primary btn-sm" [disabled]="busy || !recoveryCode || !clinicName || !phone">
+          <div *ngIf="!v.enabled" class="text-xs text-gray-600">
+            <label class="flex items-start gap-2 cursor-pointer">
+              <input type="checkbox" name="acceptedTerms" class="mt-0.5" [(ngModel)]="acceptedTerms" data-testid="cloud-backup-terms">
+              <span>I accept the Terms of Use for private backup. It is provided "as is", with no guarantee that a copy can be restored.</span>
+            </label>
+            <p class="mt-1 link-primary"><app-legal-links></app-legal-links></p>
+          </div>
+          <button type="submit" class="btn btn-primary btn-sm"
+                  [disabled]="busy || !recoveryCode || !clinicName || !phone || (!v.enabled && !acceptedTerms)">
             {{ busy ? 'Checking…' : v.enabled ? 'Resume cloud backup' : 'Turn on cloud backup' }}
           </button>
         </form>
@@ -89,6 +98,7 @@ export class CloudBackupComponent implements OnInit {
   clinicName = '';
   phone = '';
   recoveryCode = '';
+  acceptedTerms = false;
   error = '';
   busy = false;
   uploading = false;

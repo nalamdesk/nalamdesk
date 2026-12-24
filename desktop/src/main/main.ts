@@ -424,7 +424,7 @@ ipcMain.handle('auth:checkSetup', () => {
     return securityService.isSetup(userDataPath);
 });
 
-ipcMain.handle('auth:setup', async (event, { password, clinicDetails, adminDetails }) => {
+ipcMain.handle('auth:setup', async (event, { password, clinicDetails, adminDetails, termsVersion }) => {
     try {
         console.log('[Auth] Starting Setup...');
         const userDataPath = app.getPath('userData');
@@ -438,6 +438,9 @@ ipcMain.handle('auth:setup', async (event, { password, clinicDetails, adminDetai
         );
         credentialRotationService.setDb(securityService.getDb());
         credentialRotationService.reconcileInterruptedRotation();
+        if (typeof termsVersion === 'string') {
+            databaseService.logAudit('TERMS_ACCEPTED', 'settings', null, null, `Accepted Terms of Use ${termsVersion.slice(0, 20)} at setup`);
+        }
 
         console.log('[Auth] Setup Complete.');
         return { success: true, recoveryCode };

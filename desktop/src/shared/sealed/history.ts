@@ -56,6 +56,17 @@ export async function follow(position: Position, envelope: Uint8Array): Promise<
     return link(position, await stepOf(envelope));
 }
 
+/**
+ * Twelve digits for two people to compare. Devices that hold the same history
+ * show the same ones at the same save number, so a service that shows them
+ * different histories is found out.
+ */
+export async function checkCode(clinic: string, { n, head }: Position): Promise<string> {
+    const digest = await sha256(new TextEncoder().encode(`NalamDesk check\n${clinic}\n${n}\n${head}`));
+    const value = digest.subarray(0, 6).reduce((total, byte) => total * 256 + byte, 0) % 1e12;
+    return String(value).padStart(12, '0').replace(/(\d{4})(?=\d)/g, '$1 ');
+}
+
 /** Refuses a position that contradicts the furthest one known. */
 export function assertAgrees(position: Position, known: Position) {
     if (position.n === known.n && position.head !== known.head) {

@@ -64,11 +64,18 @@ history, so the service could show it an older one and it would not know. And a
 service working with a removed device could show it the history from before the
 removal. The code cannot yet be replaced with a new one.
 
+## The check code
+
+Each device can show the number of its last save and twelve digits made from the
+history up to it. Two devices at the same number show the same digits unless the
+service has shown them different histories. A device that stays at a lower number
+is being held back, or has not been online.
+
 ## Not built yet
 
 The screens for all of the above and for showing and scanning join codes,
 sign-in and staff roles (the check page acts as made-up staff and no role is
-checked), the check code, moving between app versions, saving without internet,
+checked), moving between app versions, saving without internet,
 ABDM and booking. The check page's join code and device keys are made by its
 tool, which real clinics must never use. No real patient data before an outside
 security review.

@@ -15,7 +15,7 @@ import { CLINIC_KEY_BYTES, unwrapKey, wrapKey } from '../../shared/sealed/keys';
 import { isRecoveryDevice } from '../../shared/sealed/recovery';
 import { importClinicKey, importRoster } from '../../shared/sealed/ticket';
 import { readHeader, seal, unseal, DeviceChange, Roster, verifySignature } from '../../shared/sealed/envelope';
-import { assertAgrees, assertReaches, follow, Position, link } from '../../shared/sealed/history';
+import { assertAgrees, assertReaches, checkCode, follow, Position, link } from '../../shared/sealed/history';
 import { applyChanges, packChanges } from '../../shared/sealed/pages';
 import { FrameReader } from '../../shared/sealed/wire';
 import { BrowserDatabase } from '../engine/database';
@@ -108,6 +108,15 @@ export class SealedDevice {
 
     /** The number and hash of the last save this device holds. */
     get at(): Position { return { ...this.position }; }
+
+    /**
+     * What to show for comparing with another device. A lower number than the
+     * other's means this one has not caught up, or is being held back.
+     */
+    async checkCode(): Promise<{ n: number; code: string }> {
+        const at = this.at;
+        return { n: at.n, code: await checkCode(this.options.clinic, at) };
+    }
 
     /** The clinic's devices, as far as the history this device knows goes. */
     get devices(): Devices { return { current: { ...this.known.current }, former: { ...this.known.former } }; }

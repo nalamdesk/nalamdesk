@@ -7954,7 +7954,7 @@ input[class^=ag-][type=range]:disabled {
   --tw-ring-inset:  ;
   --tw-ring-offset-width: 0px;
   --tw-ring-offset-color: #fff;
-  --tw-ring-color: rgb(59 130 246 / 0.5);
+  --tw-ring-color: rgb(53 130 230 / 0.5);
   --tw-ring-offset-shadow: 0 0 #0000;
   --tw-ring-shadow: 0 0 #0000;
   --tw-shadow: 0 0 #0000;
@@ -8008,7 +8008,7 @@ input[class^=ag-][type=range]:disabled {
   --tw-ring-inset:  ;
   --tw-ring-offset-width: 0px;
   --tw-ring-offset-color: #fff;
-  --tw-ring-color: rgb(59 130 246 / 0.5);
+  --tw-ring-color: rgb(53 130 230 / 0.5);
   --tw-ring-offset-shadow: 0 0 #0000;
   --tw-ring-shadow: 0 0 #0000;
   --tw-shadow: 0 0 #0000;
@@ -14060,19 +14060,24 @@ html:has(.drawer-toggle:checked) {
 
 .border-blue-500 {
   --tw-border-opacity: 1;
-  border-color: rgb(59 130 246 / var(--tw-border-opacity, 1));
+  border-color: rgb(53 130 230 / var(--tw-border-opacity, 1));
 }
 
 .border-blue-500\/30 {
-  border-color: rgb(59 130 246 / 0.3);
+  border-color: rgb(53 130 230 / 0.3);
 }
 
 .border-blue-600 {
   --tw-border-opacity: 1;
-  border-color: rgb(37 99 235 / var(--tw-border-opacity, 1));
+  border-color: rgb(24 104 219 / var(--tw-border-opacity, 1));
 }
 
 .border-blue-700 {
+  --tw-border-opacity: 1;
+  border-color: rgb(18 84 176 / var(--tw-border-opacity, 1));
+}
+
+.border-blue-priority {
   --tw-border-opacity: 1;
   border-color: rgb(29 78 216 / var(--tw-border-opacity, 1));
 }
@@ -14292,34 +14297,39 @@ html:has(.drawer-toggle:checked) {
 
 .bg-blue-500 {
   --tw-bg-opacity: 1;
-  background-color: rgb(59 130 246 / var(--tw-bg-opacity, 1));
+  background-color: rgb(53 130 230 / var(--tw-bg-opacity, 1));
 }
 
 .bg-blue-600 {
   --tw-bg-opacity: 1;
-  background-color: rgb(37 99 235 / var(--tw-bg-opacity, 1));
+  background-color: rgb(24 104 219 / var(--tw-bg-opacity, 1));
 }
 
 .bg-blue-700 {
   --tw-bg-opacity: 1;
-  background-color: rgb(29 78 216 / var(--tw-bg-opacity, 1));
+  background-color: rgb(18 84 176 / var(--tw-bg-opacity, 1));
 }
 
 .bg-blue-700\/50 {
-  background-color: rgb(29 78 216 / 0.5);
+  background-color: rgb(18 84 176 / 0.5);
 }
 
 .bg-blue-800 {
   --tw-bg-opacity: 1;
-  background-color: rgb(30 64 175 / var(--tw-bg-opacity, 1));
+  background-color: rgb(16 68 143 / var(--tw-bg-opacity, 1));
 }
 
 .bg-blue-900\/30 {
-  background-color: rgb(30 58 138 / 0.3);
+  background-color: rgb(15 56 111 / 0.3);
 }
 
 .bg-blue-950\/60 {
   background-color: rgb(23 37 84 / 0.6);
+}
+
+.bg-blue-priority {
+  --tw-bg-opacity: 1;
+  background-color: rgb(29 78 216 / var(--tw-bg-opacity, 1));
 }
 
 .bg-current {
@@ -15057,6 +15067,11 @@ html:has(.drawer-toggle:checked) {
   color: rgb(191 219 254 / var(--tw-text-opacity, 1));
 }
 
+.text-blue-300 {
+  --tw-text-opacity: 1;
+  color: rgb(147 197 253 / var(--tw-text-opacity, 1));
+}
+
 .text-blue-400 {
   --tw-text-opacity: 1;
   color: rgb(96 165 250 / var(--tw-text-opacity, 1));
@@ -15064,27 +15079,32 @@ html:has(.drawer-toggle:checked) {
 
 .text-blue-500 {
   --tw-text-opacity: 1;
-  color: rgb(59 130 246 / var(--tw-text-opacity, 1));
+  color: rgb(53 130 230 / var(--tw-text-opacity, 1));
 }
 
 .text-blue-600 {
   --tw-text-opacity: 1;
-  color: rgb(37 99 235 / var(--tw-text-opacity, 1));
+  color: rgb(24 104 219 / var(--tw-text-opacity, 1));
 }
 
 .text-blue-700 {
   --tw-text-opacity: 1;
-  color: rgb(29 78 216 / var(--tw-text-opacity, 1));
+  color: rgb(18 84 176 / var(--tw-text-opacity, 1));
 }
 
 .text-blue-800 {
   --tw-text-opacity: 1;
-  color: rgb(30 64 175 / var(--tw-text-opacity, 1));
+  color: rgb(16 68 143 / var(--tw-text-opacity, 1));
 }
 
 .text-blue-900 {
   --tw-text-opacity: 1;
-  color: rgb(30 58 138 / var(--tw-text-opacity, 1));
+  color: rgb(15 56 111 / var(--tw-text-opacity, 1));
+}
+
+.text-blue-priority {
+  --tw-text-opacity: 1;
+  color: rgb(29 78 216 / var(--tw-text-opacity, 1));
 }
 
 .text-emerald-700 {
@@ -15160,11 +15180,6 @@ html:has(.drawer-toggle:checked) {
 .text-green-900 {
   --tw-text-opacity: 1;
   color: rgb(20 83 45 / var(--tw-text-opacity, 1));
-}
-
-.text-indigo-600 {
-  --tw-text-opacity: 1;
-  color: rgb(79 70 229 / var(--tw-text-opacity, 1));
 }
 
 .text-neutral {
@@ -15395,12 +15410,12 @@ html:has(.drawer-toggle:checked) {
 }
 
 .shadow-blue-600\/20 {
-  --tw-shadow-color: rgb(37 99 235 / 0.2);
+  --tw-shadow-color: rgb(24 104 219 / 0.2);
   --tw-shadow: var(--tw-shadow-colored);
 }
 
 .shadow-blue-600\/30 {
-  --tw-shadow-color: rgb(37 99 235 / 0.3);
+  --tw-shadow-color: rgb(24 104 219 / 0.3);
   --tw-shadow: var(--tw-shadow-colored);
 }
 
@@ -15439,7 +15454,7 @@ html:has(.drawer-toggle:checked) {
 
 .ring-blue-500 {
   --tw-ring-opacity: 1;
-  --tw-ring-color: rgb(59 130 246 / var(--tw-ring-opacity, 1));
+  --tw-ring-color: rgb(53 130 230 / var(--tw-ring-opacity, 1));
 }
 
 .ring-gray-800 {
@@ -15933,7 +15948,7 @@ app-prescription .rx-table {
   --ag-cell-horizontal-padding: 24px;
   /* More spacious */
   --ag-header-column-separator-display: none;
-  --ag-input-focus-border-color: #3b82f6;
+  --ag-input-focus-border-color: #3582e6;
   /* blue-500 */
   --ag-borders: solid 1px;
   --ag-border-color: #e2e8f0;
@@ -16146,11 +16161,11 @@ app-visit .visit-chart {
 
 .hover\:border-blue-500:hover {
   --tw-border-opacity: 1;
-  border-color: rgb(59 130 246 / var(--tw-border-opacity, 1));
+  border-color: rgb(53 130 230 / var(--tw-border-opacity, 1));
 }
 
 .hover\:border-blue-500\/20:hover {
-  border-color: rgb(59 130 246 / 0.2);
+  border-color: rgb(53 130 230 / 0.2);
 }
 
 .hover\:border-gray-200:hover {
@@ -16217,12 +16232,12 @@ app-visit .visit-chart {
 
 .hover\:bg-blue-500:hover {
   --tw-bg-opacity: 1;
-  background-color: rgb(59 130 246 / var(--tw-bg-opacity, 1));
+  background-color: rgb(53 130 230 / var(--tw-bg-opacity, 1));
 }
 
 .hover\:bg-blue-700:hover {
   --tw-bg-opacity: 1;
-  background-color: rgb(29 78 216 / var(--tw-bg-opacity, 1));
+  background-color: rgb(18 84 176 / var(--tw-bg-opacity, 1));
 }
 
 .hover\:bg-emerald-50:hover {
@@ -16280,11 +16295,6 @@ app-visit .visit-chart {
   background-color: rgb(22 101 52 / var(--tw-bg-opacity, 1));
 }
 
-.hover\:bg-indigo-50:hover {
-  --tw-bg-opacity: 1;
-  background-color: rgb(238 242 255 / var(--tw-bg-opacity, 1));
-}
-
 .hover\:bg-orange-50:hover {
   --tw-bg-opacity: 1;
   background-color: rgb(255 247 237 / var(--tw-bg-opacity, 1));
@@ -16325,22 +16335,22 @@ app-visit .visit-chart {
 
 .hover\:text-blue-600:hover {
   --tw-text-opacity: 1;
-  color: rgb(37 99 235 / var(--tw-text-opacity, 1));
+  color: rgb(24 104 219 / var(--tw-text-opacity, 1));
 }
 
 .hover\:text-blue-700:hover {
   --tw-text-opacity: 1;
-  color: rgb(29 78 216 / var(--tw-text-opacity, 1));
+  color: rgb(18 84 176 / var(--tw-text-opacity, 1));
 }
 
 .hover\:text-blue-800:hover {
   --tw-text-opacity: 1;
-  color: rgb(30 64 175 / var(--tw-text-opacity, 1));
+  color: rgb(16 68 143 / var(--tw-text-opacity, 1));
 }
 
 .hover\:text-blue-900:hover {
   --tw-text-opacity: 1;
-  color: rgb(30 58 138 / var(--tw-text-opacity, 1));
+  color: rgb(15 56 111 / var(--tw-text-opacity, 1));
 }
 
 .hover\:text-gray-600:hover {
@@ -16404,7 +16414,7 @@ app-visit .visit-chart {
 }
 
 .hover\:shadow-blue-600\/30:hover {
-  --tw-shadow-color: rgb(37 99 235 / 0.3);
+  --tw-shadow-color: rgb(24 104 219 / 0.3);
   --tw-shadow: var(--tw-shadow-colored);
 }
 
@@ -16420,7 +16430,7 @@ app-visit .visit-chart {
 
 .focus\:border-blue-500:focus {
   --tw-border-opacity: 1;
-  border-color: rgb(59 130 246 / var(--tw-border-opacity, 1));
+  border-color: rgb(53 130 230 / var(--tw-border-opacity, 1));
 }
 
 .focus\:border-red-500:focus {
@@ -16446,7 +16456,7 @@ app-visit .visit-chart {
 
 .focus\:ring-blue-500:focus {
   --tw-ring-opacity: 1;
-  --tw-ring-color: rgb(59 130 246 / var(--tw-ring-opacity, 1));
+  --tw-ring-color: rgb(53 130 230 / var(--tw-ring-opacity, 1));
 }
 
 .focus\:ring-green-500:focus {
@@ -16476,7 +16486,7 @@ app-visit .visit-chart {
 
 .focus-visible\:ring-blue-500:focus-visible {
   --tw-ring-opacity: 1;
-  --tw-ring-color: rgb(59 130 246 / var(--tw-ring-opacity, 1));
+  --tw-ring-color: rgb(53 130 230 / var(--tw-ring-opacity, 1));
 }
 
 .disabled\:cursor-not-allowed:disabled {
@@ -16522,7 +16532,7 @@ app-visit .visit-chart {
 
 .group:focus-within .group-focus-within\:text-blue-500 {
   --tw-text-opacity: 1;
-  color: rgb(59 130 246 / var(--tw-text-opacity, 1));
+  color: rgb(53 130 230 / var(--tw-text-opacity, 1));
 }
 
 .group:hover .group-hover\:bg-blue-100 {

@@ -1,0 +1,52 @@
+name: OpenReview
+
+# AI code review (advisory): verdicts are comments and findings never fail CI.
+# The check does turn red if no model returned a usable review.
+# Runs when a PR is opened or marked ready, not on every push, to save the
+# OpenCode Go allowance. Comment `/review` to review later pushes.
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number to review (open or merged)
+        required: true
+        type: number
+  issue_comment:
+    types: [created]
+
+permissions:
+  pull-requests: write
+  issues: write
+  contents: read
+
+# A newer run for the same PR cancels the older one. The event name is part of
+# the key so a comment cannot cancel a PR or "Run workflow" review.
+concurrency:
+  group: openreview-${{ github.event_name }}-${{ inputs.pr || github.event.issue.number || github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    # PR runs skip drafts, forks and Dependabot, which get no secrets. /review
+    # is limited to maintainers by exact match, so others can't spend budget.
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.draft == false &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.user.login != 'dependabot[bot]') ||
+      (github.event_name == 'issue_comment' &&
+       github.event.issue.pull_request &&
+       github.event.comment.body == '/review' &&
+       contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: sankara-sabapathy/openreview@5addb8033d50c40a71d3de8e89e34212a1ee6611 # v0.18.2
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          PR_NUMBER: ${{ inputs.pr }}
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}

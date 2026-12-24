@@ -4,12 +4,13 @@
  * The two without a signature: signing up, which needs an invitation, and
  * fetching a sealed recovery, which needs the name only its code gives.
  */
+import { relative, resolve } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import Fastify, { FastifyInstance, FastifyRequest } from 'fastify';
 import { concatBytes, fromBase64Url } from '../../shared/sealed/bytes';
 import { ID_PATTERN, readHeader } from '../../shared/sealed/envelope';
 import { DEVICE_KEY_BYTES } from '../../shared/sealed/keys';
-import { PAGE_HEADERS } from '../../shared/sealed/page-headers';
+import { headersFor } from '../../shared/sealed/page-headers';
 import { LOCATOR_PATTERN } from '../../shared/sealed/recovery';
 import { importRoster } from '../../shared/sealed/ticket';
 import { CLOCK_SKEW_SECONDS, frame, parseAuthorization, verifyRequest } from '../../shared/sealed/wire';
@@ -38,10 +39,11 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
     app.addContentTypeParser(OCTETS, { parseAs: 'buffer' }, (_request, body, done) => done(null, body));
 
     if (options.webRoot) {
+        const root = resolve(options.webRoot);
         app.register(fastifyStatic, {
-            root: options.webRoot,
-            setHeaders: (response) => {
-                for (const [name, value] of Object.entries(PAGE_HEADERS)) response.setHeader(name, value);
+            root,
+            setHeaders: (response, file) => {
+                for (const [name, value] of Object.entries(headersFor(relative(root, file)))) response.setHeader(name, value);
             }
         });
     }

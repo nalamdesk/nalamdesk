@@ -5,7 +5,7 @@
  */
 import { readFile, stat } from 'node:fs/promises';
 import { extname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { PAGE_HEADERS } from '../../shared/sealed/page-headers';
+import { headersFor } from '../../shared/sealed/page-headers';
 
 export const SEALED_SCHEME = 'nalamdesk-sealed';
 export const SEALED_ORIGIN = `${SEALED_SCHEME}://app`;
@@ -81,7 +81,7 @@ async function serve(request: Request, url: URL, root: string): Promise<Response
         const within = relative(root, file);
         if (!within || within === '..' || within.startsWith('..' + sep) || isAbsolute(within)) return notFound();
         if (!(await stat(file)).isFile()) return notFound();
-        const headers = { 'content-type': TYPES[extname(file).toLowerCase()] ?? OCTETS, ...PAGE_HEADERS };
+        const headers = { 'content-type': TYPES[extname(file).toLowerCase()] ?? OCTETS, ...headersFor(within) };
         return new Response(request.method === 'HEAD' ? null : new Uint8Array(await readFile(file)), { headers });
     } catch {
         return notFound();

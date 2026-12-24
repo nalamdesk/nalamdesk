@@ -139,6 +139,17 @@ Sign-in, staff accounts, passwords and the records methods work. Screens that
 need a server of their own (ABDM, the booking mailbox, joining computers,
 backups) say they are not available yet.
 
+## The connector's device
+
+ABDM and online booking need outside connections, so one clinic computer will
+run a second device for them: the connector, in the desktop app's main
+process, on Node. It has its own name (`connector-xxxxxx`) and keys, is
+approved and removed like any device, and keeps its identity, wrapped by the
+keychain, and its sealed copy as files (`node/`). A file cut short by a crash
+is fetched again. `npm run build:sealed` bundles it into
+`dist/sealed-connector/`, which `main/sealed/connector.ts` loads. Nothing
+starts it yet.
+
 ## Not built yet
 
 Device names, replacing the recovery code, saving without internet, ABDM and

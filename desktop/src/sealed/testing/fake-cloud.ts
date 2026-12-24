@@ -42,12 +42,15 @@ export async function fakeCloud() {
     const decisions = new Map<string, string>();
     const acknowledged: string[] = [];
     const shareAnswers: any[] = [];
+    const gatewayCalls: Array<{ path: string; body: any; headers: http.IncomingHttpHeaders }> = [];
     let refusals = 0;
+    let refused = '';
 
-    const route = (method: string, path: string, body: any): [number, unknown] => {
-        if (path === '/abdm/gateway/patient-share/v3/on-share') {
-            if (refusals > 0) { refusals--; return [503, { error: 'unavailable' }]; }
-            shareAnswers.push(body);
+    const route = (method: string, path: string, body: any, headers: http.IncomingHttpHeaders): [number, unknown] => {
+        if (path.startsWith('/abdm/gateway/')) {
+            if (refusals > 0 && path.endsWith(refused)) { refusals--; return [503, { error: 'unavailable' }]; }
+            gatewayCalls.push({ path: path.slice('/abdm/gateway'.length), body, headers });
+            if (path.endsWith('/patient-share/v3/on-share')) shareAnswers.push(body);
             return [202, {}];
         }
         if (path === '/pairing/request' && method === 'POST') return [202, { requestId: 'request-1', expiresAt: Date.now() + 3_600_000 }];
@@ -89,7 +92,7 @@ export async function fakeCloud() {
         request.on('data', (chunk) => chunks.push(chunk));
         request.on('end', () => {
             const text = Buffer.concat(chunks).toString();
-            const [status, answer] = route(request.method!, request.url!.split('?')[0], text ? JSON.parse(text) : {});
+            const [status, answer] = route(request.method!, request.url!.split('?')[0], text ? JSON.parse(text) : {}, request.headers);
             response.writeHead(status, { 'content-type': 'application/json' });
             response.end(status === 204 ? undefined : JSON.stringify(answer));
         });
@@ -107,8 +110,10 @@ export async function fakeCloud() {
         acknowledged,
         /** What the clinic told the gateway about each shared profile. */
         shareAnswers,
-        /** The gateway refuses the next `times` answers. */
-        refuseShareAnswers: (times: number) => { refusals = times; },
+        /** The gateway refuses the next `times` calls to a path ending in `ending`. */
+        refuse: (times: number, ending: string) => { refusals = times; refused = ending; },
+        /** Every call the clinic made to the gateway, in order. */
+        gatewayCalls,
         /** A patient shares their profile at the counter. The clinic must be listed, as for a booking. */
         share: (patient: Record<string, unknown>, requestId: string) => push('abdm-callback', {
             path: '/api/v3/hip/patient/share', headers: { 'request-id': requestId },
@@ -120,7 +125,8 @@ export async function fakeCloud() {
         book: ({ ref, name, phone, date, time, reason = '' }: FakeBooking) =>
             push('booking-request', { v: 1, ref, clinicId: CLINIC_ID, slotId: `${date}T${time}`, slot: { date, time }, name, phone, reason }),
         /** An ABDM callback, as the relay holds it. */
-        callback: () => push('abdm-callback', { path: '/api/v3/hip/patient/care-context/discover', headers: { 'request-id': 'request-9' }, body: '{}' }),
+        callback: (path: string, body: unknown, requestId: string) =>
+            push('abdm-callback', { path, headers: { 'request-id': requestId }, body: JSON.stringify(body) }),
         close: () => new Promise<void>((done) => { server.closeAllConnections(); server.close(() => done()); })
     };
 }

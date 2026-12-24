@@ -342,10 +342,48 @@ export class StaffSession {
         }
     }
 
+    /**
+     * A patient linking records from their app is read a code at the desk. The
+     * clinic computer holds it, so it is asked for and never saved.
+     */
+    private async withLinkCodes(items: any[]): Promise<unknown[]> {
+        if (!['doctor', 'receptionist', 'admin'].includes(await this.role())) return items;
+        let unavailable: string | undefined;
+        const shown: unknown[] = [];
+        for (const item of items) {
+            if (item.kind !== 'hip-link-otp') {
+                shown.push(item);
+                continue;
+            }
+            let waiting: any = {};
+            try { waiting = JSON.parse(item.payload || '{}'); } catch { /* shown without a name */ }
+            let linkCode: unknown = null;
+            const live = !(Date.parse(waiting.expiresAt) <= Date.now());
+            if (live && !unavailable) {
+                try {
+                    linkCode = await this.askConnector('abdmHipLinkCode', [item.request_id]);
+                } catch (error: any) {
+                    unavailable = String(error?.message ?? error);
+                }
+            }
+            shown.push({ ...item, linkPatient: waiting.patientName ?? null, linkCode, ...(live && unavailable ? { linkUnavailable: unavailable } : {}) });
+        }
+        return shown;
+    }
+
+    /** A pasted recipient key is read by the clinic computer before it is saved. */
+    private async recipientKey(method: string, args: unknown[]): Promise<((input: string) => unknown) | undefined> {
+        const key = String((args[0] as any)?.recipient_key ?? '').trim();
+        if (method !== 'abdmSaveConfig' || !key) return undefined;
+        const read = await this.askConnector('abdmReadRecipientKey', [key]);
+        return () => read;
+    }
+
     /** One of the records methods, if this person's role allows it. */
     async call(method: string, args: unknown[]): Promise<unknown> {
         if (method === 'abdmGetConfig') return this.abdmConfig();
         if (Object.prototype.hasOwnProperty.call(CONNECTOR_METHODS, method)) return this.askConnector(method, args);
+        const parseKey = await this.recipientKey(method, args);
         let denied: { id: number; role: string } | null = null;
         const answered = this.device.run(async (records) => {
             const role = this.roleIn(records);
@@ -361,7 +399,7 @@ export class StaffSession {
             const given = method === 'saveUser' || method === 'deleteUser' ? [input, userId] : cleared;
             // ABDM's own names for two writes, as a server takes them.
             const payload = (given[0] || {}) as Record<string, any>;
-            if (method === 'abdmSaveConfig') return records.saveSettings(abdmSettingsPatch(payload));
+            if (method === 'abdmSaveConfig') return records.saveSettings(abdmSettingsPatch(payload, parseKey));
             if (method === 'abdmLinkAbha') {
                 return records.linkAbhaAddress(payload['patientId'], {
                     abhaAddress: payload['abhaAddress'] ?? null, abhaName: payload['abhaName'] ?? null
@@ -371,9 +409,11 @@ export class StaffSession {
             if (method === 'abdmAcceptShareTokenAndCheckIn') {
                 return records.acceptShareTokenAndCheckIn(payload['tokenId'] ?? payload['id'], userId);
             }
+            if (method === 'abdmGetInbox') return records.getPendingInbox();
+            if (method === 'abdmAckInbox') return records.ackInbox(payload['id'], userId);
             return invokeDbMethod(records, method, given, this.who!);
         });
-        return answered.catch(async (error) => {
+        const result = answered.catch(async (error) => {
             // Noted on its own, so that being offline does not hide the refusal.
             const user = denied as { id: number; role: string } | null;
             if (user) {
@@ -382,5 +422,6 @@ export class StaffSession {
             }
             throw error;
         });
+        return method === 'abdmGetInbox' ? this.withLinkCodes(await result as any[]) : result;
     }
 }

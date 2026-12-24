@@ -130,9 +130,18 @@ history up to it. Two devices at the same number show the same digits unless the
 service has shown them different histories. A device that stays at a lower number
 is being held back, or has not been online.
 
+## The clinic's screens
+
+A member device opens NalamDesk's own screens at `/screens/`. Their requests are
+answered in the records worker (`device/screens-api.ts`) with the signed-in
+person's role, so nothing they ask leaves the device; only sealed saves do.
+Sign-in, staff accounts, passwords and the records methods work. Screens that
+need a server of their own (ABDM, the booking mailbox, joining computers,
+backups) say they are not available yet.
+
 ## Not built yet
 
-The clinic's own screens on these devices, device names, replacing the recovery
+A check of every screen on these devices, device names, replacing the recovery
 code, saving without internet, ABDM and booking.
 The check page acts as made-up staff and checks no role. The check page's join
 code and device keys are made by its tool, which real clinics must never use.

@@ -2,6 +2,7 @@ import * as crypto from 'node:crypto';
 import { describe, it, expect, vi } from 'vitest';
 import { HIU_ON_FETCH_PATH, HIU_ON_INIT_PATH, HIU_ON_REQUEST_PATH, HIU_ON_STATUS_PATH, HiuService } from './HiuService';
 import { FideliusService } from './FideliusService';
+import { describeUnits, testUnit } from '../testing/twice';
 
 function memoryStore() {
     const settings: Record<string, any> = {};
@@ -107,17 +108,45 @@ describe('HiuService (HIU keypair)', () => {
     });
 });
 
+/** Puts a fake table's rows back as they were, keeping each row's identity. */
+function keep(rows: Map<unknown, any>) {
+    const before = [...rows].map(([key, row]) => [key, row, { ...row }] as const);
+    return () => {
+        rows.clear();
+        for (const [key, row, copy] of before) {
+            for (const field of Object.keys(row)) delete row[field];
+            rows.set(key, Object.assign(row, copy));
+        }
+    };
+}
+
+/** The unit the running suite asks for, over the fake settings and tables. */
+function fakeUnit(keys: ReturnType<typeof memoryStore>, store: { consents: Map<number, any>; records: any[]; artefacts?: Map<string, any> }) {
+    return testUnit(() => {
+        const settings = { ...keys.settings };
+        const records = store.records.length;
+        const consents = keep(store.consents);
+        const artefacts = store.artefacts ? keep(store.artefacts) : () => undefined;
+        return () => {
+            for (const field of Object.keys(keys.settings)) delete keys.settings[field];
+            Object.assign(keys.settings, settings);
+            store.records.length = records;
+            consents();
+            artefacts();
+        };
+    });
+}
+
 function consentStore() {
     const consents = new Map<number, any>();
     const records: any[] = [];
-    let nextId = 1;
     return {
         consents,
         records,
         createConsentRequest: (input: any) => {
             if (!input?.abhaAddress?.trim()) throw new Error('Health ID is required for a consent request.');
             if (!input?.hiTypes?.length) throw new Error('At least one health information type is required.');
-            const row = { id: nextId++, status: 'requested', patient_id: input.patientId ?? null, ...input };
+            const row = { id: Math.max(0, ...consents.keys()) + 1, status: 'requested', patient_id: input.patientId ?? null, ...input };
             consents.set(row.id, row);
             return row;
         },
@@ -139,11 +168,12 @@ function consentStore() {
     };
 }
 
-describe('HiuService (consent flow, mock gateway)', () => {
+describeUnits('HiuService (consent flow, mock gateway)', () => {
     function svcWithStore() {
         const keys = memoryStore();
         const records = consentStore();
         const svc = new HiuService({
+            unit: fakeUnit(keys, records).unit,
             getSettings: keys.getSettings,
             getHiuPrivateProtected: keys.getHiuPrivateProtected,
             saveHiuPrivateProtected: keys.saveHiuPrivateProtected,
@@ -307,15 +337,17 @@ function liveStore() {
     return store;
 }
 
-describe('HiuService (live through the relay)', () => {
+describeUnits('HiuService (live through the relay)', () => {
     const NOW = Date.parse('2026-10-20T10:00:00Z');
 
     function live(overrides: Record<string, any> = {}) {
         const keys = memoryStore();
         const store = liveStore();
-        const send = vi.fn(async () => ({}));
+        const { unit, assertOutsideUnit } = fakeUnit(keys, store);
+        const send = vi.fn(async () => { assertOutsideUnit(); return {}; });
         let n = 0;
         const svc = new HiuService({
+            unit,
             getSettings: keys.getSettings,
             getHiuPrivateProtected: keys.getHiuPrivateProtected,
             saveHiuPrivateProtected: keys.saveHiuPrivateProtected,

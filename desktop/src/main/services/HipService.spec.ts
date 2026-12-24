@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AbdmMailboxProcessor } from '../cloud/AbdmMailboxProcessor';
 import { TestDatabase } from '../testing/TestDatabase';
-import { twice } from '../testing/twice';
+import { describeUnits, sqliteSnapshot, testUnit, twice, unitKind } from '../testing/twice';
 import { DatabaseService } from './DatabaseService';
 import { FideliusService } from './FideliusService';
 import {
@@ -51,19 +51,22 @@ async function setup(options: { mock?: boolean; pushOk?: boolean; pushHost?: str
     const calls: Call[] = [];
     const pushes: any[] = [];
     let n = 0;
+    const { unit, assertOutsideUnit } = testUnit(sqliteSnapshot(db));
     const relay = {
         isMockMode: () => !!options.mock,
         send: vi.fn(async (_upstream: 'gateway', _method: 'POST', path: string, body: unknown, headers: Record<string, string> = {}) => {
+            assertOutsideUnit();
             calls.push({ path, body, headers });
             return {};
         })
     };
     const fetchFn = vi.fn(async (_url: string, init: any) => {
+        assertOutsideUnit();
         pushes.push(JSON.parse(init.body));
         return new Response(null, { status: options.pushOk === false ? 500 : 202 });
     });
     const hip = new HipService({
-        store, relay, hipId: () => 'IN3310000001', fetchFn: fetchFn as unknown as typeof fetch,
+        store, unit, relay, hipId: () => 'IN3310000001', fetchFn: fetchFn as unknown as typeof fetch,
         lookupHost: async () => options.pushHost ?? ['93.184.216.34'],
         nowMs: () => NOW, newRequestId: () => `req-${++n}`, newOtp: () => '123456'
     });
@@ -71,6 +74,8 @@ async function setup(options: { mock?: boolean; pushOk?: boolean; pushHost?: str
     const processor = new AbdmMailboxProcessor({
         store, hip, hiu: { handleNotify: () => undefined, decryptRecord: () => ({}) }, relay: () => async () => ({ status: 202, body: null })
     });
+    const applyItem = processor.applyItem.bind(processor);
+    if (unitKind() === 'twice') processor.applyItem = (row) => twice(sqliteSnapshot(db), () => applyItem(row));
     const deliver = async (path: string, body: unknown) => {
         item += 1;
         const requestId = `cb-${item}`;
@@ -82,10 +87,10 @@ async function setup(options: { mock?: boolean; pushOk?: boolean; pushHost?: str
         return requestId;
     };
     /** Applies one callback without saving its status, running nothing afterwards. */
-    const apply = (path: string, body: unknown, unit = <T>(work: () => T) => work()) => {
+    const apply = (path: string, body: unknown, run = <T>(work: () => T) => work()) => {
         item += 1;
         const requestId = `cb-${item}`;
-        return unit(() => processor.applyItem({
+        return run(() => applyItem({
             id: `m${item}`, type: 'abdm-callback', path, request_id: requestId, received_at: null, status: 'new',
             payload: JSON.stringify({ headers: { 'request-id': requestId }, body: JSON.stringify(body) })
         }));
@@ -109,7 +114,7 @@ const granted = (overrides: Record<string, any> = {}) => ({
     }
 });
 
-describe('HIP discovery and linking from the patient app', () => {
+describeUnits('HIP discovery and linking from the patient app', () => {
     it('offers the unlinked visits of the patient holding the health ID', async () => {
         const { deliver, last, store } = await setup();
         store.saveHipLinks('ravi@sbx', 1, ['OP-2026-0001'], 'clinic');
@@ -261,7 +266,7 @@ describe('HIP discovery and linking from the patient app', () => {
 });
 
 describe('HIP work a sealed save runs twice', () => {
-    const inTwice = (db: TestDatabase) => <T>(work: () => T) => twice(db, work);
+    const inTwice = (db: TestDatabase) => <T>(work: () => T) => twice(sqliteSnapshot(db), work);
     const discovery = { transactionId: 'txn-d', patient: { id: 'ravi@sbx', name: 'Ravi', gender: 'M', yearOfBirth: 1990 } };
     const linking = {
         transactionId: 'txn-d', abhaAddress: 'ravi@sbx',
@@ -319,7 +324,7 @@ describe('HIP work a sealed save runs twice', () => {
     });
 });
 
-describe('HIP-initiated linking of a visit', () => {
+describeUnits('HIP-initiated linking of a visit', () => {
     it('asks for a link token, then links the visit with it', async () => {
         const { hip, deliver, calls, last, store } = await setup();
 
@@ -383,7 +388,7 @@ describe('HIP-initiated linking of a visit', () => {
     });
 });
 
-describe('HIP consent and data transfer', () => {
+describeUnits('HIP consent and data transfer', () => {
     it('keeps a granted consent, acknowledges it, and follows a revocation', async () => {
         const { deliver, last, store } = await setup();
         const requestId = await deliver(HIP_CONSENT_NOTIFY_PATH, granted());

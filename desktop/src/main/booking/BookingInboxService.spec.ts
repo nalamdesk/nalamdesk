@@ -2,6 +2,7 @@ import * as crypto from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { openSealed } from '../cloud/mailboxSeal';
 import { BookingInboxService, BookingError, parseBookingPayload, type CloudResponse } from './BookingInboxService';
+import { describeUnits, testUnit } from '../testing/twice';
 
 vi.mock('electron-log', () => ({ default: { warn: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 
@@ -35,9 +36,20 @@ function setup() {
     const statuses: Record<string, string> = {};
     const accepted: { id: string; date: string; time: string }[] = [];
     let saveFails = false;
+    const { unit, assertOutsideUnit } = testUnit(() => {
+        const before = { saved: saved.length, accepted: accepted.length, statuses: { ...statuses } };
+        return () => {
+            saved.length = before.saved;
+            accepted.length = before.accepted;
+            for (const id of Object.keys(statuses)) delete statuses[id];
+            Object.assign(statuses, before.statuses);
+        };
+    });
     const service = new BookingInboxService({
+        unit,
         transport: {
             send: async (method, path, body) => {
+                assertOutsideUnit();
                 sent.push({ method, path, body });
                 return respond(method, path);
             },
@@ -63,7 +75,7 @@ function setup() {
     };
 }
 
-describe('BookingInboxService', () => {
+describeUnits('BookingInboxService', () => {
     it('opens a booking request and saves it under its reference', () => {
         const h = setup();
         expect(h.service.handle({ id: 'm1', type: 'booking-request', sealed: h.booking() })).toBe('saved');

@@ -4,6 +4,7 @@ import * as https from 'node:https';
 import * as net from 'node:net';
 import { buildOpConsultRecord, type EncounterExportInput } from '../../shared/fhir/serializer';
 import { FideliusService, parseKeyMaterial, type FideliusKeyMaterial } from './FideliusService';
+import { serverUnit, type Unit } from './unit';
 
 // ABDM M2: this clinic as a Health Information Provider (#163). Gateway
 // callbacks reach it through the relay's mailbox; answers go back through
@@ -75,6 +76,11 @@ export interface HipEncounter {
 
 export interface HipDeps {
     store: HipStore;
+    /**
+     * Wraps each database step of the calls this service makes itself.
+     * `applyCallback` is a step already: its caller wraps it.
+     */
+    unit?: Unit;
     relay: {
         isMockMode: () => boolean;
         send: (upstream: 'gateway', method: 'POST', path: string, body: unknown, headers?: { 'request-id'?: string; 'x-link-token'?: string }) => Promise<any>;
@@ -125,6 +131,10 @@ export class HipService {
     private readonly linkTokens = new Map<string, { token: string; expiresAt: number }>();
 
     constructor(private readonly deps: HipDeps) {}
+
+    private unit<T>(work: () => T): Promise<T> {
+        return (this.deps.unit ?? serverUnit)(work);
+    }
 
     private nowMs(): number {
         return this.deps.nowMs ? this.deps.nowMs() : Date.now();
@@ -337,42 +347,54 @@ export class HipService {
      */
     async linkVisit(visitId: number): Promise<{ status: 'linking' | 'token-requested' }> {
         if (this.deps.relay.isMockMode()) throw new Error('Linking records needs this computer paired with NalamDesk Cloud.');
-        const visit = this.deps.store.getHipVisit(Number(visitId));
-        if (!visit) throw new Error('Visit not found.');
-        if (visit.status !== 'finished' || !visit.care_context_ref) throw new Error('Only a finished visit can be linked.');
-        const abhaAddress = String(visit.abha_address ?? '').trim();
-        if (!abhaAddress) throw new Error('Link the patient\'s health ID first.');
-        const owner = this.deps.store.getHipLinkAddresses([visit.care_context_ref])[visit.care_context_ref];
-        if (owner && owner !== abhaAddress.toLowerCase()) throw new Error('This visit is already linked to another health ID.');
-        const token = this.linkToken(abhaAddress);
-        if (token) {
-            await this.sendCareContextLink(abhaAddress, Number(visit.patient_id), [visit.care_context_ref], token);
+        // Kept if the unit runs again, so one call asks under one ID.
+        let requestId = '';
+        const step = await this.unit(() => {
+            const visit = this.deps.store.getHipVisit(Number(visitId));
+            if (!visit) throw new Error('Visit not found.');
+            if (visit.status !== 'finished' || !visit.care_context_ref) throw new Error('Only a finished visit can be linked.');
+            const abhaAddress = String(visit.abha_address ?? '').trim();
+            if (!abhaAddress) throw new Error('Link the patient\'s health ID first.');
+            const owner = this.deps.store.getHipLinkAddresses([visit.care_context_ref])[visit.care_context_ref];
+            if (owner && owner !== abhaAddress.toLowerCase()) throw new Error('This visit is already linked to another health ID.');
+            const patientId = Number(visit.patient_id);
+            const refs: string[] = [visit.care_context_ref];
+            const token = this.linkToken(abhaAddress);
+            if (token) return { token, abhaAddress, patientId, refs };
+            requestId ||= this.newRequestId();
+            this.deps.store.saveHipRequest({ requestId, kind: 'token', abhaAddress, patientId, refs });
+            const year = visit.dob ? Number(String(visit.dob).slice(0, 4)) : visit.age != null ? new Date(this.nowMs()).getFullYear() - Number(visit.age) : null;
+            const body = {
+                ...(visit.abha_number ? { abhaNumber: String(visit.abha_number).replace(/\D/g, '') } : {}),
+                abhaAddress,
+                name: visit.name,
+                gender: genderCode(visit.gender),
+                ...(year ? { yearOfBirth: year } : {})
+            };
+            return { token: null, body };
+        });
+        if (step.token !== null) {
+            await this.sendCareContextLink(step.abhaAddress, step.patientId, step.refs, step.token);
             return { status: 'linking' };
         }
-        const requestId = this.newRequestId();
-        this.deps.store.saveHipRequest({ requestId, kind: 'token', abhaAddress, patientId: Number(visit.patient_id), refs: [visit.care_context_ref] });
-        const year = visit.dob ? Number(String(visit.dob).slice(0, 4)) : visit.age != null ? new Date(this.nowMs()).getFullYear() - Number(visit.age) : null;
-        await this.gateway(GENERATE_TOKEN, {
-            ...(visit.abha_number ? { abhaNumber: String(visit.abha_number).replace(/\D/g, '') } : {}),
-            abhaAddress,
-            name: visit.name,
-            gender: genderCode(visit.gender),
-            ...(year ? { yearOfBirth: year } : {})
-        }, {}, requestId);
+        await this.gateway(GENERATE_TOKEN, step.body, {}, requestId);
         return { status: 'token-requested' };
     }
 
     private async sendCareContextLink(abhaAddress: string, patientId: number, refs: string[], linkToken: string): Promise<void> {
-        const patient = this.deps.store.findHipPatientByReference(String(patientId));
-        const contexts = this.deps.store.getHipCareContexts(patientId).filter((row) => refs.includes(row.care_context_ref));
-        if (!patient || contexts.length === 0) throw new Error('Nothing to link for this visit.');
         const requestId = this.newRequestId();
-        this.deps.store.saveHipRequest({ requestId, kind: 'link', abhaAddress, patientId, refs });
-        await this.gateway(LINK_CARE_CONTEXT, {
-            ...(patient.abha_number ? { abhaNumber: String(patient.abha_number).replace(/\D/g, '') } : {}),
-            abhaAddress,
-            patient: [patientEntry(patient, contexts)]
-        }, { 'x-link-token': linkToken }, requestId);
+        const body = await this.unit(() => {
+            const patient = this.deps.store.findHipPatientByReference(String(patientId));
+            const contexts = this.deps.store.getHipCareContexts(patientId).filter((row) => refs.includes(row.care_context_ref));
+            if (!patient || contexts.length === 0) throw new Error('Nothing to link for this visit.');
+            this.deps.store.saveHipRequest({ requestId, kind: 'link', abhaAddress, patientId, refs });
+            return {
+                ...(patient.abha_number ? { abhaNumber: String(patient.abha_number).replace(/\D/g, '') } : {}),
+                abhaAddress,
+                patient: [patientEntry(patient, contexts)]
+            };
+        });
+        await this.gateway(LINK_CARE_CONTEXT, body, { 'x-link-token': linkToken }, requestId);
     }
 
     private onGenerateToken(body: any, after: After): HipCallbackResult {
@@ -429,8 +451,10 @@ export class HipService {
      * (official M2: POST /hip/v3/link/context/notify).
      */
     async notifyContextUpdate(refs: string[], hiTypes: string[]): Promise<void> {
-        const addresses = this.deps.store.getHipLinkAddresses(refs);
-        const abhaAddress = refs.map((ref) => addresses[ref]).find(Boolean);
+        const abhaAddress = await this.unit(() => {
+            const addresses = this.deps.store.getHipLinkAddresses(refs);
+            return refs.map((ref) => addresses[ref]).find(Boolean);
+        });
         if (!abhaAddress) throw new Error('None of these visits are linked to a health ID.');
         await this.gateway(CONTEXT_NOTIFY, {
             patient: { id: abhaAddress },

@@ -19,6 +19,6 @@ export class LegalLinksComponent {
   readonly privacyUrl = PRIVACY_URL;
 
   open(event: Event, url: string): void {
-    openInBrowser(event, url);
+    void openInBrowser(event, url);
   }
 }

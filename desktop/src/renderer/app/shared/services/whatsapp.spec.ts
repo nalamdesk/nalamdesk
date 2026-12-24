@@ -4,7 +4,7 @@ import { openInBrowser } from './external-link';
 
 describe('whatsappNumber', () => {
     it('reads Indian mobiles however they were typed', () => {
-        for (const raw of ['9876543210', '98765 43210', '098765-43210', '919876543210', '+91 98765 43210']) {
+        for (const raw of ['9876543210', '98765 43210', '098765-43210', '919876543210', '+91 98765 43210', '(+91) 98765 43210', '+91 09876543210']) {
             expect(whatsappNumber(raw), raw).toBe('919876543210');
         }
     });
@@ -14,7 +14,8 @@ describe('whatsappNumber', () => {
     });
 
     it('offers nothing for a number that cannot be trusted', () => {
-        for (const raw of ['', null, undefined, '12345', '1234567890', '9876543210 / 9123456780', '9876543210, 9123456780', 'nil', '+12']) {
+        for (const raw of ['', null, undefined, '12345', '1234567890', '9876543210 / 9123456780', '9876543210, 9123456780', 'nil', '+12',
+            '+91 1234567890', '+91 9876543210 12', '+91 98765 4321', '9876543210 +91', '++919876543210', '91 +9876543210']) {
             expect(whatsappNumber(raw), String(raw)).toBeNull();
         }
     });
@@ -42,27 +43,33 @@ describe('appointment message', () => {
 });
 
 describe('openInBrowser', () => {
-    const run = (bridge: unknown) => {
+    const run = async (bridge: unknown) => {
         const event = { preventDefault: vi.fn() } as unknown as Event;
         (globalThis as any).electron = bridge;
         try {
-            openInBrowser(event, 'https://wa.me/91');
+            return { event, opened: await openInBrowser(event, 'https://wa.me/91') };
         } finally {
             delete (globalThis as any).electron;
         }
-        return event;
     };
 
-    it('uses the single-PC and joined-computer bridges', () => {
+    it('uses the single-PC and joined-computer bridges', async () => {
         const single = vi.fn();
         const joined = vi.fn();
-        expect(run({ utils: { openExternal: single } }).preventDefault).toHaveBeenCalled();
-        expect(run({ openExternal: joined }).preventDefault).toHaveBeenCalled();
+        expect((await run({ utils: { openExternal: single } })).event.preventDefault).toHaveBeenCalled();
+        expect((await run({ openExternal: joined })).event.preventDefault).toHaveBeenCalled();
         expect(single).toHaveBeenCalledWith('https://wa.me/91');
         expect(joined).toHaveBeenCalledWith('https://wa.me/91');
     });
 
-    it('leaves the link alone in a plain browser', () => {
-        expect(run(undefined).preventDefault).not.toHaveBeenCalled();
+    it('leaves the link alone in a plain browser', async () => {
+        const { event, opened } = await run(undefined);
+        expect(event.preventDefault).not.toHaveBeenCalled();
+        expect(opened).toBe(true);
+    });
+
+    it('says so when the shell cannot open the link', async () => {
+        expect((await run({ openExternal: () => Promise.reject(new Error('no browser')) })).opened).toBe(false);
+        expect((await run({ openExternal: () => { throw new Error('no bridge'); } })).opened).toBe(false);
     });
 });

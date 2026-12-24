@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { I18nService } from '../../../i18n/i18n.service';
 import { TranslatePipe } from '../../../i18n/t.pipe';
 import { openInBrowser } from '../../services/external-link';
+import { DialogService } from '../../services/dialog.service';
 import { appointmentMessage, whatsappLink, whatsappNumber } from '../../services/whatsapp';
 import { isSealedRecords } from '../../../services/sealed-mode';
 
@@ -32,6 +33,7 @@ export class WhatsappButtonComponent {
     @Input() clinic = '';
 
     private i18n = inject(I18nService);
+    private dialog = inject(DialogService);
     private readonly sealed = isSealedRecords();
 
     get link(): string | null {
@@ -40,7 +42,12 @@ export class WhatsappButtonComponent {
         return whatsappLink(number, appointmentMessage(this.i18n, { clinic: this.clinic, date: this.date, time: this.time }));
     }
 
-    open(event: Event, url: string): void {
-        openInBrowser(event, url);
+    async open(event: Event, url: string): Promise<void> {
+        if (await openInBrowser(event, url)) return;
+        await this.dialog.open({
+            title: this.i18n.t('Could not open WhatsApp'),
+            message: this.i18n.t('Check that this computer has a web browser, then try again.'),
+            type: 'error'
+        });
     }
 }

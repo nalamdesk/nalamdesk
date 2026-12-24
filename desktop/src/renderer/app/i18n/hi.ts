@@ -314,5 +314,7 @@ export const HI: Record<string, string> = {
     'Hello, your appointment at {clinic} is on {date}.': 'नमस्ते, {clinic} में आपका अपॉइंटमेंट {date} को है।',
     'Hello, your appointment is on {date} at {time}.': 'नमस्ते, आपका अपॉइंटमेंट {date} को {time} बजे है।',
     'Hello, your appointment is on {date}.': 'नमस्ते, आपका अपॉइंटमेंट {date} को है।',
-    'Booked {name} on {date} at {time}.': '{name} का अपॉइंटमेंट {date} को {time} बजे बुक हुआ।'
+    'Booked {name} on {date} at {time}.': '{name} का अपॉइंटमेंट {date} को {time} बजे बुक हुआ।',
+    'Could not open WhatsApp': 'व्हाट्सऐप नहीं खुल सका',
+    'Check that this computer has a web browser, then try again.': 'जाँचें कि इस कंप्यूटर में वेब ब्राउज़र है, फिर दोबारा कोशिश करें।'
 };

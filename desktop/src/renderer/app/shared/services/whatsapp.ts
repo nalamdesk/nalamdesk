@@ -9,12 +9,17 @@ const LOCALES: Record<Language, string> = { en: 'en-IN', ta: 'ta-IN', hi: 'hi-IN
  */
 export function whatsappNumber(raw: string | null | undefined): string | null {
     const text = String(raw ?? '').trim();
-    if (!text || /[^\d+\s().-]/.test(text)) return null;
-    const digits = text.replace(/\D/g, '');
-    if (text.startsWith('+')) return digits.length >= 8 && digits.length <= 15 ? digits : null;
-    const local = digits.length === 11 && digits.startsWith('0') ? digits.slice(1) : digits;
-    if (/^[6-9]\d{9}$/.test(local)) return `91${local}`;
-    return /^91[6-9]\d{9}$/.test(digits) ? digits : null;
+    // A "+" only ever opens a number; one further in means two were typed.
+    const international = /^\(?\+/.test(text);
+    const rest = international ? text.replace('+', '') : text;
+    if (!rest || /[^\d\s().-]/.test(rest)) return null;
+    const digits = rest.replace(/\D/g, '');
+    if (international && !digits.startsWith('91')) return /^[1-9]\d{7,14}$/.test(digits) ? digits : null;
+    // What follows "+91" is read like any Indian number, a leading 0 included.
+    let local = international ? digits.slice(2) : digits;
+    if (local.length === 11 && local.startsWith('0')) local = local.slice(1);
+    else if (!international && local.length === 12 && local.startsWith('91')) local = local.slice(2);
+    return /^[6-9]\d{9}$/.test(local) ? `91${local}` : null;
 }
 
 /** A link that opens the chat with the message typed and not yet sent. */

@@ -1,0 +1,18 @@
+---
+import Detail from '../layouts/Detail.astro';
+import { dhis } from '../lib/links';
+---
+<Detail title="ABDM and government incentives, NalamDesk" description="Where NalamDesk stands on ABHA, ABDM and FHIR, and how the Digital Health Incentive Scheme works." heading="ABDM is in testing" intro="Two interoperability tracks are underway and ship behind the beta flag. Neither is certified yet.">
+  <section>
+    <h2>ABHA and ABDM</h2>
+    <div><p>ABDM v3: ABHA creation from Aadhaar, Health ID linking, scan-and-share counter check-in, and consent-based outside records. Each facility pairs through NalamDesk Cloud on its own HFR ID. The gateway runs in mock mode until a facility is paired.</p><p>The ABDM relay is a separate paid in-app service.</p></div>
+  </section>
+  <section>
+    <h2>FHIR-aligned records</h2>
+    <div><p>Vitals are stored as FHIR-style observations with LOINC codes and UCUM units, and every amendment keeps its chain. Full FHIR conformance is still being worked on.</p></div>
+  </section>
+  <section>
+    <h2>Government incentives</h2>
+    <div><p>NalamDesk is still in ABDM sandbox testing, so you cannot earn DHIS incentives through it yet.</p><p>The National Health Authority's <a href={dhis}>Digital Health Incentive Scheme (DHIS)</a> pays facilities registered in the Health Facility Registry (HFR). For health records linked to KYC-verified ABHA accounts, the current rate is ₹10 per eligible record above 100 a month. The current terms run from October 2026 to March 2027, and NHA can change them.</p><p>You register and claim through your own HFR profile, and the incentive is yours. NalamDesk takes no cut of it. Connecting to ABDM is a separate matter: it uses the NalamDesk ABDM relay, a paid in-app service.</p></div>
+  </section>
+</Detail>

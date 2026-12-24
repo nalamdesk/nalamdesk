@@ -1,0 +1,46 @@
+---
+import Base from './Base.astro';
+import { demo, docs, license, repo } from '../lib/links';
+
+interface Props {
+  title: string;
+  description: string;
+}
+const { title, description } = Astro.props;
+const nav = [
+  ['Features', '/features/'],
+  ['Server', '/server/'],
+  ['Security', '/security/'],
+  ['Docs', docs],
+];
+const more = [
+  ['Features', '/features/'],
+  ['Server', '/server/'],
+  ['Hosting', '/hosting/'],
+  ['Security', '/security/'],
+  ['ABDM and incentives', '/abdm/'],
+  ['Questions', '/questions/'],
+  ['Docs', docs],
+  ['Source code', repo],
+  ['AGPL-3.0', license],
+];
+---
+<Base title={title} description={description}>
+  <div class="flex min-h-screen flex-col bg-white text-[17px]">
+    <p class="bg-[#0f2f5f] px-5 py-2 text-center text-[15px] font-medium text-balance text-white">Beta. Whether to use it in your clinic is up to you.</p>
+    <header>
+      <nav class="mx-auto flex w-full max-w-[1200px] items-center gap-7 px-5 py-3 md:px-6 md:py-4" aria-label="Main">
+        <a href="/" class="mr-auto"><img src="/brand/nalamdesk-logo.svg" alt="NalamDesk" class="h-9 w-auto" /></a>
+        {nav.map(([label, href]) => <a href={href} class="hidden py-2 text-base text-slate-700 hover:text-ink hover:underline md:block">{label}</a>)}
+        <a href={demo} class="btn btn-small">Try the demo</a>
+      </nav>
+    </header>
+    <main class="flex-1"><slot /></main>
+    <footer class="border-t border-line">
+      <div class="mx-auto flex w-full max-w-[1200px] flex-wrap gap-x-7 gap-y-1 px-5 py-6 text-[15px] md:px-6">
+        {more.map(([label, href]) => <a href={href} class="py-2 text-[#1558b8] underline hover:text-[#0d3f88]">{label}</a>)}
+        <span class="py-2 text-slate2 md:ml-auto">© 2026 NalamDesk</span>
+      </div>
+    </footer>
+  </div>
+</Base>

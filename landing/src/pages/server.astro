@@ -1,0 +1,23 @@
+---
+import Detail from '../layouts/Detail.astro';
+import { serverDocs } from '../lib/links';
+---
+<Detail title="NalamDesk Server" description="Run NalamDesk on every computer in the clinic from a server you own. Works through an internet outage." heading="One computer, or the whole clinic" intro="A clinic on one computer needs nothing else. When reception, consult rooms and the pharmacy all need the same queue, run NalamDesk Server on a machine you own and connect every computer to it.">
+  <section>
+    <h2>Your server, your records</h2>
+    <div><p>Docker, a Debian or Ubuntu package, or a Windows service, on amd64 or arm64. Put it on the clinic network and computers keep working through an internet outage.</p></div>
+  </section>
+  <section>
+    <h2>App or browser</h2>
+    <div><p>Each computer joins once with a one-time code that pins the server's certificate. Staff then use the NalamDesk app or a browser. Joined computers hold no patient records.</p></div>
+  </section>
+  <section>
+    <h2>Branches and departments</h2>
+    <div><p>Run several facilities from one server, with hospital departments, a role per person per facility, and a switcher in the top bar.</p></div>
+  </section>
+  <section>
+    <h2>Backups</h2>
+    <div><p>Daily encrypted backups with off-site copies to a share or S3 storage.</p></div>
+  </section>
+  <a href={serverDocs} class="btn mt-4">Set up NalamDesk Server</a>
+</Detail>

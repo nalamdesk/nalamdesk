@@ -1,0 +1,18 @@
+---
+import Site from './Site.astro';
+
+interface Props {
+  title: string;
+  description: string;
+  heading: string;
+  intro?: string;
+}
+const { title, description, heading, intro } = Astro.props;
+---
+<Site title={title} description={description}>
+  <div class="mx-auto w-full max-w-[1200px] px-5 pb-20 pt-10 md:px-6 md:pt-16">
+    <h1 class="max-w-[20ch] font-display text-[clamp(36px,4.6vw,60px)] font-extrabold leading-[1.08] tracking-[-0.025em]">{heading}</h1>
+    {intro && <p class="mt-5 max-w-[62ch] text-[19px] text-slate2">{intro}</p>}
+    <div class="detail mt-12"><slot /></div>
+  </div>
+</Site>

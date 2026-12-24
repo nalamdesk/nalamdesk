@@ -35,45 +35,75 @@
   border-radius: 4px;
 }
 
-.hl-wash {
-  background: linear-gradient(180deg, transparent 62%, rgba(24, 104, 219, 0.22) 62%);
-  padding: 0 0.08em;
+/* Buttons, shared by every page. */
+.btn {
+  display: inline-flex;
+  min-height: 52px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  background: var(--color-cobalt);
+  padding: 0 26px;
+  font-weight: 600;
+  color: #fff;
 }
-.hl-line {
-  background-image: linear-gradient(currentColor, currentColor);
-  background-position: 0 100%;
-  background-repeat: no-repeat;
-  background-size: 0% 3px;
-  color: var(--color-cobalt);
-  padding-bottom: 2px;
+.btn:hover {
+  background: #1256b8;
 }
-@media (prefers-reduced-motion: no-preference) {
-  .hl-line {
-    animation: hl-draw 900ms cubic-bezier(0.22, 1, 0.36, 1) 350ms both;
-  }
+.btn-small {
+  min-height: 44px;
+  padding: 0 18px;
+  font-size: 16px;
 }
-@keyframes hl-draw {
-  from { background-size: 0% 3px; }
-  to { background-size: 100% 3px; }
+.btn-outline {
+  background: #fff;
+  color: var(--color-ink);
+  box-shadow: inset 0 0 0 1.5px #b9c4d2;
 }
-
-/* Scroll reveal: content is visible by default; JS opts in by adding .js. */
-.js .reveal {
-  opacity: 0;
-  transform: translateY(18px);
-  transition:
-    opacity 700ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 700ms cubic-bezier(0.22, 1, 0.36, 1);
+.btn-outline:hover {
+  background: #eef4fd;
 }
-.js .reveal.in {
-  opacity: 1;
-  transform: none;
+.btn-light {
+  background: #fff;
+  color: #1256b8;
 }
-@media (prefers-reduced-motion: reduce) {
-  .js .reveal {
-    opacity: 1;
-    transform: none;
-    transition: none;
-  }
+.btn-light:hover {
+  background: #eaf2fd;
+}
+.btn-ghost {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px #a9c8f5;
 }
 
+/* Detail pages: a heading beside its text, one rule between topics. */
+.detail > section {
+  display: grid;
+  gap: 8px 48px;
+  border-top: 1px solid var(--color-line);
+  padding-block: 28px;
+}
+.detail h2 {
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+}
+.detail p {
+  max-width: 65ch;
+  line-height: 1.6;
+  color: #334155;
+}
+.detail p + p {
+  margin-top: 12px;
+}
+.detail section a {
+  color: #1558b8;
+  text-decoration: underline;
+}
+@media (min-width: 768px) {
+  .detail > section {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 8fr);
+    padding-block: 36px;
+  }
+}

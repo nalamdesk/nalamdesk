@@ -1,0 +1,34 @@
+---
+import Detail from '../layouts/Detail.astro';
+import { backupDocs, dayCloseDocs } from '../lib/links';
+---
+<Detail title="Features, NalamDesk" description="What NalamDesk does through a clinic day: queue by urgency, consult with allergy checks, print, collect and close." heading="A clinic day, start to finish">
+  <section>
+    <h2>Register once, queue by urgency</h2>
+    <div><p>Find patients by name or mobile, register walk ins in seconds. The queue orders itself by clinical urgency, not arrival time.</p></div>
+  </section>
+  <section>
+    <h2>Triage stays honest</h2>
+    <div><p>Reassess urgency any time with a mandatory reason. Every change lands in an audit trail. Abnormal vitals flag right on the queue.</p></div>
+  </section>
+  <section>
+    <h2>Consult with guardrails</h2>
+    <div><p>Allergies, active problems and current medicines stay visible. Conflicts stop the prescription until a reason is recorded.</p></div>
+  </section>
+  <section>
+    <h2>Only doctors finalize</h2>
+    <div><p>Encounters bind to a licensed practitioner whose credentials print on the prescription. Scribes and doctors are recorded separately.</p></div>
+  </section>
+  <section>
+    <h2>Print, collect and close</h2>
+    <div><p>Prescriptions print with clinic details. Invoices and receipts carry an unbroken number series per branch. <a href={dayCloseDocs}>Day close</a> reconciles the collection by method and flags what needs review.</p></div>
+  </section>
+  <section>
+    <h2>Backup runs itself</h2>
+    <div><p>A <a href={backupDocs}>local backup</a> every day, 30 days kept. Restore needs the recovery code plus the admin password. No reset path exists.</p></div>
+  </section>
+  <section>
+    <h2>Built for long shifts</h2>
+    <div><p>Light, dark and high contrast themes. Dual unit vitals. Automatic updates from an approved feed that never touch the vault on failure.</p></div>
+  </section>
+</Detail>

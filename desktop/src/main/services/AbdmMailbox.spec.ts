@@ -198,6 +198,43 @@ describe('live HIU consent through the relay on a real database (#164)', () => {
         db.close();
     });
 
+    it.each([
+        ['REVOKED', 'cm-1'], ['REVOKED', undefined], ['EXPIRED', 'cm-1']
+    ])('removes fetched records as soon as a consent is %s (request ID %s)', async (status, consentRequestId) => {
+        const { db, service, hiu, calls, deliver } = await setupLive();
+        const consent = await hiu.requestConsent({ abhaAddress: 'asha@sbx', hiTypes: ['Prescription'] });
+        await deliver('/api/v3/hiu/consent/request/on-init', { consentRequest: { id: 'cm-1' }, response: { requestId: 'req-1' } });
+        await deliver('/api/v3/hiu/consent/request/notify', { notification: { consentRequestId: 'cm-1', status: 'GRANTED', consentArtefacts: [{ id: 'art-1' }] } }, 'cb-1');
+        service.storeFetchedRecord({ consentId: consent.id, patientId: 1, bundleJson: '{"id":"outside"}', expiresAt: '2099-01-01 00:00:00' });
+        const kept = service.storeFetchedRecord({ patientId: 1, bundleJson: '{"id":"unrelated"}', expiresAt: '2099-01-01 00:00:00' }) as any;
+
+        await deliver('/api/v3/hiu/consent/request/notify', { notification: { consentRequestId, status, consentArtefacts: [{ id: 'art-1' }] } }, 'cb-2');
+
+        expect(service.getConsentById(consent.id).status).toBe('expired');
+        expect(service.getFetchedRecords(1).map((r: any) => r.id)).toEqual([kept.id]);
+        expect(db.prepare('SELECT status, bundle_json FROM abdm_fetched_records WHERE consent_id = ?').get(consent.id))
+            .toEqual({ status: 'expired', bundle_json: '{"expired":true}' });
+        expect(calls.at(-1)!.path).toBe('/consent/v3/request/hiu/on-notify');
+        db.close();
+    });
+
+    it('removes records when an artefact lookup finds the consent withdrawn, and any left from before', async () => {
+        const { db, service, hiu } = await setupLive();
+        const consent = await hiu.requestConsent({ abhaAddress: 'asha@sbx', hiTypes: ['Prescription'] });
+        service.saveHiuArtefacts(consent.id, ['art-1'], 'granted');
+        const store = () => service.storeFetchedRecord({ consentId: consent.id, patientId: 1, bundleJson: '{"id":"outside"}', expiresAt: '2099-01-01 00:00:00' });
+        store();
+        service.updateHiuArtefact('art-1', { status: 'revoked' });
+        expect(service.getFetchedRecords(1)).toEqual([]);
+
+        // A record an earlier version kept under an ended consent.
+        db.prepare('DELETE FROM abdm_fetched_records').run();
+        store();
+        service.expireFetchedRecords();
+        expect(service.getFetchedRecords(1)).toEqual([]);
+        db.close();
+    });
+
     it('keeps a refused or unsent request out of the way', async () => {
         const { db, service, hiu, deliver } = await setupLive();
         const refused = await hiu.requestConsent({ abhaAddress: 'asha@sbx', hiTypes: ['Prescription'] });

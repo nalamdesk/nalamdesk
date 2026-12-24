@@ -40,6 +40,7 @@ export interface AbdmMailboxItem extends AbdmInboxRow {
 
 export interface AbdmMailboxStore {
     getNewAbdmMailboxItems(limit: number): AbdmMailboxItem[];
+    updateHiuArtefact?(id: string, patch: { status: string }): unknown;
     setAbdmMailboxStatus(id: string, status: 'processed' | 'failed'): void;
     /** True when another item with this path and REQUEST-ID was already applied (a gateway retry). */
     abdmMailboxRequestSeen(path: string, requestId: string, exceptId: string): boolean;
@@ -217,7 +218,6 @@ export class AbdmMailboxProcessor {
     private applyConsentNotify(item: AbdmMailboxItem, body: any): AbdmItemOutcome {
         const notification = body?.notification ?? {};
         const requestId = String(notification.consentRequestId ?? '').trim();
-        if (!requestId) throw new Error('Consent notification carries no consent request ID.');
         const status = String(notification.status ?? '').toUpperCase();
         const kind = CONSENT_KINDS[status] ?? 'consent-notify';
         const artefacts = Array.isArray(notification.consentArtefacts) ? notification.consentArtefacts : [];
@@ -225,6 +225,20 @@ export class AbdmMailboxProcessor {
             .map((artefact: any) => (typeof artefact?.id === 'string' ? artefact.id.trim() : ''))
             .filter(Boolean)
             .slice(0, 50);
+        // A withdrawal is applied by artefact too: it must not wait on the
+        // request ID being there or matching.
+        const ended = status === 'REVOKED' || status === 'EXPIRED';
+        const known = ended
+            ? artefactIds.filter((id) => this.deps.store.updateHiuArtefact?.(id, { status: status.toLowerCase() })).length
+            : 0;
+        if (!requestId) {
+            if (!known) throw new Error('Consent notification carries no consent request ID.');
+            const { acknowledgeNotify } = this.deps.hiu;
+            return {
+                status: 'processed',
+                reply: acknowledgeNotify ? () => acknowledgeNotify.call(this.deps.hiu, item.request_id, artefactIds) : undefined
+            };
+        }
         const payload = { requestId, status, consentHandle: artefactIds[0] ?? null, artefactIds };
         this.deps.store.receiveInboxCallback(kind, payload, undefined, requestId);
         // Bookkeeping applies automatically; a notification for a request this

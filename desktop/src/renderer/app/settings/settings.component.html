@@ -242,7 +242,7 @@
                 </div>
             </div>
 
-            <div *ngIf="!sealed" class="bg-white p-4 md:p-6 rounded-lg shadow-sm border border-gray-200 mb-6">
+            <div class="bg-white p-4 md:p-6 rounded-lg shadow-sm border border-gray-200 mb-6">
                 <h3 class="text-lg font-medium text-gray-800 mb-2">Secure Transfer</h3>
                 <p class="text-sm text-gray-500 mb-4">Where encrypted health records are sent, and whose key seals them. Without an address, transfers loop back on this device for testing.</p>
                 <div class="grid grid-cols-1 gap-6">
@@ -255,7 +255,7 @@
                         <label class="block text-sm font-medium text-gray-700 mb-1">Recipient Key Material</label>
                         <input [(ngModel)]="abdmRecipientKey" name="abdm_recipient_key" placeholder="Paste the recipient's ABDM keyMaterial JSON here" autocomplete="off"
                             class="w-full border-gray-300 rounded-md shadow-sm focus:border-blue-500 focus:ring-blue-500 border p-2 font-mono text-sm">
-                        <p class="text-xs text-gray-500 mt-1">Stored on this device only. It is never displayed again.</p>
+                        <p class="text-xs text-gray-500 mt-1">Stored {{ sealed ? 'with the sealed records' : 'on this device only' }}. It is never displayed again.</p>
                     </div>
                 </div>
                 <div class="mt-6 flex items-center gap-4">
@@ -336,7 +336,7 @@
                         <span *ngIf="item.kind !== 'hip-link-otp'" class="text-sm font-medium text-gray-800">{{ item.kind }}</span>
                         <span *ngIf="item.kind === 'hip-link-otp'" class="text-sm font-medium text-gray-800">
                             Health ID link code for {{ item.linkPatient || 'patient' }}:
-                            <span class="font-mono">{{ item.linkCode || 'expired' }}</span>
+                            <span class="font-mono">{{ item.linkCode || item.linkUnavailable || 'expired' }}</span>
                         </span>
                         <span class="block text-xs text-gray-500 truncate">{{ item.created_at }}</span>
                     </div>

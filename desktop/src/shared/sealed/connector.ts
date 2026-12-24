@@ -40,7 +40,12 @@ export const CONNECTOR_METHODS: Readonly<Record<string, ConnectorAccess>> = {
     abdmAbhaSetAddress: 'policy',
     abdmAbhaFindByMobile: 'policy',
     abdmAbhaFoundOtp: 'policy',
-    abdmAbhaCard: 'policy'
+    abdmAbhaCard: 'policy',
+    abdmHipLinkVisit: 'policy',
+    abdmHipLinkCode: 'desk',
+    abdmTransferBundle: 'policy',
+    // A pasted recipient key can only be read where Node is.
+    abdmReadRecipientKey: 'admin'
 };
 /** The `policy` methods are decided by AccessPolicy, which needs the records. */
 export const connectorAllows = (access: Exclude<ConnectorAccess, 'policy'>, role: string) =>

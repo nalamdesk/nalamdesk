@@ -15,6 +15,8 @@ import type { HandleResult } from '../../main/cloud/MailboxReader';
 import { AbdmAbhaService } from '../../main/services/AbdmAbhaService';
 import { abdmConfigView, AbdmRelayService } from '../../main/services/AbdmRelayService';
 import { AccessPolicy } from '../../main/services/AccessPolicy';
+import { FideliusService, parseKeyMaterial } from '../../main/services/FideliusService';
+import { checkedPushUrl, HIP_CALLBACK_PATHS, HipService, pinnedPost, type HipStore } from '../../main/services/HipService';
 import type { Unit } from '../../main/services/unit';
 import { ABDM_IDENTITY_METHODS, abdmIdentityMethod } from '../../server/runtime/abdmIdentityMethods';
 import { createCloudMethods } from '../../server/runtime/clinicMethods';
@@ -36,6 +38,14 @@ interface Known {
 
 /** Only here to complete the store: the connector applies ABDM items itself. */
 const notYet = (): never => { throw new Error('The clinic computer cannot take this yet'); };
+
+const PUSH_TIMEOUT_MS = 30000;
+
+/** A record goes only to an HTTPS address whose host resolves to public ones. */
+const publicPost = async (url: string, init: { body: string }) => {
+    const ok = await pinnedPost(checkedPushUrl(url), init.body, PUSH_TIMEOUT_MS);
+    return { ok };
+};
 
 /** A failed save is tried again after this long, doubling up to the second. */
 const RECHECK_MS = 2000;
@@ -116,6 +126,27 @@ export function connectorCloud(device: SealedDevice, { keyStore, cloud }: Pick<C
     });
     const abha = new AbdmAbhaService({ relay });
 
+    // Linking and sending records, one service a facility: the codes and link
+    // tokens it holds are that facility's, and stay in this computer's memory.
+    const hips = new Map<number, HipService>();
+    const hipStore = new Proxy({}, {
+        get: (_, name: string) => (...args: unknown[]) => inStep((records) => (records as any)[name](...args))
+    }) as HipStore;
+    const hipFor = (facilityId: number): HipService => {
+        let hip = hips.get(facilityId);
+        if (!hip) {
+            hip = new HipService({
+                store: hipStore,
+                unit: unitFor(facilityId),
+                relay,
+                hipId: () => linkFor(facilityId).pairing.status().hfrId ?? null
+            });
+            hips.set(facilityId, hip);
+        }
+        return hip;
+    };
+    const fidelius = new FideliusService({ fetchFn: publicPost });
+
     /** Takes in the records as they are now, and starts or stops links to match. */
     const refresh = (): Promise<void> => {
         const next = reading.then(async () => {
@@ -124,6 +155,7 @@ export function connectorCloud(device: SealedDevice, { keyStore, cloud }: Pick<C
             if (!known.chosen) {
                 for (const link of links.values()) link.stop();
                 links.clear();
+                hips.clear();
                 return;
             }
             for (const { id } of known.facilities) if (known.rows.get(id)) linkFor(id);
@@ -170,6 +202,7 @@ export function connectorCloud(device: SealedDevice, { keyStore, cloud }: Pick<C
             receiveAbhaShare: (payload) => inStep((records) => records.receiveAbhaShare(payload))
         } as AbdmMailboxStore,
         hiu: {} as AbdmMailboxProcessorDeps['hiu'],
+        hip: { applyCallback: (path, body, requestId) => hipFor(currentFacilityId()).applyCallback(path, body, requestId) },
         relay: () => linkFor(currentFacilityId()).abdmRelay(),
         inFacility: (facilityId, run) => runWithContext({ userId: 0, facilityId }, run)
     });
@@ -198,10 +231,12 @@ export function connectorCloud(device: SealedDevice, { keyStore, cloud }: Pick<C
     /**
      * One item, applied once: in the same save as a note of it with nothing of
      * what it carried. The gateway is answered after that save counts. So far
-     * only a profile shared at the counter; the rest waits in the mailbox.
+     * only a profile shared at the counter and the linking and sending of
+     * records; what concerns outside records waits in the mailbox.
      */
     const applyAbdm = async (facilityId: number, row: AbdmInboxRow): Promise<HandleResult> => {
-        if (row.type !== 'abdm-callback' || row.path !== SHARE_PATH) return 'retry';
+        const takes = row.type === 'abdm-callback' && !!row.path && (row.path === SHARE_PATH || HIP_CALLBACK_PATHS.has(row.path));
+        if (!takes) return 'retry';
         // Applied before: only its answer is still owed.
         const owed = unanswered.get(row.id);
         if (owed) return answer(facilityId, row.id, owed.reply);
@@ -217,11 +252,16 @@ export function connectorCloud(device: SealedDevice, { keyStore, cloud }: Pick<C
                 return applied;
             });
         } catch (error) {
-            console.warn('[sealed] a shared profile was not saved', error);
+            console.warn('[sealed] an ABDM callback was not saved', error);
             return 'retry';
         }
         outcome?.onSaved?.();
-        return outcome?.reply ? answer(facilityId, row.id, outcome.reply) : 'saved';
+        if (!outcome?.reply) return 'saved';
+        if (row.path === SHARE_PATH) return answer(facilityId, row.id, outcome.reply);
+        // A linking or transfer step is sent once, as a server sends it: sending
+        // a transfer again would send the records twice.
+        void outcome.reply().catch((error) => console.warn('[sealed] the gateway was not answered', error));
+        return 'saved';
     };
 
     const status = (facilityId: number) => {
@@ -261,10 +301,21 @@ export function connectorCloud(device: SealedDevice, { keyStore, cloud }: Pick<C
         abha,
         unit: <T>(work: () => T) => unitFor(currentFacilityId())(work)
     };
+    const transfer = (bundle: unknown) => {
+        const settings = known.settings.get(currentFacilityId()) || {};
+        if (!settings.abdm_recipient_key) throw new Error('No recipient key configured. Add one under Settings → ABDM first.');
+        if (!bundle) throw new Error('A health record bundle is required.');
+        return fidelius.pushBundle(bundle, settings.abdm_recipient_key, settings.abdm_hip_endpoint || '');
+    };
     const run = (method: string, args: unknown[], user: { id: number; role: string }): unknown => {
         if (method === 'abdmGetConfig') return abdmConfigView(known.settings.get(currentFacilityId()), relay);
+        const payload = (args[0] || {}) as Record<string, any>;
+        if (method === 'abdmHipLinkVisit') return hipFor(currentFacilityId()).linkVisit(Number(payload['visitId']));
+        if (method === 'abdmHipLinkCode') return hipFor(currentFacilityId()).linkCode(String(args[0] ?? ''));
+        if (method === 'abdmTransferBundle') return transfer(payload['bundle']);
+        if (method === 'abdmReadRecipientKey') return parseKeyMaterial(String(args[0] ?? ''));
         if (ABDM_IDENTITY_METHODS.includes(method)) {
-            return abdmIdentityMethod(method, (args[0] || {}) as Record<string, any>, user, identity);
+            return abdmIdentityMethod(method, payload, user, identity);
         }
         return methods[method].run(args, user);
     };

@@ -32,6 +32,8 @@ test.afterAll(() => {
 const results = (page: Page) => page.locator('#results');
 
 async function open(page: Page, device: string) {
+    page.on('console', (message) => console.log(`[${device}] ${message.type()}: ${message.text()}`));
+    page.on('pageerror', (error) => console.log(`[${device}] page error: ${error.message}`));
     await page.goto(links[device]);
     await page.getByRole('button', { name: 'Open' }).click();
     await expect(results(page)).toContainText(/open: \d+ ms/);

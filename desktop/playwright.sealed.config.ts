@@ -4,6 +4,8 @@ import { defineConfig, devices } from '@playwright/test';
 export default defineConfig({
     testDir: './e2e-sealed',
     timeout: 120_000,
+    // A cold browser on a shared runner compiles SQLite before the first open.
+    expect: { timeout: 30_000 },
     workers: 1,
     reporter: 'list',
     projects: [

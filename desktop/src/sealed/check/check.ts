@@ -44,13 +44,15 @@ async function save(): Promise<number> {
 async function open() {
     status('Opening…');
     const { device, signingKey, ticket } = link();
-    const persisted = await navigator.storage?.persist?.().catch(() => false);
+    // Not waited for: Firefox asks the person first, and may never be answered.
+    void navigator.storage?.persist?.()
+        .then((kept) => report(`Storage kept by the browser: ${kept ? 'yes' : 'not promised'}`), () => undefined);
     const started = performance.now();
     const opened = await records.request('open', { origin: location.origin, ticket, device, signingKey });
     const took = Math.round(performance.now() - started);
     const first = 'download' in opened.timings;
     report(`Browser: ${navigator.userAgent}`);
-    report(`Device: ${device}. Storage kept by the browser: ${persisted ? 'yes' : 'not promised'}`);
+    report(`Device: ${device}`);
     report(`${first ? 'First' : 'Later'} open: ${took} ms for ${(opened.databaseBytes / 1e6).toFixed(1)} MB${first ? `, ${mark(took < FIRST_OPEN_MS)} (under ${FIRST_OPEN_MS / 1000} s)` : ''}${opened.offline ? ', without the service' : ''}`);
     report(`Steps: ${JSON.stringify(opened.timings)}`);
     for (const id of ['save', 'loop', 'verify']) element(id).disabled = false;

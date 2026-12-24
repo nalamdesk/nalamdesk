@@ -146,3 +146,5 @@ code, saving without internet, ABDM and booking.
 The check page acts as made-up staff and checks no role. The check page's join
 code and device keys are made by its tool, which real clinics must never use.
 No real patient data before an outside security review.
+Before it is switched on, the terms and privacy policy must describe sealed
+hosting; they do not yet.

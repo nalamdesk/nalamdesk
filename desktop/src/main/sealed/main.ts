@@ -1,7 +1,8 @@
 /** The sealed records window. Nothing of the usual app starts beside it. */
-import { app, BrowserWindow, dialog, net, protocol, session } from 'electron';
+import { app, BrowserWindow, dialog, net, protocol, session, shell } from 'electron';
 import { existsSync } from 'node:fs';
 import * as path from 'node:path';
+import { PRIVACY_URL, TERMS_URL } from '../../shared/terms';
 import { SEALED_ORIGIN, SEALED_SCHEME, sealedHandler } from './shell';
 
 const ALLOWED = [`${SEALED_ORIGIN}/`, 'blob:', 'data:', 'devtools:'];
@@ -40,7 +41,11 @@ export function startSealed(service: string): void {
             webPreferences: { session: records, nodeIntegration: false, contextIsolation: true, sandbox: true }
         });
         window.setMenu(null);
-        window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+        // Only the published terms open, in the person's own browser.
+        window.webContents.setWindowOpenHandler(({ url }) => {
+            if (url === TERMS_URL || url === PRIVACY_URL) void shell.openExternal(url);
+            return { action: 'deny' };
+        });
         window.webContents.on('will-navigate', (event, url) => {
             if (!url.startsWith(`${SEALED_ORIGIN}/`)) event.preventDefault();
         });

@@ -1,0 +1,91 @@
+/**
+ * What the desktop app needs to be one of a sealed clinic's devices: the pages
+ * it ships with, served from its own address, and requests under /v1/ passed to
+ * the service. No Electron imports, so that plain Node can test it.
+ */
+import { readFile, stat } from 'node:fs/promises';
+import { extname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { PAGE_HEADERS } from '../../shared/sealed/page-headers';
+
+export const SEALED_SCHEME = 'nalamdesk-sealed';
+export const SEALED_ORIGIN = `${SEALED_SCHEME}://app`;
+
+const OCTETS = 'application/octet-stream';
+const BAD_SERVICE = 'NALAMDESK_SEALED_SERVICE must be an https address';
+const TYPES: Record<string, string> = {
+    '.html': 'text/html; charset=utf-8',
+    '.js': 'text/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.wasm': 'application/wasm'
+};
+
+/** The service this computer's sealed records are kept with, or null to start NalamDesk as usual. */
+export function sealedService(env: NodeJS.ProcessEnv, packaged: boolean): string | null {
+    const service = env['NALAMDESK_SEALED_SERVICE'];
+    // Installers do not carry the sealed pages yet.
+    if (packaged || env['NALAMDESK_SEALED_RECORDS'] !== '1' || !service) return null;
+    let url: URL;
+    try {
+        url = new URL(service);
+    } catch {
+        throw new Error(BAD_SERVICE);
+    }
+    const local = url.protocol === 'http:' && (url.hostname === 'localhost' || url.hostname === '127.0.0.1');
+    if (url.protocol !== 'https:' && !local) throw new Error(BAD_SERVICE);
+    return url.origin;
+}
+
+export interface SealedFiles {
+    service: string;
+    webRoot: string;
+    fetch: typeof globalThis.fetch;
+}
+
+export function sealedHandler({ service, webRoot, fetch: send }: SealedFiles): (request: Request) => Promise<Response> {
+    const root = resolve(webRoot);
+    return async (request) => {
+        const url = new URL(request.url);
+        if (url.host !== 'app') return notFound();
+        if (url.pathname.startsWith('/v1/')) return forward(request, url, service, send);
+        if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 });
+        return serve(request, url, root);
+    };
+}
+
+async function forward(request: Request, url: URL, service: string, send: typeof globalThis.fetch): Promise<Response> {
+    // Only the two headers the service reads are sent on.
+    const headers = new Headers();
+    for (const name of ['authorization', 'content-type']) {
+        const value = request.headers.get(name);
+        if (value !== null) headers.set(name, value);
+    }
+    const init: RequestInit = { method: request.method, headers, redirect: 'error', signal: request.signal };
+    if (request.method !== 'GET' && request.method !== 'HEAD') init.body = await request.arrayBuffer();
+    let answer: Response;
+    try {
+        answer = await send(service + url.pathname + url.search, init);
+    } catch {
+        // The page must see a lost connection as one.
+        return Response.error();
+    }
+    // The stream is handed through as it is: the live one stays open for hours.
+    return new Response(answer.status === 204 || answer.status === 304 ? null : answer.body, {
+        status: answer.status,
+        headers: { 'content-type': answer.headers.get('content-type') || OCTETS, 'cache-control': 'no-store' }
+    });
+}
+
+async function serve(request: Request, url: URL, root: string): Promise<Response> {
+    try {
+        const file = resolve(root, '.' + decodeURIComponent(url.pathname));
+        const within = relative(root, file);
+        if (!within || within === '..' || within.startsWith('..' + sep) || isAbsolute(within)) return notFound();
+        if (!(await stat(file)).isFile()) return notFound();
+        const headers = { 'content-type': TYPES[extname(file).toLowerCase()] ?? OCTETS, ...PAGE_HEADERS };
+        return new Response(request.method === 'HEAD' ? null : new Uint8Array(await readFile(file)), { headers });
+    } catch {
+        return notFound();
+    }
+}
+
+const notFound = () => new Response(null, { status: 404 });

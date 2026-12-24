@@ -108,8 +108,8 @@ export function createCloudMethods(db: DatabaseService, services: ClinicServices
         },
         cloudForgetPairing: {
             access: 'admin',
-            run() {
-                link().pairing.forget();
+            async run() {
+                await link().pairing.forget();
                 db.saveSettings({ cloud_enabled: 0, cloud_clinic_id: null });
                 return status();
             }

@@ -8,6 +8,7 @@ import { HipService } from '../../main/services/HipService';
 import { serverUnit } from '../../main/services/unit';
 import { CloudLink } from '../../main/cloud/CloudLink';
 import { AbdmMailboxProcessor } from '../../main/cloud/AbdmMailboxProcessor';
+import type { CloudDeviceRow } from '../../main/cloud/DeviceIdentity';
 import type { Audience } from '../../main/cloud/SignedCloudClient';
 import { currentFacilityId, runWithContext } from '../../shared/request-context';
 
@@ -25,6 +26,8 @@ export const CLINIC_EVENT_TOPICS: Readonly<Record<ClinicServiceEvent, EventTopic
 
 export interface ClinicServicesDeps {
     db: DatabaseService;
+    /** Where cloud work reads settings and pairing rows; the database when not given. */
+    reader?: CloudReader;
     /** Wraps the Cloud signing key and the HIU private key on this machine. */
     keyStore: DeviceKeyStore;
     appVersion: string;
@@ -58,6 +61,17 @@ export interface ClinicServices {
     /** Call once the database is open and migrated. */
     start(): void;
     stop(): void;
+}
+
+/**
+ * The settings and pairing row that cloud work reads without waiting. A server
+ * and the desktop answer from their database; a sealed clinic's connector
+ * answers from a copy it holds in memory.
+ */
+export interface CloudReader {
+    /** The caller's facility when none is named. */
+    getSettings(facilityId?: number): any;
+    getCloudDevice(facilityId: number): CloudDeviceRow | null;
 }
 
 export type CloudStatusView = ReturnType<CloudLink['pairing']['status']> & {
@@ -146,6 +160,7 @@ function sweepRetention(db: DatabaseService, warn: (message: string) => void): v
 
 export function createClinicServices(deps: ClinicServicesDeps): ClinicServices {
     const { db } = deps;
+    const reader: CloudReader = deps.reader ?? db;
     const warn = deps.warn ?? ((message: string) => console.warn(message));
     const notify = deps.notify ?? (() => undefined);
     const runWork = <T>(work: () => Promise<T>) => db.runWork(work);
@@ -170,12 +185,12 @@ export function createClinicServices(deps: ClinicServicesDeps): ClinicServices {
     // (#160, #215); this machine holds no ABDM credentials. Unpaired, the
     // flows run against the mock gateway.
     const relay = new AbdmRelayService({
-        getSettings: () => db.getSettings(),
+        getSettings: () => reader.getSettings(),
         relay: () => currentLink().abdmRelay(),
         pairedHfrId: () => currentLink().pairing.status().hfrId ?? null
     });
     const abha = new AbdmAbhaService({ relay });
-    const hiu = createHiuService(db, deps.keyStore, relay, () => db.getCloudDevice(currentFacilityId())?.data_push_url ?? null);
+    const hiu = createHiuService(db, deps.keyStore, relay, () => reader.getCloudDevice(currentFacilityId())?.data_push_url ?? null);
     const hip = new HipService({ store: db as any, unit: serverUnit, relay, hipId: () => relay.status().hfr_id });
     const mailbox = new AbdmMailboxProcessor({
         store: db as any,
@@ -194,7 +209,7 @@ export function createClinicServices(deps: ClinicServicesDeps): ClinicServices {
         return {
             ...link.pairing.status(),
             facilityId,
-            listingEnabled: !!db.getSettings(facilityId)?.cloud_enabled,
+            listingEnabled: !!reader.getSettings(facilityId)?.cloud_enabled,
             mailbox: link.mailboxStatus()
         };
     };
@@ -210,9 +225,17 @@ export function createClinicServices(deps: ClinicServicesDeps): ClinicServices {
             listingEnabled: status.listingEnabled
         };
     });
+    // The database as `facilityId`, with the pairing row from the reader.
+    function cloudStore(facilityId: number): any {
+        return new Proxy(facilityScoped(db, facilityId), {
+            get: (store, property) => (property === 'getCloudDevice'
+                ? () => inFacility(facilityId, () => reader.getCloudDevice(facilityId))
+                : Reflect.get(store, property))
+        });
+    }
     function createLink(facilityId: number): CloudLink {
         return new CloudLink({
-            store: facilityScoped(db, facilityId) as any,
+            store: cloudStore(facilityId),
             keyStore: deps.keyStore,
             appVersion: deps.appVersion,
             baseUrl: deps.baseUrl,

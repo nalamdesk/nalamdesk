@@ -124,7 +124,7 @@ describe('ABDM identity through the clinic computer', () => {
 
     it('keeps a share in the mailbox until the gateway has taken the answer', async () => {
         const { ask, rows } = await paired();
-        cloud.refuseShareAnswers(1);
+        cloud.refuse(1, '/patient-share/v3/on-share');
         const shared = cloud.share(patient, 'share-3');
         await ask('cloudSyncNow');
         await vi.waitFor(async () => expect(await rows('SELECT token_no FROM abdm_share_tokens')).toHaveLength(1), { timeout: 5000 });
@@ -243,6 +243,14 @@ describe('ABDM linking and records through the clinic computer', { timeout: 3000
         expect(await rows('SELECT care_context_ref FROM abdm_hip_links')).toEqual([{ care_context_ref: 'OP-TEST-0001' }]);
         expect(await reception.call('abdmGetInbox', [])).toEqual([]);
         expect(await rows('SELECT DISTINCT payload FROM abdm_mailbox')).toEqual([{ payload: '' }]);
+    });
+
+    it('answers a patient\'s app again when the gateway does not take the first answer', async () => {
+        const { deliver } = await seen();
+        cloud.refuse(1, '/on-discover');
+        await deliver(`${HIP}/patient/care-context/discover`,
+            { transactionId: 'txn-2', patient: { id: 'linking.test@sbx', gender: 'F', yearOfBirth: 1990 } }, 'cb-discover-2');
+        await vi.waitFor(() => expect(sentTo('/user-initiated-linking/v3/patient/care-context/on-discover')).toHaveLength(1), { timeout: 10000, interval: 200 });
     });
 
     it('links a finished visit from the clinic, once the gateway gives a token', async () => {

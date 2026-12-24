@@ -16,7 +16,7 @@ import { AbdmAbhaService } from '../../main/services/AbdmAbhaService';
 import { abdmConfigView, AbdmRelayService } from '../../main/services/AbdmRelayService';
 import { AccessPolicy } from '../../main/services/AccessPolicy';
 import { FideliusService, parseKeyMaterial } from '../../main/services/FideliusService';
-import { checkedPushUrl, HIP_CALLBACK_PATHS, HipService, pinnedPost, type HipStore } from '../../main/services/HipService';
+import { checkedPushUrl, HIP_HI_REQUEST_PATH, HIP_CALLBACK_PATHS, HipService, pinnedPost, type HipStore } from '../../main/services/HipService';
 import type { Unit } from '../../main/services/unit';
 import { ABDM_IDENTITY_METHODS, abdmIdentityMethod } from '../../server/runtime/abdmIdentityMethods';
 import { createCloudMethods } from '../../server/runtime/clinicMethods';
@@ -207,7 +207,7 @@ export function connectorCloud(device: SealedDevice, { keyStore, cloud }: Pick<C
         inFacility: (facilityId, run) => runWithContext({ userId: 0, facilityId }, run)
     });
 
-    /** A share's answer that the gateway has not taken, by mailbox item. */
+    /** An answer the gateway has not taken, by mailbox item. */
     const unanswered = new Map<string, { reply: () => Promise<void>; tries: number }>();
 
     /** The item stays in the mailbox until its answer goes through, or has been tried often enough. */
@@ -257,10 +257,10 @@ export function connectorCloud(device: SealedDevice, { keyStore, cloud }: Pick<C
         }
         outcome?.onSaved?.();
         if (!outcome?.reply) return 'saved';
-        if (row.path === SHARE_PATH) return answer(facilityId, row.id, outcome.reply);
-        // A linking or transfer step is sent once, as a server sends it: sending
-        // a transfer again would send the records twice.
-        void outcome.reply().catch((error) => console.warn('[sealed] the gateway was not answered', error));
+        // Records are sent once, as a server sends them: sending a transfer
+        // again would hand them over twice. Every other answer is tried again.
+        if (row.path !== HIP_HI_REQUEST_PATH) return answer(facilityId, row.id, outcome.reply);
+        void outcome.reply().catch((error) => console.warn('[sealed] the records were not sent', error));
         return 'saved';
     };
 

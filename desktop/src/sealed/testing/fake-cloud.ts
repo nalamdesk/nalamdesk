@@ -44,10 +44,11 @@ export async function fakeCloud() {
     const shareAnswers: any[] = [];
     const gatewayCalls: Array<{ path: string; body: any; headers: http.IncomingHttpHeaders }> = [];
     let refusals = 0;
+    let refused = '';
 
     const route = (method: string, path: string, body: any, headers: http.IncomingHttpHeaders): [number, unknown] => {
         if (path.startsWith('/abdm/gateway/')) {
-            if (refusals > 0 && path.endsWith('/patient-share/v3/on-share')) { refusals--; return [503, { error: 'unavailable' }]; }
+            if (refusals > 0 && path.endsWith(refused)) { refusals--; return [503, { error: 'unavailable' }]; }
             gatewayCalls.push({ path: path.slice('/abdm/gateway'.length), body, headers });
             if (path.endsWith('/patient-share/v3/on-share')) shareAnswers.push(body);
             return [202, {}];
@@ -109,8 +110,8 @@ export async function fakeCloud() {
         acknowledged,
         /** What the clinic told the gateway about each shared profile. */
         shareAnswers,
-        /** The gateway refuses the next `times` answers. */
-        refuseShareAnswers: (times: number) => { refusals = times; },
+        /** The gateway refuses the next `times` calls to a path ending in `ending`. */
+        refuse: (times: number, ending: string) => { refusals = times; refused = ending; },
         /** Every call the clinic made to the gateway, in order. */
         gatewayCalls,
         /** A patient shares their profile at the counter. The clinic must be listed, as for a booking. */

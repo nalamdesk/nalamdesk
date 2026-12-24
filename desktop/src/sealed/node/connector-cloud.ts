@@ -47,6 +47,8 @@ const publicPost = async (url: string, init: { body: string }) => {
     return { ok };
 };
 
+/** New mail is looked for this often while nothing announces it. */
+const POLL_MS = 30000;
 /** A failed save is tried again after this long, doubling up to the second. */
 const RECHECK_MS = 2000;
 const RECHECK_MAX_MS = 30000;
@@ -58,7 +60,7 @@ export function checkCloud({ cloud }: Pick<ConnectorOptions, 'cloud'>): void {
     assertSandbox(cloud?.bookingUrl ?? null, 'book-sandbox');
 }
 
-export function connectorCloud(device: SealedDevice, { keyStore, cloud }: Pick<ConnectorOptions, 'keyStore' | 'cloud'>) {
+export function connectorCloud(device: SealedDevice, { keyStore, cloud, pollSeconds }: Pick<ConnectorOptions, 'keyStore' | 'cloud' | 'pollSeconds'>) {
     checkCloud({ cloud });
     let known: Known = { chosen: false, facilities: [], rows: new Map(), settings: new Map() };
     const links = new Map<number, CloudLink>();
@@ -347,11 +349,25 @@ export function connectorCloud(device: SealedDevice, { keyStore, cloud }: Pick<C
         }
     };
 
+    // The doorbell may be unable to connect, or slow to come back after the
+    // network does; and after a sleep it can seem live when it is not.
+    const every = pollSeconds ? pollSeconds * 1000 : POLL_MS;
+    let looked = Date.now();
+    const watch = setInterval(() => {
+        const slept = Date.now() - looked > 2 * every;
+        looked = Date.now();
+        for (const link of links.values()) {
+            if (link.pairing.status().state !== 'paired') continue;
+            if (slept || link.mailboxStatus().doorbell !== 'live') link.checkMailbox().catch(() => undefined);
+        }
+    }, every);
+
     return {
         refresh,
         handle,
         stop() {
             stopped = true;
+            clearInterval(watch);
             for (const timer of rechecks.values()) clearTimeout(timer);
             rechecks.clear();
             for (const link of links.values()) link.stop();

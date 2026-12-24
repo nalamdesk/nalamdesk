@@ -75,7 +75,7 @@ async function listed() {
     const admin = new StaffSession(desk, async () => true);
     await admin.signIn('made-up-doctor', 'any');
     opened.push(await openConnector({
-        dir, keyStore, service: url, fetch: fetchOrFail, aheadSeconds: 0,
+        dir, keyStore, service: url, fetch: fetchOrFail, aheadSeconds: 0, pollSeconds: 1,
         cloud: { relayUrl: cloud.url, bookingUrl: cloud.url, appVersion: '1.0.0' }
     }));
     await admin.chooseConnector(request.device, 'Front desk');
@@ -139,4 +139,19 @@ describe('online booking through the clinic computer', () => {
         await vi.waitFor(() => expect(cloud.acknowledged).toEqual([item]), { timeout: 20000, interval: 500 });
         await vi.waitFor(async () => expect(await requests()).toHaveLength(1), { timeout: 5000 });
     }, 40000);
+
+    it('takes a booking with nobody at the computer, and soon after the network returns', async () => {
+        const { requests } = await listed();
+        const first = cloud.book(booking(REF));
+        await vi.waitFor(() => expect(cloud.acknowledged).toEqual([first]), { timeout: 8000, interval: 200 });
+        online = false;
+        cloud.down(true);
+        const second = cloud.book(booking('7K3P9QXA2B4N', { time: '10:30' }));
+        await new Promise((done) => setTimeout(done, 2500));
+        expect(cloud.waiting()).toEqual([second]);
+        online = true;
+        cloud.down(false);
+        await vi.waitFor(async () => expect(await requests()).toHaveLength(2), { timeout: 40000, interval: 500 });
+        expect(cloud.acknowledged).toEqual([first, second]);
+    }, 60000);
 });

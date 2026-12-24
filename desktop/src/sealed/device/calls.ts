@@ -54,6 +54,22 @@ function said(error: unknown): unknown {
     return message ? new Error(message) : error;
 }
 
+/** Runs at most `limit` of these at once. The rest wait their turn. */
+export function atOnce(limit: number) {
+    let running = 0;
+    const waiting: (() => void)[] = [];
+    return async <T>(work: () => Promise<T>): Promise<T> => {
+        if (running < limit) running++;
+        else await new Promise<void>((turn) => waiting.push(turn));
+        try {
+            return await work();
+        } finally {
+            const next = waiting.shift();
+            if (next) next(); else running--;
+        }
+    };
+}
+
 /** Asks device `to` to run `method`. Never sent twice: the caller decides whether to ask again. */
 export async function askDevice(context: CallContext, to: string, method: string, args: unknown[], actor: CallBody['actor']): Promise<unknown> {
     const receiver = context.devices()[to];

@@ -64,6 +64,15 @@ describe('a call from one device to the clinic computer', () => {
     /** Asks until the computer's stream is up. */
     const whenConnected = <T>(ask: () => Promise<T>) => vi.waitFor(ask, { timeout: 5000, interval: 200 });
 
+    it('waits its turn when a screen asks for more at once than the journal holds', async () => {
+        const desk = await device('desk');
+        const { handle } = await computer();
+        await whenConnected(() => desk.ask('computer', 'getPatients', ['nobody'], actor));
+        const found = await Promise.all(Array.from({ length: 9 }, () => desk.ask('computer', 'getPatients', ['nobody'], actor)));
+        expect(found).toHaveLength(9);
+        expect(handle.mock.calls.length).toBeGreaterThanOrEqual(10);
+    });
+
     it('runs there, and what it saved shows on the device that asked', async () => {
         const desk = await device('desk');
         const { it: other, handle } = await computer();

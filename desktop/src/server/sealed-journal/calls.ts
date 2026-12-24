@@ -3,10 +3,9 @@
  * are held in memory only, for as long as the caller waits: nothing of a call
  * or its reply is written anywhere.
  */
-import { CALL_WAIT_MS, CallHeader } from '../../shared/sealed/calls';
+import { CALL_WAIT_MS, CallHeader, CALLS_AT_ONCE } from '../../shared/sealed/calls';
 import { Refused } from './refused';
 
-const PER_DEVICE = 4;
 const PER_CLINIC = 16;
 
 /** A device's open stream of calls for it. */
@@ -48,7 +47,7 @@ export class Calls {
         if (!stream) throw notConnected();
         if (this.waiting.has(id)) throw new Refused('That call is already waiting', 409);
         const own = [...this.waiting.values()].filter((call) => call.from === from).length;
-        if (own >= PER_DEVICE || this.waiting.size >= PER_CLINIC) throw new Refused('Too many calls are waiting', 429);
+        if (own >= CALLS_AT_ONCE || this.waiting.size >= PER_CLINIC) throw new Refused('Too many calls are waiting', 429);
         return new Promise((resolve, reject) => {
             const call: Waiting = {
                 from, to, envelope,

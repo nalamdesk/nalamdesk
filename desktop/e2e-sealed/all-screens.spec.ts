@@ -102,15 +102,17 @@ test('walks every screen on a sealed device with made-up details', async ({ page
             return;
         }
         if (message.type() !== 'error') return;
-        // /app.html asks for no icon, so Chromium requests /favicon.ico and the
-        // journal serves none. Fixing that needs the sealed page head/static files.
-        if (currentScreen === 'signup'
-            && text === 'Failed to load resource: the server responded with a status of 404 (Not Found)') return;
+        // /app.html names no icon, so the browser asks for /favicon.ico and the
+        // journal serves none. Fixing that needs the sealed page or its files.
+        const url = message.location().url;
+        if (url.endsWith('/favicon.ico')) return;
+        // WebKit's note on a viewport hint in the app's page that only others read.
+        if (text.startsWith('Viewport argument key "interactive-widget" not recognized')) return;
         // The staff doctor (doctor2, role doctor) is not granted getDailyClose by
         // the seeded role permissions, so the dashboard logs Forbidden. Fixing that
         // needs the shared role grants.
         if (text.startsWith('[Dashboard] Daily close unavailable Error: Forbidden')) return;
-        record(currentScreen, 'console error', text);
+        record(currentScreen, 'console error', url ? `${text} (${url})` : text);
     });
 
     const scanOnScreen = async (label: string) => {

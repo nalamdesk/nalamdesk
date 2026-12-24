@@ -151,6 +151,7 @@ describe('online booking through the clinic computer', () => {
         online = true;
         cloud.down(false);
         await vi.waitFor(async () => expect(await requests()).toHaveLength(2), { timeout: 40000, interval: 500 });
-        expect(cloud.acknowledged).toEqual([first, second]);
+        // Each is acknowledged only after it is saved, so this follows the list.
+        await vi.waitFor(() => expect(cloud.acknowledged).toEqual([first, second]), { timeout: 10000, interval: 200 });
     }, 60000);
 });

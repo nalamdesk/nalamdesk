@@ -13,14 +13,39 @@ const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest(
 export async function writeSafely(file: string, bytes: Uint8Array): Promise<void> {
     await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
     const next = `${file}.${randomBytes(4).toString('hex')}.tmp`;
-    const handle = await fs.open(next, 'wx', 0o600);
     try {
-        await handle.writeFile(Buffer.concat([bytes, digest(bytes)]));
-        await handle.sync();
-    } finally {
-        await handle.close();
+        const handle = await fs.open(next, 'wx', 0o600);
+        try {
+            await handle.writeFile(Buffer.concat([bytes, digest(bytes)]));
+            await handle.sync();
+        } finally {
+            await handle.close();
+        }
+        await fs.rename(next, file);
+    } catch (error) {
+        await fs.rm(next, { force: true }).catch(() => undefined);
+        throw error;
     }
-    await fs.rename(next, file);
+    await syncDirectory(path.dirname(file));
+}
+
+/** So the rename itself survives a power cut. Windows cannot open a directory for this. */
+async function syncDirectory(dir: string): Promise<void> {
+    const handle = await fs.open(dir, 'r').catch(() => null);
+    if (!handle) return;
+    await handle.sync().catch(() => undefined);
+    await handle.close().catch(() => undefined);
+}
+
+/** Removes the half-written files a crash left in `dir`. */
+export async function clearUnfinished(dir: string): Promise<void> {
+    const names = await fs.readdir(dir).catch((error: any) => {
+        if (error?.code === 'ENOENT') return [] as string[];
+        throw error;
+    });
+    for (const name of names) {
+        if (name.endsWith('.tmp')) await fs.rm(path.join(dir, name), { force: true });
+    }
 }
 
 /** Null when there is no such file, or it is not all there. */

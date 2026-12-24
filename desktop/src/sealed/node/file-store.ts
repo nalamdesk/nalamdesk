@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import { fromBase64Url, toBase64Url } from '../../shared/sealed/bytes';
 import { readHeader } from '../../shared/sealed/envelope';
 import type { Anchor, DeviceStore, Stored } from '../device/local-store';
-import { readWhole, writeSafely } from './files';
+import { clearUnfinished, readWhole, writeSafely } from './files';
 
 const encoded = (map: object) => Object.fromEntries(Object.entries(map).map(([id, bytes]) => [id, toBase64Url(bytes as Uint8Array)]));
 const decoded = (map: Record<string, string>) => Object.fromEntries(Object.entries(map).map(([id, text]) => [id, fromBase64Url(text)]));
@@ -25,6 +25,8 @@ export class FileStore implements DeviceStore {
     }
 
     async load(): Promise<Stored> {
+        await clearUnfinished(this.dir);
+        await clearUnfinished(this.entriesDir);
         const entries: Uint8Array[] = [];
         for (const n of await this.numbers()) {
             const entry = await readWhole(path.join(this.entriesDir, String(n)));

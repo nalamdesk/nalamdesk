@@ -21,6 +21,7 @@ import { localDateISO } from '../../../../shared/local-date';
 import { LabResultsPanelComponent } from '../lab-results/lab-results-panel.component';
 import { TranslatePipe } from '../../i18n/t.pipe';
 import { DialogDirective } from '../../shared/directives/dialog.directive';
+import { isSealedRecords } from '../../services/sealed-mode';
 
 @Component({
     selector: 'app-patient-details',
@@ -416,6 +417,10 @@ import { DialogDirective } from '../../shared/directives/dialog.directive';
                 </div>
 
                 <div *ngIf="activeTab === 'external'" class="flex-1 min-h-0 overflow-y-auto p-4 md:p-6 space-y-4">
+                    <div *ngIf="sealed" class="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900" data-testid="external-unavailable">
+                        ABDM outside records are not available with sealed records yet.
+                    </div>
+                    <ng-container *ngIf="!sealed">
                     <div class="flex items-center justify-between gap-2">
                         <span class="text-xs text-gray-500">{{ externalRecords.length }} outside record(s)</span>
                         <div class="flex items-center gap-2">
@@ -504,6 +509,7 @@ import { DialogDirective } from '../../shared/directives/dialog.directive';
                     </div>
                     <p *ngIf="externalError" class="text-xs text-red-600">{{ externalError }}</p>
                     <p *ngIf="externalNotice" class="text-xs text-gray-600">{{ externalNotice }}</p>
+                    </ng-container>
                 </div>
 
              </div>
@@ -1026,6 +1032,7 @@ import { DialogDirective } from '../../shared/directives/dialog.directive';
   `
 })
 export class PatientDetailsComponent implements OnInit {
+    readonly sealed = isSealedRecords();
     patientId!: number;
     patient: any;
     visits: any[] = [];
@@ -1078,6 +1085,14 @@ export class PatientDetailsComponent implements OnInit {
 
     async loadExternal(): Promise<void> {
         if (!this.patientId) return;
+        if (this.sealed) {
+            this.loadingExternal = false;
+            this.externalError = '';
+            this.externalConsents = [];
+            this.externalRecords = [];
+            this.externalNotice = '';
+            return;
+        }
         this.loadingExternal = true;
         this.externalError = '';
         try {
@@ -1106,6 +1121,10 @@ export class PatientDetailsComponent implements OnInit {
     }
 
     async requestExternalConsent(): Promise<void> {
+        if (this.sealed) {
+            this.consentError = 'ABDM outside records are not available with sealed records yet.';
+            return;
+        }
         this.consentError = '';
         const address = this.consentForm.abhaAddress.trim() || this.patient?.abha_address || '';
         if (!address) {

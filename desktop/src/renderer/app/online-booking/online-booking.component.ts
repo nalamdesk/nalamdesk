@@ -5,6 +5,7 @@ import { CloudService } from '../services/cloud.service';
 import { DialogService } from '../shared/services/dialog.service';
 import { ToastService } from '../shared/services/toast.service';
 import { localDateISO } from '../../../shared/local-date';
+import { isSealedRecords } from '../services/sealed-mode';
 
 @Component({
   selector: 'app-online-booking',
@@ -18,8 +19,8 @@ import { localDateISO } from '../../../shared/local-date';
 
       <div *ngIf="cloudPaired === false" role="status" data-testid="booking-setup-banner"
            class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-        <p class="font-semibold">Online booking isn't set up on this computer</p>
-        <p class="mt-1">You can plan slots here, but patients only see them after an admin pairs this clinic with NalamDesk Cloud in Settings → General and turns on online booking. Until then, Update Availability won't publish anything.</p>
+        <p class="font-semibold">{{ sealed ? 'Online booking is not available with sealed records yet' : "Online booking isn't set up on this computer" }}</p>
+        <p *ngIf="!sealed" class="mt-1">You can plan slots here, but patients only see them after an admin pairs this clinic with NalamDesk Cloud in Settings → General and turns on online booking. Until then, Update Availability won't publish anything.</p>
       </div>
 
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -115,6 +116,7 @@ import { localDateISO } from '../../../shared/local-date';
   `
 })
 export class OnlineBookingComponent implements OnInit, OnDestroy {
+  readonly sealed = isSealedRecords();
   activeTab: 'requests' | 'availability' = 'requests';
   requests: any[] = [];
 
@@ -143,6 +145,10 @@ export class OnlineBookingComponent implements OnInit, OnDestroy {
   cloudPaired: boolean | null = null;
 
   async ngOnInit() {
+    if (this.sealed) {
+      this.cloudPaired = false;
+      return;
+    }
     void this.loadCloudPairing();
     // New or decided requests show at once (#216): main's push in the app,
     // the server's events stream for clients. The requests are saved
@@ -215,7 +221,7 @@ export class OnlineBookingComponent implements OnInit, OnDestroy {
     this.publishedSlots.clear();
     this.selectedSlots.clear();
 
-    if (!this.selectedDate) return;
+    if (this.sealed || !this.selectedDate) return;
 
     console.log('[OnlineBooking] Fetching slots for:', this.selectedDate);
     try {
@@ -252,6 +258,14 @@ export class OnlineBookingComponent implements OnInit, OnDestroy {
   }
 
   async publishSlots() {
+    if (this.sealed) {
+      await this.dialogService?.open({
+        title: 'Not available',
+        message: 'Online booking is not available with sealed records yet.',
+        type: 'info'
+      });
+      return;
+    }
     try {
       const slotsToPublish = Array.from(this.selectedSlots).map(time => ({
         date: this.selectedDate,
@@ -279,6 +293,11 @@ export class OnlineBookingComponent implements OnInit, OnDestroy {
   private reloadPending = false;
 
   async loadRequests(options: { sync?: boolean } = {}) {
+    if (this.sealed) {
+      this.requests = [];
+      this.isRefreshing = false;
+      return;
+    }
     if (this.isRefreshing) {
       if (options.sync === false) this.reloadPending = true;
       return;
@@ -335,6 +354,7 @@ export class OnlineBookingComponent implements OnInit, OnDestroy {
   }
 
   async accept(req: any) {
+    if (this.sealed) return;
     // A callback request has no slot: the appointment needs the date and time staff set.
     const { date, time } = req.date ? { date: req.date, time: req.time } : this.callbackSlot(req.id);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '') || !/^\d{2}:\d{2}$/.test(time || '')) {
@@ -370,6 +390,7 @@ export class OnlineBookingComponent implements OnInit, OnDestroy {
   }
 
   async reject(req: any) {
+    if (this.sealed) return;
     const confirmed = await this.dialogService?.open({
       title: 'Reject booking?',
       message: req.date

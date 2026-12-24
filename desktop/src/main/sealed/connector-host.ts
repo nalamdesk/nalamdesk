@@ -65,12 +65,28 @@ export function connectorHost({
     };
     const outdated = (message: string) => message === OUTDATED || message === UPDATE_NEEDS_SERVICE;
 
+    const tryAgain = (error: unknown) => {
+        problem = String((error as Error)?.message ?? error);
+        retry = setTimeout(() => void inTurn(start).catch(() => undefined), retryMs);
+    };
+
     const start = async () => {
         if (open) return;
-        const module = await load();
-        if (!(await module.identity(dir, keyStore))?.joined) return;
-        onHold?.(true);
         stopRetrying();
+        let module: ConnectorModule;
+        try {
+            module = await load();
+            if (!(await module.identity(dir, keyStore))?.joined) return;
+        } catch (error) {
+            // Such as a keychain that is not ready just after login.
+            return tryAgain(error);
+        }
+        // A tray that cannot be made does not stop ABDM and online booking.
+        try {
+            onHold?.(true);
+        } catch (error) {
+            console.warn('[sealed] could not set up to run unattended', error);
+        }
         problem = undefined;
         try {
             open = await module.openConnector({
@@ -84,9 +100,9 @@ export function connectorHost({
             });
         } catch (error: any) {
             if (error?.message === REMOVED) return forget();
-            problem = String(error?.message ?? error);
-            if (outdated(problem)) return onOutdated?.();
-            retry = setTimeout(() => void inTurn(start).catch(() => undefined), retryMs);
+            if (!outdated(String(error?.message))) return tryAgain(error);
+            problem = error.message;
+            onOutdated?.();
         }
     };
 

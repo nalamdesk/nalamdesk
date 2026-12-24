@@ -23,14 +23,17 @@ export function unattended(ports: UnattendedPorts) {
             if (on !== (release !== null)) {
                 if (on) {
                     const removeTray = ports.tray();
+                    // Still undone if the computer cannot be kept awake.
+                    release = removeTray;
                     const sleep = ports.stayAwake();
                     release = () => {
                         removeTray();
                         sleep();
                     };
                 } else {
-                    release!();
+                    const undo = release!;
                     release = null;
+                    undo();
                 }
             }
             ports.openAtLogin(on);

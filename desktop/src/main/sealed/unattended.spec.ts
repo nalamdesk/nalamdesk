@@ -28,6 +28,15 @@ describe('running with no one at the computer', () => {
         expect(at.openAtLogin).toHaveBeenLastCalledWith(false);
     });
 
+    it('can still take the icon away when the computer cannot be kept awake', () => {
+        const at = ports();
+        at.stayAwake.mockImplementation(() => { throw new Error('not here'); });
+        const keep = unattended(at);
+        expect(() => keep.hold(true)).toThrow('not here');
+        keep.hold(false);
+        expect([keep.on, at.removed.mock.calls.length]).toEqual([false, 1]);
+    });
+
     it('stops starting at login a computer that is not a clinic computer', () => {
         const at = ports();
         unattended(at).hold(false);

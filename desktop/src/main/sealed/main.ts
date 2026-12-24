@@ -46,6 +46,7 @@ export function startSealed(service: string): void {
 
         let window: BrowserWindow | null = null;
         const show = () => {
+            if (quitting) return;
             window?.show();
             window?.focus();
         };
@@ -78,8 +79,14 @@ export function startSealed(service: string): void {
         });
 
         const connector = connectorHost({
-            onHold: (held) => keep.hold(held),
+            onHold: (held) => {
+                keep.hold(held);
+                // With the tray gone, a hidden window could not be opened again.
+                if (!held) show();
+            },
             onOutdated: () => {
+                // So that someone sees why ABDM and online booking have stopped.
+                show();
                 if (app.isPackaged) void autoUpdater.checkForUpdatesAndNotify().catch((error) => console.warn('[sealed] no update was found', error));
             },
             dir: path.join(app.getPath('userData'), 'sealed-connector'),

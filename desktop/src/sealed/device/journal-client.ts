@@ -1,4 +1,5 @@
 /** A device's side of the journal's HTTP interface. Every request is signed. */
+import { CALL_WAIT_MS } from '../../shared/sealed/calls';
 import { Step, unpackSteps } from '../../shared/sealed/history';
 import { readFrames, signRequest } from '../../shared/sealed/wire';
 
@@ -117,6 +118,25 @@ export class JournalClient {
         return this.expect(this.send('GET', `live?after=${after}`, undefined, signal));
     }
 
+    /** Sends a sealed call to another device and waits for its sealed reply. */
+    async call(to: string, envelope: Uint8Array): Promise<Uint8Array> {
+        return read(await this.expect(this.send('POST', `calls/${to}`, envelope, AbortSignal.timeout(CALL_WAIT_MS + 10_000))));
+    }
+
+    /** A response that stays open and carries each call for this device. */
+    calls(signal: AbortSignal): Promise<Response> {
+        return this.expect(this.send('GET', 'calls', undefined, signal));
+    }
+
+    async reply(id: string, sealed: Uint8Array): Promise<void> {
+        await this.expect(this.send('POST', `calls/${id}/reply`, sealed, AbortSignal.timeout(CALL_WAIT_MS)));
+    }
+
+    /** Seconds since 1970 as far as this device knows, set right by the journal when far out. */
+    now(): number {
+        return Math.floor(Date.now() / 1000) + this.clockOffset;
+    }
+
     private async expect(sending: Promise<Response>): Promise<Response> {
         const response = await sending;
         if (!response.ok) throw await refusal(response);
@@ -126,7 +146,7 @@ export class JournalClient {
     private async send(method: string, target: string, body?: Uint8Array, signal?: AbortSignal | null, retried = false): Promise<Response> {
         const { origin, clinic, device, signingKey } = this.options;
         const url = `/v1/clinics/${clinic}/${target}`;
-        const time = Math.floor(Date.now() / 1000) + this.clockOffset;
+        const time = this.now();
         const headers: Record<string, string> = { authorization: await signRequest(signingKey, { method, url, device, time }) };
         if (body) headers['content-type'] = OCTETS;
         let response: Response;

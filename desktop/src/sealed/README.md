@@ -150,6 +150,19 @@ is fetched again. `npm run build:sealed` bundles it into
 `dist/sealed-connector/`, which `main/sealed/connector.ts` loads. Nothing
 starts it yet.
 
+## Calls to the connector
+
+A phone asks the connector for what needs its outside connections with a call:
+one request and one reply, passed on by the journal service, which holds them
+in memory only and can read neither (`shared/sealed/calls.ts`). The request is
+sealed to the connector's X25519 key and signed by the sender; the reply is
+sealed under a key that only that request carried. The connector runs a call
+once, only if a current device signed it, it names this connector, it is at
+most 60 seconds old and it was made after the connector started. Each side
+catches up to the other's last save, so a call sees what was just entered and
+its result shows at once. Neither side sends a call twice. Who may ask for
+what is not checked yet, and nothing takes calls yet.
+
 ## Not built yet
 
 Device names, replacing the recovery code, saving without internet, ABDM and

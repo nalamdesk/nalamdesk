@@ -6,8 +6,9 @@
  */
 import { relative, resolve } from 'node:path';
 import fastifyStatic from '@fastify/static';
-import Fastify, { FastifyInstance, FastifyRequest } from 'fastify';
+import Fastify, { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { concatBytes, fromBase64Url } from '../../shared/sealed/bytes';
+import { MAX_CALL_BYTES, MAX_REPLY_BYTES } from '../../shared/sealed/calls';
 import { ID_PATTERN, readHeader } from '../../shared/sealed/envelope';
 import { DEVICE_KEY_BYTES } from '../../shared/sealed/keys';
 import { headersFor } from '../../shared/sealed/page-headers';
@@ -50,8 +51,10 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
 
     app.setErrorHandler((error: any, _request, reply) => {
         const status = error instanceof Refused ? error.status : error.statusCode ?? 500;
-        if (status >= 500) console.error('[journal]', error);
-        reply.status(status).send({ error: status >= 500 ? 'Something went wrong' : error.message });
+        // A refusal is meant: a clinic computer that is off is not a fault.
+        const fault = status >= 500 && !(error instanceof Refused);
+        if (fault) console.error('[journal]', error);
+        reply.status(status).send({ error: fault ? 'Something went wrong' : error.message });
     });
 
     /** The clinic and the approved device that signed the request. */
@@ -160,19 +163,10 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
         const { clinic, device } = caller(request);
         const from = after(request);
         if (clinic.listeners.size >= MAX_LISTENERS) throw new Refused('Too many connections for this clinic', 429);
-        reply.hijack();
-        const stream = reply.raw;
-        stream.writeHead(200, { 'content-type': OCTETS, 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
-        const send = (envelope: Uint8Array) => {
-            if (stream.writableLength > MAX_BUFFERED) stream.destroy();
-            else stream.write(frame(envelope));
-        };
+        const { stream, send, started } = openStream(reply);
         // Listening before reading what was missed loses nothing; a device skips repeats.
         const stop = journal.listen(clinic, { device, send, drop: () => stream.destroy() });
-        const heartbeat = setInterval(() => stream.write(new Uint8Array(4)), HEARTBEAT_MS);
-        heartbeat.unref?.();
-        stream.on('close', () => { stop(); clearInterval(heartbeat); });
-        stream.write(new Uint8Array(4));
+        started(stop);
         try {
             for (let next = from; !stream.destroyed;) {
                 const missed = await journal.entriesAfter(clinic, next);
@@ -187,7 +181,51 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
         }
     });
 
+    // A device asks the clinic computer for something, and is held until it answers.
+    app.post('/v1/clinics/:clinic/calls/:device', { onRequest, bodyLimit: MAX_CALL_BYTES }, async (request, reply) => {
+        const { clinic, device } = caller(request);
+        const envelope = body(request);
+        const header = await journal.checkCall(clinic, envelope, device, (request.params as { device: string }).device);
+        const left = new AbortController();
+        reply.raw.on('close', () => left.abort());
+        const answer = await clinic.calls.place(header, envelope, left.signal);
+        return reply.type(OCTETS).header('cache-control', 'no-store').send(Buffer.from(answer));
+    });
+
+    // Held open by the clinic computer: each call for it as it arrives. Apart
+    // from `/live`, which devices already in use read as saves only.
+    app.get('/v1/clinics/:clinic/calls', { onRequest }, async (request, reply) => {
+        const { clinic, device } = caller(request);
+        const { stream, send, started } = openStream(reply);
+        started(clinic.calls.take(device, { send, end: () => stream.destroy() }));
+    });
+
+    app.post('/v1/clinics/:clinic/calls/:id/reply', { onRequest, bodyLimit: MAX_REPLY_BYTES }, async (request, reply) => {
+        const { clinic, device } = caller(request);
+        clinic.calls.answer(device, (request.params as { id: string }).id, body(request));
+        return reply.status(201).send();
+    });
+
     return app;
+}
+
+/** A reply that stays open and carries envelopes, with a sign of life while quiet. */
+function openStream(reply: FastifyReply) {
+    reply.hijack();
+    const stream = reply.raw;
+    stream.writeHead(200, { 'content-type': OCTETS, 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
+    const send = (envelope: Uint8Array) => {
+        if (stream.writableLength > MAX_BUFFERED) stream.destroy();
+        else stream.write(frame(envelope));
+    };
+    /** Once whoever feeds the stream has `stop` to leave it. */
+    const started = (stop: () => void) => {
+        const heartbeat = setInterval(() => stream.write(new Uint8Array(4)), HEARTBEAT_MS);
+        heartbeat.unref?.();
+        stream.on('close', () => { stop(); clearInterval(heartbeat); });
+        stream.write(new Uint8Array(4));
+    };
+    return { stream, send, started };
 }
 
 /** The body of a sign-up, checked for shape. */

@@ -4,12 +4,17 @@
  * and that it follows the entry before.
  */
 import { concatBytes, SealedError } from '../../shared/sealed/bytes';
+import { CallHeader, readCallHeader, verifyCall } from '../../shared/sealed/calls';
 import { changeDevices, Devices, epochOf } from '../../shared/sealed/devices';
 import { EnvelopeHeader, EnvelopeKind, NO_ENTRY, readHeader, Roster, verifySignature } from '../../shared/sealed/envelope';
 import { link, packStep, Position, Step, stepOf } from '../../shared/sealed/history';
 import { LOCATOR_PATTERN } from '../../shared/sealed/recovery';
 import { importRoster } from '../../shared/sealed/ticket';
+import { Calls } from './calls';
+import { Refused } from './refused';
 import { JournalStore } from './store';
+
+export { Refused };
 
 /** How long a device that lost a race has the next number to itself. */
 export const TURN_MS = 5000;
@@ -17,12 +22,6 @@ export const TURN_MS = 5000;
 const PAGE_BYTES = 8 * 1024 * 1024;
 /** And at most this many entries' steps in the history. */
 const CHAIN_PAGE = 100_000;
-
-export class Refused extends Error {
-    constructor(message: string, readonly status: number) {
-        super(message);
-    }
-}
 
 export interface Listener {
     device: string;
@@ -62,6 +61,7 @@ interface Clinic {
     listeners: Set<Listener>;
     waiting: Waiter[];
     holder: { device: string; timer: NodeJS.Timeout } | null;
+    calls: Calls;
 }
 
 const sameDevices = (a: Record<string, Uint8Array>, b: Record<string, Uint8Array>) =>
@@ -71,7 +71,7 @@ const sameDevices = (a: Record<string, Uint8Array>, b: Record<string, Uint8Array
 export class Journal {
     private readonly clinics = new Map<string, Promise<Clinic | null>>();
 
-    constructor(private readonly store: JournalStore, private readonly turnMs = TURN_MS) { }
+    constructor(private readonly store: JournalStore, private readonly turnMs = TURN_MS, private readonly callWaitMs?: number) { }
 
     /**
      * Creates a clinic for the holder of an invitation. Sent again after a lost
@@ -117,7 +117,7 @@ export class Journal {
         const last = await this.store.lastEntry(id);
         const clinic: Clinic = {
             id, devices: { current: devices, former: {} }, roster: await importRoster(devices), steps: [], heads: [NO_ENTRY], epochs: [0],
-            tail: Promise.resolve(), listeners: new Set(), waiting: [], holder: null
+            tail: Promise.resolve(), listeners: new Set(), waiting: [], holder: null, calls: new Calls(this.callWaitMs)
         };
         for (let n = 1; n <= last; n++) await this.extend(clinic, await this.store.entry(id, n));
         return clinic;
@@ -149,6 +149,22 @@ export class Journal {
             clinic.waiting.splice(clinic.waiting.indexOf(waiter), 1);
             waiter.go();
         }
+        for (const device of Object.keys(clinic.devices.former)) clinic.calls.drop(device);
+    }
+
+    /** A call must be signed by the device that sends it, and be addressed as the request is. */
+    async checkCall(clinic: Clinic, envelope: Uint8Array, from: string, to: string): Promise<CallHeader> {
+        let header;
+        try {
+            header = readCallHeader(envelope);
+        } catch {
+            throw new Refused('Not a sealed call', 400);
+        }
+        if (header.c !== clinic.id || header.from !== from || header.to !== to) throw new Refused('The header does not match the request', 400);
+        // It may have been removed while the call was arriving.
+        if (!Object.prototype.hasOwnProperty.call(clinic.roster, from)) throw new Refused('This device was removed from the clinic', 403);
+        if (!await verifyCall(envelope, clinic.roster[from])) throw new Refused('The signature does not match', 400);
+        return header;
     }
 
     private async check(clinic: Clinic, envelope: Uint8Array, kind: EnvelopeKind, device: string) {

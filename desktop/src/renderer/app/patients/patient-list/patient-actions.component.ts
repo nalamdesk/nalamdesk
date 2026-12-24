@@ -17,7 +17,7 @@ import { CommonModule } from '@angular/common';
         class="btn btn-xs btn-ghost hover:bg-green-50 font-medium disabled:bg-transparent">
         {{ params.data.inQueue ? 'In Queue' : 'Queue' }}
       </button>
-      <button (click)="onEdit($event)" class="btn btn-xs btn-ghost text-indigo-600 hover:bg-indigo-50">
+      <button (click)="onEdit($event)" class="btn btn-xs btn-ghost text-blue-600 hover:bg-blue-50">
         Edit
       </button>
       <button *ngIf="params.data?.active !== 0" (click)="onArchive($event)" class="btn btn-xs btn-ghost text-amber-700 hover:bg-amber-50">

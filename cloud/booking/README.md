@@ -65,8 +65,9 @@ serves; these make silent tampering hard, not impossible.
 
 ## Deploy notes
 
-CI deploys NalamBook with the relay in the `Deploy Cloud` workflow, with temporary AWS
-credentials: sandbox on every merge that touches `cloud/booking`, production by hand. The setup
+CI deploys NalamBook with the rest of NalamDesk Cloud in the `Deploy Cloud` workflow, on the
+stages that list `booking` in `cloud/services.json`, with temporary AWS credentials: sandbox on
+every merge that touches `cloud/booking`, production by hand. The setup
 (including creating the phone pepper once per stage) is in
 [docs/architecture/cloud-relay.md](../../docs/architecture/cloud-relay.md).
 `scripts/deploy.sh` remains for a deploy by hand.

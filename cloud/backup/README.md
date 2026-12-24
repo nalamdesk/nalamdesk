@@ -68,22 +68,14 @@ npm run clinics -- delete <id> --yes --stage production  # removes every copy, a
 
 ## Deploy
 
-Deploy `cloud/core` first. Then run the **Deploy Backup** workflow (by hand only),
-or:
+Backup deploys with the rest of NalamDesk Cloud: the **Deploy Cloud** workflow,
+or by hand from `cloud/` (see [cloud-relay.md](../../docs/architecture/cloud-relay.md)).
 
-```sh
-npm ci && (cd ../shared && npm ci)
-npm run deploy -- -c stage=sandbox [-c autoApprove=true] [-c zoneName=example.in -c hostedZoneId=Z123]
-```
-
-`autoApprove=true` (repository variable `NALAMDESK_BACKUP_AUTO_APPROVE` for the
-workflow) lets clinics upload as soon as they sign up.
+The repository variable `NALAMDESK_BACKUP_AUTO_APPROVE` (`-c autoApprove=true`
+by hand) lets clinics upload as soon as they sign up.
 
 Apps show cloud backup only when they know where it is: set the repository
 variable `NALAMDESK_BACKUP_API_URL` to the deployed address before a release.
-
-Before the first production launch, change the website line that says clinic
-data is "never on ours" (`landing/src/pages/index.astro`).
 
 ## Tests
 

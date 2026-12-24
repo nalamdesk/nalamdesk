@@ -168,6 +168,40 @@ jobs:
       - name: Run Unit Tests
         run: npm test
 
+  # The one app Deploy Cloud deploys (cloud/app.ts): every stage must synthesize.
+  cloud-app-check:
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: cloud/**/package-lock.json
+
+      - name: Install Dependencies
+        working-directory: ./cloud
+        run: |
+          npm ci --prefer-offline --no-audit --no-fund
+          npm run install-all
+
+      - name: Build the NalamBook site
+        working-directory: ./cloud/booking/web
+        run: npm run build
+
+      - name: Synth each stage
+        working-directory: ./cloud
+        run: |
+          for stage in sandbox production; do
+            npm run synth -- -c "stage=$stage" -c zoneName=example.in -c budgetEmail=ops@example.in -c hostedZoneId=Z0123456789
+          done
+        env:
+          CDK_DEFAULT_ACCOUNT: '123456789012'
+
   # Core CDK stacks (cloud/core): typecheck, assertions, synth.
   core-check:
     if: ${{ github.event_name == 'pull_request' }}

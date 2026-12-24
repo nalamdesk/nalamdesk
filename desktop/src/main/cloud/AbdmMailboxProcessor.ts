@@ -65,7 +65,7 @@ export interface AbdmMailboxProcessorDeps {
     };
     /** HIP callbacks (#163): discovery, linking, consent and records requests. */
     hip?: {
-        applyCallback(path: string | null, body: any, requestId: string | null): { followUp?: () => Promise<void> } | null;
+        applyCallback(path: string | null, body: any, requestId: string | null): { onSaved?: () => void; followUp?: () => Promise<void> } | null;
     };
     /** Sends a signed gateway call through the relay; null when this computer is not paired. */
     relay: () => AbdmRelaySend | null;
@@ -86,7 +86,13 @@ export interface ProcessResult {
     failed: number;
 }
 
-type Outcome = { status: 'processed' | 'failed'; reply?: () => Promise<void> };
+export type AbdmItemOutcome = {
+    status: 'processed' | 'failed';
+    /** Memory changes to make once the item's database work is saved. */
+    onSaved?: () => void;
+    /** What to send, after `onSaved`. */
+    reply?: () => Promise<void>;
+};
 
 export class AbdmMailboxProcessor {
     private running: Promise<ProcessResult> | null = null;
@@ -131,11 +137,11 @@ export class AbdmMailboxProcessor {
                 const items = this.deps.store.getNewAbdmMailboxItems(BATCH_SIZE);
                 if (items.length === 0) break;
                 for (const item of items) {
-                    const outcome = this.asFacility(item, () => this.apply(item));
+                    const outcome = this.applyItem(item);
                     this.deps.store.setAbdmMailboxStatus(item.id, outcome.status);
+                    outcome.onSaved?.();
                     result[outcome.status] += 1;
-                    const reply = outcome.reply;
-                    if (reply) replies.push(() => this.asFacility(item, reply));
+                    if (outcome.reply) replies.push(outcome.reply);
                     if (outcome.status === 'processed' && item.path === SHARE_PATH) shared = true;
                 }
                 if (items.length < BATCH_SIZE) break;
@@ -148,13 +154,24 @@ export class AbdmMailboxProcessor {
         return result;
     }
 
+    /**
+     * Applies one item to the store as its facility. It neither records the
+     * item's status nor sends anything, so it can run again on newer records:
+     * the caller saves the status, then runs `onSaved`, then `reply`.
+     */
+    applyItem(item: AbdmMailboxItem): AbdmItemOutcome {
+        const outcome = this.asFacility(item, () => this.apply(item));
+        const { reply } = outcome;
+        return reply ? { ...outcome, reply: () => this.asFacility(item, reply) } : outcome;
+    }
+
     private asFacility<T>(item: AbdmMailboxItem, run: () => T): T {
         const facilityId = Number(item.facility_id);
         if (!this.deps.inFacility || !Number.isInteger(facilityId) || facilityId <= 0) return run();
         return this.deps.inFacility(facilityId, run);
     }
 
-    private apply(item: AbdmMailboxItem): Outcome {
+    private apply(item: AbdmMailboxItem): AbdmItemOutcome {
         try {
             if (item.type === 'abdm-data-push') return this.applyDataPush(item);
             const { body } = parseCallback(item.payload);
@@ -164,7 +181,7 @@ export class AbdmMailboxProcessor {
             if (item.path === SHARE_PATH) return this.applyShare(item, body);
             if (item.path === HIU_CONSENT_NOTIFY_PATH) return this.applyConsentNotify(item, body);
             const hip = this.deps.hip?.applyCallback(item.path, body, item.request_id);
-            if (hip) return { status: 'processed', reply: hip.followUp };
+            if (hip) return { status: 'processed', onSaved: hip.onSaved, reply: hip.followUp };
             const hiu = this.deps.hiu.applyCallback?.(item.path, body);
             if (hiu) return { status: 'processed', reply: hiu.followUp };
             this.deps.store.receiveInboxCallback(kindFor(item.path), body, undefined, item.request_id ?? undefined);
@@ -175,7 +192,7 @@ export class AbdmMailboxProcessor {
         }
     }
 
-    private applyShare(item: AbdmMailboxItem, body: any): Outcome {
+    private applyShare(item: AbdmMailboxItem, body: any): AbdmItemOutcome {
         const patient = body?.profile?.patient ?? {};
         const context = String(body?.metaData?.context ?? '');
         const abhaAddress = typeof patient.abhaAddress === 'string' ? patient.abhaAddress.trim() : '';
@@ -197,7 +214,7 @@ export class AbdmMailboxProcessor {
         };
     }
 
-    private applyConsentNotify(item: AbdmMailboxItem, body: any): Outcome {
+    private applyConsentNotify(item: AbdmMailboxItem, body: any): AbdmItemOutcome {
         const notification = body?.notification ?? {};
         const requestId = String(notification.consentRequestId ?? '').trim();
         if (!requestId) throw new Error('Consent notification carries no consent request ID.');
@@ -236,7 +253,7 @@ export class AbdmMailboxProcessor {
         };
     }
 
-    private applyDataPush(item: AbdmMailboxItem): Outcome {
+    private applyDataPush(item: AbdmMailboxItem): AbdmItemOutcome {
         const body = JSON.parse(item.payload);
         const transactionId = String(body?.transactionId ?? '').trim();
         // A push for a records request this computer sent through the relay.

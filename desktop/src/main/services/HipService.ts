@@ -90,7 +90,19 @@ export interface HipDeps {
     newOtp?: () => string;
 }
 
-export type HipCallbackResult = { followUp?: () => Promise<void> };
+export type HipCallbackResult = {
+    /**
+     * Changes to what this service holds in memory. Run once, after the
+     * callback's database work is saved: a sealed save can run the work
+     * again, and only the run that counts may leave a code or a token behind.
+     */
+    onSaved?: () => void;
+    /** The gateway calls, made after `onSaved`. */
+    followUp?: () => Promise<void>;
+};
+
+/** Holds a memory change back until the database work is saved. */
+type After = (effect: () => void) => void;
 
 interface PushPage {
     careContextRef: string;
@@ -134,19 +146,27 @@ export class HipService {
 
     /**
      * Applies an HIP callback from the mailbox. Returns null for a path this
-     * service does not own; otherwise the gateway answer to send once the
-     * database work is done. A request it must refuse is answered with an
-     * error rather than thrown, so the gateway is never left waiting.
+     * service does not own; otherwise what to do once the database work is
+     * saved. It sends nothing and changes no memory itself. A request it must
+     * refuse is answered with an error rather than thrown, so the gateway is
+     * never left waiting.
      */
     applyCallback(path: string | null, body: any, requestId: string | null): HipCallbackResult | null {
+        const effects: Array<() => void> = [];
+        const result = this.route(path, body, requestId, (effect) => effects.push(effect));
+        if (!result || effects.length === 0) return result;
+        return { ...result, onSaved: () => effects.forEach((effect) => effect()) };
+    }
+
+    private route(path: string | null, body: any, requestId: string | null, after: After): HipCallbackResult | null {
         switch (path) {
             case HIP_DISCOVER_PATH: return this.answer(ON_DISCOVER, requestId, body, () => this.discover(body));
-            case HIP_LINK_INIT_PATH: return this.answer(ON_LINK_INIT, requestId, body, () => this.linkInit(body));
-            case HIP_LINK_CONFIRM_PATH: return this.answer(ON_LINK_CONFIRM, requestId, body, () => this.linkConfirm(body));
+            case HIP_LINK_INIT_PATH: return this.answer(ON_LINK_INIT, requestId, body, () => this.linkInit(body, after));
+            case HIP_LINK_CONFIRM_PATH: return this.answer(ON_LINK_CONFIRM, requestId, body, () => this.linkConfirm(body, after));
             case HIP_CONSENT_NOTIFY_PATH: return this.consentNotify(body, requestId);
             case HIP_HI_REQUEST_PATH: return this.healthInformationRequest(body, requestId);
-            case HIP_ON_GENERATE_TOKEN_PATH: return this.onGenerateToken(body);
-            case HIP_ON_CARE_CONTEXT_PATH: return this.onCareContext(body);
+            case HIP_ON_GENERATE_TOKEN_PATH: return this.onGenerateToken(body, after);
+            case HIP_ON_CARE_CONTEXT_PATH: return this.onCareContext(body, after);
             case HIP_CONTEXT_NOTIFY_ACK_PATH: return this.onContextNotifyAck(body);
             case HIP_SMS_NOTIFY_ACK_PATH: return this.onSmsNotifyAck(body);
             default: return null;
@@ -200,7 +220,7 @@ export class HipService {
         };
     }
 
-    private linkInit(body: any): Record<string, unknown> {
+    private linkInit(body: any, after: After): Record<string, unknown> {
         const abhaAddress = typeof body?.abhaAddress === 'string' ? body.abhaAddress.trim() : '';
         if (!abhaAddress) throw new HipRefusal(1000, 'The link request names no health ID.');
         const entries = Array.isArray(body?.patient) ? body.patient : [body?.patient].filter(Boolean);
@@ -235,7 +255,7 @@ export class HipService {
         // This build sends no SMS: the desk reads the code to the patient at
         // the counter. The inbox entry says who is waiting; the code itself
         // stays in memory (see linkCode).
-        this.liveCodes.set(linkRef, { otp, expiresAt });
+        after(() => this.liveCodes.set(linkRef, { otp, expiresAt }));
         this.deps.store.receiveInboxCallback('hip-link-otp', {
             patientName: patient.name ?? null,
             mobile: patient.mobile ?? null,
@@ -269,8 +289,8 @@ export class HipService {
         return held && held.expiresAt > this.nowMs() ? held.token : null;
     }
 
-    private endLinkAttempt(linkRef: string): void {
-        this.liveCodes.delete(linkRef);
+    private endLinkAttempt(linkRef: string, after: After): void {
+        after(() => this.liveCodes.delete(linkRef));
         this.deps.store.closeHipLinkOtp(linkRef);
     }
 
@@ -281,20 +301,20 @@ export class HipService {
         }
     }
 
-    private linkConfirm(body: any): Record<string, unknown> {
+    private linkConfirm(body: any, after: After): Record<string, unknown> {
         const linkRef = String(body?.confirmation?.linkRefNumber ?? '').trim();
         const token = String(body?.confirmation?.token ?? '').trim();
         const request = linkRef ? this.deps.store.getHipLinkRequest(linkRef) : null;
         if (!request || request.status !== 'pending') throw new HipRefusal(1000, 'Link request not found.');
         if (Number(request.expires_at) <= this.nowMs()) {
             this.deps.store.updateHipLinkRequest(linkRef, { status: 'expired' });
-            this.endLinkAttempt(linkRef);
+            this.endLinkAttempt(linkRef, after);
             throw new HipRefusal(1000, 'The code has expired. Please start linking again.');
         }
         const attempts = Number(request.attempts) + 1;
         if (!sameHash(request.otp_hash, otpHash(linkRef, token))) {
             this.deps.store.updateHipLinkRequest(linkRef, { attempts, status: attempts >= MAX_OTP_ATTEMPTS ? 'failed' : 'pending' });
-            if (attempts >= MAX_OTP_ATTEMPTS) this.endLinkAttempt(linkRef);
+            if (attempts >= MAX_OTP_ATTEMPTS) this.endLinkAttempt(linkRef, after);
             throw new HipRefusal(1000, 'The code does not match.');
         }
         const refs: string[] = JSON.parse(request.care_context_refs || '[]');
@@ -302,7 +322,7 @@ export class HipService {
         // Links first: if saving them fails, the request stays open for a retry.
         this.deps.store.saveHipLinks(request.abha_address, Number(request.patient_id), refs, 'patient');
         this.deps.store.updateHipLinkRequest(linkRef, { attempts, status: 'linked' });
-        this.endLinkAttempt(linkRef);
+        this.endLinkAttempt(linkRef, after);
         const contexts = this.deps.store.getHipCareContexts(Number(request.patient_id)).filter((row) => refs.includes(row.care_context_ref));
         const patient = this.deps.store.findHipPatientByReference(String(request.patient_id));
         return { patient: [patientEntry(patient ?? { id: request.patient_id }, contexts)] };
@@ -355,7 +375,7 @@ export class HipService {
         }, { 'x-link-token': linkToken }, requestId);
     }
 
-    private onGenerateToken(body: any): HipCallbackResult {
+    private onGenerateToken(body: any, after: After): HipCallbackResult {
         const requestId = String(body?.response?.requestId ?? '').trim();
         const request = requestId ? this.deps.store.getHipRequest(requestId) : null;
         if (!request || request.kind !== 'token') throw new Error('Link token request not found.');
@@ -365,17 +385,20 @@ export class HipService {
             return {};
         }
         this.deps.store.updateHipRequest(requestId, 'done');
-        this.linkTokens.set(String(request.abha_address).trim().toLowerCase(), { token, expiresAt: this.nowMs() + LINK_TOKEN_TTL_MS });
+        const held = { token, expiresAt: this.nowMs() + LINK_TOKEN_TTL_MS };
+        after(() => this.linkTokens.set(String(request.abha_address).trim().toLowerCase(), held));
         const refs: string[] = JSON.parse(request.care_context_refs || '[]');
         return { followUp: () => this.sendCareContextLink(request.abha_address, Number(request.patient_id), refs, token) };
     }
 
-    private onCareContext(body: any): HipCallbackResult {
+    private onCareContext(body: any, after: After): HipCallbackResult {
         const requestId = String(body?.response?.requestId ?? body?.resp?.requestId ?? '').trim();
         const request = requestId ? this.deps.store.getHipRequest(requestId) : null;
         if (!request || request.kind !== 'link') throw new Error('Care context link request not found.');
         if (body?.error) {
             // A refused token is not reused; the next attempt asks for a new one.
+            // It goes at once: it must not stay if the save fails, and dropping
+            // it again, or for a save that never counts, costs only a new one.
             this.linkTokens.delete(String(request.abha_address).trim().toLowerCase());
             this.deps.store.updateHipRequest(requestId, 'failed', errorText(body.error));
             return {};

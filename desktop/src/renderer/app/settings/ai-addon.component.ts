@@ -1,5 +1,7 @@
 import { Component, OnDestroy, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { LegalLinksComponent } from '../shared/components/legal-links.component';
 import { DialogService } from '../shared/services/dialog.service';
 import type { AiAddonStatus } from '../../../main/ai/AiAddon';
 
@@ -7,7 +9,7 @@ import type { AiAddonStatus } from '../../../main/ai/AiAddon';
 @Component({
   selector: 'app-ai-addon',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, FormsModule, LegalLinksComponent],
   template: `
     <div *ngIf="status?.supported" class="bg-white p-4 md:p-6 rounded-lg shadow-sm border border-gray-200 mb-6" data-testid="settings-ai">
       <h3 class="text-lg font-medium text-gray-800 mb-1">AI features (optional add-on)</h3>
@@ -24,8 +26,16 @@ import type { AiAddonStatus } from '../../../main/ai/AiAddon';
         <button type="button" class="btn btn-ghost btn-sm mt-1" (click)="cancel()">Cancel</button>
       </div>
 
+      <div *ngIf="!status!.downloading && !status!.installed" class="mt-4 text-xs text-gray-600">
+        <label class="flex items-start gap-2 cursor-pointer">
+          <input type="checkbox" class="mt-0.5" [(ngModel)]="acceptedTerms" data-testid="ai-terms">
+          <span>I understand that AI summaries can be wrong or incomplete, are not medical advice, and must be checked against the patient's record. I accept the Terms of Use.</span>
+        </label>
+        <p class="mt-1 link-primary"><app-legal-links></app-legal-links></p>
+      </div>
+
       <div *ngIf="!status!.downloading" class="mt-4 flex flex-wrap items-center gap-3">
-        <button type="button" *ngIf="!status!.installed" class="btn btn-primary btn-sm" [disabled]="busy" (click)="install()" data-testid="ai-install">
+        <button type="button" *ngIf="!status!.installed" class="btn btn-primary btn-sm" [disabled]="busy || !acceptedTerms" (click)="install()" data-testid="ai-install">
           Download ({{ megabytes(status!.downloadBytes) }} MB)
         </button>
         <ng-container *ngIf="status!.installed">
@@ -40,6 +50,7 @@ import type { AiAddonStatus } from '../../../main/ai/AiAddon';
 export class AiAddonComponent implements OnInit, OnDestroy {
   status: AiAddonStatus | null = null;
   busy = false;
+  acceptedTerms = false;
   error = '';
   private poll: ReturnType<typeof setTimeout> | null = null;
   private destroyed = false;

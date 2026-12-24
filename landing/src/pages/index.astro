@@ -32,30 +32,30 @@ const link = 'whitespace-nowrap text-[#1558b8] underline hover:text-[#0d3f88]';
 
   <div class={`${wrap} py-6 md:py-10`}>
     <section class="grid items-center gap-6 py-8 md:grid-cols-[minmax(0,4fr)_minmax(0,7fr)] md:gap-16 md:py-14">
-      <h2 class={h2}>Allergies stay in sight while you write</h2>
-      <Shot name="consult" size={[858, 576]} phoneSize={[374, 496]} alt="A consultation with a red penicillin allergy bar above the patient's notes" />
+      <h2 class={h2}>Allergies remain visible while you prescribe</h2>
+      <Shot name="consult" size={[1694, 1312]} phoneSize={[750, 792]} alt="A consultation with a red penicillin allergy bar above the patient's notes" />
     </section>
     <section class="grid items-center gap-6 py-8 md:grid-cols-[minmax(0,7fr)_minmax(0,4fr)] md:gap-16 md:py-14">
-      <h2 class={`${h2} md:order-2`}>Take the fee, print the receipt</h2>
-      <Shot name="payments" size={[1132, 556]} phoneSize={[358, 548]} alt="The payments page: charges for a visit, paid by cash, UPI or card" />
+      <h2 class={`${h2} md:order-2`}>Collect fees and print receipts</h2>
+      <Shot name="payments" size={[2284, 1136]} phoneSize={[718, 1072]} alt="The payments page: charges for a visit, paid by cash, UPI or card" />
     </section>
-    <p class="py-4"><a href="/features/" class={link}>See everything it does</a></p>
+    <p class="py-4"><a href="/features/" class={link}>View all features</a></p>
   </div>
 
   <section class="bg-[#eaf2fd] py-14 md:py-16">
     <div class={`${wrap} grid gap-7 text-slate-700 md:grid-cols-3 md:gap-10`}>
       <div><h2 class={`${h3} text-ink`}>Works offline</h2><p class="mt-2.5">On one computer, everything from queue to billing runs without internet.</p></div>
-      <div><h2 class={`${h3} text-ink`}>Kept by you</h2><p class="mt-2.5">Records are encrypted on your own hardware. Cloud backup is optional. <a href="/security/" class={link}>How it works</a></p></div>
+      <div><h2 class={`${h3} text-ink`}>Records in your control</h2><p class="mt-2.5">Records are encrypted on your own hardware. Cloud backup is optional. <a href="/security/" class={link}>How it works</a></p></div>
       <div><h2 class={`${h3} text-ink`}>Free</h2><p class="mt-2.5">Open source. The ABDM relay is a separate paid service.</p></div>
     </div>
   </section>
 
   <section class={`${wrap} py-14 md:py-[72px]`}>
-    <h2 class={h2}>How many computers?</h2>
+    <h2 class={h2}>Choose your setup</h2>
     <div class="mt-8 grid gap-7 text-slate-700 md:grid-cols-3 md:gap-10">
-      <div class="border-t-[3px] border-cobalt pt-4"><h3 class={`${h3} text-ink`}>One</h3><p class="mt-2">Install the app. <a href="#get" class={link}>Download</a></p></div>
-      <div class="border-t-[3px] border-cobalt pt-4"><h3 class={`${h3} text-ink`}>Several</h3><p class="mt-2">Add NalamDesk Server on a machine you own. <a href="/server/" class={link}>How it works</a></p></div>
-      <div class="border-t-[3px] border-slate-400 pt-4"><h3 class={`${h3} text-ink`}>No server? Coming soon</h3><p class="mt-2">We will run it on our server. Needs internet. <a href="/hosting/" class={link}>About hosting</a></p></div>
+      <div class="border-t-[3px] border-cobalt pt-4"><h3 class={`${h3} text-ink`}>One computer</h3><p class="mt-2">Install the app. <a href="#get" class={link}>Download</a></p></div>
+      <div class="border-t-[3px] border-cobalt pt-4"><h3 class={`${h3} text-ink`}>Several computers</h3><p class="mt-2">Add NalamDesk Server on a machine you own. <a href="/server/" class={link}>How it works</a></p></div>
+      <div class="border-t-[3px] border-slate-400 pt-4"><h3 class={`${h3} text-ink`}>Hosted, coming soon</h3><p class="mt-2">NalamDesk will run the server for you. Internet access required. <a href="/hosting/" class={link}>About hosting</a></p></div>
     </div>
   </section>
 
@@ -63,13 +63,13 @@ const link = 'whitespace-nowrap text-[#1558b8] underline hover:text-[#0d3f88]';
   <section id="get" class="bg-cobalt py-14 text-white md:py-16">
     <div class={`${wrap} grid gap-10 md:grid-cols-2 md:gap-16`}>
       <div>
-        <h2 class={h2}>See it with <span class="whitespace-nowrap">made-up</span> patients</h2>
-        <p class="mt-3">The demo resets every hour. Do not enter real details.</p>
+        <h2 class={h2}>Explore with sample patients</h2>
+        <p class="mt-3">The demo resets every hour. Please do not enter real patient information.</p>
         <a href={demo} class="btn btn-light mt-6 max-md:w-full">Try the demo</a>
       </div>
       <div>
         <h2 class={h2}>Download the beta</h2>
-        <p class="mt-3">Not signed yet, so Windows may warn you when you install. macOS is coming soon.</p>
+        <p class="mt-3">The installers are not yet code signed, so Windows may display a warning. macOS is coming soon. Use is subject to the <a href="/terms/" class="underline">Terms of Use and Disclaimer</a>.</p>
         <div class="mt-6 flex flex-col gap-3 md:flex-row">
           <a href={windowsDownload} class="btn btn-ghost">Windows (.exe)</a>
           <a href={linuxDownload} class="btn btn-ghost">Linux (.deb)</a>

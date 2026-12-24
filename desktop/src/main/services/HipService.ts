@@ -397,7 +397,9 @@ export class HipService {
         if (!request || request.kind !== 'link') throw new Error('Care context link request not found.');
         if (body?.error) {
             // A refused token is not reused; the next attempt asks for a new one.
-            after(() => this.linkTokens.delete(String(request.abha_address).trim().toLowerCase()));
+            // It goes at once: it must not stay if the save fails, and dropping
+            // it again, or for a save that never counts, costs only a new one.
+            this.linkTokens.delete(String(request.abha_address).trim().toLowerCase());
             this.deps.store.updateHipRequest(requestId, 'failed', errorText(body.error));
             return {};
         }

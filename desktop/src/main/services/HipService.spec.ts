@@ -304,6 +304,19 @@ describe('HIP work a sealed save runs twice', () => {
 
         expect(hip.linkToken('ravi@sbx')).toBe('link-tok');
     });
+
+    it('drops a refused token even when its callback cannot be saved', async () => {
+        const { store, hip, apply } = await setup();
+        await hip.linkVisit(11);
+        apply(HIP_ON_GENERATE_TOKEN_PATH, { linkToken: 'link-tok', response: { requestId: 'req-1' } }).onSaved?.();
+        store.saveHipRequest({ requestId: 'req-link', kind: 'link', abhaAddress: 'ravi@sbx', patientId: 1, refs: ['OP-2026-0002'] });
+        vi.spyOn(store, 'updateHipRequest').mockImplementation(() => { throw new Error('disk full'); });
+
+        const outcome = apply(HIP_ON_CARE_CONTEXT_PATH, { error: { code: 'ABDM-1' }, response: { requestId: 'req-link' } });
+
+        expect(outcome.status).toBe('failed');
+        expect(hip.linkToken('ravi@sbx')).toBeNull();
+    });
 });
 
 describe('HIP-initiated linking of a visit', () => {

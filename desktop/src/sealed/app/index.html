@@ -62,6 +62,14 @@
         <p><label>Password <input id="password" type="password" autocomplete="current-password"></label></p>
         <p id="change" hidden><label>Choose your own password <input id="new-password" type="password" autocomplete="new-password"></label></p>
         <p><button id="enter">Sign in</button></p>
+
+        <details>
+            <summary>The administrator forgot their password</summary>
+            <p><label>The clinic's recovery code <input id="reset-code" autocomplete="off" spellcheck="false" size="36"></label></p>
+            <p><label>Administrator's username <input id="reset-admin" autocomplete="off" autocapitalize="off"></label></p>
+            <p><label>New password, 12 characters or more <input id="reset-admin-password" type="password" autocomplete="new-password"></label></p>
+            <p><button id="forgot">Set the new password</button></p>
+        </details>
     </section>
 
     <section id="member" hidden>
@@ -81,6 +89,11 @@
         <p><label>Temporary password <input id="staff-password" type="password" autocomplete="new-password"></label></p>
         <p><label>Role <select id="staff-role"><option value="receptionist">receptionist</option><option value="nurse">nurse</option></select></label></p>
         <p><button id="add-staff">Add</button></p>
+
+        <h3>Someone forgot their password</h3>
+        <p><label>Their username <input id="reset-username" autocomplete="off" autocapitalize="off"></label></p>
+        <p><label>New temporary password <input id="reset-password" type="password" autocomplete="new-password"></label></p>
+        <p><button id="reset">Reset the password</button></p>
 
         <h2>Devices</h2>
         <ul id="devices"></ul>

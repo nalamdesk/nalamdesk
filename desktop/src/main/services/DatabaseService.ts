@@ -405,6 +405,13 @@ export class DatabaseService {
             .run(await argon2.hash(password), Number(userId));
     }
 
+    /** A password someone else set, to be replaced at the next sign-in. */
+    async setTemporaryPassword(userId: number, password: string) {
+        const argon2 = await import('argon2');
+        this.db.prepare('UPDATE users SET password = ?, password_reset_required = 1 WHERE id = ?')
+            .run(await argon2.hash(password), Number(userId));
+    }
+
     async saveUser(user: any, actingUserId?: number) {
         const argon2 = await import('argon2');
 

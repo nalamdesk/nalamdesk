@@ -29,8 +29,17 @@ approved one reads them and shows a join code, and the new device reads that.
 The join code holds the clinic's keys and is never sent to the service. Each
 code can be copied and pasted instead.
 
-What a browser keeps is encrypted under a key it will not hand out, but whoever
-can use that browser can open the clinic. Staff sign-in is still to come.
+What a browser keeps is encrypted under a key it will not hand out, but that
+does not protect it from whoever can use that browser.
+
+## Staff
+
+The first administrator is made at sign-up and adds the rest. Each device checks
+passwords against its own copy of the records and applies the server's rule for
+what a role may do. Because every device holds every record, the app keeps these
+rules and the service cannot. An administrator gives someone who forgot their
+password a temporary one. An administrator who forgot theirs replaces it with
+the recovery code.
 
 ## Trying it, with made-up records only
 
@@ -87,9 +96,8 @@ is being held back, or has not been online.
 
 ## Not built yet
 
-The clinic's own screens on these devices, staff sign-in and roles (the pages
-here act as made-up staff and no role is checked), device names, replacing the
-recovery code, moving between app versions, saving without internet,
-ABDM and booking. The check page's join code and device keys are made by its
+The clinic's own screens on these devices, device names, replacing the recovery
+code, moving between app versions, saving without internet, ABDM and booking.
+The check page acts as made-up staff and checks no role. The check page's join code and device keys are made by its
 tool, which real clinics must never use. No real patient data before an outside
 security review.

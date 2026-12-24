@@ -121,11 +121,28 @@ test('starts a clinic, joins a second device by its codes, recovers on a third, 
     await expect(second.locator('#check-code')).toHaveText((await first.locator('#check-code').textContent())!);
 
     const third = await machine(browser, 'third');
-    await third.getByLabel('Recovery code').fill(recoveryCode.toLowerCase());
+    await third.getByLabel('Recovery code', { exact: true }).fill(recoveryCode.toLowerCase());
     await press(third, 'Open with the code');
     await expect(status(third)).toHaveText('Open. Sign in.');
     await signIn(third, 'doctor', ADMIN);
     await expect(third.locator('#patients')).toHaveText('1');
+
+    // A forgotten administrator password is replaced with the recovery code.
+    await press(third, 'Sign out');
+    await third.getByText('The administrator forgot their password').click();
+    await third.locator('#reset-code').fill(recoveryCode);
+    await third.locator('#reset-admin').fill('doctor');
+    await third.locator('#reset-admin-password').fill('another long made-up one');
+    await press(third, 'Set the new password');
+    await expect(status(third)).toHaveText('The new password is set. Sign in with it.');
+    await signIn(third, 'doctor', 'another long made-up one');
+    await expect(status(third)).toHaveText('Signed in.');
+
+    // And an administrator resets anyone else's.
+    await third.locator('#reset-username').fill('desk');
+    await third.locator('#reset-password').fill('temporary-2');
+    await press(third, 'Reset the password');
+    await expect(status(third)).toContainText('desk can sign in with the temporary password');
 
     const phone = (await second.locator('#self').textContent())!;
     await press(third, `Remove ${phone}`);
@@ -137,6 +154,6 @@ test('starts a clinic, joins a second device by its codes, recovers on a third, 
 
     // And the browser is still that device after it is closed and opened again.
     await third.reload();
-    await signIn(third, 'doctor', ADMIN);
+    await signIn(third, 'doctor', 'another long made-up one');
     await expect(third.locator('#patients')).toHaveText('1');
 });

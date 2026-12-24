@@ -13,7 +13,7 @@ import { newDeviceKeys } from './device-keys';
 import { JournalClient } from './journal-client';
 import { MemoryStore } from './local-store';
 import { SealedDevice } from './sealed-device';
-import { recover, signUp } from './sign-up';
+import { assertRecoveryCodeOf, recover, signUp } from './sign-up';
 
 let sqlite3: Sqlite3;
 let root: string;
@@ -150,6 +150,14 @@ describe('the recovery code', () => {
         const third = await newDevice('spare');
         const c = await open(third, await recover({ sqlite3, origin: url, code: recoveryCode, device: third }));
         expect(await found(c, '9444400000')).toHaveLength(1);
+    });
+
+    it('is checked against the clinic it is used on', async () => {
+        const mine = await newClinic();
+        const other = await newClinic();
+        const { clinic } = decodeTicket(mine.ticket);
+        await assertRecoveryCodeOf(clinic, url, mine.recoveryCode);
+        await expect(assertRecoveryCodeOf(clinic, url, other.recoveryCode)).rejects.toThrow('another clinic');
     });
 
     it('cannot be removed by a device', async () => {

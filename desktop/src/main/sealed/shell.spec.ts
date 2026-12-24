@@ -59,7 +59,10 @@ describe('the sealed address', () => {
     it('lets the screens, and only them, style themselves inline', async () => {
         const inline = "style-src 'self' 'unsafe-inline'";
         expect((await get('/screens/index.html')).headers.get('content-security-policy')).toContain(inline);
-        expect((await get('/app.html')).headers.get('content-security-policy')).not.toContain('unsafe-inline');
+        const sealedPage = (await get('/app.html')).headers.get('content-security-policy');
+        expect(sealedPage).not.toContain('unsafe-inline');
+        expect(sealedPage).toContain("base-uri 'none'");
+        expect((await get('/screens/index.html')).headers.get('content-security-policy')).toContain("base-uri 'self'");
     });
 
     it('passes requests to the service with only what it reads', async () => {

@@ -64,6 +64,8 @@ const done = (transaction: IDBTransaction) => new Promise<void>((resolve, reject
     transaction.onabort = () => reject(transaction.error);
 });
 
+export const deleteDatabase = (name: string) => request(indexedDB.deleteDatabase(name)).then(() => undefined);
+
 export class IndexedDbStore implements DeviceStore {
     private constructor(private readonly db: IDBDatabase) { }
 

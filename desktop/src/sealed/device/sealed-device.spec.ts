@@ -70,6 +70,20 @@ describe('SealedDevice', () => {
         expect((await journal.entry(clinic.id, 1)).includes('Zubeida')).toBe(false);
     });
 
+    it('shows the same check code on devices that are level', async () => {
+        const a = await device('desk');
+        const b = await device('doctor');
+        await a.open();
+        await b.open();
+        expect(await b.checkCode()).toEqual(await a.checkCode());
+        await register(a, 'Zubeida Testcase', '9111100000');
+        const ahead = await a.checkCode();
+        expect(ahead.n).toBe(1);
+        expect((await b.checkCode()).n).toBe(0);
+        void b.listen();
+        await vi.waitFor(async () => expect(await b.checkCode()).toEqual(ahead));
+    });
+
     it('runs a save again when another device got there first, keeping numbers unique', async () => {
         const a = await device('desk');
         const b = await device('doctor');

@@ -213,3 +213,53 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
         permissions: []
     }
 ];
+
+/**
+ * The methods a signed-in person may ask for, over the network or on a sealed
+ * device; the conformance spec pins allow/deny per role.
+ */
+export const ALLOWED_IPC_METHODS = [
+    'getQueue', 'getQueueBoard', 'getQueueHistory', 'addToQueue', 'reassessQueueTriage', 'getQueueTriageHistory', 'updateQueueStatus', 'updateQueueStatusByPatientId', 'removeFromQueue',
+    'getAuditLogs',
+    'getAppointmentRequests', 'updateAppointmentRequestStatus',
+    'getAppointments', 'getAppointmentsByPatient', 'saveAppointment', 'transitionAppointment', 'getAppointmentHistory', 'getAppointmentByVisit', 'detectConflicts', 'checkInAppointment', 'fulfillAppointment',
+    'getPermissions',
+    'getDashboardStats',
+    'getPatients', 'getPatientById', 'savePatient', 'deletePatient',
+    'findDuplicateCandidates', 'previewPatientMerge', 'mergePatients', 'unmergePatients',
+    'getInvoice', 'getVisitInvoices', 'getBillingVisits', 'createInvoice', 'recordPayment', 'refundPayment', 'voidInvoice',
+    'getDailyClose', 'getPracticeReport',
+    'getFollowUps', 'closeFollowUp',
+    'getLabOrders', 'saveLabResults', 'cancelLabOrder', 'markLabResultsEnteredInError',
+    'getStock', 'receiveStock', 'adjustStock', 'setReorderLevel', 'getDispensePlan', 'dispenseVisit',
+    'getVisits', 'getAllVisits', 'saveVisit', 'deleteVisit',
+    'getVisitPrescriptions', 'cancelPrescription', 'recordPrescriptionPrint',
+    'beginConsultation', 'getActiveConsultation', 'saveConsultationProgress',
+    'completeConsultation', 'postponeConsultation', 'resumeConsultation', 'beginNextConsultation',
+    'getVitals', 'saveVitals', 'getEncounterVitals', 'getVitalsHistory',
+    'getAllergies', 'saveAllergy', 'deleteAllergy',
+    'getConditions', 'saveCondition', 'deleteCondition',
+    'getMedications', 'saveMedication', 'deleteMedication',
+    'getPatientSafetyContext',
+    'abdmGetShareTokens', 'findPatientByAbha', 'abdmAcceptShareToken',
+    'abdmAcceptShareTokenAndCheckIn', 'abdmGetInbox', 'abdmAckInbox', 'abdmTransferBundle',
+    'abdmGetConfig', 'abdmSaveConfig', 'abdmTestConnectivity',
+    'abdmSimulateShare', 'abdmAbhaLookup', 'abdmAbhaRequestOtp',
+    'abdmAbhaConfirmOtp', 'abdmAbhaRequestLoginOtp', 'abdmAbhaConfirmLoginOtp',
+    'abdmAbhaContactOtp', 'abdmAbhaVerifyContact', 'abdmAbhaSuggest', 'abdmAbhaSetAddress', 'abdmAbhaFindByMobile', 'abdmAbhaFoundOtp',
+    'abdmAbhaCard', 'abdmLinkAbha', 'abdmHiuGetPublicKey', 'abdmHiuRequestConsent',
+    'abdmHiuGetConsents', 'abdmHiuFetchRecords', 'abdmHiuGetExternalRecords',
+    'abdmHiuClearExternalRecords', 'abdmHiuImportMedication', 'abdmHipLinkVisit',
+    'getUserOverrides', 'saveUserOverride', 'deleteUserOverride',
+    'getSettings', 'getPublicSettings', 'saveSettings',
+    'getDoctors',
+    'getUsers', 'saveUser', 'deleteUser', 'updateUserPassword', 'getAllRoles',
+    ...FACILITY_ADMIN_METHODS,
+    'saveRole', 'deleteRole', 'getDemoSeedState', 'seedDemoData', 'clearDemoData',
+    'archivePatient', 'unarchivePatient', 'getArchivedPatients', 'markVisitEnteredInError', 'purgeUser',
+    'getIdentifiers', 'saveIdentifier', 'deleteIdentifier',
+    'searchConditions', 'searchMedicines', 'createCondition', 'createMedicine',
+    'getConditionMedPresets', 'listConditions', 'listMedicines',
+    'updateCondition', 'updateMedicine', 'retireCondition', 'retireMedicine',
+    'replaceConditionMedPresets'
+];

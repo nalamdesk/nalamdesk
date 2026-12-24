@@ -81,3 +81,29 @@ export async function importRoster(devices: Record<string, Uint8Array>): Promise
     }
     return roster;
 }
+
+/** What a new device shows a device already approved: its name and public keys. */
+export interface JoinRequest {
+    device: string;
+    publicKeys: Uint8Array;
+}
+
+const REQUEST_PREFIX = 'NDQ1.';
+
+export function encodeJoinRequest({ device, publicKeys }: JoinRequest): string {
+    const json = JSON.stringify({ device, keys: toBase64Url(publicKeys) });
+    return REQUEST_PREFIX + toBase64Url(new TextEncoder().encode(json));
+}
+
+export function decodeJoinRequest(text: string): JoinRequest {
+    const fail = () => new SealedError('This is not a request to join');
+    if (!text.startsWith(REQUEST_PREFIX)) throw fail();
+    try {
+        const { device, keys } = JSON.parse(new TextDecoder().decode(fromBase64Url(text.slice(REQUEST_PREFIX.length))));
+        const publicKeys = fromBase64Url(keys);
+        if (typeof device !== 'string' || !ID_PATTERN.test(device) || publicKeys.length !== DEVICE_KEY_BYTES) throw fail();
+        return { device, publicKeys };
+    } catch {
+        throw fail();
+    }
+}

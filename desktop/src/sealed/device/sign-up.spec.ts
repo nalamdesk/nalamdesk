@@ -64,10 +64,12 @@ const register = (on: SealedDevice, name: string, mobile: string) =>
 const found = async (on: SealedDevice, mobile: string) =>
     ((await on.call('getPatients', [mobile], desk)) as any[]).map((p) => p.name);
 
+const admin = { name: 'Dr. Test', username: 'doctor', password: 'a long test password' };
+
 async function newClinic() {
     const first = await newDevice('desk');
     const invite = await store.createInvite();
-    const made = await signUp({ sqlite3, origin: url, invite, device: first });
+    const made = await signUp({ sqlite3, origin: url, invite, device: first, admin });
     return { first, invite, ...made };
 }
 
@@ -92,8 +94,8 @@ describe('signing up a clinic', () => {
     it('takes an invitation once', async () => {
         const { invite } = await newClinic();
         const second = await newDevice('desk');
-        await expect(signUp({ sqlite3, origin: url, invite, device: second })).rejects.toThrow('That invitation has been used');
-        await expect(signUp({ sqlite3, origin: url, invite: 'x'.repeat(22), device: second })).rejects.toThrow('Signing up needs an invitation');
+        await expect(signUp({ sqlite3, origin: url, invite, device: second, admin })).rejects.toThrow('That invitation has been used');
+        await expect(signUp({ sqlite3, origin: url, invite: 'x'.repeat(22), device: second, admin })).rejects.toThrow('Signing up needs an invitation');
     });
 
     it('succeeds when sent again because the reply was lost', async () => {
@@ -106,7 +108,7 @@ describe('signing up a clinic', () => {
             lost = true;
             throw new TypeError('connection dropped');
         };
-        const { ticket } = await signUp({ sqlite3, origin: url, invite, device: first, fetch: losingOneReply });
+        const { ticket } = await signUp({ sqlite3, origin: url, invite, device: first, admin, fetch: losingOneReply });
         expect(lost).toBe(true);
         await register(await open(first, ticket), 'Meena Testcase', '9222200000');
     });
@@ -215,7 +217,7 @@ describe('the sign-up route', () => {
             { ...whole, recovery: { locator: '../../etc', sealed: 'aaaa' } }]) {
             expect((await post(body, invite)).status).toBe(400);
         }
-        await signUp({ sqlite3, origin: url, invite, device: await newDevice('desk') });
+        await signUp({ sqlite3, origin: url, invite, device: await newDevice('desk'), admin });
     });
 
     it('will not hand a taken clinic id to another invitation', async () => {
@@ -224,7 +226,7 @@ describe('the sign-up route', () => {
         const thief = await newDevice('desk');
         let sent: any;
         await signUp({
-            sqlite3, origin: url, invite: await store.createInvite(), device: thief,
+            sqlite3, origin: url, invite: await store.createInvite(), device: thief, admin,
             fetch: async (_input, init) => { sent = JSON.parse(String(init!.body)); return new Response(null, { status: 201 }); }
         });
         const header = { v: 1 as const, c: clinic, k: 'snapshot' as const, n: 0, p: NO_ENTRY, d: 'desk', e: 0, size: 1 };

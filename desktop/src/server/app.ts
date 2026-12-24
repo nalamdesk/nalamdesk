@@ -12,7 +12,7 @@ import { invokeDbMethod } from '../shared/ipc-db-args';
 import { DEFAULT_FACILITY_ID, runWithContext } from '../shared/request-context';
 import { chooseFacility } from '../main/services/FacilitySession';
 import { FacilityAdminError } from '../main/services/FacilityAdmin';
-import { FACILITY_ADMIN_METHODS, ORG_ADMIN_ONLY_METHODS } from '../shared/access';
+import { ALLOWED_IPC_METHODS } from '../shared/access';
 import { hashUrlForPathname } from '../shared/hash-app-path';
 import { AbdmRelayService, abdmConfigView } from '../main/services/AbdmRelayService';
 import { AbdmAbhaService } from '../main/services/AbdmAbhaService';
@@ -62,52 +62,7 @@ const ABDM_SERVICE_METHODS = new Set([
     'abdmHiuGetExternalRecords', 'abdmHiuClearExternalRecords', 'abdmHiuImportMedication', 'abdmHipLinkVisit'
 ]);
 
-/** Allowlisted LAN methods; the conformance spec pins allow/deny per role. */
-export const ALLOWED_IPC_METHODS = [
-    'getQueue', 'getQueueBoard', 'getQueueHistory', 'addToQueue', 'reassessQueueTriage', 'getQueueTriageHistory', 'updateQueueStatus', 'updateQueueStatusByPatientId', 'removeFromQueue',
-    'getAuditLogs',
-    'getAppointmentRequests', 'updateAppointmentRequestStatus',
-    'getAppointments', 'getAppointmentsByPatient', 'saveAppointment', 'transitionAppointment', 'getAppointmentHistory', 'getAppointmentByVisit', 'detectConflicts', 'checkInAppointment', 'fulfillAppointment',
-    'getPermissions',
-    'getDashboardStats',
-    'getPatients', 'getPatientById', 'savePatient', 'deletePatient',
-    'findDuplicateCandidates', 'previewPatientMerge', 'mergePatients', 'unmergePatients',
-    'getInvoice', 'getVisitInvoices', 'getBillingVisits', 'createInvoice', 'recordPayment', 'refundPayment', 'voidInvoice',
-    'getDailyClose', 'getPracticeReport',
-    'getFollowUps', 'closeFollowUp',
-    'getLabOrders', 'saveLabResults', 'cancelLabOrder', 'markLabResultsEnteredInError',
-    'getStock', 'receiveStock', 'adjustStock', 'setReorderLevel', 'getDispensePlan', 'dispenseVisit',
-    'getVisits', 'getAllVisits', 'saveVisit', 'deleteVisit',
-    'getVisitPrescriptions', 'cancelPrescription', 'recordPrescriptionPrint',
-    'beginConsultation', 'getActiveConsultation', 'saveConsultationProgress',
-    'completeConsultation', 'postponeConsultation', 'resumeConsultation', 'beginNextConsultation',
-    'getVitals', 'saveVitals', 'getEncounterVitals', 'getVitalsHistory',
-    'getAllergies', 'saveAllergy', 'deleteAllergy',
-    'getConditions', 'saveCondition', 'deleteCondition',
-    'getMedications', 'saveMedication', 'deleteMedication',
-    'getPatientSafetyContext',
-    'abdmGetShareTokens', 'findPatientByAbha', 'abdmAcceptShareToken',
-    'abdmAcceptShareTokenAndCheckIn', 'abdmGetInbox', 'abdmAckInbox', 'abdmTransferBundle',
-    'abdmGetConfig', 'abdmSaveConfig', 'abdmTestConnectivity',
-    'abdmSimulateShare', 'abdmAbhaLookup', 'abdmAbhaRequestOtp',
-    'abdmAbhaConfirmOtp', 'abdmAbhaRequestLoginOtp', 'abdmAbhaConfirmLoginOtp',
-    'abdmAbhaContactOtp', 'abdmAbhaVerifyContact', 'abdmAbhaSuggest', 'abdmAbhaSetAddress', 'abdmAbhaFindByMobile', 'abdmAbhaFoundOtp',
-    'abdmAbhaCard', 'abdmLinkAbha', 'abdmHiuGetPublicKey', 'abdmHiuRequestConsent',
-    'abdmHiuGetConsents', 'abdmHiuFetchRecords', 'abdmHiuGetExternalRecords',
-    'abdmHiuClearExternalRecords', 'abdmHiuImportMedication', 'abdmHipLinkVisit',
-    'getUserOverrides', 'saveUserOverride', 'deleteUserOverride',
-    'getSettings', 'getPublicSettings', 'saveSettings',
-    'getDoctors',
-    'getUsers', 'saveUser', 'deleteUser', 'updateUserPassword', 'getAllRoles',
-    ...FACILITY_ADMIN_METHODS,
-    'saveRole', 'deleteRole', 'getDemoSeedState', 'seedDemoData', 'clearDemoData',
-    'archivePatient', 'unarchivePatient', 'getArchivedPatients', 'markVisitEnteredInError', 'purgeUser',
-    'getIdentifiers', 'saveIdentifier', 'deleteIdentifier',
-    'searchConditions', 'searchMedicines', 'createCondition', 'createMedicine',
-    'getConditionMedPresets', 'listConditions', 'listMedicines',
-    'updateCondition', 'updateMedicine', 'retireCondition', 'retireMedicine',
-    'replaceConditionMedPresets'
-];
+export { ALLOWED_IPC_METHODS };
 
 /**
  * The message of an error written for the person using the app, such as a
@@ -1331,24 +1286,11 @@ export class ApiServer {
     }
 
     private checkPermission(role: string, method: string, userId?: number): boolean {
-        // Admin: All access (mirrors the Electron path bypass). Only
-        // organisation admins hold admin at any facility (getFacilityRole).
+        // One rule, shared with Electron IPC and sealed devices. Admin passes
+        // without the engine, so that a broken policy never locks admins out.
         if (role === 'admin') return true;
-        // Organisation-wide methods are never granted by a role or override.
-        if (ORG_ADMIN_ONLY_METHODS.has(method)) return false;
-
-        // Single engine, same as Electron IPC: roles baseline plus
-        // per-user overrides, default deny. Rebuilt on every check so
-        // desktop Settings mutations (separate Electron handlers) are
-        // visible to LAN immediately; the tables are tiny and LAN
-        // request rates are low, so the re-read cost is negligible.
         try {
-            const policy = this.getAccessPolicy();
-            policy.rebuild();
-            return policy.isAuthorized({
-                user: { id: userId ?? 0, role },
-                action: method
-            }).allow;
+            return this.getAccessPolicy().allows(role, method, userId);
         } catch (e) {
             console.error(`[RBAC] Permission check failed for role ${role}:`, e);
             return false;

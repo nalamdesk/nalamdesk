@@ -15,16 +15,27 @@ import { importBoxKey, importSigningKey, newDeviceKeys } from './device-keys';
 import { fetchRecovery, JournalClient, sendSignUp, Unreachable } from './journal-client';
 import { MemoryStore } from './local-store';
 import { SealedDevice } from './sealed-device';
+import { assertPassword } from './staff';
 
 const randomId = (prefix: string) => prefix + hex(globalThis.crypto.getRandomValues(new Uint8Array(8)));
 
-/** The records of a clinic that has seen nobody yet. */
-async function emptyRecords(sqlite3: Sqlite3): Promise<Uint8Array> {
+/** The first account: the one that can then add the rest. */
+export interface FirstAdmin {
+    name: string;
+    username: string;
+    password: string;
+}
+
+/** The records of a clinic that has seen nobody yet, with its administrator. */
+async function emptyRecords(sqlite3: Sqlite3, admin: FirstAdmin): Promise<Uint8Array> {
     const db = new BrowserDatabase(sqlite3);
     try {
         const records = new DatabaseService();
         records.setDb(db);
         await records.migrate({ skipBackup: true });
+        const { name, username, password } = admin;
+        const added: any = await records.saveUser({ name, username, password, role: 'admin' });
+        await records.setOwnPassword(Number(added.lastInsertRowid), password);
         return db.file.bytes().slice();
     } finally {
         db.close();
@@ -38,6 +49,7 @@ export interface SignUpOptions {
     invite: string;
     /** This device, which becomes the clinic's first. */
     device: { id: string; publicKeys: Uint8Array; signingKey: CryptoKey };
+    admin: FirstAdmin;
     fetch?: typeof fetch;
 }
 
@@ -49,7 +61,9 @@ export interface SignedUp {
 }
 
 export async function signUp(options: SignUpOptions): Promise<SignedUp> {
-    const { sqlite3, origin, invite, device } = options;
+    const { sqlite3, origin, invite, device, admin } = options;
+    if (!admin.name.trim() || !admin.username.trim()) throw new Error('Give the administrator a name and a username');
+    assertPassword('admin', admin.password);
     const clinic = randomId('clinic-');
     const key = globalThis.crypto.getRandomValues(new Uint8Array(CLINIC_KEY_BYTES));
     const recovery = await newDeviceKeys(true);
@@ -57,7 +71,7 @@ export async function signUp(options: SignUpOptions): Promise<SignedUp> {
     const devices = { [device.id]: device.publicKeys, [recoveryDevice]: recovery.publicKeys };
     const ticket = encodeTicket({ clinic, keys: [key], devices, seen: { n: 0, head: NO_ENTRY } });
 
-    const bytes = await emptyRecords(sqlite3);
+    const bytes = await emptyRecords(sqlite3, admin);
     const header = { v: 1 as const, c: clinic, k: 'snapshot' as const, n: 0, p: NO_ENTRY, d: device.id, e: 0, size: bytes.length };
     const snapshot = await seal(await importClinicKey(key), device.signingKey, header, await compress(bytes));
 

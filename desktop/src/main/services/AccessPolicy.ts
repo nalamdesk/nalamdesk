@@ -1,4 +1,5 @@
 import { statefulIsAuthorized, preparsePolicySet } from '@cedar-policy/cedar-wasm/nodejs';
+import { ORG_ADMIN_ONLY_METHODS } from '../../shared/access';
 
 export interface AccessPrincipal {
     id: number;
@@ -55,6 +56,18 @@ export class AccessPolicy {
         } catch {
             this.ready = false;
         }
+    }
+
+    /**
+     * Whether a person with this role may call a method. Admins may call all;
+     * organisation-wide methods are never granted by a role or override.
+     * Rebuilt each time, so that a change of roles counts at once.
+     */
+    allows(role: string, method: string, userId?: number): boolean {
+        if (role === 'admin') return true;
+        if (ORG_ADMIN_ONLY_METHODS.has(method)) return false;
+        this.rebuild();
+        return this.isAuthorized({ user: { id: userId ?? 0, role }, action: method }).allow;
     }
 
     isAuthorized(request: AccessRequest): AccessDecision {

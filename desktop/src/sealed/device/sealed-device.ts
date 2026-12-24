@@ -15,7 +15,7 @@ import { CLINIC_KEY_BYTES, unwrapKey, wrapKey } from '../../shared/sealed/keys';
 import { isRecoveryDevice } from '../../shared/sealed/recovery';
 import { importClinicKey, importRoster } from '../../shared/sealed/ticket';
 import { readHeader, seal, unseal, DeviceChange, Roster, verifySignature } from '../../shared/sealed/envelope';
-import { assertAgrees, assertReaches, follow, Position, link } from '../../shared/sealed/history';
+import { assertAgrees, assertReaches, checkCode, follow, Position, link } from '../../shared/sealed/history';
 import { applyChanges, packChanges } from '../../shared/sealed/pages';
 import { FrameReader } from '../../shared/sealed/wire';
 import { BrowserDatabase } from '../engine/database';
@@ -106,8 +106,19 @@ export class SealedDevice {
         this.keys = [...options.keys];
     }
 
+    get id(): string { return this.options.device; }
+
     /** The number and hash of the last save this device holds. */
     get at(): Position { return { ...this.position }; }
+
+    /**
+     * What to show for comparing with another device. A lower number than the
+     * other's means this one has not caught up, or is being held back.
+     */
+    async checkCode(): Promise<{ n: number; code: string }> {
+        const at = this.at;
+        return { n: at.n, code: await checkCode(this.options.clinic, at) };
+    }
 
     /** The clinic's devices, as far as the history this device knows goes. */
     get devices(): Devices { return { current: { ...this.known.current }, former: { ...this.known.former } }; }
@@ -197,15 +208,19 @@ export class SealedDevice {
 
     /** Runs one of the records methods, as the screens do on a server. */
     call(method: string, args: unknown[], actor: RequestContext): Promise<unknown> {
+        return this.run((records) => invokeDbMethod(records, method, args, actor));
+    }
+
+    /** Runs `work` on the records, and saves whatever it wrote. */
+    run<T>(work: (records: DatabaseService) => T | Promise<T>): Promise<T> {
         return this.exclusively(async () => {
             for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
                 const db = this.database;
                 db.record();
-                let value: unknown;
+                let value: T | undefined;
                 let failure: { error: unknown } | null = null;
                 try {
-                    value = await auditContext.run({ deviceId: this.options.device },
-                        () => invokeDbMethod(this.records, method, args, actor));
+                    value = await auditContext.run({ deviceId: this.options.device }, () => work(this.records));
                 } catch (error) {
                     failure = { error };
                 }
@@ -213,7 +228,7 @@ export class SealedDevice {
                 // A method that wrote and then threw keeps what it wrote, as on a server.
                 if (changes && !await this.commit(changes)) continue;
                 if (failure) throw failure.error;
-                return value;
+                return value as T;
             }
             throw new Error('NOT SAVED: other devices kept saving first. Try again.');
         });

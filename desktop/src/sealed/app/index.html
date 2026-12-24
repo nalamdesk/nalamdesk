@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>NalamDesk sealed records</title>
+    <link rel="stylesheet" href="app.css">
+</head>
+<body>
+    <h1>Sealed records</h1>
+    <p class="warning">Still being built. Made-up records only: never enter a real patient here.</p>
+    <p id="status" role="status">Loading…</p>
+
+    <section id="none" hidden>
+        <label>This device is a
+            <select id="kind">
+                <option value="computer">computer</option>
+                <option value="tablet">tablet</option>
+                <option value="phone">phone</option>
+            </select>
+        </label>
+
+        <h2>Join a clinic</h2>
+        <p><button id="ask">Ask to join</button></p>
+
+        <h2>Start a new clinic</h2>
+        <p><label>Invitation <input id="invite" autocomplete="off" spellcheck="false"></label></p>
+        <p><label>Your name <input id="admin-name" autocomplete="name"></label></p>
+        <p><label>Username <input id="admin-username" autocomplete="username" autocapitalize="off"></label></p>
+        <p><label>Password, 12 characters or more <input id="admin-password" type="password" autocomplete="new-password"></label></p>
+        <p><button id="start">Start</button></p>
+
+        <h2>Every device is lost</h2>
+        <p><label>Recovery code <input id="code" autocomplete="off" spellcheck="false" size="36"></label> <button id="recover">Open with the code</button></p>
+    </section>
+
+    <section id="waiting" hidden>
+        <h2>1. Show this on a device already in the clinic</h2>
+        <canvas id="request-qr"></canvas>
+        <p><label>Or copy it<br><textarea id="request" readonly rows="3"></textarea></label></p>
+        <h2>2. Scan the join code it shows</h2>
+        <p><button id="scan-ticket" class="scan" data-into="ticket">Scan</button></p>
+        <p><label>Or paste it<br><textarea id="ticket" rows="3"></textarea></label></p>
+        <p><button id="join">Join</button></p>
+    </section>
+
+    <section id="recovery" hidden>
+        <h2>Write down the recovery code</h2>
+        <p>It opens the records if every device is lost. Anyone who has it can read them, so keep it locked away, apart from the devices. It is not shown again.</p>
+        <p id="recovery-code" class="code"></p>
+        <p><button id="wrote">I have written it down</button></p>
+    </section>
+
+    <section id="removed" hidden>
+        <p>This device gets nothing new from the clinic. Clearing it deletes its copy of the records, and it can then ask to join again.</p>
+        <p><button id="forget">Clear this device</button></p>
+    </section>
+
+    <section id="sign-in" hidden>
+        <h2>Sign in</h2>
+        <p><label>Username <input id="username" autocomplete="username" autocapitalize="off"></label></p>
+        <p><label>Password <input id="password" type="password" autocomplete="current-password"></label></p>
+        <p id="change" hidden><label>Choose your own password <input id="new-password" type="password" autocomplete="new-password"></label></p>
+        <p><button id="enter">Sign in</button></p>
+    </section>
+
+    <section id="member" hidden>
+        <p><strong id="who"></strong> <button id="leave">Sign out</button></p>
+        <p>This device is <strong id="self"></strong>.</p>
+        <p>Save <span id="save-number"></span>, check code <strong id="check-code" class="code"></strong></p>
+        <p class="hint">Two devices at the same save number must show the same check code. If they differ, stop and ask for help.</p>
+
+        <h2>Patients</h2>
+        <p><span id="patients">0</span> patients. <button id="add-patient">Add a made-up patient</button></p>
+
+        <div id="admin" hidden>
+        <h2>Staff</h2>
+        <ul id="staff"></ul>
+        <p><label>Name <input id="staff-name" autocomplete="off"></label></p>
+        <p><label>Username <input id="staff-username" autocomplete="off" autocapitalize="off"></label></p>
+        <p><label>Temporary password <input id="staff-password" type="password" autocomplete="new-password"></label></p>
+        <p><label>Role <select id="staff-role"><option value="receptionist">receptionist</option><option value="nurse">nurse</option></select></label></p>
+        <p><button id="add-staff">Add</button></p>
+
+        <h2>Devices</h2>
+        <ul id="devices"></ul>
+
+        <h2>Add a device</h2>
+        <p><button id="scan-joining" class="scan" data-into="joining">Scan its request</button></p>
+        <p><label>Or paste it<br><textarea id="joining" rows="3"></textarea></label></p>
+        <p><button id="approve">Approve</button></p>
+        <div id="approved" hidden>
+            <p>Now scan this on <strong id="approved-device"></strong>. It opens the records, so show it to nothing else.</p>
+            <canvas id="join-qr"></canvas>
+            <p><label>Or copy it<br><textarea id="join-code" readonly rows="3"></textarea></label></p>
+            <p><button id="done">Done</button></p>
+        </div>
+        </div>
+    </section>
+
+    <div id="camera" hidden>
+        <video id="video" playsinline muted></video>
+        <p><button id="stop-scan">Stop scanning</button></p>
+    </div>
+    <script type="module" src="app.js"></script>
+</body>
+</html>

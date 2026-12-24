@@ -1,6 +1,9 @@
 /** Messages between a page and the records worker. */
 import type { RequestContext } from '../../shared/request-context';
+import type { DeviceKind } from '../device/identity';
 import type { OpenReport } from '../device/sealed-device';
+import type { FirstAdmin } from '../device/sign-up';
+import type { SignIn } from '../device/staff';
 
 export interface OpenRequest {
     origin: string;
@@ -13,9 +16,43 @@ export interface OpenRequest {
     boxKey: Uint8Array;
 }
 
+/** Where a browser stands: not a device yet, waiting to be approved, or one of a clinic's. */
+export type Standing =
+    | { state: 'none' }
+    | { state: 'waiting'; device: string; request: string }
+    | { state: 'member'; device: string; recoveryCode?: string };
+
+export interface DeviceList {
+    self: string;
+    /** Approved devices other than the recovery code. */
+    current: string[];
+    removed: string[];
+}
+
 export interface Operations {
+    standing: { arg: undefined; result: Standing };
+    /** Signs up a clinic with this browser as its first device. */
+    start: { arg: { origin: string; invite: string; kind: DeviceKind; admin: FirstAdmin }; result: Standing };
+    askToJoin: { arg: { kind: DeviceKind }; result: Standing };
+    join: { arg: { ticket: string }; result: Standing };
+    recover: { arg: { origin: string; code: string; kind: DeviceKind }; result: Standing };
+    /** Opens the clinic this browser belongs to. */
+    resume: { arg: { origin: string }; result: OpenReport };
+    /** Deletes this browser's copy and keys. Only for a device that was removed. */
+    forget: { arg: undefined; result: void };
+    /** `newPassword` replaces a temporary one. */
+    signIn: { arg: { username: string; password: string; newPassword?: string }; result: SignIn };
+    signOut: { arg: undefined; result: void };
+    /** The recovery code is written down; stop keeping it. */
+    wroteDown: { arg: undefined; result: void };
+    /** Approves the device behind a join request. */
+    approve: { arg: { request: string }; result: { device: string; ticket: string } };
+    remove: { arg: { device: string }; result: void };
+    devices: { arg: undefined; result: DeviceList };
+    checkCode: { arg: undefined; result: { n: number; code: string } };
     open: { arg: OpenRequest; result: OpenReport };
-    call: { arg: { method: string; args: unknown[]; actor: RequestContext }; result: unknown };
+    /** `actor` is for the check page's made-up staff; elsewhere the person signed in acts. */
+    call: { arg: { method: string; args: unknown[]; actor?: RequestContext }; result: unknown };
     fingerprint: { arg: undefined; result: { n: number; database: string } };
     close: { arg: undefined; result: void };
 }

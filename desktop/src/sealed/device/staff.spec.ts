@@ -1,0 +1,109 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import * as argon2 from 'argon2';
+import * as fs from 'node:fs/promises';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { createJournalServer } from '../../server/sealed-journal/http';
+import { Journal } from '../../server/sealed-journal/journal';
+import { JournalStore } from '../../server/sealed-journal/store';
+import { decodeTicket } from '../../shared/sealed/ticket';
+import { loadSqlite } from '../engine/load-sqlite';
+import { newDeviceKeys } from './device-keys';
+import { JournalClient } from './journal-client';
+import { MemoryStore } from './local-store';
+import { SealedDevice } from './sealed-device';
+import { signUp } from './sign-up';
+import { StaffSession } from './staff';
+
+let root: string;
+let app: ReturnType<typeof createJournalServer>;
+let device: SealedDevice;
+let session: StaffSession;
+let online = true;
+
+const fetchOrFail: typeof fetch = (input, init) => online ? fetch(input, init) : Promise.reject(new TypeError('offline'));
+const admin = { name: 'Dr. Test', username: 'doctor', password: 'a long test password' };
+
+beforeAll(async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const sqlite3 = await loadSqlite();
+    root = await fs.mkdtemp(path.join(os.tmpdir(), 'sealed-staff-'));
+    const store = new JournalStore(root);
+    app = createJournalServer(new Journal(store, 300));
+    const origin = await app.listen({ port: 0, host: '127.0.0.1' });
+    const keys = await newDeviceKeys();
+    const { ticket } = await signUp({
+        sqlite3, origin, invite: await store.createInvite(), device: { id: 'desk', ...keys }, admin
+    });
+    const { clinic, keys: clinicKeys, devices, seen } = decodeTicket(ticket);
+    device = new SealedDevice({
+        sqlite3, clinic, keys: clinicKeys, devices, seen, device: 'desk', signingKey: keys.signingKey, boxKey: keys.boxKey,
+        journal: new JournalClient({ origin, clinic, device: 'desk', signingKey: keys.signingKey, fetch: fetchOrFail }),
+        store: new MemoryStore()
+    });
+    await device.open();
+    session = new StaffSession(device, (hash, password) => argon2.verify(hash, password));
+});
+
+afterAll(async () => {
+    device.close();
+    await app.close();
+    await fs.rm(root, { recursive: true, force: true });
+});
+
+const patient = { name: 'Zubeida Testcase', age: 30, gender: 'Female', mobile: '9111100000' };
+
+describe('staff on a sealed device', () => {
+    it('does nothing before someone signs in, or for a wrong password', async () => {
+        await expect(session.call('getPatients', [''])).rejects.toThrow('Sign in first');
+        await expect(session.signIn('doctor', 'not the password')).rejects.toThrow('Wrong username or password');
+        await expect(session.signIn('nobody', admin.password)).rejects.toThrow('Wrong username or password');
+        await expect(session.requireAdmin()).rejects.toThrow('Sign in first');
+    });
+
+    it('lets the first administrator sign in and add staff, who choose their own password', async () => {
+        const result = await session.signIn('doctor', admin.password);
+        expect(result).toMatchObject({ staff: { name: 'Dr. Test', role: 'admin' } });
+        const desk = { name: 'Front Desk', username: 'desk', password: 'temporary-1', role: 'receptionist' };
+        await expect(session.call('saveUser', [{ ...desk, password: 'short' }])).rejects.toThrow('at least 6');
+        await expect(session.call('saveUser', [{ ...desk, role: 'admin' }])).rejects.toThrow('at least 12');
+        await session.call('saveUser', [desk]);
+        const audit = await session.call('getAuditLogs', []) as Array<{ action: string; user_id: number }>;
+        expect(audit.find((row) => row.action === 'USER_CREATE')?.user_id).toBe(1);
+
+        expect(await session.signIn('desk', 'temporary-1')).toEqual({ mustChangePassword: true });
+        await expect(session.call('getPatients', [''])).rejects.toThrow('Sign in first');
+        await expect(session.signIn('desk', 'temporary-1', 'temporary-1')).rejects.toThrow('different');
+        expect(await session.signIn('desk', 'temporary-1', 'my own words')).toMatchObject({ staff: { role: 'receptionist' } });
+        expect(await session.signIn('desk', 'my own words')).toMatchObject({ staff: { role: 'receptionist' } });
+    });
+
+    it('holds each person to what their role allows, as the server does', async () => {
+        await session.signIn('desk', 'my own words');
+        await session.call('savePatient', [patient]);
+        expect(await session.call('getPatients', ['9111100000'])).toHaveLength(1);
+        for (const method of ['getUsers', 'saveUser', 'getAuditLogs', 'completeConsultation', 'getRoles']) {
+            await expect(session.call(method, [{}])).rejects.toThrow('does not allow');
+        }
+        await expect(session.requireAdmin()).rejects.toThrow('administrator');
+    });
+
+    it('stops a deactivated account at its next step', async () => {
+        await session.signIn('desk', 'my own words');
+        const id = await device.run((records) => (records.getUserByUsername('desk') as any).id);
+        await device.run((records) => records.deleteUser(id));
+        await expect(session.call('getPatients', [''])).rejects.toThrow('Sign in first');
+        await expect(session.signIn('desk', 'my own words')).rejects.toThrow('Wrong username or password');
+    });
+
+    it('signs in without the service, to read', async () => {
+        online = false;
+        try {
+            expect(await session.signIn('doctor', admin.password)).toHaveProperty('staff');
+            expect(await session.call('getPatients', ['9111100000'])).toHaveLength(1);
+        } finally {
+            online = true;
+        }
+    }, 30_000);
+});

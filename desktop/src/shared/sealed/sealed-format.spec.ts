@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { compress, fromBase64Url, toBase64Url } from './bytes';
 import { EnvelopeHeader, NO_ENTRY, readHeader, Roster, seal, unseal, verifySignature } from './envelope';
-import { assertAgrees, assertReaches, follow, link, stepOf } from './history';
+import { assertAgrees, assertReaches, checkCode, follow, link, stepOf } from './history';
 import { applyChanges, Changes, packChanges, PAGE_SIZE } from './pages';
 import { ClinicTicket, decodeTicket, encodeTicket, importClinicKey, importRoster } from './ticket';
 import { unwrapKey, wrapKey } from './keys';
@@ -151,6 +151,18 @@ describe('history', () => {
         expect(() => assertReaches(position, position)).not.toThrow();
         expect(() => assertAgrees({ n: 3, head: NO_ENTRY }, position)).toThrow('different history');
         expect(() => assertAgrees(position, position)).not.toThrow();
+    });
+});
+
+describe('the check code', () => {
+    it('is the same only for the same clinic, save number and history', async () => {
+        const at = { n: 12, head: 'a'.repeat(64) };
+        const code = await checkCode('c1', at);
+        expect(code).toMatch(/^\d{4} \d{4} \d{4}$/);
+        expect(await checkCode('c1', { ...at })).toBe(code);
+        for (const other of [checkCode('c2', at), checkCode('c1', { ...at, n: 13 }), checkCode('c1', { ...at, head: 'b'.repeat(64) })]) {
+            expect(await other).not.toBe(code);
+        }
     });
 });
 

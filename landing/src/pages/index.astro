@@ -1,330 +1,99 @@
 ---
-import Base from '../layouts/Base.astro';
+import Shot from '../components/Shot.astro';
+import Site from '../layouts/Site.astro';
+import { demo, linuxDownload, windowsDownload } from '../lib/links';
 
 const title = 'NalamDesk, the offline clinic desk that works without internet';
 const description =
   'Practice desk for clinics and small hospitals. Registration to printed prescription on one computer, or every computer on your own server. Records stay encrypted on hardware you control.';
-const docs = 'https://docs.nalamdesk.com/';
-// Streams the latest installer from nalamdesk.com (src/pages/download/[os].ts).
-const linuxDownload = '/download/linux';
-const windowsDownload = '/download/windows';
-const repo = 'https://github.com/nalamdesk/nalamdesk';
-// The public demo clinic (cloud/clinics, publicDemo): made-up data, reset hourly.
-const demo = 'https://demo.cloud.nalamdesk.com';
-const serverDocs = 'https://docs.nalamdesk.com/docs/server/overview';
-// NHA's scheme page. Recheck the rate and period below when a new corrigendum lands.
-const dhis = 'https://abdm.gov.in/DHIS';
+const h2 = 'font-display text-[clamp(30px,3.4vw,44px)] font-extrabold leading-[1.08] tracking-[-0.025em] text-balance';
+const h3 = 'font-display text-[24px] font-extrabold leading-tight tracking-[-0.02em]';
+const wrap = 'mx-auto w-full max-w-[1200px] px-5 md:px-6';
+const link = 'whitespace-nowrap text-[#1558b8] underline hover:text-[#0d3f88]';
 ---
-<Base title={title} description={description}>
-  <div class="bg-cobalt text-center text-[13px] font-medium text-white">
-    <p class="mx-auto max-w-4xl px-5 py-2">Beta: NalamDesk is not ready for production use. Evaluate with test data only.</p>
-  </div>
-  <header class="border-b border-line bg-white">
-    <div class="mx-auto flex min-h-[64px] max-w-4xl flex-wrap items-center gap-x-6 gap-y-2 px-5 py-2">
-      <a href="/" class="flex items-center gap-2 text-[17px] font-bold text-ink">
-        <img src="/brand/nalamdesk-mark.svg" width="26" height="26" alt="NalamDesk logo" />
-        NalamDesk
-      </a>
-      <nav class="hidden gap-5 md:flex" aria-label="Primary">
-        <a class="text-sm text-slate2 hover:text-ink" href="#platform">Platform</a>
-        <a class="text-sm text-slate2 hover:text-ink" href="#server">Server</a>
-        <a class="text-sm text-slate2 hover:text-ink" href="#hosted">Hosted</a>
-        <a class="text-sm text-slate2 hover:text-ink" href="#security">Security</a>
-        <a class="text-sm text-slate2 hover:text-ink" href={docs} target="_blank" rel="noopener">Docs</a>
-      </nav>
-      <div class="ml-auto flex items-center gap-3">
-        <a href={repo} target="_blank" rel="noopener" aria-label="NalamDesk source code on GitHub" class="text-slate2 hover:text-ink">
-          <svg width="22" height="22" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 4.15.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
-        </a>
-        <a href="#get" class="rounded-md bg-cobalt px-4 py-2 text-sm font-semibold text-white">Download beta</a>
+<Site title={title} description={description}>
+  <section class="pt-11 text-center md:pt-[72px]">
+    <div class={wrap}>
+      <h1 class="mx-auto max-w-[20ch] font-display text-[clamp(40px,5vw,68px)] font-extrabold leading-[1.08] tracking-[-0.025em] text-balance">The clinic desk that works without internet</h1>
+      <p class="mt-5 text-xl text-slate2">Queue, prescriptions and billing. Free and open source.</p>
+      <div class="mt-7 flex flex-col justify-center gap-3 md:flex-row">
+        <a href={demo} class="btn">Try the demo</a>
+        <a href="#get" class="btn btn-outline">Download the beta</a>
       </div>
     </div>
-  </header>
+    <div class="stage mt-10 md:mt-14">
+      <div class={`${wrap} pb-12 md:pb-[72px]`}>
+        <Shot name="tokens" size={[2250, 750]} phoneSize={[780, 1238]} eager
+          alt="NalamDesk token board: token 4 is with the doctor, token 7 is next, four are waiting"
+          phoneAlt="NalamDesk on a phone: token 7 is with the doctor, token 5 is next, three are waiting" />
+      </div>
+    </div>
+  </section>
 
-  <main class="bg-white">
-    <section class="mx-auto max-w-4xl px-5 pb-12 pt-14 md:pt-20" id="product">
-      <h1 class="max-w-2xl font-display text-4xl font-bold leading-[1.1] tracking-[-0.02em] md:text-[44px]">The <span class="hl-wash">offline</span> clinic desk that works <span class="hl-line">without internet</span>.</h1>
-      <p class="mt-4 max-w-xl text-[16px] leading-relaxed text-slate2">
-        Practice desk for clinics and small hospitals. Registration to printed prescription on one computer, or on every computer through your own NalamDesk Server. Records stay encrypted on hardware you control. Free, open source, and built for clinics where the internet drops.
-      </p>
-      <div class="mt-7 flex flex-wrap items-center gap-3">
-        <a href="#get" class="rounded-md bg-cobalt px-5 py-2.5 text-sm font-semibold text-white">Download the beta</a>
-        <a href={demo} target="_blank" rel="noopener" class="rounded-md border border-cobalt px-5 py-2.5 text-sm font-semibold text-cobalt">Try the demo</a>
-        <a href="#platform" class="text-sm font-semibold text-cobalt hover:underline">Explore the platform</a>
-      </div>
-      <p class="mt-3 text-[13px] text-slate2">The demo opens in your browser, signed in as a doctor. Its patients are made up and it resets every hour, so do not enter real details.</p>
-      <div class="mt-8 max-w-xl rounded-lg border border-line text-[13px]">
-        <div class="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5 last:border-b-0">
-          <span class="font-mono text-slate2">Windows · setup .exe</span>
-          <a href={windowsDownload} class="flex-none font-semibold text-cobalt hover:underline">Download</a>
-        </div>
-        <div class="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5 last:border-b-0">
-          <span class="font-mono text-slate2">macOS · .dmg</span>
-          <span class="flex-none font-semibold text-slate2">Coming soon</span>
-        </div>
-        <div class="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5 last:border-b-0">
-          <span class="font-mono text-slate2">Linux · .deb</span>
-          <a href={linuxDownload} class="flex-none font-semibold text-cobalt hover:underline">Download</a>
-        </div>
-      </div>
-      <p class="mt-3 text-[13px] text-slate2">Beta release, not for production use. <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener" class="font-semibold text-cobalt hover:underline">Free software, AGPL-3.0</a>. macOS arrives once it is signed and notarized.</p>
+  <div class={`${wrap} py-6 md:py-10`}>
+    <section class="grid items-center gap-6 py-8 md:grid-cols-[minmax(0,4fr)_minmax(0,7fr)] md:gap-16 md:py-14">
+      <h2 class={h2}>Allergies stay in sight while you write</h2>
+      <Shot name="consult" size={[858, 576]} phoneSize={[374, 496]} alt="A consultation with a red penicillin allergy bar above the patient's notes" />
     </section>
+    <section class="grid items-center gap-6 py-8 md:grid-cols-[minmax(0,7fr)_minmax(0,4fr)] md:gap-16 md:py-14">
+      <h2 class={`${h2} md:order-2`}>Take the fee, print the receipt</h2>
+      <Shot name="payments" size={[1132, 556]} phoneSize={[358, 548]} alt="The payments page: charges for a visit, paid by cash, UPI or card" />
+    </section>
+    <p class="py-4"><a href="/features/" class={link}>See everything it does</a></p>
+  </div>
 
-    <section class="bg-cobalt py-12 text-white md:py-16" aria-label="Preview of the desk">
-      <div class="mx-auto grid max-w-4xl gap-5 px-5 md:grid-cols-2">
-        <div class="min-w-0">
-          <div class="rounded-lg bg-[#0e1626] pb-3 pt-1.5">
-            <div class="mx-3 mb-2.5 mt-1 h-3.5 bg-[radial-gradient(circle,#5b6b82_2.5px,transparent_3px)] bg-[size:20px_14px] bg-repeat-x opacity-90"></div>
-            <div class="px-5 pb-1.5">
-              <h2 class="mb-2.5 text-[12px] font-semibold uppercase tracking-[0.08em] text-[#9fb2c8]">Today queue</h2>
-              <div class="flex items-center justify-between gap-3 border-b border-white/10 py-2 text-sm"><span class="min-w-0 flex-1">Token 14, fever, reassessed Urgent</span><span class="flex-none rounded-full bg-[#eab308]/20 px-2.5 py-0.5 text-xs font-semibold text-[#f5cf4d]">Waiting</span></div>
-              <div class="flex items-center justify-between gap-3 border-b border-white/10 py-2 text-sm"><span class="min-w-0 flex-1">Token 15, red allergy flag checked</span><span class="flex-none rounded-full bg-cobalt/30 px-2.5 py-0.5 text-xs font-semibold text-[#9ec2f5]">In consult</span></div>
-              <div class="flex items-center justify-between gap-3 py-2 text-sm"><span class="min-w-0 flex-1">Token 16, BP review, vitals flagged</span><span class="flex-none rounded-full bg-[#eab308]/20 px-2.5 py-0.5 text-xs font-semibold text-[#f5cf4d]">Waiting</span></div>
-            </div>
-            <div class="mx-3 mb-1 mt-2.5 h-3.5 bg-[radial-gradient(circle,#5b6b82_2.5px,transparent_3px)] bg-[size:20px_14px] bg-repeat-x opacity-90"></div>
-          </div>
-        </div>
-        <div class="min-w-0">
-          <div class="rounded-lg bg-[#0e1626] pb-3 pt-1.5">
-            <div class="mx-3 mb-2.5 mt-1 h-3.5 bg-[radial-gradient(circle,#5b6b82_2.5px,transparent_3px)] bg-[size:20px_14px] bg-repeat-x opacity-90"></div>
-            <div class="px-5 pb-1.5">
-              <h2 class="mb-2.5 text-[12px] font-semibold uppercase tracking-[0.08em] text-[#9fb2c8]">Prescription</h2>
-              <p class="text-sm leading-[1.7] text-[#dbe4f0]">Paracetamol 500mg, 1 tab twice daily after food, 3 days.<br />Amoxicillin 250mg, 1 cap every 8 hours, 5 days.<br />Review if fever crosses 101F.</p>
-            </div>
-            <div class="mx-3 mb-1 mt-2.5 h-3.5 bg-[radial-gradient(circle,#5b6b82_2.5px,transparent_3px)] bg-[size:20px_14px] bg-repeat-x opacity-90"></div>
-          </div>
-        </div>
-      </div>
-      <p class="mx-auto mt-4 max-w-4xl px-5 text-[12.5px] text-white">Illustrative preview drawn from the real workflow: the live queue and a printed prescription.</p>
-    </section>
+  <section class="bg-[#eaf2fd] py-14 md:py-16">
+    <div class={`${wrap} grid gap-7 text-slate-700 md:grid-cols-3 md:gap-10`}>
+      <div><h2 class={`${h3} text-ink`}>Works offline</h2><p class="mt-2.5">On one computer, everything from queue to billing runs without internet.</p></div>
+      <div><h2 class={`${h3} text-ink`}>Kept by you</h2><p class="mt-2.5">Records are encrypted on your own hardware. Cloud backup is optional. <a href="/security/" class={link}>How it works</a></p></div>
+      <div><h2 class={`${h3} text-ink`}>Free</h2><p class="mt-2.5">Open source. The ABDM relay is a separate paid service.</p></div>
+    </div>
+  </section>
 
-    <section class="mx-auto max-w-4xl px-5 py-12 md:py-16" id="platform">
-      <div class="reveal grid gap-6 border-t-2 border-ink py-10 md:grid-cols-[160px_1fr] md:gap-10">
-        <div class="min-w-0">
-          <p class="font-mono text-[13px] font-semibold uppercase tracking-[0.08em] text-cobalt">Morning</p>
-          <div class="mt-3 hidden h-full w-px bg-line md:block" aria-hidden="true"></div>
-        </div>
-        <div class="min-w-0">
-          <div class="grid gap-8 md:grid-cols-2">
-            <div class="min-w-0"><h2 class="font-display text-[22px] font-bold leading-snug">Register once, queue by urgency</h2><p class="mt-2 text-[15px] leading-relaxed text-slate2">Find patients by name or mobile, register walk ins in seconds. The queue orders itself by clinical urgency, not arrival time.</p></div>
-            <div class="min-w-0"><h2 class="font-display text-[22px] font-bold leading-snug">Triage stays honest</h2><p class="mt-2 text-[15px] leading-relaxed text-slate2">Reassess urgency any time with a mandatory reason. Every change lands in an audit trail. Abnormal vitals flag right on the queue.</p></div>
-          </div>
-        </div>
-      </div>
-      <div class="reveal grid gap-6 border-t border-line bg-wash/60 py-10 md:grid-cols-[160px_1fr] md:gap-10 md:px-6 md:rounded-xl md:border md:border-line">
-        <div class="min-w-0">
-          <p class="font-mono text-[13px] font-semibold uppercase tracking-[0.08em] text-cobalt">Clinic hours</p>
-          <div class="mt-3 hidden h-full w-px bg-cobalt/40 md:block" aria-hidden="true"></div>
-        </div>
-        <div class="min-w-0">
-          <div class="grid gap-8 md:grid-cols-2">
-            <div class="min-w-0"><h2 class="font-display text-[22px] font-bold leading-snug">Consult with guardrails</h2><p class="mt-2 text-[15px] leading-relaxed text-slate2">Allergies, active problems and current medicines stay visible. Conflicts stop the prescription until a reason is recorded.</p></div>
-            <div class="min-w-0"><h2 class="font-display text-[22px] font-bold leading-snug">Only doctors finalize</h2><p class="mt-2 text-[15px] leading-relaxed text-slate2">Encounters bind to a licensed practitioner whose credentials print on the prescription. Scribes and doctors are recorded separately.</p></div>
-          </div>
-        </div>
-      </div>
-      <div class="reveal grid gap-6 border-t border-line py-10 md:grid-cols-[160px_1fr] md:gap-10">
-        <div class="min-w-0">
-          <p class="font-mono text-[13px] font-semibold uppercase tracking-[0.08em] text-cobalt">Evening</p>
-          <div class="mt-3 hidden h-full w-px bg-line md:block" aria-hidden="true"></div>
-        </div>
-        <div class="min-w-0">
-          <div class="grid gap-8 md:grid-cols-2">
-            <div class="min-w-0"><h2 class="font-display text-[22px] font-bold leading-snug">Print, collect and close</h2><p class="mt-2 text-[15px] leading-relaxed text-slate2">Prescriptions print with clinic details. Invoices and receipts carry an unbroken number series per branch. <a href="https://docs.nalamdesk.com/docs/user-guide/daily-collection" class="font-semibold text-cobalt hover:underline">Day close</a> reconciles the collection by method and flags what needs review.</p></div>
-            <div class="min-w-0"><h2 class="font-display text-[22px] font-bold leading-snug">Backup runs itself</h2><p class="mt-2 text-[15px] leading-relaxed text-slate2">A <a href="https://docs.nalamdesk.com/docs/backups" class="font-semibold text-cobalt hover:underline">local backup</a> every day, 30 days kept. Restore needs the recovery code plus the admin password. No reset path exists.</p></div>
-          </div>
-        </div>
-      </div>
-    </section>
+  <section class={`${wrap} py-14 md:py-[72px]`}>
+    <h2 class={h2}>How many computers?</h2>
+    <div class="mt-8 grid gap-7 text-slate-700 md:grid-cols-3 md:gap-10">
+      <div class="border-t-[3px] border-cobalt pt-4"><h3 class={`${h3} text-ink`}>One</h3><p class="mt-2">Install the app. <a href="#get" class={link}>Download</a></p></div>
+      <div class="border-t-[3px] border-cobalt pt-4"><h3 class={`${h3} text-ink`}>Several</h3><p class="mt-2">Add NalamDesk Server on a machine you own. <a href="/server/" class={link}>How it works</a></p></div>
+      <div class="border-t-[3px] border-slate-400 pt-4"><h3 class={`${h3} text-ink`}>No server? Coming soon</h3><p class="mt-2">We will run it on our server. Needs internet. <a href="/hosting/" class={link}>About hosting</a></p></div>
+    </div>
+  </section>
 
-    <section class="border-y border-line bg-wash" id="server" aria-label="NalamDesk Server">
-      <div class="mx-auto max-w-4xl px-5 py-12 md:py-16">
-        <h2 class="max-w-2xl font-display text-[26px] font-bold leading-snug md:text-[30px]">One computer, or the whole clinic.</h2>
-        <p class="mt-2.5 max-w-2xl text-[15px] leading-relaxed text-slate2">A clinic on one computer needs nothing else. When reception, consult rooms and the pharmacy all need the same queue, run NalamDesk Server on a machine you own and connect every computer to it.</p>
-        <div class="mt-7 grid gap-6 md:grid-cols-3">
-          <div class="min-w-0 rounded-lg border border-line bg-white p-6">
-            <h3 class="font-display text-lg font-bold">Your server, your records</h3>
-            <p class="mt-1.5 text-[14.5px] leading-relaxed text-slate2">Docker, a Debian or Ubuntu package, or a Windows service, on amd64 or arm64. Put it on the clinic network and computers keep working through an internet outage.</p>
-          </div>
-          <div class="min-w-0 rounded-lg border border-line bg-white p-6">
-            <h3 class="font-display text-lg font-bold">App or browser</h3>
-            <p class="mt-1.5 text-[14.5px] leading-relaxed text-slate2">Each computer joins once with a one-time code that pins the server's certificate. Staff then use the NalamDesk app or a browser. Joined computers hold no patient records.</p>
-          </div>
-          <div class="min-w-0 rounded-lg border border-line bg-white p-6">
-            <h3 class="font-display text-lg font-bold">Branches and departments</h3>
-            <p class="mt-1.5 text-[14.5px] leading-relaxed text-slate2">Run several facilities from one server, with hospital departments, a role per person per facility, and a switcher in the top bar.</p>
-          </div>
-        </div>
-        <p class="mt-6 text-[14px] text-slate2"><a href={serverDocs} class="font-semibold text-cobalt hover:underline">Set up NalamDesk Server</a> · daily encrypted backups with off-site copies to a share or S3 storage.</p>
+  <!-- The desktop app links to #get when it cannot update in place: keep the id. -->
+  <section id="get" class="bg-cobalt py-14 text-white md:py-16">
+    <div class={`${wrap} grid gap-10 md:grid-cols-2 md:gap-16`}>
+      <div>
+        <h2 class={h2}>See it with <span class="whitespace-nowrap">made-up</span> patients</h2>
+        <p class="mt-3">The demo resets every hour. Do not enter real details.</p>
+        <a href={demo} class="btn btn-light mt-6 max-md:w-full">Try the demo</a>
       </div>
-    </section>
-
-    <section class="mx-auto max-w-4xl px-5 pt-12 md:pt-16" id="hosted" aria-label="Hosted NalamDesk">
-      <p class="font-mono text-[13px] font-semibold uppercase tracking-[0.08em] text-cobalt">Coming soon</p>
-      <h2 class="mt-2 max-w-2xl font-display text-[26px] font-bold leading-snug md:text-[30px]">Hosted NalamDesk, for clinics that would rather not run a server.</h2>
-      <p class="mt-2.5 max-w-2xl text-[15px] leading-relaxed text-slate2">We will run NalamDesk Server for your clinic and you will open it in a browser, with nothing to install. Each clinic gets its own encrypted vault on a server in Mumbai. Your records will sit on infrastructure we operate, and you will need an internet connection to reach them. The ABDM relay is a separate paid service and is not part of hosting. Hosted NalamDesk is not open for sign-up yet.</p>
-    </section>
-
-    <section class="mx-auto max-w-4xl px-5 pb-12 pt-12 md:pb-16 md:pt-16" id="security">
-      <div class="reveal border-t-2 border-ink py-9 transition-colors hover:bg-wash/60 md:px-2">
-        <h2 class="max-w-xl font-display text-[26px] font-bold leading-snug md:text-[30px]">Safety you cannot bypass.</h2>
-        <p class="mt-2.5 max-w-2xl text-[15px] leading-relaxed text-slate2">Provenance, allergy checks and triage history stay mandatory. Duplicate records merge through a permissioned preview with rollback, never silently.</p>
-      </div>
-      <div class="reveal border-t border-line py-9 transition-colors hover:bg-wash/60 md:px-2">
-        <h2 class="max-w-xl font-display text-[26px] font-bold leading-snug md:text-[30px]">The vault lives on hardware you control.</h2>
-        <p class="mt-2.5 max-w-2xl text-[15px] leading-relaxed text-slate2">With the desktop app or your own server, the database is fully encrypted on your hardware. If you turn on private cloud backup in the desktop app, we store a copy that is encrypted before it leaves your computer and opens only with your recovery code, which we do not have. A server unlocks with a key file, systemd credentials, a TPM, Windows DPAPI, your KMS or a typed passphrase, plus an offline recovery code. No password reset, by design.</p>
-      </div>
-      <div class="reveal border-t border-line py-9 transition-colors hover:bg-wash/60 md:px-2">
-        <h2 class="max-w-xl font-display text-[26px] font-bold leading-snug md:text-[30px]">Roles keep the floor calm.</h2>
-        <p class="mt-2.5 max-w-2xl text-[15px] leading-relaxed text-slate2">Doctors own the clinical work. Reception registers and manages the queue. Nurses record vitals. Admins own users, catalogs and backups. Roles are set per facility, so a doctor at one branch need not see another.</p>
-      </div>
-      <div class="reveal border-y border-line py-9 transition-colors hover:bg-wash/60 md:px-2">
-        <h2 class="max-w-xl font-display text-[26px] font-bold leading-snug md:text-[30px]">Built for long shifts.</h2>
-        <p class="mt-2.5 max-w-2xl text-[15px] leading-relaxed text-slate2">Light, dark and high contrast themes. Dual unit vitals. Automatic updates from an approved feed that never touch the vault on failure.</p>
-      </div>
-    </section>
-
-    <section class="border-t border-line bg-wash" aria-label="Compliance roadmap">
-      <div class="mx-auto max-w-4xl px-5 py-12 md:py-14">
-        <h2 class="font-display text-xl font-bold">Compliance, in progress.</h2>
-        <p class="mt-2 max-w-2xl text-[14.5px] leading-relaxed text-slate2">Two interoperability tracks are underway and ship behind the beta flag. Neither is certified yet.</p>
-        <div class="mt-6 grid gap-6 md:grid-cols-2">
-          <div class="min-w-0 rounded-lg border border-line bg-white p-6">
-            <p class="text-[12px] font-semibold uppercase tracking-[0.08em] text-cobalt">In progress</p>
-            <h3 class="mt-2 font-display text-lg font-bold">FHIR-aligned records</h3>
-            <p class="mt-1.5 text-[14.5px] leading-relaxed text-slate2">Vitals are stored as FHIR-style observations with LOINC codes and UCUM units, and every amendment keeps its chain. Full FHIR conformance is still being worked on.</p>
-          </div>
-          <div class="min-w-0 rounded-lg border border-line bg-white p-6">
-            <p class="text-[12px] font-semibold uppercase tracking-[0.08em] text-cobalt">In progress</p>
-            <h3 class="mt-2 font-display text-lg font-bold">ABHA and ABDM (India)</h3>
-            <p class="mt-1.5 text-[14.5px] leading-relaxed text-slate2">ABDM v3: ABHA creation from Aadhaar, Health ID linking, scan-and-share counter check-in, and consent-based outside records. Each facility pairs through NalamDesk Cloud on its own HFR ID. The gateway runs in mock mode until a facility is paired. The ABDM relay is a separate paid in-app service.</p>
-          </div>
+      <div>
+        <h2 class={h2}>Download the beta</h2>
+        <p class="mt-3">Not signed yet, so Windows may warn you when you install. macOS is coming soon.</p>
+        <div class="mt-6 flex flex-col gap-3 md:flex-row">
+          <a href={windowsDownload} class="btn btn-ghost">Windows (.exe)</a>
+          <a href={linuxDownload} class="btn btn-ghost">Linux (.deb)</a>
         </div>
       </div>
-    </section>
-
-    <section class="border-t border-line bg-white" id="dhis" aria-label="Digital Health Incentive Scheme">
-      <div class="mx-auto max-w-4xl px-5 py-12 md:py-14">
-        <h2 class="max-w-2xl font-display text-[22px] font-bold leading-snug">Your facility can earn government incentives for digital records.</h2>
-        <p class="mt-2.5 max-w-2xl text-[15px] leading-relaxed text-slate2">The National Health Authority's <a href={dhis} target="_blank" rel="noopener" class="font-semibold text-cobalt hover:underline">Digital Health Incentive Scheme (DHIS)</a> pays facilities registered in the Health Facility Registry (HFR). For health records linked to KYC-verified ABHA accounts, the current rate is ₹10 per eligible record above 100 a month. The current terms run from October 2026 to March 2027, and NHA can change them.</p>
-        <p class="mt-2.5 max-w-2xl text-[15px] leading-relaxed text-slate2">You register and claim through your own HFR profile, and the incentive is yours. NalamDesk takes no cut of it. Connecting to ABDM is a separate matter: it uses the NalamDesk ABDM relay, a paid in-app service.</p>
-        <p class="mt-2.5 max-w-2xl text-[14px] leading-relaxed text-slate2">NalamDesk is still in ABDM sandbox testing, so you cannot earn DHIS incentives through it yet.</p>
-      </div>
-    </section>
-
-    <script type="application/ld+json">
-    {
-      "@context": "https://schema.org",
-      "@type": "FAQPage",
-      "mainEntity": [
-        {
-          "@type": "Question",
-          "name": "Is my data safe?",
-          "acceptedAnswer": { "@type": "Answer", "text": "With the desktop app or your own NalamDesk Server, records live encrypted on your hardware. Nothing clinical goes to NalamDesk Cloud unless you turn on private backup in the desktop app, and that copy is encrypted before it leaves your computer and opens only with your recovery code. The hosted service, coming soon, will keep records on servers we operate." }
-        },
-        {
-          "@type": "Question",
-          "name": "Can I work without internet?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Yes. On one computer, queue, consult, print, billing and backup all run offline. With NalamDesk Server on the clinic network, every computer keeps working through an internet outage." }
-        },
-        {
-          "@type": "Question",
-          "name": "What if I forget the password?",
-          "acceptedAnswer": { "@type": "Answer", "text": "There is no reset path. The recovery code from setup plus the admin password restores a backup." }
-        },
-        {
-          "@type": "Question",
-          "name": "Is NalamDesk production ready?",
-          "acceptedAnswer": { "@type": "Answer", "text": "No. This is a beta for evaluation with test data." }
-        },
-        {
-          "@type": "Question",
-          "name": "What does it cost?",
-          "acceptedAnswer": { "@type": "Answer", "text": "NalamDesk is free software under AGPL-3.0. A price for the hosted service has not been announced. The ABDM relay is a separate paid in-app service." }
-        }
-      ]
-    }
-    </script>
-    <section class="mx-auto max-w-4xl px-5 py-12 md:py-16" aria-label="Questions">
-      <h2 class="font-display text-xl font-bold">Questions</h2>
-      <div class="mt-2 divide-y divide-line border-y border-line">
-        <details class="group py-4">
-          <summary class="cursor-pointer list-none text-[15px] font-semibold before:mr-2 before:content-['+'] group-open:before:content-['–']">Is my data safe?</summary>
-          <p class="mt-2 text-[14.5px] leading-relaxed text-slate2">With the desktop app or your own NalamDesk Server, records live encrypted on your hardware. Nothing clinical goes to NalamDesk Cloud unless you turn on private backup in the desktop app, and that copy is encrypted before it leaves your computer and opens only with your recovery code. The hosted service, coming soon, will keep records on servers we operate.</p>
-        </details>
-        <details class="group py-4">
-          <summary class="cursor-pointer list-none text-[15px] font-semibold before:mr-2 before:content-['+'] group-open:before:content-['–']">Can I work without internet?</summary>
-          <p class="mt-2 text-[14.5px] leading-relaxed text-slate2">Yes. On one computer, queue, consult, print, billing and backup all run offline. With <a href={serverDocs} class="font-semibold text-cobalt hover:underline">NalamDesk Server</a> on the clinic network, every computer keeps working through an internet outage.</p>
-        </details>
-        <details class="group py-4">
-          <summary class="cursor-pointer list-none text-[15px] font-semibold before:mr-2 before:content-['+'] group-open:before:content-['–']">What if I forget the password?</summary>
-          <p class="mt-2 text-[14.5px] leading-relaxed text-slate2">There is no reset path. The recovery code from setup plus the admin password restores a backup. Keep both somewhere safe.</p>
-        </details>
-        <details class="group py-4">
-          <summary class="cursor-pointer list-none text-[15px] font-semibold before:mr-2 before:content-['+'] group-open:before:content-['–']">Is NalamDesk production ready?</summary>
-          <p class="mt-2 text-[14.5px] leading-relaxed text-slate2">No. This is a beta for evaluation with test data. Do not run real clinics on it yet.</p>
-        </details>
-        <details class="group py-4">
-          <summary class="cursor-pointer list-none text-[15px] font-semibold before:mr-2 before:content-['+'] group-open:before:content-['–']">What does it cost?</summary>
-          <p class="mt-2 text-[14.5px] leading-relaxed text-slate2">NalamDesk is <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener" class="font-semibold text-cobalt hover:underline">free software under AGPL-3.0</a>. The beta is a free download for Windows and Linux. A price for the hosted service has not been announced. The ABDM relay is a separate paid in-app service.</p>
-        </details>
-      </div>
-    </section>
-
-    <section class="bg-cobalt text-white" id="get">
-      <div class="mx-auto flex max-w-4xl flex-col items-start justify-between gap-5 px-5 py-10 md:flex-row md:items-center">
-        <div class="min-w-0">
-          <h2 class="font-display text-2xl font-bold">Download the beta.</h2>
-          <p class="mt-2 max-w-xl text-[15px] leading-relaxed text-white/85">Evaluate with test data only. Windows and Linux builds are available now. macOS follows once the build is signed and notarized.</p>
-          <p class="mt-2 text-[13px] text-white/70">Updates install from inside the app. Several computers? <a href={serverDocs} class="underline hover:text-white">Set up NalamDesk Server</a>. <a href={docs} target="_blank" rel="noopener" class="underline hover:text-white">Read the docs</a> · <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener" class="underline hover:text-white">AGPL-3.0</a> · <a href={repo} target="_blank" rel="noopener" class="underline hover:text-white">Source code</a></p>
-        </div>
-        <div class="flex min-w-0 flex-none flex-wrap gap-3">
-          <a href={windowsDownload} class="rounded-md bg-white px-5 py-3 text-[15px] font-bold text-cobalt">Windows (.exe)</a>
-          <a href={linuxDownload} class="rounded-md bg-white px-5 py-3 text-[15px] font-bold text-cobalt">Linux (.deb)</a>
-          <span class="rounded-md border border-white/40 px-5 py-3 text-[15px] font-semibold text-white/80">macOS · coming soon</span>
-        </div>
-      </div>
-    </section>
-  </main>
+    </div>
+  </section>
 
   <script>
-    document.documentElement.classList.add('js');
-    const rows = document.querySelectorAll('.reveal');
-    if ('IntersectionObserver' in window) {
-      const io = new IntersectionObserver(
-        (entries) => {
-          for (const entry of entries) {
-            if (entry.isIntersecting) {
-              entry.target.classList.add('in');
-              io.unobserve(entry.target);
-            }
-          }
-        },
-        { threshold: 0.12 }
-      );
-      rows.forEach((row) => io.observe(row));
-      // Failsafe: never leave content hidden (headless captures, crawlers).
-      setTimeout(() => rows.forEach((row) => row.classList.add('in')), 2000);
-    } else {
-      rows.forEach((row) => row.classList.add('in'));
-    }
+    // Sections that used to be on this page now have their own: keep old links working.
+    const moved: Record<string, string> = {
+      '#platform': '/features/',
+      '#server': '/server/',
+      '#hosted': '/hosting/',
+      '#security': '/security/',
+      '#dhis': '/abdm/',
+    };
+    const page = moved[location.hash];
+    if (page) location.replace(page);
   </script>
+</Site>
 
-  <footer class="border-t border-line bg-white">
-    <div class="mx-auto grid max-w-4xl grid-cols-2 px-5 text-sm md:grid-cols-4">
-      <a href={docs} target="_blank" rel="noopener" class="border-r border-line py-4 pr-4 font-medium text-ink hover:underline">Docs</a>
-      <a href="#get" class="py-4 pl-4 font-medium text-ink hover:underline md:border-r md:border-line md:pr-4">Download beta</a>
-      <a href={repo} target="_blank" rel="noopener" class="flex items-center gap-2 py-4 pl-4 font-medium text-ink hover:underline max-md:border-t max-md:border-line md:border-r md:border-line md:pr-4">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 4.15.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
-        GitHub
-      </a>
-      <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener" class="py-4 pl-4 text-slate2 hover:underline">AGPL-3.0</a>
-    </div>
-    <div class="border-t border-line">
-      <div class="mx-auto flex max-w-4xl flex-col gap-1 px-5 py-4 text-[13px] text-slate2 md:flex-row md:justify-between">
-        <span>© 2026 NalamDesk</span>
-        <span>Privacy first, offline first</span>
-      </div>
-    </div>
-  </footer>
-</Base>
+<style>
+  .stage {
+    background: linear-gradient(#fff 0 110px, var(--color-cobalt) 110px);
+  }
+</style>

@@ -1,0 +1,59 @@
+---
+import Detail from '../layouts/Detail.astro';
+import { license } from '../lib/links';
+---
+<Detail title="Questions, NalamDesk" description="Is my data safe, does it work offline, what does it cost, and is NalamDesk ready for your clinic." heading="Questions">
+  <section>
+    <h2>Is NalamDesk ready for my clinic?</h2>
+    <div><p>NalamDesk is in beta, and whether to use it in your clinic is up to you. The installers are not signed yet, so Windows may warn you when you install. If you use it, keep your own backups.</p></div>
+  </section>
+  <section>
+    <h2>Can I work without internet?</h2>
+    <div><p>Yes. On one computer, queue, consult, print, billing and backup all run offline. With <a href="/server/">NalamDesk Server</a> on the clinic network, every computer keeps working through an internet outage.</p></div>
+  </section>
+  <section>
+    <h2>What does it cost?</h2>
+    <div><p>NalamDesk is <a href={license}>free software under AGPL-3.0</a>. The beta is a free download for Windows and Linux. A price for the hosted service has not been announced. The ABDM relay is a separate paid in-app service.</p></div>
+  </section>
+  <section>
+    <h2>Is my data safe?</h2>
+    <div><p>With the desktop app or your own NalamDesk Server, records live encrypted on your hardware. Nothing clinical goes to NalamDesk Cloud unless you turn on private backup in the desktop app, and that copy is encrypted before it leaves your computer and opens only with your recovery code. The hosted service, coming soon, will keep records on servers we operate.</p></div>
+  </section>
+  <section>
+    <h2>What if I forget the password?</h2>
+    <div><p>There is no reset path. The recovery code from setup plus the admin password restores a backup. Keep both somewhere safe.</p></div>
+  </section>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "mainEntity": [
+      {
+        "@type": "Question",
+        "name": "Is my data safe?",
+        "acceptedAnswer": { "@type": "Answer", "text": "With the desktop app or your own NalamDesk Server, records live encrypted on your hardware. Nothing clinical goes to NalamDesk Cloud unless you turn on private backup in the desktop app, and that copy is encrypted before it leaves your computer and opens only with your recovery code. The hosted service, coming soon, will keep records on servers we operate." }
+      },
+      {
+        "@type": "Question",
+        "name": "Can I work without internet?",
+        "acceptedAnswer": { "@type": "Answer", "text": "Yes. On one computer, queue, consult, print, billing and backup all run offline. With NalamDesk Server on the clinic network, every computer keeps working through an internet outage." }
+      },
+      {
+        "@type": "Question",
+        "name": "What if I forget the password?",
+        "acceptedAnswer": { "@type": "Answer", "text": "There is no reset path. The recovery code from setup plus the admin password restores a backup." }
+      },
+      {
+        "@type": "Question",
+        "name": "Is NalamDesk ready for my clinic?",
+        "acceptedAnswer": { "@type": "Answer", "text": "NalamDesk is in beta, and whether to use it in your clinic is up to you. The installers are not signed yet, so Windows may warn you when you install. If you use it, keep your own backups." }
+      },
+      {
+        "@type": "Question",
+        "name": "What does it cost?",
+        "acceptedAnswer": { "@type": "Answer", "text": "NalamDesk is free software under AGPL-3.0. A price for the hosted service has not been announced. The ABDM relay is a separate paid in-app service." }
+      }
+    ]
+  }
+  </script>
+</Detail>

@@ -20,6 +20,20 @@ static assets; `wrangler.jsonc` is its generated config, committed.
 Fonts are self-hosted variable woff2 in `public/fonts/` (OFL, via
 fontsource); no third-party requests on the page.
 
+## Pages
+
+The home page is short on purpose: a visitor should get the point from the
+headline, three real screens and one button. Longer detail goes on its own
+page: `/features/`, `/server/`, `/hosting/`, `/security/`, `/abdm/` and
+`/questions/`. New detail belongs there, not on the home page.
+
+- `src/layouts/Site.astro` is the header and footer, `Detail.astro` the layout
+  of the detail pages, and `src/lib/links.ts` the shared addresses.
+- `public/screens/` holds the app screenshots, one for desktop and one
+  (`-phone`) for phones. Retake them when those screens change.
+- The desktop app opens `https://nalamdesk.com/#get`, so keep that id.
+- Adding a page also means adding it to `public/sitemap.xml`.
+
 ## Scope
 
 The desktop app and the self-hosted NalamDesk Server (app and browser
@@ -74,8 +88,7 @@ conflict: delete that record in Cloudflare DNS and rerun the deploy.
 
 ## Rules carried from the brief
 
-Light theme locked, one accent (Trust Blue `#1868db`), captions below media,
+Light theme locked, one accent (Trust Blue `#1868db`),
 real product truth only, no testimonials, customers, benchmarks, pricing, or
-deployment claims. Film art lives in plain CSS in `index.astro`, never in
-Tailwind arbitrary values. Mobile first: single column below `md`, fluid
+deployment claims. Mobile first: single column below `md`, fluid
 `clamp()` hero type, `min-w-0` on every grid child.

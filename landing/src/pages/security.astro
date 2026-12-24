@@ -1,0 +1,29 @@
+---
+import Detail from '../layouts/Detail.astro';
+---
+<Detail title="Security and backup, NalamDesk" description="How NalamDesk encrypts records, what cloud backup stores, and who can see what." heading="The vault lives on hardware you control">
+  <section>
+    <h2>Encrypted on your hardware</h2>
+    <div><p>With the desktop app or your own server, the database is fully encrypted on your hardware.</p></div>
+  </section>
+  <section>
+    <h2>Cloud backup is optional</h2>
+    <div><p>If you turn on private cloud backup in the desktop app, we store a copy that is encrypted before it leaves your computer and opens only with your recovery code, which we do not have.</p></div>
+  </section>
+  <section>
+    <h2>No password reset, by design</h2>
+    <div><p>The recovery code from setup plus the admin password restores a backup. Keep both somewhere safe.</p></div>
+  </section>
+  <section>
+    <h2>Unlocking a server</h2>
+    <div><p>A server unlocks with a key file, systemd credentials, a TPM, Windows DPAPI, your KMS or a typed passphrase, plus an offline recovery code.</p></div>
+  </section>
+  <section>
+    <h2>Safety you cannot bypass</h2>
+    <div><p>Provenance, allergy checks and triage history stay mandatory. Duplicate records merge through a permissioned preview with rollback, never silently.</p></div>
+  </section>
+  <section>
+    <h2>Roles keep the floor calm</h2>
+    <div><p>Doctors own the clinical work. Reception registers and manages the queue. Nurses record vitals. Admins own users, catalogs and backups. Roles are set per facility, so a doctor at one branch need not see another.</p></div>
+  </section>
+</Detail>

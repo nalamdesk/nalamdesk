@@ -156,18 +156,13 @@ key is stored in GitHub.
 ```mermaid
 flowchart TD
     A["Merge to master<br/>(cloud/* changed)"] --> C
-    B["Run workflow<br/>stage = production"] --> E{"production<br/>environment<br/>reviewer approves"}
-    E --> C
-    C["Check environment settings<br/>(skip with a warning on a merge<br/>if not set up yet)"] --> T["Install, typecheck and test<br/>shared, core, relay, booking;<br/>build the NalamBook site"]
+    B["Run workflow<br/>stage = production"] --> C
+    C["Check environment settings<br/>(skip with a warning on a merge<br/>if not set up yet)"] --> T["Install, typecheck and test;<br/>build the NalamBook site if the stage runs it"]
     T --> O["configure-aws-credentials<br/>OIDC token → 1-hour STS session<br/>on nalamdesk-github-deploy-&lt;stage&gt;"]
-    O --> K["cdk deploy --all (cloud/core)<br/>CoreEdge in us-east-1, Core in ap-south-1"]
-    K --> P["Check the three hand-made<br/>relay parameters exist"]
-    P --> R["cdk deploy (cloud/relay)<br/>bundle, upload, new revision"]
-    R --> H["Smoke test GET /health<br/>until 200 (5 minutes)"]
-    H --> BP["Check the booking<br/>phone-pepper parameter exists"]
-    BP --> BK["cdk deploy (cloud/booking/infra)<br/>API Web Function, site to S3"]
-    BK --> BH["Smoke test book-*/ and<br/>/api/health until 200"]
-    BH --> S["Job summary: bridge URL,<br/>ops console and NalamBook URLs"]
+    O --> P["Check the hand-made parameters of<br/>the services the stage runs"]
+    P --> K["cdk deploy --all (cloud/)<br/>Core and every listed service"]
+    K --> H["Smoke test each service's /health<br/>until 200 (5 minutes)"]
+    H --> S["Job summary: their URLs"]
 
     subgraph IAM["Inside AWS"]
         O -. "sts:AssumeRoleWithWebIdentity" .-> ROLE["GitHub deploy role<br/>can only assume the<br/>CDK bootstrap roles"]
@@ -180,16 +175,28 @@ Why this shape:
 - **The GitHub role is thin.** It can only assume the CDK bootstrap roles
   and check that the relay parameters exist. CloudFormation acts through the
   bootstrap execution role, which the account admin controls.
-- **Core before relay and NalamBook.** Both read Core's table, bucket and IoT names
-  from Parameter Store at deploy time. An unchanged Core deploy is a no-op.
-- **One job, three parts.** A manual run can pick `all`, `core`, `relay` or
-  `booking`; a merge deploys all of them, and an unchanged stack is a no-op.
-  `core` alone is enough for private backup, and needs none of the hand-made
-  parameters.
+- **One app.** `cloud/app.ts` holds Core, the relay, NalamBook and private
+  backup, so one `cdk deploy --all` deploys a stage and an unchanged stack is
+  a no-op. [`cloud/services.json`](../../cloud/services.json) lists what each
+  stage runs; Core is always part of it, and the others deploy after it
+  because they read its names from Parameter Store. Taking a service off the
+  list leaves its stacks as they are. Hosted clinics (`cloud/clinics`) are a
+  paid server each and deploy separately.
 - **No cancelling.** Deploys of one stage queue; a cancelled CloudFormation
   update would roll back half way.
 - **Health is checked, not assumed.** A revision can show Active while the
   app fails to start, and a relay missing an adapter answers 503 naming it.
+
+By hand, with admin credentials:
+
+```sh
+cd cloud
+npm run install-all && npm ci
+npm run deploy -- -c zoneName=<zone> -c budgetEmail=<email> -c hostedZoneId=<id> [-c stage=production]
+```
+
+A stage that runs NalamBook needs its site built first (`cloud/booking/web`,
+`npm run build`).
 
 ## Desktop releases
 

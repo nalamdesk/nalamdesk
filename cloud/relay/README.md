@@ -139,7 +139,7 @@ stay on Count, so ABDM callbacks and large data pushes are never blocked:
 aws ssm put-parameter --region ap-south-1 --type String --name /nalamdesk/sandbox/relay/web-acl-arn --value <web ACL ARN>
 ```
 
-CI deploys both stacks with temporary AWS credentials: see
+CI deploys them (from `cloud/`, one `cdk deploy --all`) with temporary AWS credentials: see
 [docs/architecture/cloud-relay.md](../../docs/architecture/cloud-relay.md) for the design, the
 diagrams, the `Deploy Cloud` workflow and its one-time setup. To deploy by hand, deploy
 `cloud/core` first, then:

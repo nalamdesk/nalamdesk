@@ -53,7 +53,7 @@ NalamDesk is a **Hybrid Medical Practice Management System** that combines priva
 ## 4. Commands
 - **Start Desktop**: `cd desktop && npm start`
 - **Build Desktop**: `cd desktop && npm run dist:win`
-- **Deploy Cloud**: `cd cloud/core && npm run deploy`, then `cd cloud/relay && npm run deploy` (see each README)
+- **Deploy Cloud**: the Deploy Cloud workflow, or `cd cloud && npm run deploy` (see `docs/architecture/cloud-relay.md`)
 
 ## 5. Architecture Clarification (Desktop vs Cloud) 🌐
 - **Distinct Applications**: The `desktop` application (Electron) and the `cloud/` services are **distinct entities**.

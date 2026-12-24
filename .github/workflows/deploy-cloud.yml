@@ -1,7 +1,8 @@
 name: Deploy Cloud
 
-# Deploys the NalamDesk Cloud stacks (cloud/core, then cloud/relay, then
-# NalamBook in cloud/booking) to AWS
+# Deploys everything NalamDesk Cloud runs on a stage with one
+# `cdk deploy --all` (cloud/app.ts; cloud/services.json lists what each stage
+# runs; hosted clinics are not part of it) to AWS
 # with short-lived credentials from GitHub OIDC; no AWS key is stored here.
 # Design and one-time setup: docs/architecture/cloud-relay.md.
 #
@@ -17,6 +18,11 @@ on:
       - 'cloud/relay/**'
       - 'cloud/shared/**'
       - 'cloud/booking/**'
+      - 'cloud/backup/**'
+      - 'cloud/app.ts'
+      - 'cloud/services.json'
+      - 'cloud/cdk.json'
+      - 'cloud/package*.json'
       - '.github/workflows/deploy-cloud.yml'
   workflow_dispatch:
     inputs:
@@ -25,11 +31,6 @@ on:
         type: choice
         options: [sandbox, production]
         default: sandbox
-      stacks:
-        description: all deploys Core, relay and NalamBook; core, relay or booking deploys only that one
-        type: choice
-        options: [all, core, relay, booking]
-        default: all
 
 # One deploy per stage at a time, and never cancel one half way: a cancelled
 # CloudFormation update rolls back and can leave the next run waiting.
@@ -49,20 +50,18 @@ jobs:
     # role only trusts tokens minted for a job in this environment.
     environment:
       name: ${{ inputs.stage || 'sandbox' }}
-      url: ${{ steps.relay.outputs.bridge_url || steps.booking.outputs.site_url }}
+      url: ${{ steps.deploy.outputs.bridge_url || steps.deploy.outputs.site_url || steps.deploy.outputs.backup_url }}
     permissions:
       contents: read
       id-token: write
     env:
       STAGE: ${{ inputs.stage || 'sandbox' }}
-      # A push has no inputs, so it deploys everything.
-      DEPLOY_CORE: ${{ !inputs.stacks || inputs.stacks == 'all' || inputs.stacks == 'core' }}
-      DEPLOY_RELAY: ${{ !inputs.stacks || inputs.stacks == 'all' || inputs.stacks == 'relay' }}
-      DEPLOY_BOOKING: ${{ !inputs.stacks || inputs.stacks == 'all' || inputs.stacks == 'booking' }}
       ZONE_NAME: ${{ vars.NALAMDESK_ZONE_NAME }}
       HOSTED_ZONE_ID: ${{ vars.NALAMDESK_HOSTED_ZONE_ID }}
       GATEWAY_ISSUER: ${{ vars.ABDM_GATEWAY_ISSUER }}
       BUDGET_EMAIL: ${{ secrets.NALAMDESK_BUDGET_EMAIL }}
+      # "true" lets a clinic upload backups as soon as it signs up; otherwise staff approve each one.
+      AUTO_APPROVE: ${{ vars.NALAMDESK_BACKUP_AUTO_APPROVE || 'false' }}
       HAS_ROLE: ${{ secrets.AWS_DEPLOY_ROLE_ARN != '' }}
     steps:
       # Until the environment is set up, a merge skips the deploy with a
@@ -73,7 +72,7 @@ jobs:
           missing=()
           [ "$HAS_ROLE" = "true" ] || missing+=("secret AWS_DEPLOY_ROLE_ARN")
           [ -n "$ZONE_NAME" ] || missing+=("variable NALAMDESK_ZONE_NAME")
-          if [ "$DEPLOY_CORE" = "true" ] && [ -z "$BUDGET_EMAIL" ]; then missing+=("secret NALAMDESK_BUDGET_EMAIL"); fi
+          if [ -z "$BUDGET_EMAIL" ]; then missing+=("secret NALAMDESK_BUDGET_EMAIL"); fi
           if [ ${#missing[@]} -eq 0 ]; then echo "ready=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           msg="The $STAGE environment is missing: ${missing[*]}. See docs/architecture/cloud-relay.md."
           echo "ready=false" >> "$GITHUB_OUTPUT"
@@ -84,6 +83,14 @@ jobs:
         if: steps.config.outputs.ready == 'true'
         uses: actions/checkout@v7
 
+      - name: What this stage runs
+        if: steps.config.outputs.ready == 'true'
+        run: |
+          node -e '
+            const services = require("./cloud/services.json")[process.env.STAGE];
+            for (const name of ["relay", "booking", "backup"]) console.log(`DEPLOY_${name.toUpperCase()}=${services.includes(name)}`);
+          ' >> "$GITHUB_ENV"
+
       - name: Setup Node.js
         if: steps.config.outputs.ready == 'true'
         uses: actions/setup-node@v7
@@ -91,6 +98,8 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: |
+            cloud/package-lock.json
+            cloud/backup/package-lock.json
             cloud/core/package-lock.json
             cloud/relay/package-lock.json
             cloud/shared/package-lock.json
@@ -101,7 +110,7 @@ jobs:
       - name: Install dependencies
         if: steps.config.outputs.ready == 'true'
         run: |
-          for dir in cloud/shared cloud/core cloud/relay cloud/booking/api cloud/booking/web cloud/booking/infra; do
+          for dir in cloud cloud/backup cloud/core cloud/relay cloud/booking/api cloud/booking/web cloud/booking/infra; do
             (cd "$dir" && npm ci --ignore-scripts --prefer-offline --no-audit --no-fund)
           done
 
@@ -110,7 +119,10 @@ jobs:
       - name: Test
         if: steps.config.outputs.ready == 'true'
         run: |
-          (cd cloud/shared && npm run typecheck && npm test)
+          # Backup before shared: once cloud/shared has its own copy of the
+          # AWS SDK, backup's typecheck sees two sets of types and fails.
+          (cd cloud/backup && npm run typecheck && npm test)
+          (cd cloud/shared && npm ci --ignore-scripts --prefer-offline --no-audit --no-fund && npm run typecheck && npm test)
           (cd cloud/core && npm run typecheck && npm test)
           (cd cloud/relay && npm run typecheck && npm test)
           (cd cloud/booking/api && npm run typecheck && npm test)
@@ -133,16 +145,8 @@ jobs:
           aws-region: ap-south-1
           mask-aws-account-id: true
 
-      - name: Deploy Core stacks
-        if: steps.config.outputs.ready == 'true' && env.DEPLOY_CORE == 'true'
-        working-directory: ./cloud/core
-        run: |
-          args=(-c "stage=$STAGE" -c "zoneName=$ZONE_NAME" -c "budgetEmail=$BUDGET_EMAIL")
-          [ -n "$HOSTED_ZONE_ID" ] && args+=(-c "hostedZoneId=$HOSTED_ZONE_ID")
-          npx cdk deploy --all --require-approval never --progress events "${args[@]}"
-
-      # CloudFormation cannot create SecureStrings, so these three are made
-      # by hand once per stage. Without them the relay starts but cannot work.
+      # CloudFormation cannot create SecureStrings, so these are made by hand
+      # once per stage. Without them the relay starts but cannot work.
       - name: Check the relay's hand-made parameters
         if: steps.config.outputs.ready == 'true' && env.DEPLOY_RELAY == 'true'
         run: |
@@ -152,34 +156,6 @@ jobs:
             echo "::error::Create these Parameter Store values first (docs/architecture/cloud-relay.md): $invalid"
             exit 1
           fi
-
-      - name: Deploy relay stack
-        id: relay
-        if: steps.config.outputs.ready == 'true' && env.DEPLOY_RELAY == 'true'
-        working-directory: ./cloud/relay
-        run: |
-          args=(-c "stage=$STAGE" -c "zoneName=$ZONE_NAME")
-          [ -n "$GATEWAY_ISSUER" ] && args+=(-c "gatewayIssuer=$GATEWAY_ISSUER")
-          npx cdk deploy --require-approval never --progress events --outputs-file "$RUNNER_TEMP/relay-outputs.json" "${args[@]}"
-          bridge=$(node -e 'const o = require(process.argv[1]); console.log(Object.values(o)[0].BridgeUrl)' "$RUNNER_TEMP/relay-outputs.json")
-          echo "bridge_url=$bridge" >> "$GITHUB_OUTPUT"
-
-      # A revision can show Active while the app fails to start, and a relay
-      # missing an adapter answers 503 with what is missing, so check it.
-      - name: Smoke test /health
-        if: steps.config.outputs.ready == 'true' && env.DEPLOY_RELAY == 'true'
-        env:
-          BRIDGE_URL: ${{ steps.relay.outputs.bridge_url }}
-        run: |
-          for attempt in 1 2 3 4 5 6 7 8 9 10; do
-            body=$(curl -sS --max-time 15 -w '\n%{http_code}' "$BRIDGE_URL/health" || true)
-            code=${body##*$'\n'}
-            echo "Attempt $attempt: HTTP $code ${body%$'\n'*}"
-            [ "$code" = "200" ] && exit 0
-            sleep 30
-          done
-          echo "::error::$BRIDGE_URL/health did not answer 200"
-          exit 1
 
       # The phone-limit HMAC key is a SecureString made by hand once per stage;
       # replacing it would reset every open-request count, so CI never writes it.
@@ -192,23 +168,45 @@ jobs:
             exit 1
           fi
 
-      # The CDK app bundles the API from cloud/booking/api and uploads web/dist.
-      - name: Deploy NalamBook stack
-        id: booking
-        if: steps.config.outputs.ready == 'true' && env.DEPLOY_BOOKING == 'true'
-        working-directory: ./cloud/booking/infra
+      - name: Deploy
+        id: deploy
+        if: steps.config.outputs.ready == 'true'
+        working-directory: ./cloud
         run: |
-          npx cdk deploy --require-approval never --progress events --outputs-file "$RUNNER_TEMP/booking-outputs.json" \
-            -c "stage=$STAGE" -c "zoneName=$ZONE_NAME" -c "siteDir=$GITHUB_WORKSPACE/cloud/booking/web/dist"
-          site=$(node -e 'const o = require(process.argv[1]); console.log(Object.values(o)[0].SiteUrl)' "$RUNNER_TEMP/booking-outputs.json")
-          echo "site_url=$site" >> "$GITHUB_OUTPUT"
+          args=(-c "stage=$STAGE" -c "zoneName=$ZONE_NAME" -c "budgetEmail=$BUDGET_EMAIL" -c "autoApprove=$AUTO_APPROVE")
+          [ -n "$HOSTED_ZONE_ID" ] && args+=(-c "hostedZoneId=$HOSTED_ZONE_ID")
+          [ -n "$GATEWAY_ISSUER" ] && args+=(-c "gatewayIssuer=$GATEWAY_ISSUER")
+          npx cdk deploy --all --require-approval never --progress events --outputs-file "$RUNNER_TEMP/outputs.json" "${args[@]}"
+          # From the deploy's own outputs: the deploy role may not read the stacks' parameters.
+          node -e '
+            const stacks = Object.values(require(process.argv[1]));
+            const find = (key) => stacks.map((s) => s[key]).find(Boolean) ?? "";
+            console.log(`bridge_url=${find("BridgeUrl")}\nsite_url=${find("SiteUrl")}\nbackup_url=${find("BackupUrl")}`);
+          ' "$RUNNER_TEMP/outputs.json" >> "$GITHUB_OUTPUT"
+
+      # A revision can show Active while the app fails to start, and a relay
+      # missing an adapter answers 503 with what is missing, so check it.
+      - name: Smoke test /health
+        if: steps.config.outputs.ready == 'true' && env.DEPLOY_RELAY == 'true'
+        env:
+          BRIDGE_URL: ${{ steps.deploy.outputs.bridge_url }}
+        run: |
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            body=$(curl -sS --max-time 15 -w '\n%{http_code}' "$BRIDGE_URL/health" || true)
+            code=${body##*$'\n'}
+            echo "Attempt $attempt: HTTP $code ${body%$'\n'*}"
+            [ "$code" = "200" ] && exit 0
+            sleep 30
+          done
+          echo "::error::$BRIDGE_URL/health did not answer 200"
+          exit 1
 
       # The API serves a 503 holding app naming what is missing until every
       # Core name reaches it, and the site must load through CloudFront.
       - name: Smoke test NalamBook
         if: steps.config.outputs.ready == 'true' && env.DEPLOY_BOOKING == 'true'
         env:
-          SITE_URL: ${{ steps.booking.outputs.site_url }}
+          SITE_URL: ${{ steps.deploy.outputs.site_url }}
         run: |
           for attempt in 1 2 3 4 5 6 7 8 9 10; do
             body=$(curl -sS --max-time 15 -w '\n%{http_code}' "$SITE_URL/api/health" || true)
@@ -221,11 +219,26 @@ jobs:
           echo "::error::$SITE_URL did not answer 200 on / and /api/health"
           exit 1
 
+      - name: Smoke test private backup
+        if: steps.config.outputs.ready == 'true' && env.DEPLOY_BACKUP == 'true'
+        env:
+          BACKUP_URL: ${{ steps.deploy.outputs.backup_url }}
+        run: |
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            code=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "$BACKUP_URL/health" || true)
+            echo "Attempt $attempt: HTTP $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 30
+          done
+          echo "::error::$BACKUP_URL/health did not answer 200"
+          exit 1
+
       - name: Summary
         if: steps.config.outputs.ready == 'true'
         env:
-          BRIDGE_URL: ${{ steps.relay.outputs.bridge_url }}
-          SITE_URL: ${{ steps.booking.outputs.site_url }}
+          BRIDGE_URL: ${{ steps.deploy.outputs.bridge_url }}
+          SITE_URL: ${{ steps.deploy.outputs.site_url }}
+          BACKUP_URL: ${{ steps.deploy.outputs.backup_url }}
         run: |
           {
             echo "### NalamDesk Cloud ($STAGE) deployed from \`${GITHUB_SHA::7}\`"
@@ -238,5 +251,8 @@ jobs:
             if [ -n "$SITE_URL" ]; then
               echo "- NalamBook: $SITE_URL"
               echo "- First deploy of a stage: add the CloudFront rate rule on \`/api/book\` (cloud/booking/README.md)."
+            fi
+            if [ -n "$BACKUP_URL" ]; then
+              echo "- Private backup: $BACKUP_URL. Apps offer it once a release is built with the repository variable \`NALAMDESK_BACKUP_API_URL\` set to that address."
             fi
           } >> "$GITHUB_STEP_SUMMARY"

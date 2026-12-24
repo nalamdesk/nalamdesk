@@ -5,6 +5,7 @@
  * again on top of what came first, so numbers such as tokens and bills stay
  * unique.
  */
+import { OUTDATED, UPDATE_NEEDS_SERVICE } from '../../shared/sealed/connector';
 import { DatabaseService } from '../../main/services/DatabaseService';
 import { auditContext } from '../../main/services/AuditContext';
 import { invokeDbMethod } from '../../shared/ipc-db-args';
@@ -74,8 +75,7 @@ const NOT_CONFIRMED = 'The save could not be confirmed. Check whether it is ther
 
 const REMOVED = 'This device was removed from the clinic';
 /** Said when the records are ahead of this page's code, which reloading replaces. */
-export const OUTDATED = 'NalamDesk has been updated. Reload this page to carry on.';
-export const UPDATE_NEEDS_SERVICE = 'NalamDesk has been updated. Connect to the internet once, so that the records can be brought up to date.';
+export { OUTDATED, UPDATE_NEEDS_SERVICE };
 
 const schemaOf = (db: BrowserDatabase) => Number(db.pragma('user_version', { simple: true }) || 0);
 

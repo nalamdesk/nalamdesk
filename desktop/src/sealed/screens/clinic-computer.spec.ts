@@ -35,7 +35,9 @@ let session: StaffSession;
 let host: ConnectorHost;
 let computer: ClinicComputer;
 
+const held: boolean[] = [];
 const newHost = () => connectorHost({
+    onHold: (value) => held.push(value),
     dir: path.join(root, 'connector'), keyStore, service: origin, name: 'Reception PC',
     load: async () => (node as unknown as { default: ConnectorModule }).default
 });
@@ -129,7 +131,9 @@ describe('choosing the clinic computer', () => {
     });
 
     it('stops using it, removes it from the clinic and keeps nothing of it', async () => {
+        expect(held.at(-1)).toBe(true);
         await computer.remove();
+        expect(held.at(-1)).toBe(false);
         expect(await computer.status()).toEqual({ chosen: null, here: { device: null, state: 'none', name: 'Reception PC' } });
         expect(connectors()).toEqual([]);
         expect(await kept()).toBe(0);

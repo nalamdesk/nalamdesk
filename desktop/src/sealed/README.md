@@ -188,14 +188,23 @@ memory. Aadhaar numbers and OTPs travel only in sealed calls. A profile shared
 at the counter is applied in one save with a note of the item and nothing of
 what it carried, and the gateway is answered after that save counts. The item
 stays in the mailbox until the gateway has taken the answer, or it has been
-tried five times. Every
-other ABDM callback and data push is left in the mailbox until the connector
-can apply it. The connection's state is its to say; the ABDM settings are read
+tried five times. Linking and sending records run there too, with the code a
+linking patient is read and the gateway's link tokens in its memory only;
+records are pushed to public HTTPS addresses. Callbacks about outside records
+are left in the mailbox until the connector can apply them. The connection's
+state is its to say; the ABDM settings are read
 from each device's records.
 
 The connector accepts only the sandbox relay
 and booking addresses (`abdm-sandbox.`, `book-sandbox.` or this computer), and
 takes them from the environment of a source run.
+
+While this computer is a clinic computer, closing the window leaves an icon in
+the tray, the computer is kept from sleeping and an installed app starts at
+login (Windows and macOS). The mailbox is looked at every 30 seconds while the
+doorbell is not connected, and at once after a sleep. A connector on older code
+than the records asks an installed app to look for an update. Installers do not
+carry the sealed pages yet, so the last two apply once they do.
 
 `e2e-sealed/booking.spec.ts` books online against a made-up cloud
 (`sealed/testing/fake-cloud.ts`) and accepts on a second browser.
@@ -208,7 +217,7 @@ cryptography, which the outside security review must weigh.
 ## Not built yet
 
 Device names, replacing the recovery code, saving without internet, and ABDM
-linking, discovery and outside records. `e2e-sealed/all-screens.spec.ts` walks the screens that do work.
+outside records. `e2e-sealed/all-screens.spec.ts` walks the screens that do work.
 The check page acts as made-up staff and checks no role. The check page's join
 code and device keys are made by its tool, which real clinics must never use.
 No real patient data before an outside security review.

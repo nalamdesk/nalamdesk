@@ -51,6 +51,10 @@ export const CONNECTOR_METHODS: Readonly<Record<string, ConnectorAccess>> = {
 export const connectorAllows = (access: Exclude<ConnectorAccess, 'policy'>, role: string) =>
     access === 'user' || role === 'admin' || (access === 'desk' && (role === 'doctor' || role === 'receptionist'));
 
+/** A device on older code than the records: it carries on only once it is updated. */
+export const OUTDATED = 'NalamDesk has been updated. Reload this page to carry on.';
+export const UPDATE_NEEDS_SERVICE = 'NalamDesk has been updated. Connect to the internet once, so that the records can be brought up to date.';
+
 export const NO_CLINIC_COMPUTER = 'Choose a clinic computer in Settings to use ABDM and online booking.';
 export const NOT_THE_CLINIC_COMPUTER = 'That computer is not the clinic computer any more. Try again.';
 export const OUTDATED_CONNECTOR = 'The clinic computer needs an update. Open NalamDesk on it.';
@@ -126,6 +130,8 @@ export interface ConnectorOptions {
     cloud?: ConnectorCloud & { fetch?: typeof fetch };
     /** How far ahead of this computer's clock a caller's may be. */
     aheadSeconds?: number;
+    /** How often the mailbox is looked at while nothing announces new mail. */
+    pollSeconds?: number;
 }
 
 export interface ConnectorDevice {

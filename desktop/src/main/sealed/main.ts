@@ -1,5 +1,6 @@
 /** The sealed records window. Nothing of the usual app starts beside it. */
-import { app, BrowserWindow, dialog, ipcMain, net, protocol, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, powerSaveBlocker, protocol, session, shell, Tray } from 'electron';
+import { autoUpdater } from 'electron-updater';
 import { existsSync } from 'node:fs';
 import { hostname } from 'node:os';
 import * as path from 'node:path';
@@ -9,6 +10,7 @@ import { ElectronSafeStorageDeviceKeyStore } from '../services/DeviceKeyStore';
 import { loadConnector } from './connector';
 import { connectorHost } from './connector-host';
 import { SEALED_ORIGIN, SEALED_SCHEME, sealedHandler } from './shell';
+import { unattended } from './unattended';
 
 const ALLOWED = [`${SEALED_ORIGIN}/`, 'blob:', 'data:', 'devtools:'];
 
@@ -22,7 +24,8 @@ export function startSealed(service: string): void {
         app.quit();
         return;
     }
-    app.on('window-all-closed', () => app.quit());
+    let quitting = false;
+    app.on('before-quit', () => { quitting = true; });
 
     void app.whenReady().then(() => {
         const webRoot = path.join(__dirname, '../../sealed-web');
@@ -41,7 +44,44 @@ export function startSealed(service: string): void {
         records.webRequest.onBeforeRequest((details, callback) =>
             callback({ cancel: !ALLOWED.some((prefix) => details.url.startsWith(prefix)) }));
 
+        let window: BrowserWindow | null = null;
+        const show = () => {
+            window?.show();
+            window?.focus();
+        };
+        app.on('second-instance', show);
+        app.on('activate', show);
+        const keep = unattended({
+            tray: () => {
+                const icon = nativeImage.createFromPath(path.join(webRoot, 'screens/assets/icons/icon-192.png'));
+                const tray = new Tray(icon.resize({ width: 16, height: 16 }));
+                tray.setToolTip('NalamDesk clinic computer');
+                tray.setContextMenu(Menu.buildFromTemplate([
+                    { label: 'Open NalamDesk', click: show },
+                    { type: 'separator' },
+                    { label: 'Quit (ABDM and online booking stop)', click: () => app.quit() }
+                ]));
+                tray.on('click', show);
+                return () => tray.destroy();
+            },
+            stayAwake: () => {
+                const id = powerSaveBlocker.start('prevent-app-suspension');
+                return () => powerSaveBlocker.stop(id);
+            },
+            // A run from source needs its environment, which a start at login would not have.
+            openAtLogin: (on) => {
+                if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: on, args: ['--hidden'] });
+            }
+        });
+        app.on('window-all-closed', () => {
+            if (!keep.on) app.quit();
+        });
+
         const connector = connectorHost({
+            onHold: (held) => keep.hold(held),
+            onOutdated: () => {
+                if (app.isPackaged) void autoUpdater.checkForUpdatesAndNotify().catch((error) => console.warn('[sealed] no update was found', error));
+            },
             dir: path.join(app.getPath('userData'), 'sealed-connector'),
             keyStore: new ElectronSafeStorageDeviceKeyStore(), service, name: hostname(), load: loadConnector, fetch: send,
             // A source run, which this is, takes the addresses from its environment.
@@ -57,14 +97,24 @@ export function startSealed(service: string): void {
         offer('join', (code) => connector.join(String(code)));
         offer('status', () => connector.status());
         offer('stop', () => connector.stop());
-        void connector.start().catch((error) => console.error('[sealed] the connector did not start', error));
+        // Started at login, it waits in the tray; without a clinic computer to run, it shows.
+        const hidden = process.argv.includes('--hidden')
+            || (process.platform === 'darwin' && app.getLoginItemSettings().wasOpenedAtLogin);
+        void connector.start()
+            .catch((error) => console.error('[sealed] the connector did not start', error))
+            .then(() => { if (hidden && !keep.on) show(); });
 
-        const window = new BrowserWindow({
-            width: 1000, height: 800, title: 'NalamDesk',
+        window = new BrowserWindow({
+            width: 1000, height: 800, title: 'NalamDesk', show: !hidden,
             webPreferences: {
                 session: records, nodeIntegration: false, contextIsolation: true, sandbox: true,
                 preload: path.join(__dirname, 'preload.js')
             }
+        });
+        window.on('close', (event) => {
+            if (quitting || !keep.on) return;
+            event.preventDefault();
+            window?.hide();
         });
         window.setMenu(null);
         // Only the published terms open, in the person's own browser.

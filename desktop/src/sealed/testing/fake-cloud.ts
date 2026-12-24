@@ -39,6 +39,7 @@ export async function fakeCloud() {
     let inbox: Array<{ id: string; type: string; sealed: string }> = [];
     let slots: Array<{ slotId: string; date: string; time: string; state: string }> = [];
     let items = 0;
+    let unreachable = false;
     const decisions = new Map<string, string>();
     const acknowledged: string[] = [];
     const shareAnswers: any[] = [];
@@ -91,6 +92,7 @@ export async function fakeCloud() {
         const chunks: Buffer[] = [];
         request.on('data', (chunk) => chunks.push(chunk));
         request.on('end', () => {
+            if (unreachable) return void request.socket.destroy();
             const text = Buffer.concat(chunks).toString();
             const [status, answer] = route(request.method!, request.url!.split('?')[0], text ? JSON.parse(text) : {}, request.headers);
             response.writeHead(status, { 'content-type': 'application/json' });
@@ -108,6 +110,8 @@ export async function fakeCloud() {
         url: `http://localhost:${(server.address() as { port: number }).port}`,
         decisions,
         acknowledged,
+        /** While down, every request fails as if the network were gone. */
+        down: (value: boolean) => { unreachable = value; },
         /** What the clinic told the gateway about each shared profile. */
         shareAnswers,
         /** The gateway refuses the next `times` calls to a path ending in `ending`. */

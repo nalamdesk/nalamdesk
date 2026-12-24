@@ -1,5 +1,6 @@
 /** Messages between a page and the records worker. */
 import type { RequestContext } from '../../shared/request-context';
+import type { TransportRequest, TransportResponse } from '../../shared/server-client';
 import type { DeviceKind } from '../device/identity';
 import type { OpenReport } from '../device/sealed-device';
 import type { FirstAdmin } from '../device/sign-up';
@@ -45,6 +46,8 @@ export interface Operations {
     /** `newPassword` replaces a temporary one. */
     signIn: { arg: { username: string; password: string; newPassword?: string }; result: SignIn };
     signOut: { arg: undefined; result: void };
+    /** What the clinic's screens would ask a server, answered here. */
+    http: { arg: TransportRequest; result: TransportResponse };
     /** By a signed-in administrator, for someone else. */
     resetPassword: { arg: { username: string; temporary: string }; result: void };
     /** For an administrator who forgot theirs, with the recovery code. */

@@ -5,7 +5,7 @@
  */
 import { readFile, stat } from 'node:fs/promises';
 import { extname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { PAGE_HEADERS } from '../../shared/sealed/page-headers';
+import { headersFor } from '../../shared/sealed/page-headers';
 
 export const SEALED_SCHEME = 'nalamdesk-sealed';
 export const SEALED_ORIGIN = `${SEALED_SCHEME}://app`;
@@ -16,7 +16,23 @@ const TYPES: Record<string, string> = {
     '.html': 'text/html; charset=utf-8',
     '.js': 'text/javascript; charset=utf-8',
     '.css': 'text/css; charset=utf-8',
-    '.wasm': 'application/wasm'
+    '.wasm': 'application/wasm',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.gif': 'image/gif',
+    '.svg': 'image/svg+xml',
+    '.ico': 'image/x-icon',
+    '.webp': 'image/webp',
+    '.woff': 'font/woff',
+    '.woff2': 'font/woff2',
+    '.ttf': 'font/ttf',
+    '.otf': 'font/otf',
+    '.json': 'application/json; charset=utf-8',
+    '.webmanifest': 'application/manifest+json; charset=utf-8',
+    '.txt': 'text/plain; charset=utf-8',
+    '.xml': 'application/xml; charset=utf-8',
+    '.map': 'application/json; charset=utf-8'
 };
 
 /** The service this computer's sealed records are kept with, or null to start NalamDesk as usual. */
@@ -81,7 +97,7 @@ async function serve(request: Request, url: URL, root: string): Promise<Response
         const within = relative(root, file);
         if (!within || within === '..' || within.startsWith('..' + sep) || isAbsolute(within)) return notFound();
         if (!(await stat(file)).isFile()) return notFound();
-        const headers = { 'content-type': TYPES[extname(file).toLowerCase()] ?? OCTETS, ...PAGE_HEADERS };
+        const headers = { 'content-type': TYPES[extname(file).toLowerCase()] ?? OCTETS, ...headersFor(within) };
         return new Response(request.method === 'HEAD' ? null : new Uint8Array(await readFile(file)), { headers });
     } catch {
         return notFound();

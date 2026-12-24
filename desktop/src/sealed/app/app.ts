@@ -34,6 +34,7 @@ async function code(canvas: string, text: string) {
 async function arrive(standing: Standing) {
     show('none', standing.state === 'none');
     show('waiting', standing.state === 'waiting');
+    show('open-clinic', standing.state === 'member');
     show('member', standing.state === 'member' && !!role);
     show('sign-in', standing.state === 'member' && open && !role);
     show('recovery', standing.state === 'member' && !!standing.recoveryCode);
@@ -310,6 +311,7 @@ const stopped = (message: string) => {
     status(`STOPPED: ${message}`);
     if (message.includes('removed from the clinic')) {
         show('member', false);
+        show('open-clinic', false);
         show('removed');
     }
 };

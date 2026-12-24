@@ -33,6 +33,8 @@ describe('the sealed address', () => {
         root = await fs.mkdtemp(path.join(os.tmpdir(), 'sealed-shell-'));
         await fs.mkdir(path.join(root, 'web'));
         await fs.writeFile(path.join(root, 'web', 'app.html'), '<!doctype html>');
+        await fs.mkdir(path.join(root, 'web', 'screens'));
+        await fs.writeFile(path.join(root, 'web', 'screens', 'index.html'), '<!doctype html>');
         await fs.writeFile(path.join(root, 'secret.txt'), 'not for the page');
         handle = sealedHandler({
             service: 'https://records.example.in', webRoot: path.join(root, 'web'),
@@ -52,6 +54,15 @@ describe('the sealed address', () => {
         expect((await get('/app.html', { method: 'POST' })).status).toBe(405);
         expect((await handle(new Request('nalamdesk-sealed://elsewhere/app.html'))).status).toBe(404);
         expect(sent).toHaveLength(0);
+    });
+
+    it('lets the screens, and only them, style themselves inline', async () => {
+        const inline = "style-src 'self' 'unsafe-inline'";
+        expect((await get('/screens/index.html')).headers.get('content-security-policy')).toContain(inline);
+        const sealedPage = (await get('/app.html')).headers.get('content-security-policy');
+        expect(sealedPage).not.toContain('unsafe-inline');
+        expect(sealedPage).toContain("base-uri 'none'");
+        expect((await get('/screens/index.html')).headers.get('content-security-policy')).toContain("base-uri 'self'");
     });
 
     it('passes requests to the service with only what it reads', async () => {

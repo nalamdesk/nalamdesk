@@ -50,8 +50,11 @@ export class StaffSession {
 
     constructor(private readonly device: SealedDevice, private readonly verify: Verify) { }
 
-    /** With `newPassword` when the account was given a temporary one. */
-    async signIn(username: string, password: string, newPassword?: string): Promise<SignIn> {
+    /**
+     * With `newPassword` when the account was given a temporary one. The
+     * screens instead sign in with it and are sent to change it.
+     */
+    async signIn(username: string, password: string, newPassword?: string, temporaryAllowed = false): Promise<SignIn> {
         this.signOut();
         const result = await this.device.run(async (records): Promise<SignIn> => {
             const user: any = records.getUserByUsername(username);
@@ -60,7 +63,7 @@ export class StaffSession {
             }
             const facility = chooseFacility(records.getUserFacilities(user.id), undefined);
             if (!facility) throw new Error('This account has no access');
-            if (user.password_reset_required) {
+            if (user.password_reset_required && !temporaryAllowed) {
                 if (newPassword === undefined) return { mustChangePassword: true };
                 assertPassword(facility.role, newPassword);
                 if (newPassword === password) throw new Error('Choose a password different from the temporary one');
@@ -80,6 +83,105 @@ export class StaffSession {
 
     signOut() {
         this.who = null;
+    }
+
+    get current(): { userId: number; facilityId: number } | null {
+        return this.who && { ...this.who };
+    }
+
+    /** Who is signed in, as the screens show them. */
+    async profile() {
+        return this.device.run((records) => {
+            const role = this.roleIn(records);
+            const user: any = records.getUsers().find((one: any) => Number(one.id) === this.who!.userId);
+            const own: any = records.getUserByUsername(user.username);
+            return {
+                user: { id: Number(own.id), username: String(own.username), name: String(own.name), role, password_reset_required: own.password_reset_required ? 1 : 0 },
+                facilityId: this.who!.facilityId,
+                facilities: records.getUserFacilities(this.who!.userId)
+            };
+        });
+    }
+
+    /** A wrong password goes in the access log, as on a server. */
+    async recordFailedSignIn(username: string): Promise<void> {
+        await this.device.run((records) => {
+            const user: any = records.getUserByUsername(username);
+            if (user) records.logAudit('LOGIN_FAILED', 'users', user.id, user.id, 'Wrong password');
+        }).catch((error) => console.warn('[sealed] the failed sign-in was not recorded', error));
+    }
+
+    async switchFacility(facilityId: number): Promise<{ facilityId: number; role: string }> {
+        const found = await this.device.run((records) => {
+            this.roleIn(records);
+            return records.getUserFacilities(this.who!.userId).find((facility) => facility.id === facilityId);
+        });
+        if (!found) throw new Error('NO_FACILITY_ACCESS');
+        this.who = { userId: this.who!.userId, facilityId };
+        return { facilityId, role: found.role };
+    }
+
+    async changeOwnPassword(current: string, next: string): Promise<void> {
+        await this.device.run(async (records) => {
+            const role = this.roleIn(records);
+            const { userId } = this.who!;
+            await this.assertOwnPassword(records, current);
+            assertPassword(records.isOrgAdmin(userId) ? 'admin' : role, next);
+            if (next === current) throw new Error('PASSWORD_UNCHANGED');
+            await records.setOwnPassword(userId, next);
+            records.logAudit('PASSWORD_CHANGED', 'users', userId, userId, 'Changed their own password');
+        });
+    }
+
+    /** From the screens, which name the account by id and ask for the administrator's own password. */
+    async resetPasswordById(target: number, adminPassword: string, temporary: string): Promise<void> {
+        const username = await this.device.run(async (records) => {
+            if (this.roleIn(records) !== 'admin') throw new Error('FORBIDDEN');
+            await this.assertOwnPassword(records, adminPassword);
+            const user: any = records.getUsers().find((one: any) => Number(one.id) === target);
+            if (!user) throw new Error('ACCESS_DENIED');
+            return String(user.username);
+        });
+        await this.resetPassword(username, temporary);
+    }
+
+    private async assertOwnPassword(records: DatabaseService, password: string): Promise<void> {
+        const user: any = records.getUsers().find((one: any) => Number(one.id) === this.who!.userId);
+        const own: any = user && records.getUserByUsername(user.username);
+        if (!own || !await this.verify(own.password, password)) throw new Error('INVALID_CREDENTIALS');
+    }
+
+    /**
+     * Making an administrator asks for the acting one's password, so that a
+     * session left open cannot make a second one with a password of its choosing.
+     */
+    private async cleared(records: DatabaseService, method: string, args: unknown[]): Promise<unknown[]> {
+        const first = args[0];
+        if (!first || typeof first !== 'object') return args;
+        const { adminPassword, ...input } = first as Record<string, unknown>;
+        // The list leaves out the admin flag, which a deactivated account keeps.
+        const flags = (id: unknown): any => {
+            const found: any = records.getUsers().find((one: any) => Number(one.id) === Number(id));
+            return found && records.getUserByUsername(found.username);
+        };
+        let makesAdmin = false;
+        if (method === 'saveUser') {
+            const current = input['id'] ? flags(input['id']) : undefined;
+            makesAdmin = current?.org_admin === 1
+                // Deactivating keeps the flag, so making someone active gives it back.
+                ? current.active !== 1 && ![0, false, '0'].includes(input['active'] as never)
+                : String(input['role'] ?? '').trim().toLowerCase() === 'admin';
+        } else if (method === 'setOrgAdmin') {
+            const wanted = input['orgAdmin'];
+            makesAdmin = (wanted === true || wanted === 1 || wanted === '1') && !records.isOrgAdmin(Number(input['userId']));
+        }
+        if (makesAdmin) {
+            if (!records.isOrgAdmin(this.who!.userId)) throw new Error('FORBIDDEN');
+            if (method === 'saveUser' && !input['id']) assertPassword('admin', input['password']);
+            if (typeof adminPassword !== 'string' || !adminPassword) throw new Error('ADMIN_PASSWORD_REQUIRED');
+            await this.assertOwnPassword(records, adminPassword);
+        }
+        return [input, ...args.slice(1)];
     }
 
     /** Everything the clinic holds, as a file only the password opens. */
@@ -151,8 +253,9 @@ export class StaffSession {
     }
 
     /** One of the records methods, if this person's role allows it. */
-    call(method: string, args: unknown[]): Promise<unknown> {
-        return this.device.run((records) => {
+    async call(method: string, args: unknown[]): Promise<unknown> {
+        let denied: { id: number; role: string } | null = null;
+        const answered = this.device.run(async (records) => {
             const role = this.roleIn(records);
             const { userId } = this.who!;
             this.policy ??= new AccessPolicy({
@@ -160,13 +263,24 @@ export class StaffSession {
                 getAllOverrides: () => records.getAllOverrides() as any
             });
             if (!ALLOWED_IPC_METHODS.includes(method) || !this.policy.allows(role, method, userId)) {
+                denied = { id: userId, role };
                 throw new Error('Your role does not allow that');
             }
-            const input = args[0] as any;
+            const cleared = await this.cleared(records, method, args);
+            const input = cleared[0] as any;
             if (method === 'saveUser' && !input?.id) assertPassword(String(input?.role).toLowerCase(), input?.password);
             // These take who is acting from the session, never from the page.
-            const given = method === 'saveUser' || method === 'deleteUser' ? [args[0], userId] : args;
+            const given = method === 'saveUser' || method === 'deleteUser' ? [input, userId] : cleared;
             return invokeDbMethod(records, method, given, this.who!);
+        });
+        return answered.catch(async (error) => {
+            // Noted on its own, so that being offline does not hide the refusal.
+            const user = denied as { id: number; role: string } | null;
+            if (user) {
+                await this.device.run((records) => records.auditDenial({ user, method, channel: 'ipc' }))
+                    .catch((failed) => console.warn('[sealed] the refusal was not recorded', failed));
+            }
+            throw error;
         });
     }
 }

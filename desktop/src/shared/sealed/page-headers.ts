@@ -4,3 +4,17 @@ export const PAGE_HEADERS: Record<string, string> = {
     'referrer-policy': 'no-referrer',
     'x-content-type-options': 'nosniff'
 };
+
+/**
+ * The clinic's screens: the same, but their components style themselves inline,
+ * and the page names its own folder as the base for its addresses.
+ */
+const SCREEN_HEADERS: Record<string, string> = {
+    ...PAGE_HEADERS,
+    'content-security-policy': PAGE_HEADERS['content-security-policy'].replace("base-uri 'none'", "base-uri 'self'")
+        + "; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:"
+};
+
+/** `file` is the path served, relative to the pages' folder. */
+export const headersFor = (file: string): Record<string, string> =>
+    /^screens[/\\]/.test(file) ? SCREEN_HEADERS : PAGE_HEADERS;

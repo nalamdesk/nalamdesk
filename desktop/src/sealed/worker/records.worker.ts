@@ -12,6 +12,7 @@ import { assertRecoveryCodeOf, recover, restore, signUp } from '../device/sign-u
 import { JournalClient, JournalError } from '../device/journal-client';
 import { deleteDatabase, IndexedDbStore } from '../device/local-store';
 import { SealedDevice } from '../device/sealed-device';
+import { screensApi } from '../device/screens-api';
 import { StaffSession } from '../device/staff';
 import type { DeviceList, OpenRequest, Operations, Reply, Request, Standing } from './protocol';
 import { verify } from './shims/argon2';
@@ -23,6 +24,8 @@ const scope = self as unknown as { postMessage(reply: Reply): void; onmessage: (
 let device: SealedDevice | null = null;
 /** Who is signed in. Not used by the check page, whose clinic has no accounts. */
 let staff: StaffSession | null = null;
+/** The screens' requests, answered for whoever signs in through them. */
+let screens: ReturnType<typeof screensApi> | null = null;
 let release: (() => void) | null = null;
 
 /**
@@ -155,6 +158,7 @@ async function resume(origin: string) {
     if (!me?.ticket) throw new Error('This browser does not belong to a clinic yet');
     const report = await openDevice({ origin, ticket: me.ticket, device: me.device, signingKey: me.signingKey, boxKey: me.boxKey });
     staff = new StaffSession(opened(), verify);
+    screens = screensApi(staff);
     return report;
 }
 
@@ -205,6 +209,7 @@ async function forget() {
     device?.close();
     device = null;
     staff = null;
+    screens = null;
     release?.();
     await deleteDatabase(`nalamdesk-sealed-${clinic}-${me.device}`);
     await forgetIdentity();
@@ -229,6 +234,9 @@ function run(request: Request): unknown {
         case 'approve': return approve(request.arg.request);
         case 'signIn': return signedIn().signIn(request.arg.username, request.arg.password, request.arg.newPassword);
         case 'signOut': return signedIn().signOut();
+        case 'http':
+            if (!screens) throw new Error('The records are not open');
+            return screens(request.arg);
         case 'resetPassword': return signedIn().resetPassword(request.arg.username, request.arg.temporary);
         case 'forgotPassword': return forgotPassword(request.arg);
         case 'remove': return remove(request.arg.device);
@@ -240,6 +248,7 @@ function run(request: Request): unknown {
             device?.close();
             device = null;
             staff = null;
+            screens = null;
             release?.();
             return;
     }

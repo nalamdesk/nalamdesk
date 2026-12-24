@@ -15,6 +15,7 @@ afterEach(() => {
     localStorage.clear();
     sessionStorage.clear();
     delete (globalThis as any).nalamdeskClient;
+    delete (globalThis as any).nalamdeskSealed;
     vi.restoreAllMocks();
 });
 
@@ -145,6 +146,20 @@ describe('ServerConnectionService', () => {
         expect(result.ok).toBe(true);
         expect(service.signedIn).toBe(true);
         expect(service.state()).toMatchObject({ kind: 'connected' });
+    });
+
+    it('uses the sealed transport on a sealed device', async () => {
+        const request = vi.fn().mockResolvedValue({
+            status: 200, headers: {}, body: JSON.stringify({
+                product: 'NalamDesk', protocol: 1, minProtocol: 1, serverVersion: 'sealed', requireDevice: false, tls: null
+            })
+        });
+        (globalThis as any).nalamdeskSealed = { transport: { request, stream: vi.fn() } };
+        const fetchSpy = vi.spyOn(globalThis, 'fetch');
+        const service = new ServerConnectionService(zone);
+        await expect(service.hello()).resolves.toMatchObject({ product: 'NalamDesk' });
+        expect(request).toHaveBeenCalledWith(expect.objectContaining({ method: 'GET', path: '/api/server/hello' }));
+        expect(fetchSpy).not.toHaveBeenCalled();
     });
 });
 

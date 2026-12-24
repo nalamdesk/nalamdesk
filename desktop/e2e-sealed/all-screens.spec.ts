@@ -117,13 +117,18 @@ test('walks every screen on a sealed device with made-up details', async ({ page
         // journal serves none. Fixing that needs the sealed page or its files.
         const url = message.location().url;
         if (url.endsWith('/favicon.ico')) return;
+        // How the journal says it has no snapshot well ahead of this device's copy;
+        // WebKit prints the worker's request, the others do not.
+        if (/\/v1\/clinics\/[^/]+\/snapshot\?newer=\d+$/.test(url) && text.includes('404')) return;
         // WebKit's note on a viewport hint in the app's page that only others read.
         if (text.startsWith('Viewport argument key "interactive-widget" not recognized')) return;
         // Only once signed in as them, so an administrator's refusal still fails.
         // The staff doctor (doctor2, role doctor) is not granted getDailyClose by
         // the seeded role permissions, so the dashboard logs Forbidden. Fixing that
         // needs the shared role grants.
-        if (asStaff && text.startsWith('[Dashboard] Daily close unavailable Error: Forbidden')) return;
+        // Firefox prints the error without its message.
+        const dailyClose = '[Dashboard] Daily close unavailable Error';
+        if (asStaff && (text === dailyClose || text.startsWith(`${dailyClose}: Forbidden`))) return;
         record(currentScreen, 'console error', url ? `${text} (${url})` : text);
     });
 

@@ -293,12 +293,12 @@ describe('ABDM linking and records through the clinic computer', { timeout: 3000
 });
 
 /** Words only the other hospital's record holds. */
-const SECRET = 'Made-up Secretive Diagnosis';
+const THEIR_WORDS = 'Made-up Secretive Diagnosis';
 const theirRecord = {
     resourceType: 'Bundle', type: 'document', timestamp: '2026-09-01T00:00:00Z',
     entry: [
-        { resource: { resourceType: 'Composition', title: SECRET, date: '2026-09-01T00:00:00Z' } },
-        { resource: { resourceType: 'Condition', code: { text: SECRET }, clinicalStatus: 'active' } }
+        { resource: { resourceType: 'Composition', title: THEIR_WORDS, date: '2026-09-01T00:00:00Z' } },
+        { resource: { resourceType: 'Condition', code: { text: THEIR_WORDS }, clinicalStatus: 'active' } }
     ]
 };
 
@@ -308,7 +308,7 @@ async function inFiles(dir: string): Promise<string[]> {
     for (const entry of await fs.readdir(dir, { withFileTypes: true, recursive: true })) {
         if (!entry.isFile()) continue;
         const file = path.join(entry.parentPath, entry.name);
-        if ((await fs.readFile(file)).includes(SECRET)) found.push(file);
+        if ((await fs.readFile(file)).includes(THEIR_WORDS)) found.push(file);
     }
     return found;
 }
@@ -325,7 +325,7 @@ async function replayed(devices: Record<string, Uint8Array>): Promise<{ saves: n
         write: (source: Uint8Array, offset: number) => { held.set(source, offset); },
         truncate: (size: number) => { held = size <= held.length ? held.subarray(0, size) : Buffer.concat([held, Buffer.alloc(size - held.length)]); }
     };
-    let saves = 0, holding = held.includes(SECRET) ? 1 : 0;
+    let saves = 0, holding = held.includes(THEIR_WORDS) ? 1 : 0;
     for (let n = opened.header.n + 1; ; n++) {
         const entry = await journal.entry(clinic.id, n).catch(() => null);
         if (!entry) return { saves, holding };
@@ -333,7 +333,7 @@ async function replayed(devices: Record<string, Uint8Array>): Promise<{ saves: n
         // A change of devices carries keys, not pages.
         if (readHeader(entry).r) continue;
         await applyChanges(file, (await unseal(key, roster, entry, { c: clinic.id, k: 'entry' })).plain);
-        if (held.includes(SECRET)) holding += 1;
+        if (held.includes(THEIR_WORDS)) holding += 1;
     }
 }
 
@@ -388,17 +388,19 @@ describe('outside records on the clinic computer', { timeout: 40000 }, () => {
         await ask('cloudSyncNow');
         await new Promise((done) => setTimeout(done, 500));
         expect(cloud.waiting()).toContain(early);
+        // The gateway does not take the first word of how it went.
+        cloud.refuse(1, '/health-information/notify');
         await hospital.answer('txn-a');
         await ask('cloudSyncNow');
         await vi.waitFor(async () => expect(await external()).toHaveLength(1), { timeout: 8000, interval: 200 });
-        expect((await external())[0].parsed.title).toBe(SECRET);
-        await vi.waitFor(() => expect(sentTo('/data-flow/v3/health-information/notify')).toHaveLength(1), { timeout: 5000 });
+        expect((await external())[0].parsed.title).toBe(THEIR_WORDS);
+        await vi.waitFor(() => expect(sentTo('/data-flow/v3/health-information/notify')).toHaveLength(1), { timeout: 10000 });
         expect(await rows('SELECT transfer_status FROM abdm_hiu_artefacts')).toEqual([{ transfer_status: 'transferred' }]);
 
         // Its keys are this computer's: nothing in the shared records names them or holds what came.
         expect(await rows('SELECT * FROM abdm_fetched_records')).toEqual([]);
         expect(await rows('SELECT abdm_hiu_public_key, abdm_hiu_private_protected FROM settings WHERE abdm_hiu_private_protected IS NOT NULL')).toEqual([]);
-        expect(Buffer.from(await desk.copy()).includes(SECRET)).toBe(false);
+        expect(Buffer.from(await desk.copy()).includes(THEIR_WORDS)).toBe(false);
         // Sealed on disk.
         expect(await inFiles(root)).toEqual([]);
 
@@ -409,7 +411,7 @@ describe('outside records on the clinic computer', { timeout: 40000 }, () => {
         const after = await replayed(desk.devices.current);
         expect(after.saves).toBeGreaterThan(10);
         expect(after.holding).toBe(0);
-        expect(Buffer.from(await desk.copy()).includes(SECRET)).toBe(false);
+        expect(Buffer.from(await desk.copy()).includes(THEIR_WORDS)).toBe(false);
     });
 
     it('forgets them once the consent\'s time to keep them has passed, with nobody saying so', async () => {

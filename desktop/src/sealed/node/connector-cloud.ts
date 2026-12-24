@@ -314,10 +314,10 @@ export function connectorCloud(
      * of what it carried. The gateway is answered after that save counts.
      */
     const applyAbdm = async (facilityId: number, row: AbdmInboxRow): Promise<HandleResult> => {
-        if (row.type === 'abdm-data-push') return applyPush(facilityId, row);
         // Applied before: only its answer is still owed.
         const owed = unanswered.get(row.id);
         if (owed) return answer(facilityId, row.id, owed.reply);
+        if (row.type === 'abdm-data-push') return applyPush(facilityId, row);
         let outcome: AbdmItemOutcome | null;
         try {
             outcome = await unitFor(facilityId)(() => {
@@ -409,7 +409,7 @@ export function connectorCloud(
             if (records) {
                 await outside.add({ artefactId: transfer.artefactId, consentId: Number(transfer.consent.id), facilityId }, records);
             }
-            await noted(facilityId, row, records ? 'processed' : 'failed',
+            const tell = await noted(facilityId, row, records ? 'processed' : 'failed',
                 () => hiuFor(facilityId).completeTransfer(transfer, refs, !!records, transactionId));
             if (transfer.requestId) {
                 const count = Number(body?.pageCount) || 1;
@@ -417,7 +417,8 @@ export function connectorCloud(
                 else await outside.endRequest(transfer.requestId);
             }
             await sweepQuietly();
-            return 'saved';
+            // Saying how it went can be said again, so it is until the gateway takes it.
+            return tell ? answer(facilityId, row.id, tell) : 'saved';
         } catch (error) {
             console.warn('[sealed] a data push was not saved', (error as Error).name);
             recheck(facilityId);
@@ -425,7 +426,7 @@ export function connectorCloud(
         }
     };
 
-    /** Notes a push as taken, and tells the consent manager how it went once that is saved. */
+    /** Notes a push as taken; returns what then tells the consent manager how it went. */
     const noted = async (
         facilityId: number, row: AbdmInboxRow, status: 'processed' | 'failed', finish: () => (() => Promise<void>) | null
     ) => {
@@ -438,10 +439,7 @@ export function connectorCloud(
             });
             return after;
         });
-        if (reply) {
-            void runWithContext({ userId: 0, facilityId }, reply)
-                .catch((error) => console.warn('[sealed] the consent manager was not told', error));
-        }
+        return reply && (() => runWithContext({ userId: 0, facilityId }, reply));
     };
 
     /** The files of a patient's consents, looked up now so that merged charts keep working. */

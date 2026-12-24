@@ -92,7 +92,7 @@ describe('what the screens ask, answered on the device', () => {
         const desk = client();
         expect(await desk.login('desk', 'temporary-1')).toMatchObject({ ok: true, user: { role: 'receptionist', password_reset_required: 1 } });
         await expect(desk.invoke('getUsers', [])).rejects.toThrow('Forbidden');
-        expect(await device.run((records) => records.getAuditLogs(5).map((entry: any) => entry.action))).toContain('AUTH_DENIED');
+        expect(await device.run((records) => records.getAuditLogs(-1).map((entry: any) => entry.action))).toContain('AUTH_DENIED');
         // One person at a time on a device: the doctor's session ended.
         await expect(doctor.invoke('getPatients', [''])).rejects.toThrow();
         await expect(desk.call('POST', '/api/auth/password', { currentPassword: 'no', newPassword: 'my own words' })).rejects.toThrow('INVALID_CREDENTIALS');

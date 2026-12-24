@@ -9,7 +9,7 @@ const description =
 const h2 = 'font-display text-[clamp(30px,3.4vw,44px)] font-extrabold leading-[1.08] tracking-[-0.025em] text-balance';
 const h3 = 'font-display text-[24px] font-extrabold leading-tight tracking-[-0.02em]';
 const wrap = 'mx-auto w-full max-w-[1200px] px-5 md:px-6';
-const link = 'whitespace-nowrap text-[#1558b8] underline hover:text-[#0d3f88]';
+const link = 'mt-3 inline-block py-1 font-semibold text-[#1558b8] hover:text-[#0d3f88] hover:underline';
 ---
 <Site title={title} description={description}>
   <section class="pt-11 text-center md:pt-[72px]">
@@ -39,13 +39,13 @@ const link = 'whitespace-nowrap text-[#1558b8] underline hover:text-[#0d3f88]';
       <h2 class={`${h2} md:order-2`}>Collect fees and print receipts</h2>
       <Shot name="payments" size={[2284, 1136]} phoneSize={[718, 1072]} alt="The payments page: charges for a visit, paid by cash, UPI or card" />
     </section>
-    <p class="py-4"><a href="/features/" class={link}>View all features</a></p>
+    <p class="pb-10 pt-4 text-center"><a href="/features/" class="btn btn-outline max-md:w-full">View all features</a></p>
   </div>
 
   <section class="bg-[#eaf2fd] py-14 md:py-16">
     <div class={`${wrap} grid gap-7 text-slate-700 md:grid-cols-3 md:gap-10`}>
       <div><h2 class={`${h3} text-ink`}>Works offline</h2><p class="mt-2.5">On one computer, everything from queue to billing runs without internet.</p></div>
-      <div><h2 class={`${h3} text-ink`}>Records in your control</h2><p class="mt-2.5">Records are encrypted on your own hardware. Cloud backup is optional. <a href="/security/" class={link}>How it works</a></p></div>
+      <div><h2 class={`${h3} text-ink`}>Records in your control</h2><p class="mt-2.5">Records are encrypted on your own hardware. Cloud backup is optional.</p><a href="/security/" class={link}>How it works</a></div>
       <div><h2 class={`${h3} text-ink`}>Free</h2><p class="mt-2.5">Open source. The ABDM relay is a separate paid service.</p></div>
     </div>
   </section>
@@ -53,9 +53,9 @@ const link = 'whitespace-nowrap text-[#1558b8] underline hover:text-[#0d3f88]';
   <section class={`${wrap} py-14 md:py-[72px]`}>
     <h2 class={h2}>Choose your setup</h2>
     <div class="mt-8 grid gap-7 text-slate-700 md:grid-cols-3 md:gap-10">
-      <div class="border-t-[3px] border-cobalt pt-4"><h3 class={`${h3} text-ink`}>One computer</h3><p class="mt-2">Install the app. <a href="#get" class={link}>Download</a></p></div>
-      <div class="border-t-[3px] border-cobalt pt-4"><h3 class={`${h3} text-ink`}>Several computers</h3><p class="mt-2">Add NalamDesk Server on a machine you own. <a href="/server/" class={link}>How it works</a></p></div>
-      <div class="border-t-[3px] border-slate-400 pt-4"><h3 class={`${h3} text-ink`}>Hosted, coming soon</h3><p class="mt-2">NalamDesk will run the server for you. Internet access required. <a href="/hosting/" class={link}>About hosting</a></p></div>
+      <div class="border-t-[3px] border-cobalt pt-4"><h3 class={`${h3} text-ink`}>One computer</h3><p class="mt-2">Install the app.</p><a href="#get" class={link}>Download</a></div>
+      <div class="border-t-[3px] border-cobalt pt-4"><h3 class={`${h3} text-ink`}>Several computers</h3><p class="mt-2">Add NalamDesk Server on a machine you own.</p><a href="/server/" class={link}>How it works</a></div>
+      <div class="border-t-[3px] border-slate-400 pt-4"><h3 class={`${h3} text-ink`}>Hosted, coming soon</h3><p class="mt-2">NalamDesk will run the server for you. Internet access required.</p><a href="/hosting/" class={link}>About hosting</a></div>
     </div>
   </section>
 

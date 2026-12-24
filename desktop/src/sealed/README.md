@@ -101,6 +101,18 @@ the two go their own ways. Records written by a newer NalamDesk are refused.
 These files are not the desktop app's `.ndbackup` files, and neither opens the
 other.
 
+## Updates
+
+The service serves the page, so a reload brings the newest code. The records are
+one database that every device shares, so the first device to open them on newer
+code migrates them, as one save. A device still on older code stops as soon as
+that save reaches it and asks to be reloaded; it saves nothing in between. New
+code does not open older records without the internet, since it could not store
+the migration.
+
+A migration therefore has to fit in one save (32 MB sealed), and it runs on
+whichever device gets there first, so it may rely only on what is in the records.
+
 ## The check code
 
 Each device can show the number of its last save and twelve digits made from the
@@ -111,7 +123,7 @@ is being held back, or has not been online.
 ## Not built yet
 
 The clinic's own screens on these devices, device names, replacing the recovery
-code, moving between app versions, saving without internet, ABDM and booking.
-The check page acts as made-up staff and checks no role. The check page's join code and device keys are made by its
-tool, which real clinics must never use. No real patient data before an outside
-security review.
+code, saving without internet, ABDM and booking.
+The check page acts as made-up staff and checks no role. The check page's join
+code and device keys are made by its tool, which real clinics must never use.
+No real patient data before an outside security review.

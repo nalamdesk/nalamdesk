@@ -101,6 +101,16 @@ the two go their own ways. Records written by a newer NalamDesk are refused.
 These files are not the desktop app's `.ndbackup` files, and neither opens the
 other.
 
+## The desktop app
+
+    npm run build:main && npm run build:sealed
+    NALAMDESK_SEALED_RECORDS=1 NALAMDESK_SEALED_SERVICE=http://localhost:3900 node scripts/run-electron.js
+
+The app then opens only the sealed records, as one more device. It serves the
+pages it was built with from its own address and passes their requests to the
+service, so the service cannot change the code on that computer. Installers do
+not carry the pages yet, and the switch does nothing in an installed app.
+
 ## Updates
 
 The service serves the page, so a reload brings the newest code. The records are

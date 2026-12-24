@@ -322,13 +322,13 @@ jobs:
         run: npm ci --prefer-offline --no-audit --no-fund
 
       - name: Build
-        run: npm run build:sealed
+        run: npm run build:sealed && npm run build:main
 
       - name: Install Browsers
         run: npx playwright install --with-deps chromium firefox webkit
 
-      - name: Run Browser Tests
-        run: npm run e2e:sealed -- --trace off
+      - name: Run Browser and Desktop App Tests
+        run: xvfb-run -a npm run e2e:sealed -- --trace off
 
   build-check:
     if: ${{ true }}

@@ -1,0 +1,49 @@
+/** The sealed records window. Nothing of the usual app starts beside it. */
+import { app, BrowserWindow, dialog, net, protocol, session } from 'electron';
+import { existsSync } from 'node:fs';
+import * as path from 'node:path';
+import { SEALED_ORIGIN, SEALED_SCHEME, sealedHandler } from './shell';
+
+const ALLOWED = [`${SEALED_ORIGIN}/`, 'blob:', 'data:', 'devtools:'];
+
+export function startSealed(service: string): void {
+    // Has to happen before the app is ready.
+    protocol.registerSchemesAsPrivileged([{
+        scheme: SEALED_SCHEME,
+        privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true }
+    }]);
+    if (!app.requestSingleInstanceLock()) {
+        app.quit();
+        return;
+    }
+    app.on('window-all-closed', () => app.quit());
+
+    void app.whenReady().then(() => {
+        const webRoot = path.join(__dirname, '../../sealed-web');
+        if (!existsSync(path.join(webRoot, 'app.html'))) {
+            dialog.showErrorBox('NalamDesk', 'Sealed records are not built. Run npm run build:sealed.');
+            app.quit();
+            return;
+        }
+
+        const records = session.fromPartition('persist:sealed');
+        const send = ((input: string, init?: RequestInit) => net.fetch(input, init)) as typeof globalThis.fetch;
+        records.protocol.handle(SEALED_SCHEME, sealedHandler({ service, webRoot, fetch: send }));
+        // The camera reads join codes; nothing else is asked for.
+        records.setPermissionRequestHandler((_contents, permission, callback) => callback(permission === 'media'));
+        records.setPermissionCheckHandler((_contents, permission) => permission === 'media');
+        records.webRequest.onBeforeRequest((details, callback) =>
+            callback({ cancel: !ALLOWED.some((prefix) => details.url.startsWith(prefix)) }));
+
+        const window = new BrowserWindow({
+            width: 1000, height: 800, title: 'NalamDesk',
+            webPreferences: { session: records, nodeIntegration: false, contextIsolation: true, sandbox: true }
+        });
+        window.setMenu(null);
+        window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+        window.webContents.on('will-navigate', (event, url) => {
+            if (!url.startsWith(`${SEALED_ORIGIN}/`)) event.preventDefault();
+        });
+        void window.loadURL(`${SEALED_ORIGIN}/app.html`);
+    });
+}

@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 
-/** The sealed records page in real browsers. Run `npm run build:sealed` first. */
+/** The sealed records page in real browsers and the desktop app. Run `npm run build:sealed` and `npm run build:main` first. */
 export default defineConfig({
     testDir: './e2e-sealed',
     timeout: 120_000,
@@ -10,8 +10,10 @@ export default defineConfig({
     reporter: 'list',
     projects: [
         // PLAYWRIGHT_CHROMIUM points at a browser already on the machine.
-        { name: 'chromium', use: { ...devices['Desktop Chrome'], launchOptions: { executablePath: process.env['PLAYWRIGHT_CHROMIUM'] || undefined } } },
-        { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
-        { name: 'webkit', use: { ...devices['Desktop Safari'] } }
+        // The desktop app, which needs a display and a built dist/main.
+        { name: 'desktop', testMatch: 'desktop.spec.ts' },
+        { name: 'chromium', testIgnore: 'desktop.spec.ts', use: { ...devices['Desktop Chrome'], launchOptions: { executablePath: process.env['PLAYWRIGHT_CHROMIUM'] || undefined } } },
+        { name: 'firefox', testIgnore: 'desktop.spec.ts', use: { ...devices['Desktop Firefox'] } },
+        { name: 'webkit', testIgnore: 'desktop.spec.ts', use: { ...devices['Desktop Safari'] } }
     ]
 });

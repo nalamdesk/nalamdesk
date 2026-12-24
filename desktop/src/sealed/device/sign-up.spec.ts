@@ -1,0 +1,235 @@
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as fs from 'node:fs/promises';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { createJournalServer } from '../../server/sealed-journal/http';
+import { Journal } from '../../server/sealed-journal/journal';
+import { JournalStore } from '../../server/sealed-journal/store';
+import { NO_ENTRY, seal } from '../../shared/sealed/envelope';
+import { formatRecoveryCode, readRecoveryCode, recoveryLocator } from '../../shared/sealed/recovery';
+import { decodeTicket, importClinicKey } from '../../shared/sealed/ticket';
+import { loadSqlite, Sqlite3 } from '../engine/load-sqlite';
+import { newDeviceKeys } from './device-keys';
+import { JournalClient } from './journal-client';
+import { MemoryStore } from './local-store';
+import { SealedDevice } from './sealed-device';
+import { recover, signUp } from './sign-up';
+
+let sqlite3: Sqlite3;
+let root: string;
+let url: string;
+let app: ReturnType<typeof createJournalServer>;
+let store: JournalStore;
+const opened: Array<{ close(): void }> = [];
+
+beforeAll(async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    sqlite3 = await loadSqlite();
+});
+
+beforeEach(async () => {
+    root = await fs.mkdtemp(path.join(os.tmpdir(), 'sealed-sign-up-'));
+    store = new JournalStore(root);
+    app = createJournalServer(new Journal(store, 300));
+    url = await app.listen({ port: 0, host: '127.0.0.1' });
+});
+
+afterEach(async () => {
+    opened.splice(0).forEach((device) => device.close());
+    await app.close();
+    await fs.rm(root, { recursive: true, force: true });
+});
+
+const desk = { userId: 1, facilityId: 1 };
+
+async function newDevice(id: string) {
+    return { id, ...await newDeviceKeys() };
+}
+
+/** Opens a device with what its join code carries, as the screens will. */
+async function open(device: Awaited<ReturnType<typeof newDevice>>, code: string) {
+    const { clinic, keys, devices, former, seen } = decodeTicket(code);
+    const sealed = new SealedDevice({
+        sqlite3, clinic, keys, devices, former, seen, device: device.id, signingKey: device.signingKey, boxKey: device.boxKey,
+        journal: new JournalClient({ origin: url, clinic, device: device.id, signingKey: device.signingKey }),
+        store: new MemoryStore()
+    });
+    opened.push(sealed);
+    await sealed.open();
+    return sealed;
+}
+
+const register = (on: SealedDevice, name: string, mobile: string) =>
+    on.call('savePatient', [{ name, age: 30, gender: 'Female', mobile }], desk);
+const found = async (on: SealedDevice, mobile: string) =>
+    ((await on.call('getPatients', [mobile], desk)) as any[]).map((p) => p.name);
+
+async function newClinic() {
+    const first = await newDevice('desk');
+    const invite = await store.createInvite();
+    const made = await signUp({ sqlite3, origin: url, invite, device: first });
+    return { first, invite, ...made };
+}
+
+describe('signing up a clinic', () => {
+    it('makes empty records that only the clinic can open', async () => {
+        const { first, ticket, recoveryCode } = await newClinic();
+        const a = await open(first, ticket);
+        await register(a, 'Zubeida Testcase', '9111100000');
+        expect(await found(a, '9111100000')).toEqual(['Zubeida Testcase']);
+
+        // Nothing the service holds gives away the key, the code or a patient.
+        const { keys } = decodeTicket(ticket);
+        const secrets = [Buffer.from(keys[0]), Buffer.from(keys[0]).toString('base64url'), recoveryCode,
+            recoveryCode.replace(/-/g, ''), Buffer.from(await readRecoveryCode(recoveryCode)), 'Zubeida'];
+        for (const file of await fs.readdir(root, { recursive: true, withFileTypes: true })) {
+            if (!file.isFile()) continue;
+            const contents = await fs.readFile(path.join(file.parentPath, file.name));
+            for (const secret of secrets) expect(contents.includes(secret)).toBe(false);
+        }
+    });
+
+    it('takes an invitation once', async () => {
+        const { invite } = await newClinic();
+        const second = await newDevice('desk');
+        await expect(signUp({ sqlite3, origin: url, invite, device: second })).rejects.toThrow('That invitation has been used');
+        await expect(signUp({ sqlite3, origin: url, invite: 'x'.repeat(22), device: second })).rejects.toThrow('Signing up needs an invitation');
+    });
+
+    it('succeeds when sent again because the reply was lost', async () => {
+        const invite = await store.createInvite();
+        const first = await newDevice('desk');
+        let lost = false;
+        const losingOneReply: typeof fetch = async (input, init) => {
+            const response = await fetch(input, init);
+            if (lost || init?.method !== 'POST') return response;
+            lost = true;
+            throw new TypeError('connection dropped');
+        };
+        const { ticket } = await signUp({ sqlite3, origin: url, invite, device: first, fetch: losingOneReply });
+        expect(lost).toBe(true);
+        await register(await open(first, ticket), 'Meena Testcase', '9222200000');
+    });
+});
+
+describe('the recovery code', () => {
+    it('brings the records back to a new device after every other one is lost', async () => {
+        const { first, ticket, recoveryCode } = await newClinic();
+        const a = await open(first, ticket);
+        await register(a, 'Zubeida Testcase', '9111100000');
+        a.close();
+
+        // Typed back from paper: small letters and spaces.
+        const typed = recoveryCode.toLowerCase().replace(/-/g, ' ');
+        const next = await newDevice('new-laptop');
+        const b = await open(next, await recover({ sqlite3, origin: url, code: typed, device: next }));
+        expect(await found(b, '9111100000')).toEqual(['Zubeida Testcase']);
+        await register(b, 'Meena Testcase', '9222200000');
+    });
+
+    it('still works after removals have changed the clinic key', async () => {
+        const { first, ticket, recoveryCode } = await newClinic();
+        const a = await open(first, ticket);
+        for (const id of ['doctor', 'nurse']) {
+            await a.addDevice(id, (await newDevice(id)).publicKeys);
+            await register(a, `Patient before removing ${id}`, id === 'doctor' ? '9111100000' : '9222200000');
+            await a.removeDevice(id);
+        }
+        await register(a, 'Patient after', '9333300000');
+
+        const next = await newDevice('new-laptop');
+        const b = await open(next, await recover({ sqlite3, origin: url, code: recoveryCode, device: next }));
+        for (const mobile of ['9111100000', '9222200000', '9333300000']) expect(await found(b, mobile)).toHaveLength(1);
+        await b.removeDevice('desk');
+        await register(b, 'Patient on the new one', '9444400000');
+        await expect(register(a, 'Too late', '9555500000')).rejects.toThrow('removed from the clinic');
+
+        // The same paper, a third time over.
+        const third = await newDevice('spare');
+        const c = await open(third, await recover({ sqlite3, origin: url, code: recoveryCode, device: third }));
+        expect(await found(c, '9444400000')).toHaveLength(1);
+    });
+
+    it('cannot be removed by a device', async () => {
+        const { first, ticket } = await newClinic();
+        const a = await open(first, ticket);
+        const recovery = Object.keys(a.devices.current).find((id) => id !== 'desk')!;
+        await expect(a.removeDevice(recovery)).rejects.toThrow('cannot be removed');
+    });
+
+    it('refuses a mistyped code before asking the service, and a code no clinic has', async () => {
+        const { recoveryCode } = await newClinic();
+        const device = await newDevice('new-laptop');
+        const slip = (recoveryCode[0] === '7' ? '8' : '7') + recoveryCode.slice(1);
+        const ask = vi.fn();
+        await expect(recover({ sqlite3, origin: url, code: slip, device, fetch: ask })).rejects.toThrow('not a recovery code');
+        expect(ask).not.toHaveBeenCalled();
+        const other = await formatRecoveryCode(new Uint8Array(16).fill(5));
+        await expect(recover({ sqlite3, origin: url, code: other, device })).rejects.toThrow('No clinic has that recovery code');
+    });
+
+    it('reads back what it prints, and forgives look-alike letters', async () => {
+        for (const fill of [0, 1, 127, 255]) {
+            const secret = new Uint8Array(16).fill(fill);
+            const code = await formatRecoveryCode(secret);
+            expect(code).toMatch(/^([0-9A-HJKMNP-TV-Z]{4}-){6}[0-9A-HJKMNP-TV-Z]{4}$/);
+            expect(await readRecoveryCode(code.replace(/0/g, 'O').replace(/1/g, 'l'))).toEqual(secret);
+            expect(await recoveryLocator(code)).toMatch(/^[A-Za-z0-9_-]{22}$/);
+        }
+    });
+});
+
+describe('a device’s keys', () => {
+    it('are made again when one starts with a zero byte, which one WebKit build refuses', async () => {
+        const { subtle } = globalThis.crypto;
+        const real = subtle.exportKey.bind(subtle);
+        let exports = 0;
+        const spy = vi.spyOn(subtle, 'exportKey').mockImplementation((async (format: any, key: CryptoKey) => {
+            const out = await real(format, key) as ArrayBuffer;
+            if (++exports === 1) new Uint8Array(out)[0] = 0;
+            return out;
+        }) as any);
+        try {
+            const made = await newDeviceKeys();
+            expect(exports).toBe(4);
+            expect(made.publicKeys[0]).not.toBe(0);
+        } finally {
+            spy.mockRestore();
+        }
+    });
+});
+
+describe('the sign-up route', () => {
+    const post = (body: unknown, invite: string) => fetch(`${url}/v1/clinics`, {
+        method: 'POST', headers: { authorization: `Invite ${invite}`, 'content-type': 'application/json' }, body: JSON.stringify(body)
+    });
+
+    it('refuses what is not a clinic, without spending the invitation', async () => {
+        const invite = await store.createInvite();
+        const key = Buffer.alloc(64, 1).toString('base64url');
+        const whole = {
+            clinic: 'c1', devices: { desk: key }, snapshot: Buffer.alloc(100).toString('base64url'),
+            recovery: { locator: 'a'.repeat(22), sealed: 'aaaa' }
+        };
+        for (const body of [{}, whole, { ...whole, clinic: '../c1' }, { ...whole, devices: {} },
+            { ...whole, recovery: { locator: '../../etc', sealed: 'aaaa' } }]) {
+            expect((await post(body, invite)).status).toBe(400);
+        }
+        await signUp({ sqlite3, origin: url, invite, device: await newDevice('desk') });
+    });
+
+    it('will not hand a taken clinic id to another invitation', async () => {
+        const { ticket } = await newClinic();
+        const { clinic } = decodeTicket(ticket);
+        const thief = await newDevice('desk');
+        let sent: any;
+        await signUp({
+            sqlite3, origin: url, invite: await store.createInvite(), device: thief,
+            fetch: async (_input, init) => { sent = JSON.parse(String(init!.body)); return new Response(null, { status: 201 }); }
+        });
+        const header = { v: 1 as const, c: clinic, k: 'snapshot' as const, n: 0, p: NO_ENTRY, d: 'desk', e: 0, size: 1 };
+        const snapshot = await seal(await importClinicKey(new Uint8Array(32)), thief.signingKey, header, new Uint8Array(1));
+        const answer = await post({ ...sent, clinic, snapshot: Buffer.from(snapshot).toString('base64url') }, await store.createInvite());
+        expect(answer.status).toBe(409);
+    });
+});

@@ -36,6 +36,7 @@
     "build:sealed": "node scripts/build-sealed.js",
     "sealed:journal": "node dist/sealed-tools/journal.js",
     "sealed:check-clinic": "node dist/sealed-tools/make-check-clinic.js",
+    "sealed:invite": "node dist/sealed-tools/invite.js",
     "e2e:sealed": "playwright test -c playwright.sealed.config.ts",
     "test:coverage": "vitest run -c vitest.config.main.js --coverage && vitest run -c vitest.config.renderer.mjs --coverage",
     "e2e": "playwright test",

@@ -4,6 +4,7 @@
  */
 import { decodeTicket } from '../../shared/sealed/ticket';
 import { loadSqlite } from '../engine/load-sqlite';
+import { importBoxKey, importSigningKey } from '../device/device-keys';
 import { JournalClient } from '../device/journal-client';
 import { IndexedDbStore } from '../device/local-store';
 import { SealedDevice } from '../device/sealed-device';
@@ -42,8 +43,8 @@ async function open(request: OpenRequest) {
     try {
         const sqlite3 = await loadSqlite(new URL('sqlite3.wasm', scope.location.href).href);
         await hashReady;
-        const signingKey = await crypto.subtle.importKey('pkcs8', request.signingKey, 'Ed25519', false, ['sign']);
-        const boxKey = await crypto.subtle.importKey('pkcs8', request.boxKey, 'X25519', false, ['deriveBits']);
+        const signingKey = await importSigningKey(request.signingKey);
+        const boxKey = await importBoxKey(request.boxKey);
         const opening: SealedDevice = new SealedDevice({
             sqlite3, signingKey, clinic: ticket.clinic, device: request.device, seen: ticket.seen,
             keys: ticket.keys, boxKey,

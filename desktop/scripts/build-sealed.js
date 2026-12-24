@@ -30,6 +30,7 @@ async function build() {
     await esbuild.build({
         entryPoints: {
             'make-check-clinic': path.join(source, 'tools', 'make-check-clinic.ts'),
+            invite: path.join(source, 'tools', 'invite.ts'),
             journal: path.join(root, 'src', 'server', 'sealed-journal', 'main.ts')
         },
         outdir: path.join(root, 'dist', 'sealed-tools'),

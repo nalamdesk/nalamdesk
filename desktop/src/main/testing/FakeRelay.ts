@@ -9,7 +9,7 @@ import { clinicLabel, hostKeyFingerprint } from '../../server/remote/relay-addre
 export async function startFakeRelay() {
     const hostKey = ssh2.utils.generateKeyPairSync('ed25519').private;
     const parsed = ssh2.utils.parseKey(hostKey) as ssh2.ParsedKey;
-    const seen = { users: [] as string[], refuse: null as string | null, label: '' };
+    const seen = { users: [] as string[], refuse: null as string | null, label: '', visitors: 0 };
     let clinic: Connection | null = null;
     const ssh = new ssh2.Server({ hostKeys: [hostKey] }, (client) => {
         let label = '';
@@ -41,7 +41,11 @@ export async function startFakeRelay() {
         });
         client.on('close', () => { if (clinic === client) clinic = null; });
     });
+    const carried = new Set<net.Socket>();
     const visitors = net.createServer((socket) => {
+        seen.visitors++;
+        carried.add(socket);
+        socket.on('close', () => carried.delete(socket));
         socket.on('error', () => undefined);
         if (!clinic) return void socket.destroy();
         clinic.forwardOut(seen.label, 443, '198.51.100.7', 5000, (error, channel) => {
@@ -59,6 +63,13 @@ export async function startFakeRelay() {
         address: `127.0.0.1:${(ssh.address() as net.AddressInfo).port}#${hostKeyFingerprint(parsed.getPublicSSH())}`,
         visitorPort: (visitors.address() as net.AddressInfo).port,
         dropClinic: () => clinic?.end(),
+        /** The open connections stay open but carry nothing further, as after a lost link. */
+        swallow: () => {
+            for (const socket of carried) {
+                socket.unpipe();
+                socket.resume();
+            }
+        },
         close: () => {
             clinic?.end();
             ssh.close();

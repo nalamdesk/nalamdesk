@@ -309,6 +309,27 @@ describe('remote access', () => {
         expect(relay.seen.users[2]).toBe(id);
     });
 
+    it('does not ask to move again while an accepted move cannot be saved', async () => {
+        relay.seen.refuse = 'other-installation';
+        turnOn(dataDir, relay.address);
+        await until(() => readState(dataDir)?.state === 'refused', 'refused');
+        turnOn(dataDir, relay.address, undefined, true);
+        // A directory where the settings are first written, so saving fails.
+        const inTheWay = path.join(dataDir, `remote-access.json.${process.pid}.tmp`);
+        fs.mkdirSync(inTheWay);
+        await connected();
+
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        expect(relay.seen.users).toHaveLength(2);
+        expect(audits).not.toContain('REMOTE_ACCESS_MOVED');
+
+        fs.rmdirSync(inTheWay);
+        await until(() => !readSettings(dataDir)!.move, 'saved');
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        expect(audits.filter((action) => action === 'REMOTE_ACCESS_MOVED')).toHaveLength(1);
+        expect(relay.seen.users).toHaveLength(2);
+    });
+
     it('does not talk to a relay with another host key', async () => {
         turnOn(dataDir, relay.address.replace(/#.*/, `#${'A'.repeat(43)}`));
         await until(() => readState(dataDir)?.state === 'unreachable', 'unreachable');

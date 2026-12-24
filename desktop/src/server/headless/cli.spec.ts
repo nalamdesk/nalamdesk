@@ -5,6 +5,7 @@ import * as path from 'path';
 import type { DeviceKeyStore } from '../../main/services/DeviceKeyStore';
 import type { KeySlotSummary } from '../../main/services/SecurityService';
 import { consoleActor, handDataDirToServiceOwner, parseArgs, runCli, type CliDatabase, type CliDeps, type CliIO, type CliJoinedDevice, type CliVault } from './cli';
+import { readSettings } from '../remote/settings';
 
 /** A vault that records what the CLI asked of it; slots carry their store. */
 class FakeVault implements CliVault {
@@ -630,6 +631,15 @@ describe('nalamdesk-server CLI', () => {
         const running = makeIo({ ...env, NALAMDESK_RECOVERY_CODE: 'x' });
         expect(await runCli(['restore', bundle], running.io, deps)).toBe(1);
         expect(running.err.join()).toMatch(/Stop the server/);
+    });
+
+    it('remote-access takes --move before or after the address', async () => {
+        fs.mkdirSync(path.join(directory, 'data'), { recursive: true });
+        const address = `relay.example.org#${'k'.repeat(43)}`;
+        for (const argv of [['remote-access', 'on', '--move', address], ['remote-access', 'on', address, '--move']]) {
+            expect(await runCli(argv, makeIo(env).io, deps)).toBe(0);
+            expect(readSettings(path.join(directory, 'data'))).toMatchObject({ on: true, address, move: true });
+        }
     });
 
     describe('new-keys', () => {

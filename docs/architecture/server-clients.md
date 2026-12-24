@@ -46,11 +46,16 @@ to the same server. Browsers have only the clinic's own address.
   is turned on.
 - A computer away from the clinic is joined with a link, pasted where the join
   code goes. The app shows the address it leads to before connecting.
-- Each request tries the clinic address first (2.5 seconds to answer), then the
-  relay. While the relay is in use it goes first for 30 seconds at a time, and
-  a change of network goes back to the clinic address. A connection is used only
-  after the server proved its key, so a request is never sent twice or to
-  anyone else.
+- A request tries the clinic address first (2.5 seconds to answer), then the
+  relay. Away from the clinic, requests then use the relay without waiting: the
+  clinic address is tried aside every 30 seconds, and requests go back to it
+  once the server there proves its key or the network changes. A connection is
+  used only after the server proved its key, so a request is never sent twice
+  or to anyone else.
+- A relay connection is kept for the next request and closed after 30 seconds
+  unused. When a request on a kept connection fails, the other idle ones are
+  dropped, and no request is sent again. The server checks the computer's key on every request, kept
+  connection or not.
 - Over the relay the app speaks TLS 1.3 and proves its own key.
 - A computer joined by link knows no clinic address and always uses the relay.
 

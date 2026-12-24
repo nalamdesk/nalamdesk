@@ -47,6 +47,8 @@ export class RemoteAccess {
     private connectorFor = '';
     /** The connector was started to take the name over. */
     private moving = false;
+    /** The relay took the move, but it is not written down yet. */
+    private moveTaken = false;
     private material: { cert: string; key: string } | null = null;
     private timer: NodeJS.Timeout | null = null;
     private failure = '';
@@ -88,6 +90,8 @@ export class RemoteAccess {
 
     private applySettings(): void {
         const { dataDir, store, hosted } = this.options;
+        // Before the settings are read, so they no longer ask for a saved move.
+        if (this.moveTaken) this.finishMove();
         const settings = readSettings(dataDir);
         const address = settings?.on ? parseRelayAddress(settings.address) : null;
         const before = readState(dataDir);
@@ -135,9 +139,8 @@ export class RemoteAccess {
         try {
             const before = readState(this.options.dataDir);
             if (state.state === 'connected' && this.moving) {
-                this.moving = false;
-                moveDone(this.options.dataDir);
-                this.options.audit('REMOTE_ACCESS_MOVED', 'This computer took over the clinic\'s name at the relay');
+                this.moveTaken = true;
+                this.finishMove();
             }
             if (state.state === 'connected') this.log(`Connected. This clinic is ${base.name}`);
             else if (reason && before?.reason !== reason) this.log(`${reason} (${base.name})`);
@@ -149,11 +152,27 @@ export class RemoteAccess {
         }
     }
 
+    /**
+     * Ends the move once the relay has it. Until it can be saved, the move is
+     * still under way, so it is not asked for again on a new connection.
+     */
+    private finishMove(): void {
+        try {
+            moveDone(this.options.dataDir);
+        } catch {
+            return; // The disk may be full. The next pass tries again.
+        }
+        this.moveTaken = false;
+        this.moving = false;
+        this.options.audit('REMOTE_ACCESS_MOVED', 'This computer took over the clinic\'s name at the relay');
+    }
+
     private disconnect(): void {
         this.connector?.stop();
         this.connector = null;
         this.connectorFor = '';
         this.moving = false;
+        this.moveTaken = false;
         this.gate.closeAll();
     }
 }

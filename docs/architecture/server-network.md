@@ -93,6 +93,9 @@ There is no screen for it yet. NalamDesk runs no public relay yet.
 - The relay lets one installation hold a clinic's name. On a computer that
   replaces another, turn remote access on with `--move`. Computers registered
   after the restored backup was made connect once on the clinic network first.
+- A copy of the whole data directory, such as a cloned virtual machine, is the
+  same installation to the relay. Never run two copies at once: they would keep
+  taking the name from each other.
 - The server ends the visitor's TLS itself (`src/server/remote/`), with a
   certificate and key of their own, TLS 1.3 only.
 - A visitor proves the key of a joined computer, or of a waiting join link,

@@ -40,8 +40,10 @@ export interface RelayRoute {
 
 /** How long the clinic address may take to answer before the relay is tried. */
 const LAN_TIMEOUT_MS = 2500;
-/** While using the relay, how often the clinic address is tried again first. */
+/** While using the relay, how often the clinic address is tried again, aside from the requests. */
 const LAN_RETRY_MS = 30_000;
+/** A relay connection left unused this long is closed, well before the server would close it. */
+const RELAY_IDLE_MS = 30_000;
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 const MAX_BODY_BYTES = 20 * 1024 * 1024;
@@ -164,14 +166,59 @@ function connectRoute(route: Route): Promise<tls.TLSSocket> {
 /**
  * The clinic's own network first, the relay when that fails. A request is
  * given a connection only after the server proved its key, so nothing is ever
- * sent twice or to anyone else.
+ * sent twice or to anyone else. Relay connections are kept for the next
+ * request, because each new one costs several round trips over the internet.
  */
 class RoutedAgent extends https.Agent {
-    private relayUntil = 0;
+    /** The clinic address failed on this network, so requests use the relay. */
+    private away = false;
     private network = '';
+    private probeAfter = 0;
+    private probing = false;
+    private readonly relayed = new WeakSet<Duplex>();
 
     constructor(private readonly lan: Route | null, private readonly relay: Route) {
-        super({ keepAlive: false, maxCachedSessions: 0 });
+        super({ keepAlive: true, maxCachedSessions: 0, maxFreeSockets: 4 });
+    }
+
+    /** Called before each request. No request waits for what it starts. */
+    prepare(): void {
+        const network = networkSignature();
+        if (network !== this.network) {
+            this.network = network;
+            this.away = false;
+            this.closeIdle();
+        } else if (this.away && this.lan && !this.probing && Date.now() >= this.probeAfter) {
+            void this.probe(this.lan);
+        }
+    }
+
+    /** Returns to the clinic address once the server there has proved its key. */
+    private async probe(lan: Route): Promise<void> {
+        this.probing = true;
+        try {
+            (await connectRoute(lan)).destroy();
+            this.away = false;
+            this.closeIdle();
+        } catch {
+            // Still away from the clinic.
+        } finally {
+            this.probing = false;
+            this.probeAfter = Date.now() + LAN_RETRY_MS;
+        }
+    }
+
+    /** Drops the kept connections: after a change of route, or when one of them failed. */
+    closeIdle(): void {
+        for (const socket of Object.values(this.freeSockets).flatMap((sockets) => [...(sockets ?? [])])) socket.destroy();
+    }
+
+    /** Only a relay connection is kept, and only while the relay is the way in. */
+    override keepSocketAlive(socket: Duplex): boolean {
+        if (!this.relayed.has(socket) || (this.lan && !this.away)) return false;
+        super.keepSocketAlive(socket);
+        (socket as net.Socket).setTimeout(RELAY_IDLE_MS);
+        return true;
     }
 
     override createConnection(
@@ -185,17 +232,16 @@ class RoutedAgent extends https.Agent {
     }
 
     private async connect(): Promise<tls.TLSSocket> {
-        if (!this.lan) return connectRoute(this.relay);
-        const network = networkSignature();
-        const relayFirst = network === this.network && Date.now() < this.relayUntil;
-        const routes = relayFirst ? [this.relay, this.lan] : [this.lan, this.relay];
+        const routes = !this.lan ? [this.relay] : this.away ? [this.relay, this.lan] : [this.lan, this.relay];
         let first: unknown;
         for (const route of routes) {
             try {
                 const socket = await connectRoute(route);
-                if (route.via === 'lan') this.relayUntil = 0;
-                else if (!relayFirst) this.relayUntil = Date.now() + LAN_RETRY_MS;
-                this.network = network;
+                if (route.via === 'relay') {
+                    this.relayed.add(socket);
+                    if (!this.away) this.probeAfter = Date.now() + LAN_RETRY_MS;
+                }
+                this.away = route.via === 'relay';
                 return socket;
             } catch (error) {
                 first ??= error;
@@ -246,7 +292,9 @@ export function createPinnedTransport(options: PinnedTransportOptions): ServerTr
     let routed: RoutedAgent | null = null;
     const agentFor = () => {
         if (options.relay && options.deviceKey) {
-            return routed ??= routedAgent(options, options.relay, options.deviceKey, timeoutMs);
+            routed ??= routedAgent(options, options.relay, options.deviceKey, timeoutMs);
+            routed.prepare();
+            return routed;
         }
         return options.pinnedCert ? new KeyPinnedAgent(publicKeyHash(options.pinnedCert), timeoutMs) : false;
     };
@@ -262,11 +310,16 @@ export function createPinnedTransport(options: PinnedTransportOptions): ServerTr
             method: req.method,
             path: req.path,
             headers,
-            // A connection of its own per request. Read the pin here, so a
+            // Only relay connections are reused. Read the pin here, so a
             // damaged one fails the request rather than the app's start.
             agent: agentFor()
         }, onResponse);
-        request.on('error', onError);
+        request.on('error', (error) => {
+            // A kept connection can die without a word (sleep, a lost mobile
+            // link), and the others with it. Nothing is sent again.
+            if (request.reusedSocket) routed?.closeIdle();
+            onError(error);
+        });
         return request;
     };
 

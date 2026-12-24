@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { CloudService } from '../services/cloud.service';
 import { LegalLinksComponent } from '../shared/components/legal-links.component';
+import { isSealedRecords } from '../services/sealed-mode';
 
 /**
  * Pairing the current facility with NalamDesk Cloud (#154, #215), then
@@ -20,8 +21,10 @@ import { LegalLinksComponent } from '../shared/components/legal-links.component'
       <h3 class="text-lg font-medium text-gray-800">NalamDesk Cloud</h3>
       <p class="text-sm text-gray-500 mb-4">Pairs this facility with its HFR ID, for ABDM and online booking. Each facility pairs on its own HFR ID; switch facility to pair another.</p>
 
-      <p *ngIf="error" class="text-sm text-red-600 mb-3" role="alert">{{ error }}</p>
+      <p *ngIf="sealed" class="text-sm text-gray-600" data-testid="cloud-link-unavailable">NalamDesk Cloud pairing is not available with sealed records yet.</p>
+      <p *ngIf="error && !sealed" class="text-sm text-red-600 mb-3" role="alert">{{ error }}</p>
 
+      <ng-container *ngIf="!sealed">
       <ng-container *ngIf="status as s">
         <p *ngIf="!s.configured" class="text-sm text-gray-600">Cloud pairing is not available in this build.</p>
 
@@ -111,8 +114,9 @@ import { LegalLinksComponent } from '../shared/components/legal-links.component'
           </div>
         </ng-container>
       </ng-container>
+      </ng-container>
 
-      <div *ngIf="isAdmin && facilities.length > 1" class="mt-4 pt-4 border-t border-gray-100" data-testid="cloud-facilities">
+      <div *ngIf="!sealed && isAdmin && facilities.length > 1" class="mt-4 pt-4 border-t border-gray-100" data-testid="cloud-facilities">
         <h4 class="font-medium text-gray-800 mb-2">Pairing by facility</h4>
         <ul class="divide-y divide-gray-100 text-sm">
           <li *ngFor="let f of facilities" class="flex flex-wrap items-center justify-between gap-2 py-2">
@@ -133,6 +137,7 @@ import { LegalLinksComponent } from '../shared/components/legal-links.component'
   `
 })
 export class CloudLinkComponent implements OnInit, OnDestroy {
+    readonly sealed = isSealedRecords();
     @Input() isAdmin = false;
 
     status: CloudStatus | null = null;
@@ -151,6 +156,7 @@ export class CloudLinkComponent implements OnInit, OnDestroy {
     constructor(private cloud: CloudService, private ngZone: NgZone) { }
 
     ngOnInit(): void {
+        if (this.sealed) return;
         this.unsubscribe = this.cloud.onPairingChanged(() => this.ngZone.run(() => { void this.refresh(); }));
         void this.refresh();
     }
@@ -160,6 +166,7 @@ export class CloudLinkComponent implements OnInit, OnDestroy {
     }
 
     async refresh() {
+        if (this.sealed) return;
         try {
             const status = await this.cloud.getStatus();
             this.ngZone.run(() => { this.status = status; });
@@ -210,6 +217,7 @@ export class CloudLinkComponent implements OnInit, OnDestroy {
 
     /** Fetches the cloud mailbox now (the same as Refresh on Online Booking). */
     async checkNow() {
+        if (this.sealed) return;
         this.checking = true;
         this.error = '';
         try {
@@ -242,6 +250,7 @@ export class CloudLinkComponent implements OnInit, OnDestroy {
     }
 
     private async run(action: () => Promise<CloudStatus>) {
+        if (this.sealed) return;
         this.busy = true;
         this.error = '';
         try {

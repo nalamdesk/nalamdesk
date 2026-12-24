@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { DataService } from '../services/api.service';
 import { DialogService } from '../shared/services/dialog.service';
 import { ToastService } from '../shared/services/toast.service';
+import { isSealedRecords } from '../services/sealed-mode';
 import type { ServerInstall, ServerVersionStatus, VersionResult } from '../../../shared/server-version';
 
 const GUIDE_URL = 'https://github.com/nalamdesk/nalamdesk/blob/master/docs/self-hosting.md#upgrades';
@@ -33,9 +34,11 @@ export function localInputValue(date: Date): string {
     <div class="bg-white p-4 md:p-6 rounded-lg shadow-sm border border-gray-200 mb-6" data-testid="server-version">
       <h3 class="text-lg font-medium text-gray-800 mb-1">Server version</h3>
 
-      <p *ngIf="!status && !error" class="text-sm text-gray-500">Checking…</p>
-      <div *ngIf="error" class="alert alert-error text-sm my-2" data-testid="server-version-error">{{ error }}</div>
+      <p *ngIf="sealed" class="text-sm text-gray-600" data-testid="server-version-unavailable">Server version and updates are not available with sealed records yet.</p>
+      <p *ngIf="!sealed && !status && !error" class="text-sm text-gray-500">Checking…</p>
+      <div *ngIf="!sealed && error" class="alert alert-error text-sm my-2" data-testid="server-version-error">{{ error }}</div>
 
+      <ng-container *ngIf="!sealed">
       <ng-container *ngIf="status">
         <p class="text-sm text-gray-500">Running version <span class="font-mono">{{ status.current }}</span></p>
 
@@ -95,10 +98,12 @@ export function localInputValue(date: Date): string {
           <p *ngIf="status.checkLocked" class="text-xs text-gray-500 mt-1">Turned off where the server is installed (NALAMDESK_UPDATE_CHECK).</p>
         </ng-container>
       </ng-container>
+      </ng-container>
     </div>
   `
 })
 export class ServerVersionComponent implements OnInit {
+  readonly sealed = isSealedRecords();
   status: ServerVersionStatus | null = null;
   error = '';
   busy = false;
@@ -110,6 +115,7 @@ export class ServerVersionComponent implements OnInit {
   constructor(private data: DataService, private dialog: DialogService, private toast: ToastService) { }
 
   ngOnInit(): void {
+    if (this.sealed) return;
     void this.run('serverVersionStatus', undefined, 'Could not read the server version.');
   }
 
@@ -155,6 +161,7 @@ export class ServerVersionComponent implements OnInit {
   }
 
   async backUpNow(): Promise<void> {
+    if (this.sealed) return;
     this.busy = true;
     try {
       await this.data.invoke('backupRunNow');
@@ -167,6 +174,7 @@ export class ServerVersionComponent implements OnInit {
   }
 
   private async run(method: string, input: object | undefined, failure: string): Promise<void> {
+    if (this.sealed) return;
     this.busy = true;
     this.error = '';
     try {

@@ -180,6 +180,9 @@ test('starts a clinic, joins a second device by its codes, recovers on a third, 
 
     // And the browser is still that device after it is closed and opened again.
     await third.reload();
+    await expect(status(third)).toHaveText('Open. Sign in.');
     await signIn(third, 'doctor', 'another long made-up one');
+    // Says why, should the sign-in be refused.
+    await expect(status(third)).toHaveText('Signed in.');
     await expect(third.locator('#patients')).toHaveText('1');
 });

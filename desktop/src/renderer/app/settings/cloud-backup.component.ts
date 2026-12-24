@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { DataService } from '../services/api.service';
 import { DialogService } from '../shared/services/dialog.service';
 import { LegalLinksComponent } from '../shared/components/legal-links.component';
+import { isSealedRecords } from '../services/sealed-mode';
 
 export interface CloudBackupView {
   available: boolean;
@@ -31,8 +32,10 @@ const NEEDS: Record<NonNullable<CloudBackupView['needs']>, string> = {
   standalone: true,
   imports: [CommonModule, FormsModule, LegalLinksComponent],
   template: `
-    <div *ngIf="view?.available" class="bg-white p-4 md:p-6 rounded-lg shadow-sm border border-gray-200 mb-6" data-testid="cloud-backup">
+    <div *ngIf="sealed || view?.available" class="bg-white p-4 md:p-6 rounded-lg shadow-sm border border-gray-200 mb-6" data-testid="cloud-backup">
       <h3 class="text-lg font-medium text-gray-800 mb-2">Private Cloud Backup</h3>
+      <p *ngIf="sealed" class="text-sm text-gray-600" data-testid="cloud-backup-unavailable">Cloud backup is not available with sealed records yet.</p>
+      <ng-container *ngIf="!sealed">
       <p class="text-sm text-gray-500 mb-4">
         Each daily backup is also uploaded to NalamDesk Cloud, encrypted on this computer first. Only your recovery code
         opens it, and NalamDesk does not have the code. If you lose the code, nobody can recover the backup.
@@ -90,10 +93,12 @@ const NEEDS: Record<NonNullable<CloudBackupView['needs']>, string> = {
           Turn off
         </button>
       </ng-container>
+      </ng-container>
     </div>
   `
 })
 export class CloudBackupComponent implements OnInit {
+  readonly sealed = isSealedRecords();
   view: CloudBackupView | null = null;
   clinicName = '';
   phone = '';
@@ -110,6 +115,7 @@ export class CloudBackupComponent implements OnInit {
   }
 
   async ngOnInit(): Promise<void> {
+    if (this.sealed) return;
     try {
       this.show(await this.call<CloudBackupView>('status', 'cloudBackupStatus'));
     } catch {
@@ -142,6 +148,7 @@ export class CloudBackupComponent implements OnInit {
 
   /** One backup now, on this computer and to the cloud. A failed upload shows as the last problem. */
   async backUpNow(): Promise<void> {
+    if (this.sealed) return;
     this.ngZone.run(() => { this.uploading = true; });
     await this.act(async () => {
       const local = (window as any).electron?.backup;
@@ -153,6 +160,7 @@ export class CloudBackupComponent implements OnInit {
   }
 
   async enable(): Promise<void> {
+    if (this.sealed) return;
     await this.act(async () => {
       this.show(await this.call<CloudBackupView>('enable', 'cloudBackupEnable',
         { recoveryCode: this.recoveryCode, clinicName: this.clinicName, phone: this.phone }));
@@ -161,6 +169,7 @@ export class CloudBackupComponent implements OnInit {
   }
 
   async disable(): Promise<void> {
+    if (this.sealed) return;
     const confirmed = await this.dialog.open({
       title: 'Turn off cloud backup?',
       message: 'This computer stops uploading. Copies already stored can still be restored with your recovery code.',

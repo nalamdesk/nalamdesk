@@ -25,6 +25,7 @@ import { AppUpdateService } from '../services/update.service';
 import { ServerConnectionService } from '../services/server-connection.service';
 import { TranslatePipe } from '../i18n/t.pipe';
 import { DialogDirective } from '../shared/directives/dialog.directive';
+import { isSealedRecords } from '../services/sealed-mode';
 
 /** A backup file on the NalamDesk Server, as `backupList` describes it. */
 export interface ServerBackup {
@@ -46,6 +47,7 @@ export interface ServerBackup {
   `]
 })
 export class SettingsComponent implements OnInit, OnDestroy {
+  readonly sealed = isSealedRecords();
   activeTab = 'users'; // users | audit
   currentUser: any = null;
   users: any[] = [];
@@ -177,7 +179,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
   }
 
   async loadBackupHealth(): Promise<void> {
-    if (!this.canManageBackups) return;
+    if (!this.canManageBackups || this.sealed) return;
     this.backupHealthLoading = true;
     try {
       const health = this.isElectron
@@ -194,7 +196,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
   }
 
   async runLocalBackupNow(): Promise<void> {
-    if (!this.canManageBackups || this.isBackupLoading) return;
+    if (!this.canManageBackups || this.isBackupLoading || this.sealed) return;
     this.isBackupLoading = true;
     try {
       if (this.isElectron) await (window as any).electron.backup.runNow();
@@ -402,7 +404,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
     if (tab === 'audit') {
       this.loadAuditLogs();
     }
-    if (tab === 'abdm') {
+    if (tab === 'abdm' && !this.sealed) {
       this.loadAbdmConfig();
       this.loadInbox();
     }
@@ -427,8 +429,8 @@ export class SettingsComponent implements OnInit, OnDestroy {
     // The dashboard links straight to the backup tab.
     if (this.canManageBackups && this.router.url?.includes('tab=backup')) this.switchTab('backup');
     if (this.isElectron) void this.loadDefaultBackupPath();
-    if (this.canManageBackups) void this.loadBackupHealth();
-    if (!this.isElectron && this.currentUser?.role === 'admin') this.loadServerBackups().catch(() => undefined);
+    if (this.canManageBackups && !this.sealed) void this.loadBackupHealth();
+    if (!this.isElectron && this.currentUser?.role === 'admin' && !this.sealed) this.loadServerBackups().catch(() => undefined);
     if (this.currentUser?.role === 'admin') {
       this.loadUsers();
       this.loadRoles();
@@ -446,6 +448,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
   }
 
   async loadServerBackups(): Promise<void> {
+    if (this.sealed) return;
     try {
       const list = await this.dataService.invoke<ServerBackup[]>('backupList');
       this.ngZone.run(() => { this.serverBackups = Array.isArray(list) ? list : []; });
@@ -578,6 +581,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
   }
 
   async loadAbdmConfig() {
+    if (this.sealed) return;
     try {
       const config = await this.dataService.invoke<any>('abdmGetConfig');
       this.ngZone.run(() => {
@@ -602,7 +606,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
   }
 
   async saveAbdmConfig() {
-    if (this.abdmBusy) return;
+    if (this.abdmBusy || this.sealed) return;
     this.abdmBusy = true;
     try {
       const payload: Record<string, unknown> = {
@@ -630,7 +634,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
   }
 
   async testAbdm() {
-    if (this.abdmBusy) return;
+    if (this.abdmBusy || this.sealed) return;
     this.abdmBusy = true;
     try {
       const result = await this.dataService.invoke<any>('abdmTestConnectivity');
@@ -659,7 +663,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
   }
 
   async simulateShare() {
-    if (this.abdmBusy) return;
+    if (this.abdmBusy || this.sealed) return;
     this.abdmBusy = true;
     try {
       const token: any = await this.dataService.invoke('abdmSimulateShare');
@@ -674,6 +678,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
   }
 
   async loadInbox() {
+    if (this.sealed) return;
     try {
       const items = await this.dataService.invoke<any[]>('abdmGetInbox').catch(() => []);
       this.ngZone.run(() => { this.inboxItems = items || []; });
@@ -681,7 +686,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
   }
 
   async ackInbox(id: number) {
-    if (this.abdmBusy) return;
+    if (this.abdmBusy || this.sealed) return;
     this.abdmBusy = true;
     try {
       await this.dataService.invoke('abdmAckInbox', { id });

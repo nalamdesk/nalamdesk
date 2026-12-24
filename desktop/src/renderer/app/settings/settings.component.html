@@ -196,6 +196,10 @@
 
         <!-- ABDM TAB -->
         <div *ngIf="activeTab === 'abdm'" class="h-full overflow-y-auto p-4 md:p-8">
+            <div *ngIf="sealed" class="max-w-2xl rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900" data-testid="abdm-unavailable">
+                ABDM is not available with sealed records yet.
+            </div>
+            <div *ngIf="!sealed">
             <h2 class="text-2xl font-bold text-gray-800 mb-6">ABDM Gateway</h2>
 
             <div class="bg-white p-4 md:p-6 rounded-lg shadow-sm border border-gray-200 mb-6">
@@ -337,6 +341,7 @@
                     </div>
                     <button type="button" class="btn btn-outline btn-sm shrink-0" [disabled]="abdmBusy" (click)="ackInbox(item.id)">Acknowledge</button>
                 </div>
+            </div>
             </div>
         </div>
 
@@ -578,8 +583,12 @@
         <div *ngIf="activeTab === 'backup'" class="h-full overflow-y-auto p-4 md:p-8">
             <h2 class="text-2xl font-bold text-gray-800 mb-6">Data Redundancy</h2>
 
+            <div *ngIf="sealed" class="mb-6 rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900" data-testid="sealed-backup-unavailable">
+                Backups are not available with sealed records yet.
+            </div>
+
             <!-- Local Backup Section -->
-            <div class="bg-white p-4 md:p-6 rounded-lg shadow-sm border border-gray-200 mb-6">
+            <div *ngIf="!sealed" class="bg-white p-4 md:p-6 rounded-lg shadow-sm border border-gray-200 mb-6">
                 <h3 class="text-lg font-medium text-gray-800 mb-2">Local Backups</h3>
                 <p class="text-sm text-gray-500 mb-4">
                     Automated daily backups are saved locally. Retention: 30 days.

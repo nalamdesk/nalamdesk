@@ -18,6 +18,7 @@ import { TranslatePipe } from '../i18n/t.pipe';
 import { I18nService } from '../i18n/i18n.service';
 import { canCheckIn } from '../shared/services/appointment-rules';
 import { queuedMessage } from '../shared/services/queue-messages';
+import { isSealedRecords } from '../services/sealed-mode';
 
 /** Local wall-clock greeting. Morning < 12, afternoon < 17, else evening. */
 export function greetingForLocalHour(hour: number): string {
@@ -126,7 +127,7 @@ export function greetingForLocalHour(hour: number): string {
                  </ng-container>
              </div>
              <div *ngIf="cloudPaired === false" class="text-xs text-gray-500 mt-2 whitespace-normal">
-                 Pair with NalamDesk Cloud in Settings to take bookings.
+                 {{ sealed ? 'Not available with sealed records yet.' : 'Pair with NalamDesk Cloud in Settings to take bookings.' }}
              </div>
              <div *ngIf="cloudPaired !== false" class="stat-actions mt-2">
                  <button class="btn btn-xs btn-outline btn-info gap-1" (click)="refresh()" [disabled]="isSyncing">
@@ -286,6 +287,7 @@ export function greetingForLocalHour(hour: number): string {
   styles: []
 })
 export class DashboardComponent implements OnInit, OnDestroy {
+  readonly sealed = isSealedRecords();
   currentTime = new Date();
   timer: any;
   private refreshTimer: any;
@@ -342,10 +344,12 @@ export class DashboardComponent implements OnInit, OnDestroy {
     this.isSyncing = true;
     try {
       // The local dashboard still loads when the cloud can't be reached.
-      try {
-        await this.cloudService.syncNow();
-      } catch (e) {
-        console.error(e);
+      if (!this.sealed) {
+        try {
+          await this.cloudService.syncNow();
+        } catch (e) {
+          console.error(e);
+        }
       }
       await this.loadData();
     } catch (e) {
@@ -432,6 +436,10 @@ export class DashboardComponent implements OnInit, OnDestroy {
   }
 
   private async loadCloudPairing() {
+    if (this.sealed) {
+      this.ngZone.run(() => { this.cloudPaired = false; });
+      return;
+    }
     try {
       const status = await this.cloudService.getStatus();
       this.ngZone.run(() => { this.cloudPaired = status ? status.state === 'paired' : null; });

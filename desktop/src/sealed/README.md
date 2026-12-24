@@ -141,8 +141,8 @@ backups) say they are not available yet.
 
 ## Not built yet
 
-A check of every screen on these devices, device names, replacing the recovery
-code, saving without internet, ABDM and booking.
+Device names, replacing the recovery code, saving without internet, ABDM and
+booking. `e2e-sealed/all-screens.spec.ts` walks the screens that do work.
 The check page acts as made-up staff and checks no role. The check page's join
 code and device keys are made by its tool, which real clinics must never use.
 No real patient data before an outside security review.

@@ -10,9 +10,7 @@ export const ABDM_LIMITS = {
     /** Sustained ABDM calls per device per second (each relay environment keeps its own bucket). */
     perDevicePerSecond: 2,
     /** Calls a device may send at once before the sustained rate applies. */
-    perDeviceBurst: 10,
-    /** ABDM calls per clinic per day, counted across environments in DynamoDB. */
-    clinicDailyCalls: 2000
+    perDeviceBurst: 10
 };
 
 /** Clinics count their days in India Standard Time (UTC+5:30). */
@@ -31,8 +29,11 @@ export function secondsUntilIstMidnight(nowMs: number): number {
 }
 
 export interface ClinicQuota {
-    /** Counts one ABDM call for the clinic; false once today's quota is spent. */
-    take(clinicId: string, nowMs: number): Promise<boolean>;
+    /**
+     * Counts one ABDM call against `scope` (the clinic, or its plan account);
+     * false once today's `cap` is spent.
+     */
+    take(scope: string, nowMs: number, cap: number): Promise<boolean>;
 }
 
 type Client = Pick<DynamoDBClient, 'send'>;
@@ -45,24 +46,21 @@ type Client = Pick<DynamoDBClient, 'send'>;
  */
 export class DynamoClinicQuota implements ClinicQuota {
     private readonly client: Client;
-    private readonly cap: number;
-
-    constructor(private readonly noncesTable: string, options: { client?: Client; cap?: number } = {}) {
+    constructor(private readonly noncesTable: string, options: { client?: Client } = {}) {
         this.client = options.client ?? new DynamoDBClient({});
-        this.cap = options.cap ?? ABDM_LIMITS.clinicDailyCalls;
     }
 
-    async take(clinicId: string, nowMs: number): Promise<boolean> {
+    async take(scope: string, nowMs: number, cap: number): Promise<boolean> {
         const day = istDay(nowMs);
         // Kept two days past the day it counts, then removed by TTL.
         const expiresAt = Math.ceil((nowMs + 2 * DAY_MS) / 1000);
         try {
             await this.client.send(new UpdateItemCommand({
                 TableName: this.noncesTable,
-                Key: { nonceKey: { S: `rl#abdm-clinic#${clinicId}#${day}` } },
+                Key: { nonceKey: { S: `rl#abdm-clinic#${scope}#${day}` } },
                 UpdateExpression: 'ADD hits :one SET expiresAt = if_not_exists(expiresAt, :ttl)',
                 ConditionExpression: 'attribute_not_exists(hits) OR hits < :cap',
-                ExpressionAttributeValues: { ':one': { N: '1' }, ':ttl': { N: String(expiresAt) }, ':cap': { N: String(this.cap) } }
+                ExpressionAttributeValues: { ':one': { N: '1' }, ':ttl': { N: String(expiresAt) }, ':cap': { N: String(cap) } }
             }));
             return true;
         } catch (error) {

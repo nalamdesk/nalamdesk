@@ -45,8 +45,9 @@ Requests are signed as in `cloud/shared/src/signing.ts`, with audience `backup`.
 | `POST /backup/recovery-codes` | Upload | Adds a new recovery code's restore key |
 | `GET /backup/copies`, `POST /backup/copies/download` | Restore | Lists copies, and a link for one |
 
-Limits are in `src/limits.ts`: one file up to 1 GiB, 6 uploads a day and 40 GiB
-of stored copies per clinic. Copies replaced by a newer one are deleted after
+Limits are in `src/limits.ts`, such as one file up to 1 GiB. Uploads a day and
+stored space come from the clinic's plan ([cloud plans](../../docs/architecture/cloud-plans.md));
+until plans are enforced that is at least 6 uploads a day and 40 GiB. Copies replaced by a newer one are deleted after
 30 days; the newest is kept until a clinic asks for it to be removed.
 Unfinished uploads are removed after a day.
 
@@ -65,6 +66,8 @@ npm run clinics -- approve <id> --stage production
 npm run clinics -- revoke <id> --stage production        # stops uploads and downloads
 npm run clinics -- delete <id> --yes --stage production  # removes every copy, at the clinic's request
 ```
+
+Plans are set with `npm run plans` ([cloud plans](../../docs/architecture/cloud-plans.md#staff)).
 
 ## Deploy
 

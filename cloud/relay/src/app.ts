@@ -1,7 +1,7 @@
 import * as crypto from 'node:crypto';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
-import { TokenBucketLimiter, type RateLimiter } from '@nalamdesk/cloud-shared';
+import { TokenBucketLimiter, type Entitlements, type RateLimiter } from '@nalamdesk/cloud-shared';
 import { ABDM_LIMITS, secondsUntilIstMidnight, type ClinicQuota } from './abdmLimits.js';
 import { resolveRoute } from './allowlist.js';
 import type { AbdmEnvironment } from './environments.js';
@@ -23,6 +23,8 @@ export interface RelayDeps {
     verifyGatewayJwt: GatewayJwtVerifier;
     /** Daily ABDM calls per clinic, shared by every environment. */
     clinicQuota: ClinicQuota;
+    /** How many of them each clinic's plan allows (#403). */
+    plans: Entitlements;
     /** ABDM calls per device; defaults to ABDM_LIMITS (2/s, burst 10). */
     abdmLimiter?: RateLimiter;
     /** Pairing, the ops console and key rotation (#154). */
@@ -109,13 +111,24 @@ export function createRelayApp(deps: RelayDeps): Hono {
             c.header('Retry-After', '1');
             return refuse(c, 429, 'rate_limited');
         }
+        // A DynamoDB hiccup must not stop clinics: the account falls back to
+        // the limits from before plans, an uncounted call goes on, and both
+        // are logged.
+        const missed = () => log({ route: 'proxy', path: resolved.upstreamPath, hipId: auth.hipId, status: 200, code: 'quota_unavailable', ms: 0 });
+        const member = { kind: 'relay' as const, id: auth.clinicId };
+        const plan = await deps.plans.for(member).catch(() => {
+            missed();
+            return deps.plans.fallback(member);
+        });
+        if (plan.quotas.abdmCallsPerDay <= 0) {
+            timed({ route: 'proxy', path: resolved.upstreamPath, hipId: auth.hipId, status: 402, code: 'plan_required' }, started);
+            return refuse(c, 402, 'plan_required');
+        }
         let withinQuota = true;
         try {
-            withinQuota = await deps.clinicQuota.take(auth.clinicId, nowMs());
+            withinQuota = await deps.clinicQuota.take(plan.scope, nowMs(), plan.quotas.abdmCallsPerDay);
         } catch {
-            // The counter is abuse control, not billing: a DynamoDB hiccup
-            // must not stop clinics, so the call goes on and the miss is logged.
-            log({ route: 'proxy', path: resolved.upstreamPath, hipId: auth.hipId, status: 200, code: 'quota_unavailable', ms: 0 });
+            missed();
         }
         if (!withinQuota) {
             timed({ route: 'proxy', path: resolved.upstreamPath, hipId: auth.hipId, status: 429, code: 'daily_quota_exceeded' }, started);

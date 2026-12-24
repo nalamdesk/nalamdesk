@@ -168,6 +168,11 @@ describe('Relay stack', () => {
         expect(on('noncestablename')).toEqual(['dynamodb:PutItem', 'dynamodb:UpdateItem']);
         expect(on('pairingtablename')).toEqual(['dynamodb:DeleteItem', 'dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Scan', 'dynamodb:UpdateItem']);
         expect(on('clinicidstablename')).toEqual(['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem']);
+        // Plans (#403) are read, never written, by the relay.
+        expect(on('accountstablename')).toEqual(['dynamodb:GetItem']);
+        template.hasResourceProperties('AWS::Lambda::WebFunctionRevision', {
+            ServiceConfig: Match.objectLike({ EnvironmentVariables: Match.objectLike({ PLAN_DEFAULT: 'legacy' }) })
+        });
     });
 
     it('reads the pairing pepper from Parameter Store and passes pairing and ops names to the function', () => {

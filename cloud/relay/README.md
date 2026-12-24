@@ -33,7 +33,7 @@ get it throttled for every clinic. `src/abdmLimits.ts` (`ABDM_LIMITS`):
 | Limit | Value | Refusal |
 | --- | --- | --- |
 | Per device, after the signature check | 2 calls a second, bursts of 10, per environment (in memory) | `429 rate_limited`, `Retry-After: 1` |
-| Per clinic per day (IST) | 2,000 calls, counted in the Core nonces table (`rl#abdm-clinic#...`, TTL two days) | `429 daily_quota_exceeded`, `Retry-After` until IST midnight |
+| Per clinic or plan account per day (IST) | The [plan's](../../docs/architecture/cloud-plans.md) ABDM calls (2,000), counted in the Core nonces table (`rl#abdm-clinic#...`, TTL two days) | `429 daily_quota_exceeded`, `Retry-After` until IST midnight; `402 plan_required` if the plan has none |
 | Every signed request (`cloud/shared`) | 20 a second, bursts of 60, per device | `429 rate_limited` |
 
 Refused paths and failed device checks spend nothing. If the daily counter cannot be read the call

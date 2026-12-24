@@ -38,7 +38,8 @@ describe('bootstrap', () => {
         const { app, missing } = buildServerApp({}, adaptersFromEnv({ DEVICES_TABLE: 't', NONCES_TABLE: 'n', ABDM_CLIENT_ID_PARAM: '/a', ABDM_CLIENT_SECRET_PARAM: '/b' }));
         expect(missing).toEqual([
             expect.stringMatching(/^mailbox \(MAILBOX_TABLE/), expect.stringMatching(/^doorbell \(IOT_DATA_ENDPOINT/),
-            expect.stringMatching(/^inbox and IoT certificates/), expect.stringMatching(/^pairing \(PAIRING_TABLE/)
+            expect.stringMatching(/^inbox and IoT certificates/), expect.stringMatching(/^cloud plans/),
+            expect.stringMatching(/^pairing \(PAIRING_TABLE/)
         ]);
         const health = await app.request('/health');
         expect(health.status).toBe(503);
@@ -53,14 +54,15 @@ describe('bootstrap', () => {
         const { missing } = buildServerApp({}, {
             devices: stub, facilities: stub, mailbox: stub, doorbell: stub, credentials: stub, pairing: pairingFromEnv(PAIRING_ENV), inbox: stub
         });
-        expect(missing).toEqual([expect.stringMatching(/^daily ABDM quota per clinic \(NONCES_TABLE\)/)]);
+        expect(missing).toEqual([expect.stringMatching(/^daily ABDM quota per clinic \(NONCES_TABLE\)/), expect.stringMatching(/^cloud plans \(ACCOUNTS_TABLE\)/)]);
+        expect(adaptersFromEnv({ ACCOUNTS_TABLE: 'a' }).plans).toBeDefined();
     });
 
     it('builds the real relay once every adapter exists', async () => {
         const stub = {} as any;
         const { app, missing } = buildServerApp({}, {
             devices: stub, facilities: stub, mailbox: stub, doorbell: stub, credentials: stub, pairing: pairingFromEnv(PAIRING_ENV), inbox: stub,
-            clinicQuota: stub
+            clinicQuota: stub, plans: stub
         });
         expect(missing).toEqual([]);
         expect((await app.request('/health')).status).toBe(200);
@@ -68,7 +70,7 @@ describe('bootstrap', () => {
     });
 
     it('wires the mailbox, doorbell and IoT certificates from the environment', () => {
-        const adapters = adaptersFromEnv({ ...PAIRING_ENV, ...MAILBOX_ENV });
+        const adapters = adaptersFromEnv({ ...PAIRING_ENV, ...MAILBOX_ENV, ACCOUNTS_TABLE: 'a' });
         expect(adapters.mailbox).toBeDefined();
         expect(adapters.doorbell).toBeDefined();
         expect(adapters.inbox).toMatchObject({ doorbell: { endpoint: MAILBOX_ENV.IOT_DATA_ENDPOINT, topicPrefix: 'nalamdesk/sandbox/clinic' } });

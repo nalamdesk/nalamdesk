@@ -1,4 +1,6 @@
-import { createDeviceAuthenticator, DynamoDeviceRegistry, DynamoNonceStore, IotDoorbell } from '@nalamdesk/cloud-shared';
+import {
+    createDeviceAuthenticator, createEntitlements, DynamoDeviceRegistry, DynamoNonceStore, IotDoorbell, planFloor, PlanStore, type Entitlements
+} from '@nalamdesk/cloud-shared';
 import { Hono } from 'hono';
 import { DynamoClinicQuota, type ClinicQuota } from './abdmLimits.js';
 import { createRelayApp } from './app.js';
@@ -26,6 +28,7 @@ export interface Adapters {
     pairing?: PairingRouteDeps;
     inbox?: InboxRouteDeps;
     clinicQuota?: ClinicQuota;
+    plans?: Entitlements;
 }
 
 // Which issue supplies each adapter that is not wired from the environment yet.
@@ -37,6 +40,7 @@ const OWNERS: Record<keyof Adapters, string> = {
     inbox: 'inbox and IoT certificates (MAILBOX_TABLE, MAILBOX_BUCKET, IOT_DATA_ENDPOINT, DOORBELL_TOPIC_PREFIX, IOT_POLICY_NAME, DEVICES_TABLE)',
     credentials: 'vendor credentials (ABDM_CLIENT_ID_PARAM, ABDM_CLIENT_SECRET_PARAM)',
     clinicQuota: 'daily ABDM quota per clinic (NONCES_TABLE)',
+    plans: 'cloud plans (ACCOUNTS_TABLE)',
     pairing: 'pairing (PAIRING_TABLE, CLINIC_IDS_TABLE, PAIRING_PEPPER_PARAM, BRIDGE_URL, OPS_USER_POOL_ID, OPS_CLIENT_ID, OPS_AUTH_DOMAIN)'
 };
 
@@ -103,6 +107,7 @@ export function adaptersFromEnv(env: NodeJS.ProcessEnv): Adapters {
             })
             : undefined,
         clinicQuota: env.NONCES_TABLE ? new DynamoClinicQuota(env.NONCES_TABLE) : undefined,
+        plans: env.ACCOUNTS_TABLE ? createEntitlements(new PlanStore(env.ACCOUNTS_TABLE), planFloor(env.PLAN_DEFAULT)) : undefined,
         facilities: env.DEVICES_TABLE ? new DynamoFacilityDirectory(env.DEVICES_TABLE) : undefined,
         mailbox,
         doorbell: doorbellReady ? new IotDoorbell(IOT_DATA_ENDPOINT as string, DOORBELL_TOPIC_PREFIX as string) : undefined,
@@ -147,6 +152,7 @@ export function buildServerApp(env: NodeJS.ProcessEnv, adapters: Adapters): { ap
         pairing: adapters.pairing,
         inbox: adapters.inbox,
         clinicQuota: adapters.clinicQuota!,
+        plans: adapters.plans!,
         verifyGatewayJwt: createGatewayJwtVerifier({
             certsUrl: config.gatewayCertsUrl,
             issuer: env.ABDM_GATEWAY_ISSUER || undefined,

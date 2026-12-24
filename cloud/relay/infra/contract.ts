@@ -7,6 +7,7 @@ export type CoreParamName =
     | 'nonces-table-name'
     | 'pairing-table-name'
     | 'clinic-ids-table-name'
+    | 'accounts-table-name'
     | 'ops-user-pool-id'
     | 'ops-client-id'
     | 'ops-auth-domain'

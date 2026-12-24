@@ -12,7 +12,8 @@
     "test": "vitest run",
     "synth": "cdk synth --quiet",
     "deploy": "cdk deploy --all",
-    "clinics": "tsx scripts/clinics.ts"
+    "clinics": "tsx scripts/clinics.ts",
+    "plans": "tsx scripts/plans.ts"
   },
   "license": "UNLICENSED",
   "dependencies": {

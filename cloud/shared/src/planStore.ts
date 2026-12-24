@@ -1,0 +1,197 @@
+import * as crypto from 'node:crypto';
+import { DynamoDBClient, GetItemCommand, TransactWriteItemsCommand, type AttributeValue, type TransactWriteItem } from '@aws-sdk/client-dynamodb';
+import { isAddonId, isPlanId, quotasFor, type AccountStatus, type PlanId, type Quotas, type Subscription } from './plans.js';
+
+// The Core accounts table (#403), keyed by `pk`:
+//   account#<accountId>          the subscription and the members it covers
+//   member#<kind>#<id>           which account a clinic or backup folder belongs to
+//   audit#<accountId>#<time>#..  who changed what; never expires
+// It holds cloud IDs, plan names and dates. Never anything clinical, and
+// never a recovery code.
+
+/** What an account can cover: a paired clinic (relay) or a backup folder. */
+export type MemberKind = 'relay' | 'backup';
+
+export interface Member {
+    kind: MemberKind;
+    id: string;
+}
+
+export interface Account extends Subscription {
+    accountId: string;
+    members: Member[];
+    version: number;
+    updatedAt: number;
+}
+
+type Client = Pick<DynamoDBClient, 'send'>;
+type Item = Record<string, AttributeValue>;
+
+const S = (value: string) => ({ S: value });
+const N = (value: number) => ({ N: String(value) });
+const memberKey = (member: Member) => `member#${member.kind}#${member.id}`;
+const STATUSES: AccountStatus[] = ['active', 'trialing', 'past_due', 'cancelled'];
+
+function toAccount(item: Item | undefined): Account | null {
+    const accountId = item?.['accountId']?.S;
+    const plan = item?.['plan']?.S;
+    const status = item?.['status']?.S as AccountStatus | undefined;
+    if (!item || !accountId || !isPlanId(plan) || !status || !STATUSES.includes(status)) return null;
+    const next = item['next']?.M;
+    const nextPlan = next?.['plan']?.S;
+    return {
+        accountId, plan, status,
+        source: item['source']?.S === 'payment' ? 'payment' : 'manual',
+        addons: (item['addons']?.L ?? []).map((value) => value.S).filter(isAddonId),
+        members: (item['members']?.L ?? []).flatMap((value) => {
+            const kind = value.M?.['kind']?.S;
+            const id = value.M?.['id']?.S;
+            return (kind === 'relay' || kind === 'backup') && id ? [{ kind, id }] : [];
+        }),
+        version: Number(item['version']?.N ?? 0),
+        updatedAt: Number(item['updatedAt']?.N ?? 0),
+        ...(item['periodEnd']?.N ? { periodEnd: Number(item['periodEnd'].N) } : {}),
+        ...(item['graceUntil']?.N ? { graceUntil: Number(item['graceUntil'].N) } : {}),
+        ...(isPlanId(nextPlan) && next?.['at']?.N
+            ? { next: { plan: nextPlan, addons: (next['addons']?.L ?? []).map((value) => value.S).filter(isAddonId), at: Number(next['at'].N) } }
+            : {})
+    };
+}
+
+function accountItem(account: Account): Item {
+    const { next, periodEnd, graceUntil } = account;
+    return {
+        pk: S(`account#${account.accountId}`),
+        accountId: S(account.accountId),
+        plan: S(account.plan),
+        status: S(account.status),
+        source: S(account.source),
+        addons: { L: account.addons.map(S) },
+        members: { L: account.members.map((member) => ({ M: { kind: S(member.kind), id: S(member.id) } })) },
+        version: N(account.version),
+        updatedAt: N(account.updatedAt),
+        ...(periodEnd !== undefined ? { periodEnd: N(periodEnd) } : {}),
+        ...(graceUntil !== undefined ? { graceUntil: N(graceUntil) } : {}),
+        ...(next ? { next: { M: { plan: S(next.plan), addons: { L: next.addons.map(S) }, at: N(next.at) } } } : {})
+    };
+}
+
+export class PlanStore {
+    constructor(private readonly tableName: string, private readonly client: Client = new DynamoDBClient({}),
+        private readonly nowMs: () => number = Date.now) {}
+
+    private async get(pk: string): Promise<Item | undefined> {
+        const result = await this.client.send(new GetItemCommand({ TableName: this.tableName, Key: { pk: S(pk) }, ConsistentRead: true }));
+        return result.Item;
+    }
+
+    async account(accountId: string): Promise<Account | null> {
+        return toAccount(await this.get(`account#${accountId}`));
+    }
+
+    async accountFor(member: Member): Promise<Account | null> {
+        const accountId = (await this.get(memberKey(member)))?.['accountId']?.S;
+        return accountId ? this.account(accountId) : null;
+    }
+
+    /**
+     * Sets a member's subscription, making an account for it first if it has
+     * none. The change and its audit row are written together.
+     */
+    async setSubscription(member: Member, subscription: Subscription, actor: string): Promise<Account> {
+        const before = await this.accountFor(member);
+        const account: Account = {
+            ...subscription,
+            accountId: before?.accountId ?? `acc_${crypto.randomBytes(10).toString('hex')}`,
+            members: before?.members ?? [member],
+            version: (before?.version ?? 0) + 1,
+            updatedAt: this.nowMs()
+        };
+        await this.write(account, before, actor, 'set', before ? [] : [this.claim(member, account.accountId)]);
+        return account;
+    }
+
+    /** Adds a member to an account, so one subscription and its quotas cover both. */
+    async link(accountId: string, member: Member, actor: string): Promise<Account> {
+        const before = await this.account(accountId);
+        if (!before) throw new Error(`There is no account ${accountId}.`);
+        const current = await this.accountFor(member);
+        if (current?.accountId === accountId) return before;
+        if (current) throw new Error(`${member.kind} ${member.id} already belongs to ${current.accountId}.`);
+        const account: Account = { ...before, members: [...before.members, member], version: before.version + 1, updatedAt: this.nowMs() };
+        await this.write(account, before, actor, `link ${member.kind} ${member.id}`, [this.claim(member, accountId)]);
+        return account;
+    }
+
+    private claim(member: Member, accountId: string): TransactWriteItem {
+        return { Put: {
+            TableName: this.tableName, Item: { pk: S(memberKey(member)), accountId: S(accountId) },
+            ConditionExpression: 'attribute_not_exists(pk)'
+        } };
+    }
+
+    private async write(account: Account, before: Account | null, actor: string, action: string, extra: TransactWriteItem[]): Promise<void> {
+        const describe = (value: Account) => JSON.stringify({
+            plan: value.plan, addons: value.addons, status: value.status, source: value.source,
+            periodEnd: value.periodEnd, graceUntil: value.graceUntil, next: value.next
+        });
+        await this.client.send(new TransactWriteItemsCommand({ TransactItems: [
+            { Put: {
+                TableName: this.tableName, Item: accountItem(account),
+                // Two changes at once: the second fails rather than undoing the first.
+                ...(before
+                    ? { ConditionExpression: '#v = :v', ExpressionAttributeNames: { '#v': 'version' }, ExpressionAttributeValues: { ':v': N(before.version) } }
+                    : { ConditionExpression: 'attribute_not_exists(pk)' })
+            } },
+            { Put: {
+                TableName: this.tableName,
+                Item: {
+                    pk: S(`audit#${account.accountId}#${String(account.updatedAt).padStart(15, '0')}#${account.version}`),
+                    accountId: S(account.accountId), at: N(account.updatedAt), actor: S(actor), action: S(action),
+                    after: S(describe(account)), ...(before ? { before: S(describe(before)) } : {})
+                }
+            } },
+            ...extra
+        ] }));
+    }
+}
+
+export interface Entitlement {
+    quotas: Quotas;
+    /** What usage counts against: the account, or the member itself without one. */
+    scope: string;
+    /** Every member of the same kind, so stored totals add up across them. */
+    peers: string[];
+}
+
+export interface Entitlements {
+    for(member: Member): Promise<Entitlement>;
+    /** What a clinic gets when its account cannot be read. */
+    fallback(member: Member): Entitlement;
+}
+
+const CACHE_MS = 30 * 1000;
+
+/** Resolves a member's quotas, cached briefly: a change reaches every environment within 30 seconds. */
+export function createEntitlements(store: Pick<PlanStore, 'accountFor'>, floor: PlanId, nowMs: () => number = Date.now): Entitlements {
+    const cache = new Map<string, { account: Account | null; at: number }>();
+    const entitlement = (member: Member, account: Account | null): Entitlement => ({
+        quotas: quotasFor(account, floor, nowMs()),
+        scope: account?.accountId ?? member.id,
+        peers: account ? account.members.filter((peer) => peer.kind === member.kind).map((peer) => peer.id) : [member.id]
+    });
+    return {
+        async for(member) {
+            const key = memberKey(member);
+            let hit = cache.get(key);
+            if (!hit || nowMs() - hit.at >= CACHE_MS) {
+                hit = { account: await store.accountFor(member), at: nowMs() };
+                if (cache.size > 5000) cache.clear();
+                cache.set(key, hit);
+            }
+            return entitlement(member, hit.account);
+        },
+        // Today's limits, so an outage of the table never takes a service away.
+        fallback: (member) => ({ quotas: quotasFor(null, 'legacy', nowMs()), scope: member.id, peers: [member.id] })
+    };
+}

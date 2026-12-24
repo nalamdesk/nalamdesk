@@ -1,7 +1,7 @@
 import * as crypto from 'node:crypto';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
-import { bodySha256, ed25519PublicKey, SIGNATURE_HEADERS, verifyCanonical } from '@nalamdesk/cloud-shared';
+import { bodySha256, ed25519PublicKey, SIGNATURE_HEADERS, verifyCanonical, type Entitlement, type Entitlements } from '@nalamdesk/cloud-shared';
 import { BACKUP_LIMITS } from './limits.js';
 import { stdoutLogger, type BackupLogger } from './log.js';
 import { addressKey } from './address.js';
@@ -13,6 +13,8 @@ export interface BackupDeps {
     storage: BackupStorage;
     /** Whether a new clinic may upload at once. Off: staff approve each one. */
     autoApprove: boolean;
+    /** What each clinic's plan allows it to upload and keep (#403). */
+    plans: Entitlements;
     logger?: BackupLogger;
     nowMs?: () => number;
 }
@@ -73,9 +75,20 @@ export function createBackupApp(deps: BackupDeps): Hono {
     const week = () => Math.floor(now() / (7 * DAY_MS));
     /** A sign-up nobody approved in time. It counts for nothing from then on. */
     const lapsed = (clinic: BackupClinic) => clinic.status === 'pending' && now() - clinic.createdAt > pendingMs;
-    const overQuota = async (clinic: BackupClinic, adding: number) =>
-        (await deps.storage.listCopies(objectKey(clinic.backupId))).reduce((sum, copy) => sum + copy.bytes, adding)
-            > BACKUP_LIMITS.maxStoredBytes;
+    const planFor = (clinic: BackupClinic) => {
+        const member = { kind: 'backup' as const, id: clinic.backupId };
+        return deps.plans.for(member).catch(() => {
+            log({ route: 'upload', backupId: clinic.backupId, status: 200, code: 'plan_unavailable' });
+            return deps.plans.fallback(member);
+        });
+    };
+    // An account's space is shared by every folder it covers. Over it, only
+    // new uploads stop: stored copies stay listed and downloadable.
+    const overQuota = async (plan: Entitlement, adding: number) => {
+        const copies = await Promise.all(plan.peers.map((backupId) => deps.storage.listCopies(objectKey(backupId))));
+        return copies.flat().reduce((sum, copy) => sum + copy.bytes, adding) > plan.quotas.backupStoredBytes;
+    };
+    const noBackup = (plan: Entitlement) => plan.quotas.backupUploadsPerDay <= 0 || plan.quotas.backupStoredBytes <= 0;
 
     app.use('*', async (c, next) => {
         await next();
@@ -208,8 +221,10 @@ export function createBackupApp(deps: BackupDeps): Hono {
         const sha256 = String(input?.['sha256'] ?? '');
         if (!Number.isSafeInteger(size) || size < 1 || !SHA256_BASE64.test(sha256)) return refuse(c, 400, 'bad_request');
         if (size > BACKUP_LIMITS.maxUploadBytes) return refuse(c, 413, 'too_large', { maxBytes: BACKUP_LIMITS.maxUploadBytes });
-        if (await overQuota(clinic, size)) return refuse(c, 413, 'storage_full');
-        if (await deps.store.count(`up#${clinic.backupId}#${day()}`, 2 * 86400) > BACKUP_LIMITS.uploadsPerDay) {
+        const plan = await planFor(clinic);
+        if (noBackup(plan)) return refuse(c, 402, 'plan_required');
+        if (await overQuota(plan, size)) return refuse(c, 413, 'storage_full');
+        if (await deps.store.count(`up#${plan.scope}#${day()}`, 2 * 86400) > plan.quotas.backupUploadsPerDay) {
             return refuse(c, 429, 'daily_limit');
         }
         const upload = await deps.storage.startUpload(objectKey(clinic.backupId), size, sha256, BACKUP_LIMITS.uploadUrlSeconds);
@@ -228,7 +243,9 @@ export function createBackupApp(deps: BackupDeps): Hono {
         const part = await deps.storage.uploadedPart(objectKey(clinic.backupId), uploadId);
         if (!part) return refuse(c, 404, 'no_such_upload');
         // Uploads started before the space filled up are counted again here.
-        if (await overQuota(clinic, part.bytes)) return refuse(c, 413, 'storage_full');
+        const plan = await planFor(clinic);
+        if (noBackup(plan)) return refuse(c, 402, 'plan_required');
+        if (await overQuota(plan, part.bytes)) return refuse(c, 413, 'storage_full');
         const once = crypto.createHash('sha256').update(uploadId).digest('hex');
         if (!await deps.store.useNonce(`done#${clinic.backupId}`, once, 2 * 86400)) return refuse(c, 404, 'no_such_upload');
         await deps.storage.completeUpload(objectKey(clinic.backupId), uploadId, part);

@@ -29,6 +29,7 @@ export function addBackup(app: App, coreZoneId?: string): Stack[] {
         stage,
         codeDir: bundleBackup(),
         autoApprove: String(app.node.tryGetContext('autoApprove') ?? 'false') === 'true',
+        planDefault: app.node.tryGetContext('planDefault'),
         zoneName,
         certificate: edge?.certificate
     });

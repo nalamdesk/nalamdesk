@@ -13,6 +13,7 @@ export type CoreParamName =
     | 'pairing-table-name'
     | 'nonces-table-name'
     | 'clinic-ids-table-name'
+    | 'accounts-table-name'
     | 'code-bucket-name'
     | 'hosted-zone-id'
     | 'bridge-domain'

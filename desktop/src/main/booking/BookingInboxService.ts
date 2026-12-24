@@ -2,6 +2,7 @@ import type * as crypto from 'node:crypto';
 import log from 'electron-log';
 import type { HandleResult, MailboxHandler, MailboxItem } from '../cloud/MailboxReader';
 import { openSealed } from '../cloud/mailboxSeal';
+import { serverUnit, type Unit } from '../services/unit';
 
 // Online booking on the desktop (#158). The patient's browser seals name,
 // phone and reason to this clinic's X25519 key; the cloud stores only that
@@ -95,6 +96,8 @@ export interface BookingInboxDeps {
     transport: ClinicCloudTransport;
     key: ClinicSealingKey;
     store: BookingRequestStore;
+    /** Wraps each database step of a decision. `handle` is a step already. */
+    unit?: Unit;
 }
 
 export class BookingInboxService implements MailboxHandler {
@@ -174,10 +177,12 @@ export class BookingInboxService implements MailboxHandler {
             const status = String(response.body?.status || '').toLowerCase();
             if (status === 'accepted' && decision === 'accepted' && slot) {
                 // An earlier acceptance reached the cloud but not this computer.
-                this.deps.store.acceptAppointmentRequest(ref, slot);
+                await this.unit(() => this.deps.store.acceptAppointmentRequest(ref, slot));
                 return;
             }
-            if (status === 'accepted' || status === 'declined') this.deps.store.updateAppointmentRequestStatus(ref, status === 'declined' ? 'rejected' : status);
+            if (status === 'accepted' || status === 'declined') {
+                await this.unit(() => this.deps.store.updateAppointmentRequestStatus(ref, status === 'declined' ? 'rejected' : status));
+            }
             throw new BookingError('already_decided', `This request was already ${status || 'decided'}.`);
         }
         if (response.status === 409 && response.body?.error === 'slot_lost') {
@@ -188,9 +193,15 @@ export class BookingInboxService implements MailboxHandler {
             throw new BookingError('expired', 'This request has expired online. Call the patient directly.');
         }
         await this.expectOk(response);
-        if (decision === 'accepted' && slot) this.deps.store.acceptAppointmentRequest(ref, slot);
-        // The renderer already uses `rejected` for a declined request.
-        else this.deps.store.updateAppointmentRequestStatus(ref, decision === 'declined' ? 'rejected' : 'accepted');
+        await this.unit(() => {
+            if (decision === 'accepted' && slot) this.deps.store.acceptAppointmentRequest(ref, slot);
+            // The renderer already uses `rejected` for a declined request.
+            else this.deps.store.updateAppointmentRequestStatus(ref, decision === 'declined' ? 'rejected' : 'accepted');
+        });
+    }
+
+    private unit<T>(work: () => T): Promise<T> {
+        return (this.deps.unit ?? serverUnit)(work);
     }
 
     private async expectOk(response: CloudResponse): Promise<CloudResponse> {

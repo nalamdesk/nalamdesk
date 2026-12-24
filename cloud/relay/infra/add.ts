@@ -14,7 +14,8 @@ export function addRelay(app: App): RelayStack {
         stage,
         zoneName,
         codeDir: bundleRelay(),
-        gatewayIssuer: app.node.tryGetContext('gatewayIssuer')
+        gatewayIssuer: app.node.tryGetContext('gatewayIssuer'),
+        planDefault: app.node.tryGetContext('planDefault')
     });
 
     Tags.of(relay).add('project', 'nalamdesk');

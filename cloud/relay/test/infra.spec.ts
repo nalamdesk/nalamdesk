@@ -108,7 +108,7 @@ describe('Relay stack', () => {
 
     it('needs no new table permissions for the daily quota: it counts in the nonces table', () => {
         template.hasResourceProperties('AWS::IAM::Policy', {
-            PolicyDocument: { Statement: Match.arrayWith([Match.objectLike({ Action: ['dynamodb:PutItem', 'dynamodb:UpdateItem'] })]) }
+            PolicyDocument: { Statement: Match.arrayWith([Match.objectLike({ Action: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem'] })]) }
         });
         template.hasResourceProperties('AWS::Lambda::WebFunctionRevision', {
             ServiceConfig: Match.objectLike({ EnvironmentVariables: Match.objectLike({ NONCES_TABLE: Match.anyValue() }) })
@@ -165,9 +165,14 @@ describe('Relay stack', () => {
             .sort();
         expect(statements.flatMap((s: any) => [s.Action].flat())).not.toContain('dynamodb:*');
         expect(on('devicestablename')).toEqual(['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Query', 'dynamodb:Query', 'dynamodb:UpdateItem']);
-        expect(on('noncestablename')).toEqual(['dynamodb:PutItem', 'dynamodb:UpdateItem']);
+        expect(on('noncestablename')).toEqual(['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem']);
         expect(on('pairingtablename')).toEqual(['dynamodb:DeleteItem', 'dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Scan', 'dynamodb:UpdateItem']);
         expect(on('clinicidstablename')).toEqual(['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem']);
+        // Plans (#403) are read, never written, by the relay.
+        expect(on('accountstablename')).toEqual(['dynamodb:GetItem']);
+        template.hasResourceProperties('AWS::Lambda::WebFunctionRevision', {
+            ServiceConfig: Match.objectLike({ EnvironmentVariables: Match.objectLike({ PLAN_DEFAULT: 'legacy' }) })
+        });
     });
 
     it('reads the pairing pepper from Parameter Store and passes pairing and ops names to the function', () => {

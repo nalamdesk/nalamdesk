@@ -52,6 +52,7 @@ export class CoreStack extends Stack {
     readonly mailbox: TableV2;
     readonly mailboxBucket: Bucket;
     readonly devicePresence: TableV2;
+    readonly accounts: TableV2;
 
     constructor(scope: Construct, id: string, props: CoreStackProps) {
         super(scope, id, props);
@@ -91,6 +92,16 @@ export class CoreStack extends Stack {
         // the booking listing and slots survive it (#154).
         this.clinicIds = new TableV2(this, 'ClinicIds', {
             partitionKey: { name: 'hipId', type: AttributeType.STRING },
+            billing: Billing.onDemand(),
+            pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
+            deletionProtection: true,
+            removalPolicy: RemovalPolicy.RETAIN
+        });
+
+        // Cloud plans (#403): each account's subscription, the clinics and
+        // backup folders it covers, and who changed it (cloud/shared).
+        this.accounts = new TableV2(this, 'Accounts', {
+            partitionKey: { name: 'pk', type: AttributeType.STRING },
             billing: Billing.onDemand(),
             pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
             deletionProtection: true,
@@ -302,6 +313,7 @@ export class CoreStack extends Stack {
         publish('pairing-table-name', this.pairingRequests.tableName);
         publish('nonces-table-name', this.nonces.tableName);
         publish('clinic-ids-table-name', this.clinicIds.tableName);
+        publish('accounts-table-name', this.accounts.tableName);
         publish('code-bucket-name', this.codeBucket.bucketName);
         publish('hosted-zone-id', props.zone.hostedZoneId);
         publish('bridge-domain', props.bridgeDomain);

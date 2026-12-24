@@ -1,4 +1,5 @@
 import { serve } from '@hono/node-server';
+import { createEntitlements, planFloor, PlanStore } from '@nalamdesk/cloud-shared';
 import { createBackupApp } from './app.js';
 import { DynamoBackupStore } from './dynamo.js';
 import { backupS3Client, S3BackupStorage } from './s3.js';
@@ -15,7 +16,8 @@ function required(name: string): string {
 const app = createBackupApp({
     store: new DynamoBackupStore(required('BACKUP_TABLE')),
     storage: new S3BackupStorage(required('BACKUP_BUCKET'), backupS3Client(process.env['AWS_REGION'])),
-    autoApprove: process.env['BACKUP_AUTO_APPROVE'] === 'true'
+    autoApprove: process.env['BACKUP_AUTO_APPROVE'] === 'true',
+    plans: createEntitlements(new PlanStore(required('ACCOUNTS_TABLE')), planFloor(process.env['PLAN_DEFAULT']))
 });
 
 const endpoint = String(process.env['AWS_LAMBDA_HTTP_ENDPOINT'] || '').replace(/^[a-z]+:\/\//i, '').replace(/\/.*$/, '');

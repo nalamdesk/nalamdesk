@@ -5,6 +5,7 @@ import { TestDatabase } from '../testing/TestDatabase';
 import { DatabaseService } from './DatabaseService';
 import { FideliusService } from './FideliusService';
 import { HiuService } from './HiuService';
+import { describeUnits, sqliteSnapshot, testUnit, twice, unitKind } from '../testing/twice';
 
 describe('cloud mailbox ABDM items on a real database', () => {
     it('saves an item once after every migration, beside the older callback queue', async () => {
@@ -116,7 +117,7 @@ describe('ABDM credentials after the move to the relay', () => {
     });
 });
 
-describe('live HIU consent through the relay on a real database (#164)', () => {
+describeUnits('live HIU consent through the relay on a real database (#164)', () => {
     const keyStore = {
         protect: (value: Buffer) => Buffer.from(value.toString('base64')),
         unprotect: (value: Buffer) => Buffer.from(value.toString(), 'base64')
@@ -130,7 +131,9 @@ describe('live HIU consent through the relay on a real database (#164)', () => {
         service.saveSettings({ clinic_name: 'Clinic', doctor_name: 'Dr. Asha', abdm_hpr_id: '71-0001' });
         const calls: Array<{ path: string; body: any; requestId?: string }> = [];
         let n = 0;
+        const { unit, assertOutsideUnit } = testUnit(sqliteSnapshot(db));
         const hiu = new HiuService({
+            unit,
             getSettings: () => service.getSettings(),
             getHiuPrivateProtected: () => service.getHiuPrivateProtected(),
             saveHiuKeypair: (publicKey, wrapped) => service.saveHiuKeypair(publicKey, wrapped),
@@ -139,6 +142,7 @@ describe('live HIU consent through the relay on a real database (#164)', () => {
             relay: {
                 isMockMode: () => false,
                 send: async (_upstream, _method, path, body, headers) => {
+                    assertOutsideUnit();
                     calls.push({ path, body, requestId: headers?.['request-id'] });
                     return {};
                 }
@@ -149,6 +153,8 @@ describe('live HIU consent through the relay on a real database (#164)', () => {
             newRequestId: () => `req-${++n}`
         });
         const processor = new AbdmMailboxProcessor({ store: service, hiu, relay: () => async () => ({ status: 202, body: null }) });
+        const applyItem = processor.applyItem.bind(processor);
+        if (unitKind() === 'twice') processor.applyItem = (row) => twice(sqliteSnapshot(db), () => applyItem(row));
         let item = 0;
         const deliver = async (path: string | null, body: unknown, requestId: string | null = null) => {
             item += 1;

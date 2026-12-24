@@ -5,6 +5,7 @@ import { AbdmRelayService } from '../../main/services/AbdmRelayService';
 import { AbdmAbhaService } from '../../main/services/AbdmAbhaService';
 import { HiuService } from '../../main/services/HiuService';
 import { HipService } from '../../main/services/HipService';
+import { serverUnit } from '../../main/services/unit';
 import { CloudLink } from '../../main/cloud/CloudLink';
 import { AbdmMailboxProcessor } from '../../main/cloud/AbdmMailboxProcessor';
 import type { Audience } from '../../main/cloud/SignedCloudClient';
@@ -102,6 +103,7 @@ export function createHiuService(
 ): HiuService {
     const database = db as any;
     return new HiuService({
+        unit: serverUnit,
         getSettings: () => database.getSettings(),
         getHiuPrivateProtected: () => database.getHiuPrivateProtected(),
         saveHiuPrivateProtected: (value: string) => database.saveHiuPrivateProtected(value),
@@ -174,7 +176,7 @@ export function createClinicServices(deps: ClinicServicesDeps): ClinicServices {
     });
     const abha = new AbdmAbhaService({ relay });
     const hiu = createHiuService(db, deps.keyStore, relay, () => db.getCloudDevice(currentFacilityId())?.data_push_url ?? null);
-    const hip = new HipService({ store: db as any, relay, hipId: () => relay.status().hfr_id });
+    const hip = new HipService({ store: db as any, unit: serverUnit, relay, hipId: () => relay.status().hfr_id });
     const mailbox = new AbdmMailboxProcessor({
         store: db as any,
         hiu,

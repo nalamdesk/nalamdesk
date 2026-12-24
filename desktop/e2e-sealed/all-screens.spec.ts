@@ -343,7 +343,7 @@ test('walks every screen on a sealed device with made-up details', async ({ page
         await tab('settings/facilities', async () => {
             await page.getByRole('button', { name: 'Facilities', exact: true }).click();
             await visible(page.getByTestId('facilities-admin'), MEDIUM);
-            await visible(page.getByRole('heading', { name: 'Facilities', exact: true }), MEDIUM);
+            await visible(page.getByRole('heading', { name: 'Facilities', exact: true, level: 2 }), MEDIUM);
         });
 
         await tab('settings/security', async () => {

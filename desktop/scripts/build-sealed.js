@@ -3,6 +3,7 @@
 //   dist/sealed-tools/  the journal and the clinic tool, run with node
 // Not part of the app's build or packaging.
 const esbuild = require('esbuild');
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -11,13 +12,62 @@ const source = path.join(root, 'src', 'sealed');
 const web = path.join(root, 'dist', 'sealed-web');
 const shim = (name) => path.join(source, 'worker', 'shims', `${name}.ts`);
 
+function buildScreens() {
+    const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+    const shell = process.platform === 'win32';
+    const run = (script) => execFileSync(npm, ['run', script], { cwd: root, stdio: 'inherit', shell });
+    run('stamp:build-identity');
+    run('build:css');
+    const temp = fs.mkdtempSync(path.join(root, 'dist', 'sealed-screens-'));
+    try {
+        execFileSync(process.execPath, [
+            path.join(root, 'node_modules', '@angular', 'cli', 'bin', 'ng.js'),
+            'build', '--base-href', '/screens/', '--output-path', temp
+        ], { cwd: root, stdio: 'inherit' });
+        fs.cpSync(path.join(temp, 'browser'), path.join(web, 'screens'), { recursive: true });
+    } finally {
+        fs.rmSync(temp, { recursive: true, force: true });
+    }
+
+    const screens = path.join(web, 'screens');
+    const index = path.join(screens, 'index.html');
+    let html = fs.readFileSync(index, 'utf8');
+
+    // Move the theme script out of the page so the policy can block inline scripts.
+    const inline = /<script\b(?![^>]*\bsrc\s*=)([^>]*)>([\s\S]*?)<\/script>/i;
+    const theme = inline.exec(html);
+    if (!theme) throw new Error('The screens index.html has no inline theme script');
+    fs.writeFileSync(path.join(screens, 'theme.js'), `${theme[2].trim()}\n`);
+    html = html.replace(inline, '<script src="theme.js"></script>');
+
+    // The server sends the policy as a header.
+    html = html.replace(/<meta\b[^>]*\bhttp-equiv\s*=\s*["']?Content-Security-Policy["']?[^>]*>\s*/i, '');
+
+    // The bridge must be in place before Angular starts.
+    const bridge = '<script src="bridge.js"></script>';
+    const moduleScript = /<script\b[^>]*\btype\s*=\s*["']?module["']?[^>]*>/i;
+    html = moduleScript.test(html)
+        ? html.replace(moduleScript, `${bridge}\n    $&`)
+        : html.replace(/<\/body>/i, `    ${bridge}\n</body>`);
+
+    if (inline.test(html)) throw new Error('The screens index.html still has an inline script');
+    if (/<[^>]*\son[a-z]+\s*=/i.test(html)) throw new Error('The screens index.html still has an inline event handler');
+    fs.writeFileSync(index, html);
+}
+
 async function build() {
     fs.rmSync(web, { recursive: true, force: true });
     fs.mkdirSync(web, { recursive: true });
+    buildScreens();
     const browser = {
         bundle: true, platform: 'browser', format: 'esm', target: 'es2022', minify: true, logLevel: 'warning',
         absWorkingDir: root
     };
+    await esbuild.build({
+        ...browser, format: 'iife',
+        entryPoints: [path.join(source, 'screens', 'bridge.ts')],
+        outfile: path.join(web, 'screens', 'bridge.js')
+    });
     await esbuild.build({
         ...browser,
         entryPoints: [path.join(source, 'worker', 'records.worker.ts')],

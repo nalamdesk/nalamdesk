@@ -6,6 +6,7 @@ import {
     type LoginResult,
     type ServerEventMessage,
     type ServerHello,
+    type ServerTransport,
     type SessionTokens,
     type TokenStore
 } from '../../../shared/server-client';
@@ -63,9 +64,12 @@ export class ServerConnectionService {
     private eventsAbort: AbortController | null = null;
 
     constructor(private readonly zone: NgZone) {
-        const transport = this.bridge
-            ? createBridgeTransport(this.bridge)
-            : createFetchTransport(() => readBrowserDevice()?.deviceToken ?? null);
+        const sealed = (globalThis as { nalamdeskSealed?: { transport: ServerTransport } }).nalamdeskSealed;
+        const transport = sealed?.transport
+            ? sealed.transport
+            : this.bridge
+                ? createBridgeTransport(this.bridge)
+                : createFetchTransport(() => readBrowserDevice()?.deviceToken ?? null);
         this.client = new ServerClient({
             transport,
             tokens: sessionTokenStore(),

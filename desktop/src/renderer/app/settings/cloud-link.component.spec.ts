@@ -131,6 +131,20 @@ describe('CloudLinkComponent', () => {
         expect(unsubscribe).toHaveBeenCalled();
     });
 
+    it('stops asking the clinic computer once the settings are left, even mid-question', async () => {
+        vi.useFakeTimers();
+        Object.assign(component, { sealed: true });
+        let fail: (error: Error) => void = () => undefined;
+        cloud.getStatus.mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject; }));
+        const asking = component.refresh();
+        component.ngOnDestroy();
+        fail(new Error('offline'));
+        await asking;
+        await vi.advanceTimersByTimeAsync(20_000);
+        expect(cloud.getStatus).toHaveBeenCalledTimes(1);
+        vi.useRealTimers();
+    });
+
     it('cancels a request, starts over, and shows a failed status read', async () => {
         await component.cancel();
         expect(cloud.cancelPairing).toHaveBeenCalled();

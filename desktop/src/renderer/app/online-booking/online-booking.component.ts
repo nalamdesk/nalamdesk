@@ -164,6 +164,7 @@ export class OnlineBookingComponent implements OnInit, OnDestroy {
     try {
       const status = await this.cloud.getStatus();
       this.cloudPaired = status ? status.state === 'paired' : null;
+      this.setupProblem = '';
       if (this.sealed && this.cloudPaired) await this.onDateChange();
     } catch (e: any) {
       this.cloudPaired = this.sealed ? false : null;

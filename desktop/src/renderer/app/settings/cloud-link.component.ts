@@ -155,6 +155,7 @@ export class CloudLinkComponent implements OnInit, OnDestroy {
     private unsubscribe: () => void = () => undefined;
     /** A clinic computer that was just chosen takes a moment to answer. */
     private retry: ReturnType<typeof setTimeout> | null = null;
+    private left = false;
 
     constructor(private cloud: CloudService, private ngZone: NgZone) { }
 
@@ -164,6 +165,7 @@ export class CloudLinkComponent implements OnInit, OnDestroy {
     }
 
     ngOnDestroy() {
+        this.left = true;
         this.unsubscribe();
         if (this.retry) clearTimeout(this.retry);
         this.retry = null;
@@ -178,7 +180,8 @@ export class CloudLinkComponent implements OnInit, OnDestroy {
                 if (this.sealed) this.loadError = messageOf(e);
                 else this.error = messageOf(e);
             });
-            if (this.sealed && !this.retry) {
+            // A question still out when the settings were left must not start asking again.
+            if (this.sealed && !this.retry && !this.left) {
                 this.retry = setTimeout(() => { this.retry = null; void this.refresh(); }, 5000);
             }
         }

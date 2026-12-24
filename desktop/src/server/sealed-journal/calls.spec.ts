@@ -119,7 +119,17 @@ describe('calls through the sealed journal', () => {
         expect((await post('phone', 'computer', (await call('phone', 'computer', { c: 'clinic-2' })).envelope)).status).toBe(400);
         expect((await post('phone', 'computer', new Uint8Array([1, 2, 3]))).status).toBe(400);
         expect((await fetch(`${url}/v1/clinics/${CLINIC}/calls`)).status).toBe(401);
-        expect((await post('phone', 'computer', new Uint8Array(MAX_CALL_BYTES + 1))).status).toBe(413);
+        // Not over a socket: the server refuses a body this size while it is still
+        // being sent, which Windows reports to the sender as a reset connection.
+        const target = `/v1/clinics/${CLINIC}/calls/computer`;
+        const oversized = await app.inject({
+            method: 'POST', url: target, payload: Buffer.alloc(MAX_CALL_BYTES + 1),
+            headers: {
+                authorization: await signRequest(signers['phone'], { method: 'POST', url: target, device: 'phone', time: Math.floor(Date.now() / 1000) }),
+                'content-type': 'application/octet-stream'
+            }
+        });
+        expect(oversized.statusCode).toBe(413);
     });
 
     it('gives a call still waiting to the stream that replaces the one it went down', async () => {

@@ -1,5 +1,6 @@
 import type { DatabaseService } from '../../main/services/DatabaseService';
 import { BookingError } from '../../main/booking/BookingInboxService';
+import { serverUnit, type Unit } from '../../main/services/unit';
 import { BackupService } from '../../main/services/BackupService';
 import { CloudBackupService, type CloudBackupVault } from '../../main/cloud/CloudBackupService';
 import type { DeviceKeyStore } from '../../main/services/DeviceKeyStore';
@@ -73,7 +74,12 @@ export function backupScheduleFollower(backups: BackupOperations): (method: stri
     };
 }
 
-export function createCloudMethods(db: DatabaseService, services: ClinicServices): Record<string, ClinicMethod> {
+export type CloudMethodServices = Pick<ClinicServices, 'cloudLink' | 'cloudStatus' | 'cloudFacilities'>
+    /** Wraps each database step, where the store saves only when a step ends. */
+    & { unit?: Unit };
+
+export function createCloudMethods(db: DatabaseService, services: CloudMethodServices): Record<string, ClinicMethod> {
+    const unit = <T>(work: () => T) => (services.unit ?? serverUnit)(work);
     // Each call acts on the caller's facility (#215): the request's on the
     // server, the signed-in session's on the desktop.
     const link = () => services.cloudLink;
@@ -110,7 +116,7 @@ export function createCloudMethods(db: DatabaseService, services: ClinicServices
             access: 'admin',
             async run() {
                 await link().pairing.forget();
-                db.saveSettings({ cloud_enabled: 0, cloud_clinic_id: null });
+                await unit(() => db.saveSettings({ cloud_enabled: 0, cloud_clinic_id: null }));
                 return status();
             }
         },
@@ -123,7 +129,8 @@ export function createCloudMethods(db: DatabaseService, services: ClinicServices
                 const city = text(body['city']).trim();
                 if (!name || !city) throw new Error('Clinic name and city are required.');
                 await link().booking.enableListing({ name, city, specialty: text(body['specialty']).trim() || undefined });
-                db.saveSettings({ cloud_enabled: 1, cloud_clinic_id: link().pairing.status().clinicId ?? null });
+                const clinicId = link().pairing.status().clinicId ?? null;
+                await unit(() => db.saveSettings({ cloud_enabled: 1, cloud_clinic_id: clinicId }));
                 return status();
             }
         },
@@ -131,7 +138,7 @@ export function createCloudMethods(db: DatabaseService, services: ClinicServices
             access: 'admin',
             async run() {
                 if (link().pairing.isPaired()) await link().booking.disableListing();
-                db.saveSettings({ cloud_enabled: 0 });
+                await unit(() => db.saveSettings({ cloud_enabled: 0 }));
                 return status();
             }
         },
@@ -186,8 +193,10 @@ export function createCloudMethods(db: DatabaseService, services: ClinicServices
                     // Requests left over from the retired cloud sync have no
                     // online reference; they are decided locally only.
                     if (error instanceof BookingError && error.code === 'bad_ref') {
-                        if (slot) db.acceptAppointmentRequest(ref, slot);
-                        else db.updateAppointmentRequestStatus(ref, 'rejected');
+                        await unit(() => {
+                            if (slot) db.acceptAppointmentRequest(ref, slot);
+                            else db.updateAppointmentRequestStatus(ref, 'rejected');
+                        });
                         return { success: true, local: true };
                     }
                     if (error instanceof BookingError) throw new Error(`${error.code}: ${error.message}`);

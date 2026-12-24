@@ -1871,6 +1871,8 @@ export class DatabaseService {
             WHERE id = ?`).run(next, consentHandle ?? null, Number(id));
         const row = this.db.prepare('SELECT * FROM abdm_consents WHERE id = ?').get(Number(id));
         this.logAudit('UPDATE', 'abdm_consents', Number(id), actingUserId, `HIU consent ${next}`);
+        // Withdrawn or expired: the records go now, not at their retention date.
+        if (next === 'expired') this.expireFetchedRecords();
         return row;
     }
 
@@ -1953,6 +1955,15 @@ export class DatabaseService {
             data_erase_at = ?, fetch_request_id = ?, hi_request_id = ?, transaction_id = ?, transfer_status = ?,
             error = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND facility_id = ?`)
             .run(...columns.map(next), String(id), this.facilityId());
+        // A withdrawal that names only the artefact still ends its consent.
+        if (changes.includes('status') && (patch['status'] === 'revoked' || patch['status'] === 'expired')) {
+            const consent = this.getConsentById(Number(current.consent_id));
+            if (consent && ['requested', 'granted'].includes(consent.status)) {
+                this.updateConsentStatus(Number(consent.id), 'expired');
+            } else {
+                this.expireFetchedRecords();
+            }
+        }
         return this.findHiuArtefact('id', id);
     }
 
@@ -2232,17 +2243,18 @@ export class DatabaseService {
             ORDER BY id DESC`).all(Number(patientId), this.facilityId());
     }
 
-    /** Sweeps expired cache rows: status flips and the decrypted bundle is
-     * replaced by a tombstone, so retention actually removes clinical data
-     * (metadata stays for accountability). PR3 retention job calls this. */
+    /** Sweeps cache rows past retention or under an ended consent: status flips
+     * and the decrypted bundle is replaced by a tombstone, so the clinical data
+     * is really removed (metadata stays for accountability). */
     expireFetchedRecords() {
         // Pushes handled by an earlier version still hold their copy.
         this.db.prepare(`UPDATE abdm_mailbox SET payload = ''
             WHERE type = 'abdm-data-push' AND status != 'new' AND payload != ''`).run();
         return this.db.prepare(`UPDATE abdm_fetched_records
-            SET status = 'expired', bundle_json = '{"expired":true}'
-            WHERE status = 'cached' AND expires_at IS NOT NULL
-            AND expires_at <= CURRENT_TIMESTAMP`).run();
+            SET status = 'expired', bundle_json = '{"expired":true}',
+                expires_at = MIN(COALESCE(expires_at, CURRENT_TIMESTAMP), CURRENT_TIMESTAMP)
+            WHERE status = 'cached' AND (expires_at <= CURRENT_TIMESTAMP
+                OR consent_id IN (SELECT id FROM abdm_consents WHERE status = 'expired'))`).run();
     }
 
     /** Explicit patient-initiated wipe of the external-records cache. */

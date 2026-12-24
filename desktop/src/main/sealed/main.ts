@@ -3,6 +3,7 @@ import { app, BrowserWindow, dialog, ipcMain, net, protocol, session, shell } fr
 import { existsSync } from 'node:fs';
 import { hostname } from 'node:os';
 import * as path from 'node:path';
+import { getCloudServiceUrl } from '../../shared/runtime-config';
 import { PRIVACY_URL, TERMS_URL } from '../../shared/terms';
 import { ElectronSafeStorageDeviceKeyStore } from '../services/DeviceKeyStore';
 import { loadConnector } from './connector';
@@ -42,7 +43,9 @@ export function startSealed(service: string): void {
 
         const connector = connectorHost({
             dir: path.join(app.getPath('userData'), 'sealed-connector'),
-            keyStore: new ElectronSafeStorageDeviceKeyStore(), service, name: hostname(), load: loadConnector, fetch: send
+            keyStore: new ElectronSafeStorageDeviceKeyStore(), service, name: hostname(), load: loadConnector, fetch: send,
+            // A source run, which this is, takes the addresses from its environment.
+            cloud: { relayUrl: getCloudServiceUrl('relay'), bookingUrl: getCloudServiceUrl('booking'), appVersion: app.getVersion() }
         });
         /** Only this app's own pages may ask. */
         const offer = (action: string, work: (...args: any[]) => unknown) =>

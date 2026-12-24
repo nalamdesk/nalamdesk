@@ -8,6 +8,36 @@
 export const CONNECTOR_PREFIX = 'connector-';
 export const isConnector = (device: string) => device.startsWith(CONNECTOR_PREFIX);
 
+/** What a device asks the clinic computer for, and who may ask: as on a server. */
+export const CONNECTOR_METHODS: Readonly<Record<string, 'user' | 'desk' | 'admin'>> = {
+    cloudGetStatus: 'user',
+    cloudListFacilities: 'admin'
+};
+export const connectorAllows = (access: 'user' | 'desk' | 'admin', role: string) =>
+    access === 'user' || role === 'admin' || (access === 'desk' && (role === 'doctor' || role === 'receptionist'));
+
+export const NO_CLINIC_COMPUTER = 'Choose a clinic computer in Settings to use ABDM and online booking.';
+export const NOT_THE_CLINIC_COMPUTER = 'That computer is not the clinic computer any more. Try again.';
+export const OUTDATED_CONNECTOR = 'The clinic computer needs an update. Open NalamDesk on it.';
+
+/**
+ * While sealed records are being tried, the clinic computer works only with the
+ * sandbox: the relay and booking service of that stage, or ones on this computer.
+ */
+export function assertSandbox(address: string | null, stage: 'abdm-sandbox' | 'book-sandbox'): void {
+    if (!address) return;
+    const { hostname } = new URL(address);
+    if (hostname.startsWith(`${stage}.`) || hostname === 'localhost' || hostname === '127.0.0.1') return;
+    throw new Error(`The clinic computer works only with the ABDM sandbox while sealed records are being tried. ${hostname} is not a sandbox address.`);
+}
+
+/** The NalamDesk Cloud addresses the connector uses; null where this build has none. */
+export interface ConnectorCloud {
+    relayUrl: string | null;
+    bookingUrl: string | null;
+    appVersion: string;
+}
+
 /** Where this computer's connector stands, as the desktop app reports it. */
 export interface ConnectorStatus {
     /** This computer's connector device, once it has asked to join. */
@@ -57,6 +87,10 @@ export interface ConnectorOptions {
     onChange?: () => void;
     /** The journal offered something this device will not accept, or removed it. */
     onAlarm?: (message: string) => void;
+    /** Without it the connector does no cloud work. */
+    cloud?: ConnectorCloud & { fetch?: typeof fetch };
+    /** How far ahead of this computer's clock a caller's may be. */
+    aheadSeconds?: number;
 }
 
 export interface ConnectorDevice {

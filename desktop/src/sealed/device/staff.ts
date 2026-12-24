@@ -10,7 +10,7 @@ import { ALLOWED_IPC_METHODS } from '../../shared/access';
 import { invokeDbMethod } from '../../shared/ipc-db-args';
 import { EXPORT_PASSWORD_MIN, sealExport } from './export-file';
 import type { SealedDevice } from './sealed-device';
-import { isConnector } from '../../shared/sealed/connector';
+import { CONNECTOR_METHODS, connectorAllows, isConnector, NO_CLINIC_COMPUTER } from '../../shared/sealed/connector';
 
 /** As the server asks: longer for the people who manage everything. */
 export const MIN_PASSWORD = { admin: 12, staff: 6 };
@@ -293,8 +293,24 @@ export class StaffSession {
         if (await this.role() !== 'admin') throw new Error('Only an administrator can do that');
     }
 
+    /** One of the clinic computer's methods: the role is checked here, and again there. */
+    private async askConnector(method: string, args: unknown[]): Promise<unknown> {
+        const asked = await this.device.run((records) => {
+            const role = this.roleIn(records);
+            if (!connectorAllows(CONNECTOR_METHODS[method], role)) {
+                records.auditDenial({ user: { id: this.who!.userId, role }, method, channel: 'ipc' });
+                return { refused: true as const };
+            }
+            return { refused: false as const, to: records.getSealedConnector()?.device };
+        });
+        if (asked.refused) throw new Error('Your role does not allow that');
+        if (!asked.to) throw new Error(NO_CLINIC_COMPUTER);
+        return this.device.ask(asked.to, method, args, this.who!);
+    }
+
     /** One of the records methods, if this person's role allows it. */
     async call(method: string, args: unknown[]): Promise<unknown> {
+        if (Object.prototype.hasOwnProperty.call(CONNECTOR_METHODS, method)) return this.askConnector(method, args);
         let denied: { id: number; role: string } | null = null;
         const answered = this.device.run(async (records) => {
             const role = this.roleIn(records);

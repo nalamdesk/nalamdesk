@@ -3,7 +3,7 @@
  * this computer has one, and forgotten once it is removed from the clinic.
  */
 import { rm } from 'node:fs/promises';
-import type { ConnectorDevice, ConnectorModule, ConnectorStatus, DesktopConnector, KeyWrapper } from '../../shared/sealed/connector';
+import type { ConnectorCloud, ConnectorDevice, ConnectorModule, ConnectorStatus, DesktopConnector, KeyWrapper } from '../../shared/sealed/connector';
 
 const REMOVED = 'This device was removed from the clinic';
 
@@ -15,6 +15,9 @@ export interface ConnectorHostOptions {
     name: string;
     load(): Promise<ConnectorModule>;
     fetch?: typeof fetch;
+    /** The NalamDesk Cloud addresses, when this run has any. */
+    cloud?: ConnectorCloud & { fetch?: typeof fetch };
+    aheadSeconds?: number;
 }
 
 export interface ConnectorHost extends DesktopConnector {
@@ -23,7 +26,7 @@ export interface ConnectorHost extends DesktopConnector {
     close(): Promise<void>;
 }
 
-export function connectorHost({ dir, keyStore, service, name, load, fetch: send }: ConnectorHostOptions): ConnectorHost {
+export function connectorHost({ dir, keyStore, service, name, load, fetch: send, cloud, aheadSeconds }: ConnectorHostOptions): ConnectorHost {
     let open: ConnectorDevice | null = null;
     let problem: string | undefined;
     let tail: Promise<unknown> = Promise.resolve();
@@ -49,7 +52,7 @@ export function connectorHost({ dir, keyStore, service, name, load, fetch: send 
         problem = undefined;
         try {
             open = await module.openConnector({
-                dir, keyStore, service, fetch: send,
+                dir, keyStore, service, fetch: send, cloud, aheadSeconds,
                 onAlarm: (message) => {
                     // Removed from the clinic: nothing of it is kept here.
                     if (message === REMOVED) void inTurn(forget);

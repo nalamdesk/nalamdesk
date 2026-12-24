@@ -31,10 +31,20 @@ or on `localhost`, so a phone needs the journal behind a TLS proxy. Making the
 two-year clinic takes a few minutes; `--patients` and `--visits` make it
 smaller. `npm run e2e:sealed` runs the page in Chromium, Firefox and WebKit.
 
+## Adding and removing devices
+
+The list of devices is part of the history: a save signed by an approved device
+adds or removes one, and the service and every device follow it from there.
+`SealedDevice.addDevice` takes the new device's public key and returns what its
+join code must carry. A removed device is refused from its next request on.
+Removing does not yet change the clinic's key, so a removed device still holds
+the old one and the records it had already fetched.
+
 ## Not built yet
 
-Sign-in and staff roles (the check page acts as made-up staff and no role is
-checked), adding and removing devices, the recovery code, moving between app
-versions, saving without internet, ABDM and booking. The join code and the
+A new key when a device is removed, the recovery code, clinic sign-up, the
+screens that show and scan join codes, sign-in and staff roles (the check page
+acts as made-up staff and no role is checked), the check code, moving between
+app versions, saving without internet, ABDM and booking. The join code and the
 devices' keys are made by the tool above, which real clinics must never use.
 No real patient data before an outside security review.

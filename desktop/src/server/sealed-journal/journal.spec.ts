@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { sha256 } from '../../shared/sealed/bytes';
+import { sha256, toBase64Url } from '../../shared/sealed/bytes';
 import { EnvelopeHeader, NO_ENTRY, readHeader, seal } from '../../shared/sealed/envelope';
 import { follow } from '../../shared/sealed/history';
 import { importClinicKey } from '../../shared/sealed/ticket';
@@ -151,9 +151,43 @@ describe('sealed journal', () => {
         const first = await entry('desk', 1, NO_ENTRY);
         await post('desk', first, 0);
         const chain = async (after: number) => new Uint8Array(await (await call('doctor', 'GET', `chain?after=${after}`)).arrayBuffer());
-        expect(await chain(0)).toEqual(await sha256(first));
+        expect(await chain(0)).toEqual(new Uint8Array([0, ...await sha256(first)]));
         expect(await chain(1)).toHaveLength(0);
         expect((await fetch(`${url}/v1/clinics/${CLINIC}/chain?after=0`)).status).toBe(401);
+    });
+
+    it('follows the changes of devices that are signed into the history', async () => {
+        const stranger = await subtle.generateKey('Ed25519', true, ['sign', 'verify']) as CryptoKeyPair;
+        const key64 = toBase64Url(new Uint8Array(await subtle.exportKey('raw', stranger.publicKey)));
+        // A device cannot remove itself, nor add an id that is taken.
+        expect((await post('desk', await entry('desk', 1, NO_ENTRY, { r: { remove: 'desk' } }), 0)).status).toBe(400);
+        expect((await post('desk', await entry('desk', 1, NO_ENTRY, { r: { add: ['doctor', key64] } }), 0)).status).toBe(400);
+
+        const first = await entry('desk', 1, NO_ENTRY, { r: { remove: 'doctor' } });
+        expect((await post('desk', first, 0)).status).toBe(201);
+        expect((await call('doctor', 'GET', 'entries?after=0')).status).toBe(403);
+        await app.close();
+        await start(); // the removal is read back from the entries
+        expect((await call('doctor', 'GET', 'entries?after=0')).status).toBe(403);
+        expect((await call('desk', 'GET', 'entries?after=0')).status).toBe(200);
+    });
+
+    it('ends the live stream of a device as it is removed, without sending it more', async () => {
+        const stream = (await call('doctor', 'GET', 'live?after=0')).body!.getReader();
+        await stream.read(); // the stream's first, empty frame
+        expect((await post('desk', await entry('desk', 1, NO_ENTRY, { r: { remove: 'doctor' } }), 0)).status).toBe(201);
+        const received: number[] = [];
+        const reader = new FrameReader();
+        try {
+            for (;;) {
+                const { done, value } = await stream.read();
+                if (done) break;
+                received.push(...numbers(reader.push(value)));
+            }
+        } catch {
+            // Cut off rather than closed.
+        }
+        expect(received).toEqual([]);
     });
 
     it('takes snapshots only of its own history', async () => {

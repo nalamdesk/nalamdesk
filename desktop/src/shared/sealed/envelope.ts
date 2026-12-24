@@ -24,7 +24,12 @@ export interface EnvelopeHeader {
     d: string;
     /** Snapshot only: size of the database in bytes. */
     size?: number;
+    /** Entry only: this save also changes which devices may save. */
+    r?: DeviceChange;
 }
+
+/** A device's id and raw public key (base64url) to add, or an id to remove. */
+export type DeviceChange = { add: [string, string] } | { remove: string };
 
 /** The hash before the first entry. */
 export const NO_ENTRY = '0'.repeat(64);
@@ -39,6 +44,16 @@ const SIGNATURE = 64;
 /** A database larger than this is not something a phone could open. */
 export const MAX_DATABASE = 512 * 1024 * 1024;
 
+const isId = (value: unknown) => typeof value === 'string' && ID_PATTERN.test(value);
+
+function isDeviceChange(change: any): boolean {
+    if (!change || typeof change !== 'object' || Object.keys(change).length !== 1) return false;
+    if ('remove' in change) return isId(change.remove);
+    // 43 base64url characters are the 32 bytes of a key.
+    return Array.isArray(change.add) && change.add.length === 2 && isId(change.add[0]) &&
+        typeof change.add[1] === 'string' && /^[A-Za-z0-9_-]{43}$/.test(change.add[1]);
+}
+
 const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
 
 export function checkHeader(header: any): EnvelopeHeader {
@@ -50,6 +65,7 @@ export function checkHeader(header: any): EnvelopeHeader {
     if (!isCount(header.n) || (header.k === 'entry' && header.n < 1)) fail();
     if (typeof header.p !== 'string' || !/^[0-9a-f]{64}$/.test(header.p)) fail();
     if (header.k === 'snapshot' ? !(isCount(header.size) && header.size <= MAX_DATABASE) : header.size !== undefined) fail();
+    if (header.r !== undefined && !(header.k === 'entry' && isDeviceChange(header.r))) fail();
     return header as EnvelopeHeader;
 }
 

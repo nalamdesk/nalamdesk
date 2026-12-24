@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { compress, fromBase64Url, sha256, toBase64Url } from './bytes';
+import { compress, fromBase64Url, toBase64Url } from './bytes';
 import { EnvelopeHeader, NO_ENTRY, readHeader, Roster, seal, unseal, verifySignature } from './envelope';
-import { assertAgrees, assertReaches, follow, link } from './history';
+import { assertAgrees, assertReaches, follow, link, stepOf } from './history';
 import { applyChanges, Changes, packChanges, PAGE_SIZE } from './pages';
 import { ClinicTicket, decodeTicket, encodeTicket, importClinicKey, importRoster } from './ticket';
 import { PageFile } from '../../sealed/engine/page-file';
@@ -121,10 +121,10 @@ describe('history', () => {
 
     it('reaches the same head from the entries\' hashes alone, and only in their order', async () => {
         const { entries, position } = await chain(3);
-        const digests = await Promise.all(entries.map(sha256));
+        const steps = await Promise.all(entries.map(stepOf));
         const through = async (order: number[]) => {
             let at = { n: 0, head: NO_ENTRY };
-            for (const i of order) at = await link(at, digests[i]);
+            for (const i of order) at = await link(at, steps[i]);
             return at;
         };
         expect(await through([0, 1, 2])).toEqual(position);
@@ -135,7 +135,10 @@ describe('history', () => {
         const { entries } = await chain(3);
         const start = { n: 0, head: NO_ENTRY };
         const first = await follow(start, entries[0]);
-        expect(first).toEqual(await link(start, await sha256(entries[0])));
+        expect(first).toEqual(await link(start, await stepOf(entries[0])));
+        // Saying that it did not change the devices, or that it did, is another history.
+        const lied = await link(start, { ...await stepOf(entries[0]), changesDevices: true });
+        expect(lied.head).not.toBe(first.head);
         await expect(follow(start, entries[1])).rejects.toThrow('Expected entry 1');
         const other = await chain(2);
         await expect(follow(first, other.entries[1])).rejects.toThrow('does not follow');
@@ -156,7 +159,9 @@ describe('join codes', () => {
     });
 
     it('carries the key, the devices and how far the history has got', () => {
-        expect(decodeTicket(encodeTicket(ticket()))).toEqual(ticket());
+        expect(decodeTicket(encodeTicket(ticket()))).toEqual({ former: {}, ...ticket() });
+        const withFormer = { ...ticket(), former: { old: publicKey } };
+        expect(decodeTicket(encodeTicket(withFormer))).toEqual(withFormer);
         expect(fromBase64Url(toBase64Url(publicKey))).toEqual(publicKey);
     });
 

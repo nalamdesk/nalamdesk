@@ -3,9 +3,10 @@
  * reads only an envelope's header, and checks that an approved device signed it
  * and that it follows the entry before.
  */
-import { concatBytes, sha256 } from '../../shared/sealed/bytes';
-import { EnvelopeKind, NO_ENTRY, readHeader, Roster, verifySignature } from '../../shared/sealed/envelope';
-import { link, Position } from '../../shared/sealed/history';
+import { concatBytes, SealedError } from '../../shared/sealed/bytes';
+import { changeDevices, Devices } from '../../shared/sealed/devices';
+import { EnvelopeHeader, EnvelopeKind, NO_ENTRY, readHeader, Roster, verifySignature } from '../../shared/sealed/envelope';
+import { link, packStep, Position, Step, stepOf } from '../../shared/sealed/history';
 import { importRoster } from '../../shared/sealed/ticket';
 import { JournalStore } from './store';
 
@@ -13,7 +14,7 @@ import { JournalStore } from './store';
 export const TURN_MS = 5000;
 /** A reply carries at least one entry, and no more once past this. */
 const PAGE_BYTES = 8 * 1024 * 1024;
-/** And at most this many entry hashes. */
+/** And at most this many entries' steps in the history. */
 const CHAIN_PAGE = 100_000;
 
 export class Refused extends Error {
@@ -22,7 +23,12 @@ export class Refused extends Error {
     }
 }
 
-type Listener = (envelope: Uint8Array) => void;
+export interface Listener {
+    device: string;
+    send(envelope: Uint8Array): void;
+    /** The device was removed. */
+    drop(): void;
+}
 
 interface Waiter {
     device: string;
@@ -31,9 +37,11 @@ interface Waiter {
 
 interface Clinic {
     id: string;
+    devices: Devices;
+    /** The current devices' keys, ready to verify with. */
     roster: Roster;
-    /** The SHA-256 of each entry; entry n is at n - 1. */
-    digests: Uint8Array[];
+    /** Each entry's step in the history; entry n is at n - 1. */
+    steps: Uint8Array[];
     /** The head after each number of entries, from none. */
     heads: string[];
     /** Writes run one at a time. */
@@ -65,7 +73,7 @@ export class Journal {
         if (!devices) return null;
         const last = await this.store.lastEntry(id);
         const clinic: Clinic = {
-            id, roster: await importRoster(devices), digests: [], heads: [NO_ENTRY],
+            id, devices: { current: devices, former: {} }, roster: await importRoster(devices), steps: [], heads: [NO_ENTRY],
             tail: Promise.resolve(), listeners: new Set(), waiting: [], holder: null
         };
         for (let n = 1; n <= last; n++) await this.extend(clinic, await this.store.entry(id, n));
@@ -73,11 +81,30 @@ export class Journal {
     }
 
     private async extend(clinic: Clinic, envelope: Uint8Array) {
-        const digest = await sha256(envelope);
-        const before: Position = { n: clinic.digests.length, head: clinic.heads[clinic.digests.length] };
-        const after = await link(before, digest);
+        const { r, d } = readHeader(envelope);
+        if (r) {
+            clinic.devices = changeDevices(clinic.devices, r, d);
+            clinic.roster = await importRoster(clinic.devices.current);
+        }
+        const step: Step = await stepOf(envelope);
+        const before: Position = { n: clinic.steps.length, head: clinic.heads[clinic.steps.length] };
+        const after = await link(before, step);
         clinic.heads.push(after.head);
-        clinic.digests.push(digest);
+        clinic.steps.push(packStep(step));
+    }
+
+    /** Cuts off a device that may no longer save. */
+    private cutOff(clinic: Clinic) {
+        const gone = (device: string) => !Object.prototype.hasOwnProperty.call(clinic.devices.current, device);
+        for (const listener of clinic.listeners) {
+            if (!gone(listener.device)) continue;
+            clinic.listeners.delete(listener); // before the change itself is sent out
+            listener.drop();
+        }
+        for (const waiter of clinic.waiting.filter((w) => gone(w.device))) {
+            clinic.waiting.splice(clinic.waiting.indexOf(waiter), 1);
+            waiter.go();
+        }
     }
 
     private async check(clinic: Clinic, envelope: Uint8Array, kind: EnvelopeKind, device: string) {
@@ -99,28 +126,44 @@ export class Journal {
     async append(clinic: Clinic, envelope: Uint8Array, device: string): Promise<'stored' | 'taken'> {
         const header = await this.check(clinic, envelope, 'entry', device);
         const work = clinic.tail.then(async () => {
-            const last = clinic.digests.length;
+            const last = clinic.steps.length;
             // A retry of an entry whose reply was lost.
             if (header.n <= last) {
                 return (await this.store.entry(clinic.id, header.n)).equals(envelope) ? 'stored' : 'taken';
             }
             if (clinic.holder && clinic.holder.device !== device) return 'taken';
             if (header.n !== last + 1 || header.p !== clinic.heads[last]) return 'taken';
+            await this.assertAllowed(clinic, header);
             if (!await this.store.addEntry(clinic.id, header.n, envelope)) return 'taken';
             await this.extend(clinic, envelope);
             this.endTurn(clinic);
-            for (const listener of clinic.listeners) listener(envelope);
+            if (header.r) this.cutOff(clinic);
+            for (const listener of clinic.listeners) listener.send(envelope);
             return 'stored';
         });
         clinic.tail = work.catch(() => undefined);
         return work;
     }
 
+    /** Checked in turn with the writes: the sender may have just been removed. */
+    private async assertAllowed(clinic: Clinic, header: EnvelopeHeader) {
+        if (!Object.prototype.hasOwnProperty.call(clinic.devices.current, header.d)) {
+            throw new Refused('This device was removed from the clinic', 403);
+        }
+        if (!header.r) return;
+        try {
+            // A key that cannot be loaded would leave a journal that cannot either.
+            await importRoster(changeDevices(clinic.devices, header.r, header.d).current);
+        } catch (error) {
+            throw new Refused(error instanceof SealedError ? error.message : 'That is not a device key', 400);
+        }
+    }
+
     /** The entries after `after`, oldest first; fewer than all when they are large. */
-    async entriesAfter(clinic: Clinic, after: number): Promise<Uint8Array[]> {
+    async entriesAfter(clinic: Clinic, after: number, limit = Infinity): Promise<Uint8Array[]> {
         const entries: Uint8Array[] = [];
         let bytes = 0;
-        for (let n = after + 1; n <= clinic.digests.length && bytes < PAGE_BYTES; n++) {
+        for (let n = after + 1; n <= clinic.steps.length && bytes < PAGE_BYTES && entries.length < limit; n++) {
             const entry = await this.store.entry(clinic.id, n);
             entries.push(entry);
             bytes += entry.length;
@@ -128,9 +171,9 @@ export class Journal {
         return entries;
     }
 
-    /** The hashes of the entries after `after`, 32 bytes each. */
+    /** The history's steps after entry `after`, 33 bytes each. */
     chainAfter(clinic: Clinic, after: number): Uint8Array {
-        return concatBytes(clinic.digests.slice(after, after + CHAIN_PAGE));
+        return concatBytes(clinic.steps.slice(after, after + CHAIN_PAGE));
     }
 
     /** Called with each new entry, until the returned function is. */
@@ -155,7 +198,7 @@ export class Journal {
 
     async addSnapshot(clinic: Clinic, envelope: Uint8Array, device: string) {
         const header = await this.check(clinic, envelope, 'snapshot', device);
-        if (header.n > clinic.digests.length) throw new Refused('The snapshot is ahead of the journal', 409);
+        if (header.n > clinic.steps.length) throw new Refused('The snapshot is ahead of the journal', 409);
         if (header.p !== clinic.heads[header.n]) throw new Refused('The snapshot is of a different history', 409);
         await this.store.addSnapshot(clinic.id, header.n, envelope);
     }

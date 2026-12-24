@@ -9,16 +9,18 @@ import { DatabaseService } from '../../main/services/DatabaseService';
 import { auditContext } from '../../main/services/AuditContext';
 import { invokeDbMethod } from '../../shared/ipc-db-args';
 import type { RequestContext } from '../../shared/request-context';
-import { compress, decompress, SealedError, sha256Hex } from '../../shared/sealed/bytes';
-import { readHeader, Roster, seal, unseal } from '../../shared/sealed/envelope';
+import { compress, decompress, SealedError, sha256, sha256Hex, toBase64Url } from '../../shared/sealed/bytes';
+import { changeDevices, Devices } from '../../shared/sealed/devices';
+import { importRoster } from '../../shared/sealed/ticket';
+import { readHeader, seal, unseal, DeviceChange, Roster, verifySignature } from '../../shared/sealed/envelope';
 import { assertAgrees, assertReaches, follow, Position, link } from '../../shared/sealed/history';
 import { applyChanges, packChanges } from '../../shared/sealed/pages';
 import { FrameReader } from '../../shared/sealed/wire';
 import { BrowserDatabase } from '../engine/database';
 import type { Sqlite3 } from '../engine/load-sqlite';
 import type { PageChanges } from '../engine/page-file';
-import { JournalClient, Unreachable } from './journal-client';
-import type { DeviceStore } from './local-store';
+import { JournalClient, JournalError, Unreachable } from './journal-client';
+import type { Anchor, DeviceStore } from './local-store';
 
 /** The device that stores an entry whose number divides by this publishes a snapshot. */
 const SNAPSHOT_EVERY = 500;
@@ -38,7 +40,9 @@ export interface SealedDeviceOptions {
     key: CryptoKey;
     device: string;
     signingKey: CryptoKey;
-    roster: Roster;
+    /** The devices approved when the join code was made, and those removed by then. */
+    devices: Record<string, Uint8Array>;
+    former?: Record<string, Uint8Array>;
     /** How far the history had got, from the join code. */
     seen: Position;
     /** Another device's save has been applied. */
@@ -60,13 +64,18 @@ export interface OpenReport {
 
 const NOT_CONFIRMED = 'The save could not be confirmed. Check whether it is there before entering it again.';
 
+const REMOVED = 'This device was removed from the clinic';
+/** The journal's own word that this device may no longer take part. */
+const isRemoval = (error: unknown) => error instanceof JournalError && error.status === 403;
+
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export class SealedDevice {
     private readonly records = new DatabaseService();
     private db: BrowserDatabase | null = null;
     private position: Position = { n: 0, head: '' };
-    private known: Position;
+    private known: Anchor;
+    private readonly imported = new WeakMap<Uint8Array, Promise<CryptoKey>>();
     /** Everything that touches the database runs one at a time. */
     private tail: Promise<unknown> = Promise.resolve();
     private alarm: string | null = null;
@@ -74,11 +83,14 @@ export class SealedDevice {
     private closed = false;
 
     constructor(private readonly options: SealedDeviceOptions) {
-        this.known = options.seen;
+        this.known = { ...options.seen, current: options.devices, former: options.former ?? {} };
     }
 
     /** The number and hash of the last save this device holds. */
     get at(): Position { return { ...this.position }; }
+
+    /** The clinic's devices, as far as the history this device knows goes. */
+    get devices(): Devices { return { current: { ...this.known.current }, former: { ...this.known.former } }; }
 
     private get database(): BrowserDatabase {
         if (this.alarm) throw new SealedError(this.alarm);
@@ -108,7 +120,7 @@ export class SealedDevice {
                     if (!envelope) throw new Error('This clinic has no records to open yet');
                     lap('download');
                 }
-                await this.attach(envelope);
+                await this.attach(envelope, stored.snapshot ? 'local' : 'journal');
                 lap('open');
                 if (!stored.snapshot) await this.options.store.putSnapshot(envelope, this.known);
                 for (const entry of stored.entries) {
@@ -160,8 +172,42 @@ export class SealedDevice {
         });
     }
 
+    /** Approves another device. Returns what that device's join code must carry. */
+    async addDevice(id: string, publicKey: Uint8Array) {
+        await this.change({ add: [id, toBase64Url(publicKey)] });
+        const { current: devices, former } = this.devices;
+        return { devices, former, seen: this.at };
+    }
+
+    /**
+     * Stops another device from saving or fetching. It keeps what it already
+     * holds, and the clinic's key with it.
+     */
+    async removeDevice(id: string): Promise<void> {
+        await this.change({ remove: id });
+        // A new device must not be handed a copy that the removed one signed.
+        await this.publishSnapshot();
+    }
+
+    /** A save that changes the list of devices and nothing in the records. */
+    private change(change: DeviceChange): Promise<void> {
+        return this.exclusively(async () => {
+            for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+                const size = this.database.file.size;
+                try {
+                    changeDevices(this.known, change, this.options.device);
+                } catch (error: any) {
+                    throw new Error(error.message); // a mistake, not a history to refuse
+                }
+                const none = { sizeBefore: size, sizeAfter: size, pages: [], touched: new Map() };
+                if (await this.commit(none, change)) return;
+            }
+            throw new Error('NOT SAVED: other devices kept saving first. Try again.');
+        });
+    }
+
     /** True once the journal holds the save; false to run it again. */
-    private async commit(changes: PageChanges): Promise<boolean> {
+    private async commit(changes: PageChanges, r?: DeviceChange): Promise<boolean> {
         const db = this.database;
         const { clinic, device, key, signingKey, journal } = this.options;
         let envelope: Uint8Array;
@@ -169,7 +215,7 @@ export class SealedDevice {
         try {
             const packed = await packChanges(db.file, changes);
             envelope = await seal(key, signingKey,
-                { v: 1, c: clinic, k: 'entry', n: this.position.n + 1, p: this.position.head, d: device }, packed);
+                { v: 1, c: clinic, k: 'entry', n: this.position.n + 1, p: this.position.head, d: device, r }, packed);
             outcome = await this.send(envelope);
         } catch (error) {
             db.undo(changes);
@@ -177,6 +223,8 @@ export class SealedDevice {
         }
         if (outcome.stored) {
             this.position = await follow(this.position, envelope);
+            const { current, former } = r ? changeDevices(this.known, r, device) : this.known;
+            this.known = { ...this.position, current, former };
             await this.keep(envelope);
             const every = this.options.snapshotEvery ?? SNAPSHOT_EVERY;
             if (this.position.n % every === 0) void this.publishSnapshot().catch((error) => console.warn('[sealed] snapshot not published', error));
@@ -206,17 +254,33 @@ export class SealedDevice {
         }
     }
 
-    private async attach(envelope: Uint8Array) {
-        const { key, roster, clinic } = this.options;
-        const { header, plain } = await unseal(key, roster, envelope, { c: clinic, k: 'snapshot' });
+    /** The key to check that `device` signed something, if `devices` holds it. */
+    private async signer(device: string, devices: Record<string, Uint8Array>): Promise<Roster> {
+        if (!Object.prototype.hasOwnProperty.call(devices, device)) return {};
+        const raw = devices[device];
+        let key = this.imported.get(raw);
+        if (!key) this.imported.set(raw, key = importRoster({ [device]: raw }).then((roster) => roster[device]));
+        return { [device]: await key };
+    }
+
+    private assertStillApproved(devices: Devices) {
+        if (!Object.prototype.hasOwnProperty.call(devices.current, this.options.device)) throw new SealedError(REMOVED);
+    }
+
+    private async attach(envelope: Uint8Array, from: 'local' | 'journal') {
+        const { key, clinic } = this.options;
+        const claimed = readHeader(envelope);
+        const snapshot = { n: claimed.n, head: claimed.p };
+        const newer = snapshot.n > this.known.n;
+        const devices: Devices = newer ? await this.assertExtends(snapshot) : this.known;
+        // What the service offers as an old copy must come from a device still approved.
+        const signers = from === 'local' ? { ...devices.former, ...devices.current } : devices.current;
+        const { header, plain } = await unseal(key, await this.signer(claimed.d, signers), envelope, { c: clinic, k: 'snapshot' });
         const bytes = await decompress(plain, header.size!);
         if (bytes.length !== header.size) throw new SealedError('The snapshot is cut short');
-        const snapshot = { n: header.n, head: header.p };
-        if (snapshot.n > this.known.n) {
-            await this.assertExtends(snapshot);
-            this.known = snapshot;
-        }
+        if (newer) this.known = { ...snapshot, current: devices.current, former: devices.former };
         assertAgrees(snapshot, this.known);
+        this.assertStillApproved(this.known);
 
         this.db?.close();
         this.db = new BrowserDatabase(this.options.sqlite3, { bytes, cacheMb: this.options.cacheMb });
@@ -232,21 +296,40 @@ export class SealedDevice {
     private async jumpAhead() {
         const envelope = await this.options.journal.snapshot(this.position.n + (this.options.jumpAfter ?? JUMP_AFTER));
         if (!envelope) return;
-        await this.attach(envelope);
+        await this.attach(envelope, 'journal');
         await this.options.store.putSnapshot(envelope, this.known);
     }
 
-    /** A snapshot newer than anything seen must continue the history seen. */
-    private async assertExtends(snapshot: Position) {
-        let position = this.known;
+    /**
+     * A snapshot newer than anything seen must continue the history seen.
+     * Returns the devices at that point.
+     */
+    private async assertExtends(snapshot: Position): Promise<Devices> {
+        let position: Position = this.known;
+        let devices: Devices = this.known;
         while (position.n < snapshot.n) {
-            const digests = await this.options.journal.chainAfter(position.n);
-            if (!digests.length) break;
-            for (const digest of digests.slice(0, snapshot.n - position.n)) position = await link(position, digest);
+            const steps = await this.options.journal.chainAfter(position.n);
+            if (!steps.length) break;
+            for (const step of steps.slice(0, snapshot.n - position.n)) {
+                position = await link(position, step);
+                if (step.changesDevices) devices = await this.changeAt(position.n, step.digest, devices);
+            }
         }
         if (position.n !== snapshot.n || position.head !== snapshot.head) {
             throw new SealedError('The snapshot does not continue the history this device knows');
         }
+        return devices;
+    }
+
+    /** The devices after entry `n`, which the history says changed them. */
+    private async changeAt(n: number, digest: Uint8Array, devices: Devices): Promise<Devices> {
+        const refuse = () => new SealedError(`The change of devices at entry ${n} cannot be checked`);
+        const envelope = await this.options.journal.entry(n);
+        if (!envelope || (await sha256(envelope)).some((byte, i) => byte !== digest[i])) throw refuse();
+        const { r, d } = readHeader(envelope);
+        const roster = await this.signer(d, devices.current);
+        if (!r || !roster[d] || !await verifySignature(envelope, roster[d])) throw refuse();
+        return changeDevices(devices, r, d);
     }
 
     /**
@@ -267,19 +350,25 @@ export class SealedDevice {
         const db = this.database;
         const next = await follow(this.position, envelope);
         assertAgrees(next, this.known);
-        const { plain } = await unseal(this.options.key, this.options.roster, envelope, { c: this.options.clinic, k: 'entry' });
+        const { r, d } = readHeader(envelope);
+        // Past what is known, only a current device may save. Up to there the
+        // history itself vouches, and a since removed device may have signed.
+        const fresh = next.n > this.known.n;
+        const signers = fresh ? this.known.current : { ...this.known.former, ...this.known.current };
+        const { plain } = await unseal(this.options.key, await this.signer(d, signers), envelope, { c: this.options.clinic, k: 'entry' });
+        const devices = fresh && r ? changeDevices(this.known, r, d) : this.known;
         await applyChanges(db.file, plain);
         db.reload();
         this.position = next;
+        if (fresh) this.known = { ...next, current: devices.current, former: devices.former };
         if (store) await this.keep(envelope);
+        if (fresh && r) this.assertStillApproved(devices);
     }
 
-    /** Keeps the entry just reached, and remembers having seen it. */
+    /** Keeps the entry just reached, and what this device has now seen. */
     private async keep(envelope: Uint8Array) {
-        const known = this.position.n >= this.known.n ? { ...this.position } : this.known;
         try {
-            await this.options.store.putEntry(this.position.n, envelope, known);
-            this.known = known;
+            await this.options.store.putEntry(this.position.n, envelope, this.known);
         } catch (error) {
             // The journal has it; it is fetched again next time.
             console.warn('[sealed] could not keep a copy on this device', error);
@@ -345,7 +434,7 @@ export class SealedDevice {
                     for (const envelope of frames.push(value)) await this.accept(envelope);
                 }
             } catch (error) {
-                if (error instanceof SealedError) this.raise(error.message);
+                if (error instanceof SealedError || isRemoval(error)) this.raise((error as Error).message);
             } finally {
                 clearTimeout(quiet);
             }
@@ -386,7 +475,7 @@ export class SealedDevice {
                 return await work();
             } catch (error) {
                 // Once something is refused, nothing more is saved on top of it.
-                if (error instanceof SealedError && this.db && !this.alarm) this.raise(error.message);
+                if ((error instanceof SealedError || isRemoval(error)) && this.db && !this.alarm) this.raise((error as Error).message);
                 throw error;
             }
         });

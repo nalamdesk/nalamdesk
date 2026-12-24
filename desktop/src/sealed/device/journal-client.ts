@@ -1,5 +1,5 @@
 /** A device's side of the journal's HTTP interface. Every request is signed. */
-import { SealedError } from '../../shared/sealed/bytes';
+import { Step, unpackSteps } from '../../shared/sealed/history';
 import { readFrames, signRequest } from '../../shared/sealed/wire';
 
 const TIMEOUT_MS = 30_000;
@@ -43,11 +43,14 @@ export class JournalClient {
         return readFrames(await read(await this.expect(this.send('GET', `entries?after=${n}`))));
     }
 
-    /** The hashes of the entries after `n`, without the entries. */
-    async chainAfter(n: number): Promise<Uint8Array[]> {
-        const bytes = await read(await this.expect(this.send('GET', `chain?after=${n}`)));
-        if (bytes.length % 32) throw new SealedError('The reply was cut short');
-        return Array.from({ length: bytes.length / 32 }, (_, i) => bytes.subarray(i * 32, (i + 1) * 32));
+    /** The history's steps after entry `n`, without the entries. */
+    async chainAfter(n: number): Promise<Step[]> {
+        return unpackSteps(await read(await this.expect(this.send('GET', `chain?after=${n}`))));
+    }
+
+    /** One entry, or undefined past the end. */
+    async entry(n: number): Promise<Uint8Array | undefined> {
+        return readFrames(await read(await this.expect(this.send('GET', `entries?after=${n - 1}&limit=1`))))[0];
     }
 
     /** On refusal, `missed` holds the entries after `after`. */

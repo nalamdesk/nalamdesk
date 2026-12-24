@@ -2,7 +2,7 @@
  * Runs the records code off the page's thread. The clinic's key and the
  * database live here and nowhere else in the page.
  */
-import { decodeTicket, importClinicKey, importRoster } from '../../shared/sealed/ticket';
+import { decodeTicket, importClinicKey } from '../../shared/sealed/ticket';
 import { loadSqlite } from '../engine/load-sqlite';
 import { JournalClient } from '../device/journal-client';
 import { IndexedDbStore } from '../device/local-store';
@@ -46,7 +46,7 @@ async function open(request: OpenRequest) {
         const opening: SealedDevice = new SealedDevice({
             sqlite3, signingKey, clinic: ticket.clinic, device: request.device, seen: ticket.seen,
             key: await importClinicKey(ticket.key),
-            roster: await importRoster(ticket.devices),
+            devices: ticket.devices, former: ticket.former,
             journal: new JournalClient({ origin: request.origin, clinic: ticket.clinic, device: request.device, signingKey }),
             store: await IndexedDbStore.open(name),
             onChange: () => scope.postMessage({ event: 'changed', n: opening.at.n }),

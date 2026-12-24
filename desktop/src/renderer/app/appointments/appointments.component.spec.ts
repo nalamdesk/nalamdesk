@@ -289,4 +289,12 @@ describe('AppointmentsComponent', () => {
         expect(component.canFulfill({ id: 9, status: 'arrived' } as any)).toBe(false);
         expect(component.canFulfill({ id: 9, status: 'booked' } as any)).toBe(false);
     });
+
+    it('offers WhatsApp only for a booking still ahead', () => {
+        const row = (status: string, date: string) => ({ status, date } as any);
+        expect(component.canMessage(row('booked', '2999-01-01'))).toBe(true);
+        expect(component.canMessage(row('confirmed', component.day))).toBe(true);
+        expect(component.canMessage(row('cancelled', '2999-01-01'))).toBe(false);
+        expect(component.canMessage(row('confirmed', '2000-01-01'))).toBe(false);
+    });
 });

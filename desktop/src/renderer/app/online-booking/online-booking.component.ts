@@ -6,11 +6,15 @@ import { DialogService } from '../shared/services/dialog.service';
 import { ToastService } from '../shared/services/toast.service';
 import { localDateISO } from '../../../shared/local-date';
 import { isSealedRecords } from '../services/sealed-mode';
+import { DataService } from '../services/api.service';
+import { TranslatePipe } from '../i18n/t.pipe';
+import { WhatsappButtonComponent } from '../shared/components/whatsapp-button/whatsapp-button.component';
+import { whatsappNumber } from '../shared/services/whatsapp';
 
 @Component({
   selector: 'app-online-booking',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, TranslatePipe, WhatsappButtonComponent],
   template: `
     <div class="h-full w-full overflow-y-auto p-4 md:p-6 space-y-6">
       <div class="flex justify-between items-center">
@@ -74,6 +78,12 @@ import { isSealedRecords } from '../services/sealed-mode';
              </div>
            </h2>
            
+           <div *ngIf="accepted" data-testid="accepted-booking" class="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-gray-800">
+             <span class="min-w-0 flex-1">{{ 'Booked {name} on {date} at {time}.' | t:{ name: accepted.name, date: accepted.date, time: accepted.time } }}</span>
+             <app-whatsapp-button [phone]="accepted.phone" [date]="accepted.date" [time]="accepted.time" [clinic]="clinicName"></app-whatsapp-button>
+             <button (click)="accepted = null" class="btn btn-xs btn-ghost" [attr.aria-label]="'Dismiss' | t">✕</button>
+           </div>
+
            <div *ngIf="requests.length === 0" class="text-center py-10 text-gray-500">
              <p>No pending requests.</p>
            </div>
@@ -119,6 +129,9 @@ export class OnlineBookingComponent implements OnInit, OnDestroy {
   readonly sealed = isSealedRecords();
   activeTab: 'requests' | 'availability' = 'requests';
   requests: any[] = [];
+  clinicName = '';
+  /** The last request accepted here, offered for a WhatsApp confirmation. */
+  accepted: { name: string; phone: string; date: string; time: string } | null = null;
 
   // Availability
   selectedDate: string = '';
@@ -136,7 +149,8 @@ export class OnlineBookingComponent implements OnInit, OnDestroy {
   // Date and time staff pick for callback requests, kept across list refreshes.
   private callbackSlots = new Map<string, { date: string; time: string }>();
 
-  constructor(public cloud: CloudService, private dialogService?: DialogService, private toastService?: ToastService) {
+  constructor(public cloud: CloudService, private dialogService?: DialogService, private toastService?: ToastService,
+              private dataService?: DataService) {
     this.generateTimeSlots();
     this.setCalendarLimits();
   }
@@ -150,6 +164,7 @@ export class OnlineBookingComponent implements OnInit, OnDestroy {
       return;
     }
     void this.loadCloudPairing();
+    void this.loadClinicName();
     // New or decided requests show at once (#216): main's push in the app,
     // the server's events stream for clients. The requests are saved
     // already, so this reloads the list without asking the cloud again.
@@ -157,6 +172,15 @@ export class OnlineBookingComponent implements OnInit, OnDestroy {
     await this.loadRequests();
     // Poll every 30s locally for UI updates
     this.refreshInterval = setInterval(() => this.loadRequests(), 30000);
+  }
+
+  private async loadClinicName() {
+    try {
+      const settings = await this.dataService?.invoke<any>('getPublicSettings');
+      this.clinicName = settings?.clinic_name || '';
+    } catch {
+      // The message then leaves the clinic's name out.
+    }
   }
 
   async loadCloudPairing() {
@@ -385,6 +409,7 @@ export class OnlineBookingComponent implements OnInit, OnDestroy {
       return;
     }
     this.callbackSlots.delete(String(req.id));
+    this.accepted = whatsappNumber(req.phone) ? { name: req.patient_name, phone: req.phone, date, time } : null;
     await this.loadRequests();
     this.toastService?.success(`Appointment created for ${req.patient_name}.`, 'Booking accepted');
   }

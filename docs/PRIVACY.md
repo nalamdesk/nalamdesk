@@ -80,6 +80,14 @@ but no patient records.
   not leave the computer, and its output is not saved to the record.
 - Removing it in Settings deletes the downloaded files.
 
+## WhatsApp messages
+
+Staff can press **Send on WhatsApp** to open a confirmation or reminder for a
+patient. It carries the clinic's name and the appointment date and time. Nothing
+is sent until the person presses send in their own WhatsApp. Opening it gives
+WhatsApp (Meta) the patient's number and the drafted text. NalamDesk receives
+and stores neither.
+
 ## Online booking
 
 When a patient asks a clinic for an appointment, the details typed into the

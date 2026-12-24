@@ -11,6 +11,7 @@ import { I18nService } from '../i18n/i18n.service';
 import { ReasonDialogComponent } from '../shared/components/reason-dialog/reason-dialog.component';
 import { TranslatePipe } from '../i18n/t.pipe';
 import { DialogDirective } from '../shared/directives/dialog.directive';
+import { WhatsappButtonComponent } from '../shared/components/whatsapp-button/whatsapp-button.component';
 
 interface DayRow {
     id: number;
@@ -32,7 +33,7 @@ interface DayRow {
 @Component({
     selector: 'app-appointments',
     standalone: true,
-    imports: [CommonModule, FormsModule, ReasonDialogComponent, DialogDirective, TranslatePipe],
+    imports: [CommonModule, FormsModule, ReasonDialogComponent, DialogDirective, TranslatePipe, WhatsappButtonComponent],
     template: `
     <div class="h-full bg-gray-100 p-4 md:p-6 flex flex-col overflow-hidden">
       <div class="flex flex-wrap items-end justify-between gap-2 mb-4">
@@ -68,6 +69,7 @@ interface DayRow {
           </div>
           <div class="mt-2 flex flex-wrap items-center gap-1.5">
             <button *ngIf="r.status === 'booked'" (click)="transition(r, 'confirmed')" class="btn btn-xs btn-ghost border border-gray-200">Confirm</button>
+            <app-whatsapp-button *ngIf="canMessage(r)" [phone]="r.patient_mobile" [date]="r.date" [time]="r.time" [clinic]="clinicName"></app-whatsapp-button>
             <button *ngIf="canCheckIn(r.status)" (click)="checkIn(r)" class="btn btn-xs btn-primary">Check in</button>
             <button *ngIf="canFulfill(r)" (click)="toggleLink(r)" class="btn btn-xs btn-ghost border border-gray-200">Link visit</button>
             <button *ngIf="canReschedule(r)" (click)="openReschedule(r)" class="btn btn-xs btn-ghost border border-gray-200">Reschedule</button>
@@ -151,6 +153,7 @@ export class AppointmentsComponent implements OnInit {
     day = localDay();
     rows: DayRow[] = [];
     loading = false;
+    clinicName = '';
     expandedId: number | null = null;
     history: Record<number, any[]> = {};
 
@@ -176,6 +179,21 @@ export class AppointmentsComponent implements OnInit {
 
     ngOnInit() {
         void this.load();
+        void this.loadClinicName();
+    }
+
+    private async loadClinicName(): Promise<void> {
+        try {
+            const settings = await this.dataService.invoke<any>('getPublicSettings');
+            this.clinicName = settings?.clinic_name || '';
+        } catch {
+            // The message then leaves the clinic's name out.
+        }
+    }
+
+    /** A confirmation or reminder only makes sense for a booking still ahead. */
+    canMessage(r: DayRow): boolean {
+        return (r.status === 'booked' || r.status === 'confirmed') && r.date >= localDay();
     }
 
     get counts(): string {

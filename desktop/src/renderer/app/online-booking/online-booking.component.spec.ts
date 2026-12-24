@@ -179,4 +179,17 @@ describe('OnlineBookingComponent', () => {
         await component.loadCloudPairing();
         expect(component.cloudPaired).toBeNull();
     });
+
+    it('offers a WhatsApp confirmation after accepting a request with a usable phone', async () => {
+        await fixture.whenStable();
+        (component as any).dialogService = { open: vi.fn().mockResolvedValue(true) };
+        (component as any).toastService = { success: vi.fn() };
+        component.clinicName = 'Asha Clinic';
+        await component.accept({ id: 9, patient_name: 'John', phone: '98765 43210', date: '2999-01-01', time: '10:00' });
+        fixture.detectChanges();
+        const link = fixture.nativeElement.querySelector('[data-testid="accepted-booking"] [data-testid="whatsapp-send"]');
+        expect(link.getAttribute('href')).toContain('https://wa.me/919876543210?text=');
+        expect(decodeURIComponent(link.getAttribute('href'))).toContain('Asha Clinic');
+        expect(decodeURIComponent(link.getAttribute('href'))).not.toContain('John');
+    });
 });

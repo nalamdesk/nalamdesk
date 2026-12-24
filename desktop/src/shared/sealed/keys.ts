@@ -14,7 +14,7 @@ const NONCE = 12;
 /** A device's two public keys, as the clinic's list holds them: signing, then receiving. */
 export const DEVICE_KEY_BYTES = 64;
 export const signingKeyOf = (device: Uint8Array) => device.subarray(0, 32);
-const receivingKeyOf = (device: Uint8Array) => device.subarray(32, DEVICE_KEY_BYTES);
+export const receivingKeyOf = (device: Uint8Array) => device.subarray(32, DEVICE_KEY_BYTES);
 
 /** What the wrapped key is for, so that it cannot be passed off as anything else. */
 export interface Purpose {

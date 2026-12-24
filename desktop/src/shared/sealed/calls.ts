@@ -10,7 +10,7 @@
  */
 import { concatBytes, fromBase64Url, SealedError, toBase64Url } from './bytes';
 import { ID_PATTERN } from './envelope';
-import { receivingKeyOf } from './keys';
+import { oneOffAgreement, receivingKeyOf } from './keys';
 
 export const MAX_CALL_BYTES = 1024 * 1024;
 export const MAX_REPLY_BYTES = 8 * 1024 * 1024;
@@ -102,10 +102,8 @@ export function verifyCall(envelope: Uint8Array, publicKey: CryptoKey): Promise<
 
 const named = (use: string, { c, from, to, id }: CallHeader) => new TextEncoder().encode(`NalamDesk ${use}\n${c}\n${from}\n${to}\n${id}`);
 
-async function callKey(privateKey: CryptoKey, publicKey: Uint8Array, oneOff: Uint8Array, receiver: Uint8Array, header: CallHeader) {
+async function callKey(secret: ArrayBuffer, oneOff: Uint8Array, receiver: Uint8Array, header: CallHeader) {
     const { subtle } = globalThis.crypto;
-    const theirs = await subtle.importKey('raw', publicKey, 'X25519', false, []);
-    const secret = await subtle.deriveBits({ name: 'X25519', public: theirs }, privateKey, 256);
     const material = await subtle.importKey('raw', secret, 'HKDF', false, ['deriveKey']);
     return subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: concatBytes([oneOff, receiver]), info: named('device call', header) },
         material, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
@@ -120,14 +118,13 @@ const replyCipher = (raw: Uint8Array) => globalThis.crypto.subtle.importKey('raw
 export async function sealCall(header: CallHeader, body: CallBody, receiver: Uint8Array, signingKey: CryptoKey) {
     const { subtle } = globalThis.crypto;
     const headerBytes = new TextEncoder().encode(JSON.stringify(checkHeader(header)));
-    const once = await subtle.generateKey('X25519', false, ['deriveBits']) as CryptoKeyPair;
-    const oneOff = new Uint8Array(await subtle.exportKey('raw', once.publicKey));
     const to = receivingKeyOf(receiver);
+    const { oneOff, secret } = await oneOffAgreement(to);
     const replyKey = random(REPLY_KEY);
     const nonce = random(NONCE);
     const plain = new TextEncoder().encode(JSON.stringify({ ...body, replyKey: toBase64Url(replyKey) }));
     const sealed = new Uint8Array(await subtle.encrypt({ name: 'AES-GCM', iv: nonce, additionalData: headerBytes },
-        await callKey(once.privateKey, to, oneOff, to, header), plain));
+        await callKey(secret, oneOff, to, header), plain));
     const length = new Uint8Array(4);
     new DataView(length.buffer).setUint32(0, headerBytes.length);
     const signed = concatBytes([CALL, length, headerBytes, oneOff, nonce, sealed]);
@@ -161,7 +158,9 @@ export async function openCall(envelope: Uint8Array, boxKey: CryptoKey, me: Uint
     let body: CallBody;
     let cipher: CryptoKey;
     try {
-        const key = await callKey(boxKey, oneOff, oneOff, receivingKeyOf(me), header);
+        const theirs = await subtle.importKey('raw', oneOff, 'X25519', false, []);
+        const shared = await subtle.deriveBits({ name: 'X25519', public: theirs }, boxKey, 256);
+        const key = await callKey(shared, oneOff, receivingKeyOf(me), header);
         const plain = await subtle.decrypt({ name: 'AES-GCM', iv: nonce, additionalData: headerBytes }, key, sealed);
         const { replyKey, actor, method, args } = JSON.parse(new TextDecoder().decode(plain));
         if (typeof method !== 'string' || !Array.isArray(args) || !actor) throw new Error('not a call');

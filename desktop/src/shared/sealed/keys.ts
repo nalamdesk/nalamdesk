@@ -33,12 +33,33 @@ async function sealingKey(secret: ArrayBuffer, sender: Uint8Array, receiver: Uin
 
 const publicKey = (raw: Uint8Array) => globalThis.crypto.subtle.importKey('raw', raw, 'X25519', false, []);
 
+const ATTEMPTS = 20;
+
+/**
+ * A key pair used once: its public half, and the secret it shares with
+ * `receiver`. WebKit's Linux build cuts a leading zero byte off a curve key and
+ * then refuses it (WebKit PR 76336), so such a pair is made again.
+ */
+export async function oneOffAgreement(receiver: Uint8Array): Promise<{ oneOff: Uint8Array; secret: ArrayBuffer }> {
+    const { subtle } = globalThis.crypto;
+    const theirs = await publicKey(receiver);
+    for (let attempt = 1; ; attempt++) {
+        try {
+            const once = await subtle.generateKey('X25519', false, ['deriveBits']) as CryptoKeyPair;
+            const oneOff = new Uint8Array(await subtle.exportKey('raw', once.publicKey));
+            const secret = await subtle.deriveBits({ name: 'X25519', public: theirs }, once.privateKey, 256);
+            if (oneOff[0] !== 0) return { oneOff, secret };
+        } catch (error: any) {
+            if (error?.name !== 'OperationError' || attempt === ATTEMPTS) throw error;
+        }
+        if (attempt === ATTEMPTS) throw new Error('This browser cannot make usable keys');
+    }
+}
+
 export async function wrapKey(clinicKey: Uint8Array, device: Uint8Array, purpose: Purpose): Promise<Uint8Array> {
     const { subtle } = globalThis.crypto;
-    const once = await subtle.generateKey('X25519', false, ['deriveBits']) as CryptoKeyPair;
-    const sender = new Uint8Array(await subtle.exportKey('raw', once.publicKey));
     const receiver = receivingKeyOf(device);
-    const secret = await subtle.deriveBits({ name: 'X25519', public: await publicKey(receiver) }, once.privateKey, 256);
+    const { oneOff: sender, secret } = await oneOffAgreement(receiver);
     const nonce = globalThis.crypto.getRandomValues(new Uint8Array(NONCE));
     const sealed = await subtle.encrypt({ name: 'AES-GCM', iv: nonce },
         await sealingKey(secret, sender, receiver, purpose), clinicKey);

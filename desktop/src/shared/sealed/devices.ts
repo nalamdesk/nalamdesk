@@ -6,13 +6,19 @@
 import { fromBase64Url, SealedError } from './bytes';
 import type { DeviceChange } from './envelope';
 
-/** Public signing keys (raw Ed25519) by device id. A removed id is never used again. */
+/**
+ * Each device's public keys by id: Ed25519 to check what it signs, then X25519
+ * to send it a new clinic key. A removed id is never used again.
+ */
 export interface Devices {
     current: Record<string, Uint8Array>;
     former: Record<string, Uint8Array>;
 }
 
 const has = (map: Record<string, Uint8Array>, id: string) => Object.prototype.hasOwnProperty.call(map, id);
+
+/** Every removal brings a new clinic key, so the removed ids count the keys. */
+export const epochOf = (devices: Devices) => Object.keys(devices.former).length;
 
 /** The list after `change`, made by the device `by`. */
 export function changeDevices(devices: Devices, change: DeviceChange, by: string): Devices {

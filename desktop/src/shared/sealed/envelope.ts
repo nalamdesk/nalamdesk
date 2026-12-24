@@ -22,13 +22,15 @@ export interface EnvelopeHeader {
     p: string;
     /** Device that wrote and signed it. */
     d: string;
+    /** Which of the clinic's keys sealed it: 0 for the first, one more per removal. */
+    e: number;
     /** Snapshot only: size of the database in bytes. */
     size?: number;
     /** Entry only: this save also changes which devices may save. */
     r?: DeviceChange;
 }
 
-/** A device's id and raw public key (base64url) to add, or an id to remove. */
+/** A device's id and two public keys (base64url) to add, or an id to remove. */
 export type DeviceChange = { add: [string, string] } | { remove: string };
 
 /** The hash before the first entry. */
@@ -49,9 +51,9 @@ const isId = (value: unknown) => typeof value === 'string' && ID_PATTERN.test(va
 function isDeviceChange(change: any): boolean {
     if (!change || typeof change !== 'object' || Object.keys(change).length !== 1) return false;
     if ('remove' in change) return isId(change.remove);
-    // 43 base64url characters are the 32 bytes of a key.
+    // 86 base64url characters are the 64 bytes of a device's two keys.
     return Array.isArray(change.add) && change.add.length === 2 && isId(change.add[0]) &&
-        typeof change.add[1] === 'string' && /^[A-Za-z0-9_-]{43}$/.test(change.add[1]);
+        typeof change.add[1] === 'string' && /^[A-Za-z0-9_-]{86}$/.test(change.add[1]);
 }
 
 const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
@@ -62,7 +64,7 @@ export function checkHeader(header: any): EnvelopeHeader {
     if (typeof header.c !== 'string' || !ID_PATTERN.test(header.c)) fail();
     if (typeof header.d !== 'string' || !ID_PATTERN.test(header.d)) fail();
     if (header.k !== 'entry' && header.k !== 'snapshot') fail();
-    if (!isCount(header.n) || (header.k === 'entry' && header.n < 1)) fail();
+    if (!isCount(header.n) || (header.k === 'entry' && header.n < 1) || !isCount(header.e)) fail();
     if (typeof header.p !== 'string' || !/^[0-9a-f]{64}$/.test(header.p)) fail();
     if (header.k === 'snapshot' ? !(isCount(header.size) && header.size <= MAX_DATABASE) : header.size !== undefined) fail();
     if (header.r !== undefined && !(header.k === 'entry' && isDeviceChange(header.r))) fail();

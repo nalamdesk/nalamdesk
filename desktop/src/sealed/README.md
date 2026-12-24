@@ -35,16 +35,19 @@ smaller. `npm run e2e:sealed` runs the page in Chromium, Firefox and WebKit.
 
 The list of devices is part of the history: a save signed by an approved device
 adds or removes one, and the service and every device follow it from there.
-`SealedDevice.addDevice` takes the new device's public key and returns what its
-join code must carry. A removed device is refused from its next request on.
-Removing does not yet change the clinic's key, so a removed device still holds
-the old one and the records it had already fetched.
+`SealedDevice.addDevice` takes the new device's two public keys and returns what
+its join code must carry.
+
+A removed device is refused from its next request on, and the same save moves
+the clinic to a new key, sealed separately to each device that stays. The
+removed device keeps what it had already fetched, and can still open that copy
+without internet.
 
 ## Not built yet
 
-A new key when a device is removed, the recovery code, clinic sign-up, the
-screens that show and scan join codes, sign-in and staff roles (the check page
-acts as made-up staff and no role is checked), the check code, moving between
-app versions, saving without internet, ABDM and booking. The join code and the
-devices' keys are made by the tool above, which real clinics must never use.
-No real patient data before an outside security review.
+The recovery code, clinic sign-up, the screens that show and scan join codes,
+sign-in and staff roles (the check page acts as made-up staff and no role is
+checked), the check code, moving between app versions, saving without internet,
+ABDM and booking. The join code and the devices' keys are made by the tool
+above, which real clinics must never use. No real patient data before an
+outside security review.

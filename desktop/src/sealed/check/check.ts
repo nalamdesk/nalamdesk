@@ -43,12 +43,12 @@ async function save(): Promise<number> {
 
 async function open() {
     status('Opening…');
-    const { device, signingKey, ticket } = link();
+    const { device, signingKey, boxKey, ticket } = link();
     // Not waited for: Firefox asks the person first, and may never be answered.
     void navigator.storage?.persist?.()
         .then((kept) => report(`Storage kept by the browser: ${kept ? 'yes' : 'not promised'}`), () => undefined);
     const started = performance.now();
-    const opened = await records.request('open', { origin: location.origin, ticket, device, signingKey });
+    const opened = await records.request('open', { origin: location.origin, ticket, device, signingKey, boxKey });
     const took = Math.round(performance.now() - started);
     const first = 'download' in opened.timings;
     report(`Browser: ${navigator.userAgent}`);

@@ -6,13 +6,14 @@
  */
 import { fromBase64Url, SealedError, toBase64Url } from './bytes';
 import { ID_PATTERN } from './envelope';
+import { CLINIC_KEY_BYTES, DEVICE_KEY_BYTES, signingKeyOf } from './keys';
 import type { Position } from './history';
 
 export interface ClinicTicket {
     clinic: string;
-    /** The clinic's AES-256 key. */
-    key: Uint8Array;
-    /** Approved devices: id to raw Ed25519 public key. */
+    /** The clinic's AES-256 keys, oldest first: the last seals new saves. */
+    keys: Uint8Array[];
+    /** Approved devices: id to its two public keys. */
     devices: Record<string, Uint8Array>;
     /** Removed devices, whose earlier saves are still in the history. */
     former?: Record<string, Uint8Array>;
@@ -27,7 +28,7 @@ const toText = (devices: Record<string, Uint8Array>) =>
 export function encodeTicket(ticket: ClinicTicket): string {
     const json = JSON.stringify({
         clinic: ticket.clinic,
-        key: toBase64Url(ticket.key),
+        keys: ticket.keys.map(toBase64Url),
         devices: toText(ticket.devices),
         former: ticket.former && toText(ticket.former),
         seen: ticket.seen
@@ -46,22 +47,27 @@ export function decodeTicket(text: string): ClinicTicket {
     } catch {
         throw fail();
     }
-    const { clinic, key, devices, former = {}, seen } = data ?? {};
-    if (typeof clinic !== 'string' || !ID_PATTERN.test(clinic) || typeof key !== 'string') throw fail();
+    const { clinic, keys, devices, former = {}, seen } = data ?? {};
+    if (typeof clinic !== 'string' || !ID_PATTERN.test(clinic) || !Array.isArray(keys)) throw fail();
     if (!devices || typeof devices !== 'object' || !former || typeof former !== 'object') throw fail();
     if (!Number.isSafeInteger(seen?.n) || seen.n < 0 || typeof seen.head !== 'string' || !/^[0-9a-f]{64}$/.test(seen.head)) throw fail();
-    const bytes = (value: unknown) => {
+    const bytes = (value: unknown, length: number) => {
         const decoded = typeof value === 'string' ? fromBase64Url(value) : new Uint8Array(0);
-        if (decoded.length !== 32) throw fail();
+        if (decoded.length !== length) throw fail();
         return decoded;
     };
-    const keys = (map: object) => Object.fromEntries(Object.entries(map).map(([id, publicKey]) => {
+    const deviceKeys = (map: object) => Object.fromEntries(Object.entries(map).map(([id, publicKey]) => {
         if (!ID_PATTERN.test(id)) throw fail();
-        return [id, bytes(publicKey)];
+        return [id, bytes(publicKey, DEVICE_KEY_BYTES)];
     }));
-    const approved = keys(devices);
-    if (!Object.keys(approved).length) throw fail();
-    return { clinic, key: bytes(key), devices: approved, former: keys(former), seen: { n: seen.n, head: seen.head } };
+    const approved = deviceKeys(devices);
+    const removed = deviceKeys(former);
+    // One key to start with, and one more for every device removed since.
+    if (!Object.keys(approved).length || keys.length !== Object.keys(removed).length + 1) throw fail();
+    return {
+        clinic, keys: keys.map((key: unknown) => bytes(key, CLINIC_KEY_BYTES)), devices: approved, former: removed,
+        seen: { n: seen.n, head: seen.head }
+    };
 }
 
 export function importClinicKey(key: Uint8Array): Promise<CryptoKey> {
@@ -71,7 +77,7 @@ export function importClinicKey(key: Uint8Array): Promise<CryptoKey> {
 export async function importRoster(devices: Record<string, Uint8Array>): Promise<Record<string, CryptoKey>> {
     const roster: Record<string, CryptoKey> = {};
     for (const [id, key] of Object.entries(devices)) {
-        roster[id] = await globalThis.crypto.subtle.importKey('raw', key, 'Ed25519', true, ['verify']);
+        roster[id] = await globalThis.crypto.subtle.importKey('raw', signingKeyOf(key), 'Ed25519', true, ['verify']);
     }
     return roster;
 }

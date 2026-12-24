@@ -2,7 +2,7 @@
  * Runs the records code off the page's thread. The clinic's key and the
  * database live here and nowhere else in the page.
  */
-import { decodeTicket, importClinicKey } from '../../shared/sealed/ticket';
+import { decodeTicket } from '../../shared/sealed/ticket';
 import { loadSqlite } from '../engine/load-sqlite';
 import { JournalClient } from '../device/journal-client';
 import { IndexedDbStore } from '../device/local-store';
@@ -43,9 +43,10 @@ async function open(request: OpenRequest) {
         const sqlite3 = await loadSqlite(new URL('sqlite3.wasm', scope.location.href).href);
         await hashReady;
         const signingKey = await crypto.subtle.importKey('pkcs8', request.signingKey, 'Ed25519', false, ['sign']);
+        const boxKey = await crypto.subtle.importKey('pkcs8', request.boxKey, 'X25519', false, ['deriveBits']);
         const opening: SealedDevice = new SealedDevice({
             sqlite3, signingKey, clinic: ticket.clinic, device: request.device, seen: ticket.seen,
-            key: await importClinicKey(ticket.key),
+            keys: ticket.keys, boxKey,
             devices: ticket.devices, former: ticket.former,
             journal: new JournalClient({ origin: request.origin, clinic: ticket.clinic, device: request.device, signingKey }),
             store: await IndexedDbStore.open(name),

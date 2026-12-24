@@ -4,6 +4,7 @@ import { EnvelopeHeader, NO_ENTRY, readHeader, Roster, seal, unseal, verifySigna
 import { assertAgrees, assertReaches, follow, link, stepOf } from './history';
 import { applyChanges, Changes, packChanges, PAGE_SIZE } from './pages';
 import { ClinicTicket, decodeTicket, encodeTicket, importClinicKey, importRoster } from './ticket';
+import { unwrapKey, wrapKey } from './keys';
 import { PageFile } from '../../sealed/engine/page-file';
 
 const subtle = globalThis.crypto.subtle;
@@ -25,7 +26,7 @@ beforeAll(async () => {
 });
 
 const header = (over: Partial<EnvelopeHeader> = {}): EnvelopeHeader =>
-    ({ v: 1, c: 'clinic-1', k: 'entry', n: 1, p: NO_ENTRY, d: 'desk', ...over });
+    ({ v: 1, c: 'clinic-1', k: 'entry', n: 1, p: NO_ENTRY, d: 'desk', e: 0, ...over });
 const open = (envelope: Uint8Array) => unseal(key, roster, envelope, { c: 'clinic-1', k: 'entry' });
 
 describe('sealed envelopes', () => {
@@ -155,13 +156,17 @@ describe('history', () => {
 
 describe('join codes', () => {
     const ticket = (): ClinicTicket => ({
-        clinic: 'clinic-1', key: new Uint8Array(32).fill(1), devices: { desk: publicKey }, seen: { n: 6, head: 'a'.repeat(64) }
+        clinic: 'clinic-1', keys: [new Uint8Array(32).fill(1)], devices: { desk: deviceKeys() }, seen: { n: 6, head: 'a'.repeat(64) }
     });
+    /** A signing key and a receiving key. */
+    const deviceKeys = () => new Uint8Array([...publicKey, ...new Uint8Array(32).fill(2)]);
 
     it('carries the key, the devices and how far the history has got', () => {
         expect(decodeTicket(encodeTicket(ticket()))).toEqual({ former: {}, ...ticket() });
-        const withFormer = { ...ticket(), former: { old: publicKey } };
-        expect(decodeTicket(encodeTicket(withFormer))).toEqual(withFormer);
+        // After a removal the code carries the newer key as well as the first.
+        const removed = { ...ticket(), keys: [...ticket().keys, new Uint8Array(32).fill(3)], former: { old: deviceKeys() } };
+        expect(decodeTicket(encodeTicket(removed))).toEqual(removed);
+        expect(() => encodeTicket({ ...removed, keys: ticket().keys })).toThrow('join code');
         expect(fromBase64Url(toBase64Url(publicKey))).toEqual(publicKey);
     });
 
@@ -171,6 +176,26 @@ describe('join codes', () => {
         expect(() => decodeTicket('NDJ1.' + toBase64Url(text(JSON.stringify(json))))).toThrow('join code');
         expect(() => decodeTicket('NDJ1.!!')).toThrow('join code');
         expect(() => encodeTicket({ ...ticket(), devices: {} })).toThrow('join code');
-        expect(() => encodeTicket({ ...ticket(), key: new Uint8Array(16) })).toThrow('join code');
+        expect(() => encodeTicket({ ...ticket(), keys: [new Uint8Array(16)] })).toThrow('join code');
+    });
+});
+
+describe('a new clinic key', () => {
+    const receiver = async () => {
+        const pair = await globalThis.crypto.subtle.generateKey('X25519', false, ['deriveBits']) as CryptoKeyPair;
+        const raw = new Uint8Array(await globalThis.crypto.subtle.exportKey('raw', pair.publicKey));
+        return { privateKey: pair.privateKey, device: new Uint8Array([...new Uint8Array(32), ...raw]) };
+    };
+    const newKey = new Uint8Array(32).fill(7);
+    const purpose = { clinic: 'clinic-1', epoch: 1 };
+
+    it('opens only for the device it was sealed to, and only as that key of that clinic', async () => {
+        const desk = await receiver();
+        const other = await receiver();
+        const wrapped = await wrapKey(newKey, desk.device, purpose);
+        expect(await unwrapKey(wrapped, desk.privateKey, desk.device, purpose)).toEqual(newKey);
+        await expect(unwrapKey(wrapped, other.privateKey, other.device, purpose)).rejects.toThrow('cannot be opened');
+        await expect(unwrapKey(wrapped, desk.privateKey, desk.device, { ...purpose, epoch: 2 })).rejects.toThrow('cannot be opened');
+        await expect(unwrapKey(wrapped, desk.privateKey, desk.device, { ...purpose, clinic: 'clinic-2' })).rejects.toThrow('cannot be opened');
     });
 });

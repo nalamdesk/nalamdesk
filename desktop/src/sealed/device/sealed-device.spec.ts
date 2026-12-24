@@ -7,7 +7,9 @@ import { Journal } from '../../server/sealed-journal/journal';
 import { JournalStore } from '../../server/sealed-journal/store';
 import { loadSqlite, Sqlite3 } from '../engine/load-sqlite';
 import { MemoryStore } from './local-store';
-import { addDevice, madeUpClinic, MadeUpClinic } from '../testing/made-up-clinic';
+import { readHeader, unseal } from '../../shared/sealed/envelope';
+import { importClinicKey, importRoster } from '../../shared/sealed/ticket';
+import { addDevice, madeUpClinic, MadeUpClinic, madeUpDevice } from '../testing/made-up-clinic';
 
 let sqlite3: Sqlite3;
 let root: string;
@@ -126,7 +128,7 @@ describe('SealedDevice', () => {
         const joining = await device('doctor', new MemoryStore(), seen);
         await expect(joining.open()).rejects.toThrow('old copy');
         await expect(joining.call('getPatients', [''], desk)).rejects.toThrow('not open');
-        const returning = await device('desk', Object.assign(new MemoryStore(), { known: { ...seen, current: clinic.devices, former: {} } }));
+        const returning = await device('desk', Object.assign(new MemoryStore(), { known: { ...seen, current: clinic.devices, former: {}, wraps: {} } }));
         await expect(returning.open()).rejects.toThrow('old copy');
     });
 
@@ -223,14 +225,17 @@ describe('SealedDevice', () => {
         expect((await store.load()).entries).toHaveLength(1);
     });
 
-    /** A device the clinic does not have yet, with its own new signing key. */
+    /** A device the clinic does not have yet, with its own new keys. */
     async function newcomer(id: string) {
-        const pair = await globalThis.crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify']) as CryptoKeyPair;
-        clinic.signingKeys[id] = new Uint8Array(await globalThis.crypto.subtle.exportKey('pkcs8', pair.privateKey));
-        return new Uint8Array(await globalThis.crypto.subtle.exportKey('raw', pair.publicKey));
+        const made = await madeUpDevice();
+        clinic.signingKeys[id] = made.signingKey;
+        clinic.boxKeys[id] = made.boxKey;
+        return made.publicKeys;
     }
 
-    async function join(id: string, code: { devices: Record<string, Uint8Array>; former: Record<string, Uint8Array>; seen: { n: number; head: string } },
+    type Code = Awaited<ReturnType<Awaited<ReturnType<typeof device>>['addDevice']>>;
+
+    async function join(id: string, code: Code,
         store = new MemoryStore()) {
         const sealed = await addDevice(sqlite3, clinic, id, { origin: url, store, fetch: fetchOrFail, ...code });
         opened.push(sealed);
@@ -267,6 +272,42 @@ describe('SealedDevice', () => {
         expect(await found(a, '91234')).toEqual(['Before Removal']);
         const again = await device('doctor', store);
         await expect(again.open()).rejects.toThrow('removed from the clinic');
+    });
+
+    it('moves the others to a new clinic key, which the removed one cannot get', async () => {
+        const kept = new MemoryStore();
+        const a = await device('desk');
+        const b = await device('doctor');
+        await a.open();
+        await b.open();
+        const code = await a.addDevice('nurse', await newcomer('nurse'));
+        const nurse = await join('nurse', code, kept);
+        await nurse.open();
+        await a.removeDevice('doctor');
+        await register(a, 'Under The New Key', '9123400007');
+
+        const last = await journal.entry(clinic.id, a.at.n);
+        expect(readHeader(last).e).toBe(1);
+        const oldKey = await importClinicKey(clinic.key);
+        const roster = await importRoster(clinic.devices);
+        await expect(unseal(oldKey, roster, last, { c: clinic.id, k: 'entry' })).rejects.toThrow('seal is broken');
+        const removal = await unseal(oldKey, roster, await journal.entry(clinic.id, a.at.n - 1), { c: clinic.id, k: 'entry' });
+        expect(Object.keys(JSON.parse(new TextDecoder().decode(removal.plain)).keys).sort()).toEqual(['desk', 'nurse']);
+
+        // The one that stayed follows along, and opens again with its old join code.
+        expect(await found(nurse, '9123400007')).toEqual([]);
+        await register(nurse, 'After The Change', '9123400008');
+        expect(await found(nurse, '912340000')).toHaveLength(2);
+        nurse.close();
+        const again = await join('nurse', code, kept);
+        await again.open();
+        expect(await found(again, '912340000')).toHaveLength(2);
+        expect(again.at).toEqual(nurse.at);
+
+        // A code made now carries both keys, and opens what each of them sealed.
+        const late = await join('locum', await a.addDevice('locum', await newcomer('locum')));
+        await late.open();
+        expect(await found(late, '912340000')).toHaveLength(2);
     });
 
     it('lets a device join with a code made before another was removed', async () => {

@@ -13,6 +13,7 @@ import * as path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fromBase64Url, toBase64Url } from '../../shared/sealed/bytes';
 import { ID_PATTERN } from '../../shared/sealed/envelope';
+import { DEVICE_KEY_BYTES } from '../../shared/sealed/keys';
 
 const SNAPSHOTS_KEPT = 2;
 
@@ -31,7 +32,7 @@ export class JournalStore {
     /** Registers a clinic and its devices. Refuses an id that is taken. */
     async createClinic(clinic: string, devices: Record<string, Uint8Array>) {
         for (const [id, key] of Object.entries(devices)) {
-            if (!ID_PATTERN.test(id) || key.length !== 32) throw new Error(`Not a device: ${id}`);
+            if (!ID_PATTERN.test(id) || key.length !== DEVICE_KEY_BYTES) throw new Error(`Not a device: ${id}`);
         }
         await fs.mkdir(this.folder(clinic, 'entries'), { recursive: true });
         await fs.mkdir(this.folder(clinic, 'snapshots'), { recursive: true });

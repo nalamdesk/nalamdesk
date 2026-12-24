@@ -9,9 +9,10 @@ import { DatabaseService } from '../../main/services/DatabaseService';
 import { auditContext } from '../../main/services/AuditContext';
 import { invokeDbMethod } from '../../shared/ipc-db-args';
 import type { RequestContext } from '../../shared/request-context';
-import { compress, decompress, SealedError, sha256, sha256Hex, toBase64Url } from '../../shared/sealed/bytes';
-import { changeDevices, Devices } from '../../shared/sealed/devices';
-import { importRoster } from '../../shared/sealed/ticket';
+import { compress, decompress, fromBase64Url, SealedError, sha256, sha256Hex, toBase64Url } from '../../shared/sealed/bytes';
+import { changeDevices, Devices, epochOf } from '../../shared/sealed/devices';
+import { CLINIC_KEY_BYTES, unwrapKey, wrapKey } from '../../shared/sealed/keys';
+import { importClinicKey, importRoster } from '../../shared/sealed/ticket';
 import { readHeader, seal, unseal, DeviceChange, Roster, verifySignature } from '../../shared/sealed/envelope';
 import { assertAgrees, assertReaches, follow, Position, link } from '../../shared/sealed/history';
 import { applyChanges, packChanges } from '../../shared/sealed/pages';
@@ -37,9 +38,12 @@ export interface SealedDeviceOptions {
     journal: JournalClient;
     store: DeviceStore;
     clinic: string;
-    key: CryptoKey;
+    /** The clinic's keys from the join code, oldest first. */
+    keys: Uint8Array[];
     device: string;
     signingKey: CryptoKey;
+    /** X25519, for receiving a new clinic key. */
+    boxKey: CryptoKey;
     /** The devices approved when the join code was made, and those removed by then. */
     devices: Record<string, Uint8Array>;
     former?: Record<string, Uint8Array>;
@@ -66,6 +70,17 @@ const NOT_CONFIRMED = 'The save could not be confirmed. Check whether it is ther
 
 const REMOVED = 'This device was removed from the clinic';
 /** The journal's own word that this device may no longer take part. */
+/** A new clinic key, and a copy of it for each device that stays. */
+interface NewKey {
+    raw: Uint8Array;
+    wraps: Record<string, Uint8Array>;
+}
+
+/** The body of a change of devices. */
+const encodeKeys = (wraps: Record<string, Uint8Array> = {}) => new TextEncoder().encode(JSON.stringify({
+    keys: Object.fromEntries(Object.entries(wraps).map(([id, wrapped]) => [id, toBase64Url(wrapped)]))
+}));
+
 const isRemoval = (error: unknown) => error instanceof JournalError && error.status === 403;
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -76,6 +91,9 @@ export class SealedDevice {
     private position: Position = { n: 0, head: '' };
     private known: Anchor;
     private readonly imported = new WeakMap<Uint8Array, Promise<CryptoKey>>();
+    /** The clinic's keys by epoch. */
+    private readonly keys: Uint8Array[];
+    private readonly ciphers = new WeakMap<Uint8Array, Promise<CryptoKey>>();
     /** Everything that touches the database runs one at a time. */
     private tail: Promise<unknown> = Promise.resolve();
     private alarm: string | null = null;
@@ -83,7 +101,8 @@ export class SealedDevice {
     private closed = false;
 
     constructor(private readonly options: SealedDeviceOptions) {
-        this.known = { ...options.seen, current: options.devices, former: options.former ?? {} };
+        this.known = { ...options.seen, current: options.devices, former: options.former ?? {}, wraps: {} };
+        this.keys = [...options.keys];
     }
 
     /** The number and hash of the last save this device holds. */
@@ -91,6 +110,28 @@ export class SealedDevice {
 
     /** The clinic's devices, as far as the history this device knows goes. */
     get devices(): Devices { return { current: { ...this.known.current }, former: { ...this.known.former } }; }
+
+    private cipher(epoch: number): Promise<CryptoKey> {
+        const raw = this.keys[epoch];
+        if (!raw) throw new SealedError(`This device does not have the clinic key number ${epoch + 1}`);
+        let key = this.ciphers.get(raw);
+        if (!key) this.ciphers.set(raw, key = importClinicKey(raw));
+        return key;
+    }
+
+    /** Takes this device's copy of the key that a removal brought in. */
+    private async receiveKey(body: Uint8Array, devices: Devices): Promise<{ epoch: number; wrapped: Uint8Array }> {
+        const { device, boxKey, clinic } = this.options;
+        const epoch = epochOf(devices);
+        let wrapped: Uint8Array;
+        try {
+            wrapped = fromBase64Url(JSON.parse(new TextDecoder().decode(body)).keys[device]);
+        } catch {
+            throw new SealedError('The change of devices brought no new clinic key for this one');
+        }
+        this.keys[epoch] = await unwrapKey(wrapped, boxKey, devices.current[device], { clinic, epoch });
+        return { epoch, wrapped };
+    }
 
     private get database(): BrowserDatabase {
         if (this.alarm) throw new SealedError(this.alarm);
@@ -112,6 +153,11 @@ export class SealedDevice {
                 if (stored.known) {
                     assertAgrees(stored.known, this.known);
                     if (stored.known.n > this.known.n) this.known = stored.known;
+                    // Keys that arrived after the join code was made.
+                    for (const [epoch, wrapped] of Object.entries(stored.known.wraps)) {
+                        this.keys[Number(epoch)] ??= await unwrapKey(wrapped, this.options.boxKey,
+                            this.known.current[this.options.device], { clinic: this.options.clinic, epoch: Number(epoch) });
+                    }
                 }
                 lap('readLocal');
                 let envelope = stored.snapshot;
@@ -173,15 +219,15 @@ export class SealedDevice {
     }
 
     /** Approves another device. Returns what that device's join code must carry. */
-    async addDevice(id: string, publicKey: Uint8Array) {
-        await this.change({ add: [id, toBase64Url(publicKey)] });
+    async addDevice(id: string, publicKeys: Uint8Array) {
+        await this.change({ add: [id, toBase64Url(publicKeys)] });
         const { current: devices, former } = this.devices;
-        return { devices, former, seen: this.at };
+        return { devices, former, seen: this.at, keys: this.keys.map((key) => key.slice()) };
     }
 
     /**
-     * Stops another device from saving or fetching. It keeps what it already
-     * holds, and the clinic's key with it.
+     * Stops another device from saving or fetching, and moves the rest to a new
+     * clinic key. The removed one keeps the records it already holds.
      */
     async removeDevice(id: string): Promise<void> {
         await this.change({ remove: id });
@@ -192,30 +238,44 @@ export class SealedDevice {
     /** A save that changes the list of devices and nothing in the records. */
     private change(change: DeviceChange): Promise<void> {
         return this.exclusively(async () => {
+            const { clinic, device } = this.options;
             for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
                 const size = this.database.file.size;
+                let devices: Devices;
                 try {
-                    changeDevices(this.known, change, this.options.device);
+                    devices = changeDevices(this.known, change, device);
                 } catch (error: any) {
                     throw new Error(error.message); // a mistake, not a history to refuse
                 }
+                const next: NewKey | undefined = 'remove' in change
+                    ? { raw: globalThis.crypto.getRandomValues(new Uint8Array(CLINIC_KEY_BYTES)), wraps: {} }
+                    : undefined;
+                if (next) {
+                    const purpose = { clinic, epoch: epochOf(devices) };
+                    for (const [id, publicKeys] of Object.entries(devices.current)) {
+                        next.wraps[id] = await wrapKey(next.raw, publicKeys, purpose);
+                    }
+                }
                 const none = { sizeBefore: size, sizeAfter: size, pages: [], touched: new Map() };
-                if (await this.commit(none, change)) return;
+                if (await this.commit(none, { change, next })) return;
             }
             throw new Error('NOT SAVED: other devices kept saving first. Try again.');
         });
     }
 
     /** True once the journal holds the save; false to run it again. */
-    private async commit(changes: PageChanges, r?: DeviceChange): Promise<boolean> {
+    private async commit(changes: PageChanges, roster?: { change: DeviceChange; next?: NewKey }): Promise<boolean> {
         const db = this.database;
-        const { clinic, device, key, signingKey, journal } = this.options;
+        const { clinic, device, signingKey, journal } = this.options;
+        const r = roster?.change;
         let envelope: Uint8Array;
         let outcome;
         try {
-            const packed = await packChanges(db.file, changes);
-            envelope = await seal(key, signingKey,
-                { v: 1, c: clinic, k: 'entry', n: this.position.n + 1, p: this.position.head, d: device, r }, packed);
+            // A change of devices carries no pages, only any new keys.
+            const body = roster ? encodeKeys(roster.next?.wraps) : await packChanges(db.file, changes);
+            const epoch = epochOf(this.known);
+            envelope = await seal(await this.cipher(epoch), signingKey,
+                { v: 1, c: clinic, k: 'entry', n: this.position.n + 1, p: this.position.head, d: device, e: epoch, r }, body);
             outcome = await this.send(envelope);
         } catch (error) {
             db.undo(changes);
@@ -224,7 +284,13 @@ export class SealedDevice {
         if (outcome.stored) {
             this.position = await follow(this.position, envelope);
             const { current, former } = r ? changeDevices(this.known, r, device) : this.known;
-            this.known = { ...this.position, current, former };
+            const wraps = { ...this.known.wraps };
+            if (roster?.next) {
+                const next = epochOf({ current, former });
+                this.keys[next] = roster.next.raw;
+                wraps[next] = roster.next.wraps[device];
+            }
+            this.known = { ...this.position, current, former, wraps };
             await this.keep(envelope);
             const every = this.options.snapshotEvery ?? SNAPSHOT_EVERY;
             if (this.position.n % every === 0) void this.publishSnapshot().catch((error) => console.warn('[sealed] snapshot not published', error));
@@ -268,17 +334,18 @@ export class SealedDevice {
     }
 
     private async attach(envelope: Uint8Array, from: 'local' | 'journal') {
-        const { key, clinic } = this.options;
+        const { clinic } = this.options;
         const claimed = readHeader(envelope);
         const snapshot = { n: claimed.n, head: claimed.p };
         const newer = snapshot.n > this.known.n;
-        const devices: Devices = newer ? await this.assertExtends(snapshot) : this.known;
+        const reached = newer ? await this.assertExtends(snapshot) : this.known;
         // What the service offers as an old copy must come from a device still approved.
-        const signers = from === 'local' ? { ...devices.former, ...devices.current } : devices.current;
-        const { header, plain } = await unseal(key, await this.signer(claimed.d, signers), envelope, { c: clinic, k: 'snapshot' });
+        const signers = from === 'local' ? { ...reached.former, ...reached.current } : reached.current;
+        if (newer && claimed.e !== epochOf(reached)) throw new SealedError('The snapshot is sealed with an old clinic key');
+        const { header, plain } = await unseal(await this.cipher(claimed.e), await this.signer(claimed.d, signers), envelope, { c: clinic, k: 'snapshot' });
         const bytes = await decompress(plain, header.size!);
         if (bytes.length !== header.size) throw new SealedError('The snapshot is cut short');
-        if (newer) this.known = { ...snapshot, current: devices.current, former: devices.former };
+        if (newer) this.known = { ...snapshot, current: reached.current, former: reached.former, wraps: reached.wraps };
         assertAgrees(snapshot, this.known);
         this.assertStillApproved(this.known);
 
@@ -302,34 +369,46 @@ export class SealedDevice {
 
     /**
      * A snapshot newer than anything seen must continue the history seen.
-     * Returns the devices at that point.
+     * Returns the devices and keys at that point.
      */
-    private async assertExtends(snapshot: Position): Promise<Devices> {
+    private async assertExtends(snapshot: Position): Promise<Anchor> {
         let position: Position = this.known;
-        let devices: Devices = this.known;
+        let reached = this.known;
         while (position.n < snapshot.n) {
             const steps = await this.options.journal.chainAfter(position.n);
             if (!steps.length) break;
             for (const step of steps.slice(0, snapshot.n - position.n)) {
                 position = await link(position, step);
-                if (step.changesDevices) devices = await this.changeAt(position.n, step.digest, devices);
+                if (step.changesDevices) reached = await this.changeAt(position.n, step.digest, reached);
             }
         }
         if (position.n !== snapshot.n || position.head !== snapshot.head) {
             throw new SealedError('The snapshot does not continue the history this device knows');
         }
-        return devices;
+        return reached;
     }
 
-    /** The devices after entry `n`, which the history says changed them. */
-    private async changeAt(n: number, digest: Uint8Array, devices: Devices): Promise<Devices> {
+    /** The devices and keys after entry `n`, which the history says changed them. */
+    private async changeAt(n: number, digest: Uint8Array, anchor: Anchor): Promise<Anchor> {
         const refuse = () => new SealedError(`The change of devices at entry ${n} cannot be checked`);
         const envelope = await this.options.journal.entry(n);
         if (!envelope || (await sha256(envelope)).some((byte, i) => byte !== digest[i])) throw refuse();
-        const { r, d } = readHeader(envelope);
-        const roster = await this.signer(d, devices.current);
-        if (!r || !roster[d] || !await verifySignature(envelope, roster[d])) throw refuse();
-        return changeDevices(devices, r, d);
+        const { r, d, e } = readHeader(envelope);
+        if (!r || e !== epochOf(anchor)) throw refuse();
+        const { plain } = await unseal(await this.cipher(e), await this.signer(d, anchor.current), envelope, { c: this.options.clinic, k: 'entry' });
+        return this.changed(anchor, r, d, plain);
+    }
+
+    /** `anchor` with the devices and keys that the entry by `by` leaves. */
+    private async changed(anchor: Anchor, change: DeviceChange, by: string, body: Uint8Array): Promise<Anchor> {
+        const devices = changeDevices(anchor, change, by);
+        const next = { ...anchor, current: devices.current, former: devices.former };
+        this.assertStillApproved(next);
+        if ('remove' in change) {
+            const { epoch, wrapped } = await this.receiveKey(body, devices);
+            next.wraps = { ...anchor.wraps, [epoch]: wrapped };
+        }
+        return next;
     }
 
     /**
@@ -350,19 +429,21 @@ export class SealedDevice {
         const db = this.database;
         const next = await follow(this.position, envelope);
         assertAgrees(next, this.known);
-        const { r, d } = readHeader(envelope);
-        // Past what is known, only a current device may save. Up to there the
-        // history itself vouches, and a since removed device may have signed.
+        const { r, d, e } = readHeader(envelope);
+        // Past what is known, only a current device may save, with the key now in
+        // use. Up to there the history itself vouches.
         const fresh = next.n > this.known.n;
         const signers = fresh ? this.known.current : { ...this.known.former, ...this.known.current };
-        const { plain } = await unseal(this.options.key, await this.signer(d, signers), envelope, { c: this.options.clinic, k: 'entry' });
-        const devices = fresh && r ? changeDevices(this.known, r, d) : this.known;
-        await applyChanges(db.file, plain);
-        db.reload();
+        if (fresh && e !== epochOf(this.known)) throw new SealedError(`Entry ${next.n} is sealed with an old clinic key`);
+        const { plain } = await unseal(await this.cipher(e), await this.signer(d, signers), envelope, { c: this.options.clinic, k: 'entry' });
+        const reached = fresh && r ? await this.changed(this.known, r, d, plain) : this.known;
+        if (!r) {
+            await applyChanges(db.file, plain);
+            db.reload();
+        }
         this.position = next;
-        if (fresh) this.known = { ...next, current: devices.current, former: devices.former };
+        if (fresh) this.known = { ...reached, ...next };
         if (store) await this.keep(envelope);
-        if (fresh && r) this.assertStillApproved(devices);
     }
 
     /** Keeps the entry just reached, and what this device has now seen. */
@@ -396,10 +477,11 @@ export class SealedDevice {
     }
 
     private async packSnapshot(): Promise<Uint8Array> {
-        const { clinic, device, key, signingKey } = this.options;
+        const { clinic, device, signingKey } = this.options;
+        const epoch = epochOf(this.known);
         const bytes = this.database.file.bytes().slice();
-        const header = { v: 1 as const, c: clinic, k: 'snapshot' as const, n: this.position.n, p: this.position.head, d: device, size: bytes.length };
-        return seal(key, signingKey, header, await compress(bytes));
+        const header = { v: 1 as const, c: clinic, k: 'snapshot' as const, n: this.position.n, p: this.position.head, d: device, e: epoch, size: bytes.length };
+        return seal(await this.cipher(epoch), signingKey, header, await compress(bytes));
     }
 
     private async keepSnapshot() {

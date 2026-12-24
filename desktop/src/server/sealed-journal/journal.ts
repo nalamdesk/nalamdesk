@@ -4,7 +4,7 @@
  * and that it follows the entry before.
  */
 import { concatBytes, SealedError } from '../../shared/sealed/bytes';
-import { changeDevices, Devices } from '../../shared/sealed/devices';
+import { changeDevices, Devices, epochOf } from '../../shared/sealed/devices';
 import { EnvelopeHeader, EnvelopeKind, NO_ENTRY, readHeader, Roster, verifySignature } from '../../shared/sealed/envelope';
 import { link, packStep, Position, Step, stepOf } from '../../shared/sealed/history';
 import { importRoster } from '../../shared/sealed/ticket';
@@ -44,6 +44,8 @@ interface Clinic {
     steps: Uint8Array[];
     /** The head after each number of entries, from none. */
     heads: string[];
+    /** Which clinic key was in use after each number of entries, from none. */
+    epochs: number[];
     /** Writes run one at a time. */
     tail: Promise<unknown>;
     listeners: Set<Listener>;
@@ -73,7 +75,7 @@ export class Journal {
         if (!devices) return null;
         const last = await this.store.lastEntry(id);
         const clinic: Clinic = {
-            id, devices: { current: devices, former: {} }, roster: await importRoster(devices), steps: [], heads: [NO_ENTRY],
+            id, devices: { current: devices, former: {} }, roster: await importRoster(devices), steps: [], heads: [NO_ENTRY], epochs: [0],
             tail: Promise.resolve(), listeners: new Set(), waiting: [], holder: null
         };
         for (let n = 1; n <= last; n++) await this.extend(clinic, await this.store.entry(id, n));
@@ -90,6 +92,7 @@ export class Journal {
         const before: Position = { n: clinic.steps.length, head: clinic.heads[clinic.steps.length] };
         const after = await link(before, step);
         clinic.heads.push(after.head);
+        clinic.epochs.push(epochOf(clinic.devices));
         clinic.steps.push(packStep(step));
     }
 
@@ -133,6 +136,7 @@ export class Journal {
             }
             if (clinic.holder && clinic.holder.device !== device) return 'taken';
             if (header.n !== last + 1 || header.p !== clinic.heads[last]) return 'taken';
+            if (header.e !== clinic.epochs[last]) throw new Refused('That is not the clinic key now in use', 400);
             await this.assertAllowed(clinic, header);
             if (!await this.store.addEntry(clinic.id, header.n, envelope)) return 'taken';
             await this.extend(clinic, envelope);
@@ -200,6 +204,7 @@ export class Journal {
         const header = await this.check(clinic, envelope, 'snapshot', device);
         if (header.n > clinic.steps.length) throw new Refused('The snapshot is ahead of the journal', 409);
         if (header.p !== clinic.heads[header.n]) throw new Refused('The snapshot is of a different history', 409);
+        if (header.e !== clinic.epochs[header.n]) throw new Refused('That is not the clinic key then in use', 400);
         await this.store.addSnapshot(clinic.id, header.n, envelope);
     }
 

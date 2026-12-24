@@ -7,7 +7,10 @@ import { readHeader } from '../../shared/sealed/envelope';
 import type { Position } from '../../shared/sealed/history';
 
 /** The furthest point of the history a device knows, and the devices there. */
-export type Anchor = Position & Devices;
+export type Anchor = Position & Devices & {
+    /** Later clinic keys, by epoch, each still sealed to this device's own key. */
+    wraps: Record<number, Uint8Array>;
+};
 
 export interface Stored {
     snapshot: Uint8Array | null;

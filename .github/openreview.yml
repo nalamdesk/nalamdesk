@@ -1,0 +1,100 @@
+version: 1
+# Floor for the action release; the workflow `uses:` ref selects it.
+requires_action: ">=0.18.2"
+
+defaults:
+  on: [opened, reopened, ready_for_review] # the workflow file holds the real triggers
+  command: "/review"
+  draft: false
+  lang: en
+  ignore: ["**.lock", "dist/**", "*.snap", "package-lock.json", "desktop/dist/**"]
+  max_diff_chars: 80000
+  max_runtime_s: 1800 # room for retries and the fallback model
+
+providers:
+  # OpenCode Go. DeepSeek V4.1 Flash synthesizes, GLM 5.3 Flash is the second
+  # reviewer; each falls back to the other.
+  go:
+    protocol: openai-chat
+    model: deepseek-v4.1-flash
+    base_url: https://opencode.ai/zen/go/v1
+    key_from: secrets.OPENCODE_API_KEY
+    extra_body: { max_tokens: 64000 } # it reasons at length
+    fallback_models:
+      - glm-5.3-flash
+    models:
+      flash:
+        model: glm-5.3-flash
+        extra_body: { max_tokens: 32000 }
+        fallback_models:
+          - { model: deepseek-v4.1-flash, extra_body: { max_tokens: 64000 } }
+
+reviews:
+  - id: correctness
+    if_paths: ["**"]
+    strategy: majority
+    profile: balanced # noise preset (v0.11); explicit max_findings below wins
+    max_findings: 5 # mechanical cap matching the "at most 5" prompt instruction
+    main:
+      provider: go
+      instructions: >-
+        Synthesize sub-agent findings for the NalamDesk clinic desktop app
+        (Electron + Angular + SQLite). Report at most 5 findings, P1/P2 only,
+        high confidence: real bugs, security holes, or data-loss risks.
+        Skip style, nits, hypotheticals, and anything already obviously
+        handled. Deduplicate overlapping findings. Format contract (the
+        consumer parses severity separately, so the tag must be literal
+        text): begin EVERY finding comment with exactly "[P1] " or "[P2] "
+        as its first four characters, and set the severity field to "high"
+        for both. [P1] Critical (correctness, security, data-loss, or
+        access-control defect — must fix before merge), [P2] High
+        (significant bug, likely-wrong behavior, missing coverage on risky
+        paths — should fix). Never emit P3/P4 or untagged findings.
+    subagents:
+      - name: second-check
+        provider: go.flash
+        instructions: >-
+          Independent correctness pass: real bugs, race conditions, null
+          handling, broken error paths. At most 5 findings, high confidence
+          only, no nits. Begin every finding comment with "[P1] " or "[P2] "
+          and set severity field to "high".
+    verdict:
+      mode: comment
+      min_severity: high
+      post_inline: true
+      deduplicate: true
+
+  - id: security
+    if_paths: ["desktop/src/main/**", "desktop/src/server/**", "desktop/src/shared/access.ts", "desktop/src/**/auth*", "desktop/src/**/settings/**"]
+    strategy: any
+    profile: balanced # noise preset (v0.11); explicit max_findings below wins
+    max_findings: 5 # mechanical cap matching the "at most 5" prompt instruction
+    main:
+      provider: go
+      instructions: >-
+        Staff security reviewer for a clinic app guarding patient data.
+        Focus: Cedar/RBAC default-deny, admin-only destructive actions,
+        auth/session handling, SQL injection, secret leakage, overly broad
+        permissions, insecure IPC exposure. At most 5 findings, high
+        confidence only — no hypotheticals, no style. Tag every finding
+        [P1] (critical, must fix) or [P2] (high, should fix) — never P3/P4.
+        Begin every finding comment with "[P1] " or "[P2] " as its first
+        four characters with severity field "high".
+    subagents:
+      - name: secrets-scan
+        provider: go.flash
+        instructions: >-
+          Find leaked secrets, hardcoded credentials, keys in logs or
+          comments, overly broad file/IPC permissions. At most 5 findings,
+          high confidence only. Begin every finding comment with "[P1] " or
+          "[P2] " with severity field "high".
+    verdict:
+      mode: comment
+      min_severity: high
+      post_inline: true
+      deduplicate: true
+
+global_verdict:
+  strategy: any_blocking
+  sticky_comment: true
+  fail_check_on_request_changes: false

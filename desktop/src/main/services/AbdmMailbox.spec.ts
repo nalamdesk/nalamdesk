@@ -227,6 +227,12 @@ describe('live HIU consent through the relay on a real database (#164)', () => {
         service.updateHiuArtefact('art-1', { status: 'revoked' });
         expect(service.getFetchedRecords(1)).toEqual([]);
 
+        // Hearing of the withdrawal again removes anything left under it.
+        db.prepare('DELETE FROM abdm_fetched_records').run();
+        store();
+        service.updateHiuArtefact('art-1', { status: 'revoked' });
+        expect(service.getFetchedRecords(1)).toEqual([]);
+
         // A record an earlier version kept under an ended consent.
         db.prepare('DELETE FROM abdm_fetched_records').run();
         store();

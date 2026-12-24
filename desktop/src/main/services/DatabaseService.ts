@@ -1960,6 +1960,8 @@ export class DatabaseService {
             const consent = this.getConsentById(Number(current.consent_id));
             if (consent && ['requested', 'granted'].includes(consent.status)) {
                 this.updateConsentStatus(Number(consent.id), 'expired');
+            } else {
+                this.expireFetchedRecords();
             }
         }
         return this.findHiuArtefact('id', id);

@@ -268,7 +268,8 @@ jobs:
   # copy and the service that orders saves.
   sealed-browsers-check:
     if: ${{ github.event_name == 'pull_request' }}
-    runs-on: ubuntu-latest
+    # Not ubuntu-latest: this Playwright has no browsers for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: ./desktop

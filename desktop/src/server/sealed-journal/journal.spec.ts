@@ -108,6 +108,14 @@ describe('sealed journal', () => {
         expect((await stale.json()).error).toMatch(/^Clock \d+$/);
     });
 
+    it('turns a stranger away before reading what they send', async () => {
+        // A body the service cannot read would get 415 if it were read first.
+        const response = await fetch(`${url}/v1/clinics/${CLINIC}/snapshot`, {
+            method: 'PUT', headers: { 'content-type': 'text/x-unknown' }, body: 'x'.repeat(1000)
+        });
+        expect(response.status).toBe(401);
+    });
+
     it('sends new entries to a listening device', async () => {
         const first = await entry('desk', 1, NO_ENTRY);
         await post('desk', first, 0);

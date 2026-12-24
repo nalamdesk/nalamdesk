@@ -45,6 +45,12 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
         return { clinic, device: auth.device };
     };
 
+    // Checked before the body is read, so that a stranger cannot make the
+    // service take in a large one.
+    const callers = new WeakMap<FastifyRequest, Awaited<ReturnType<typeof signedIn>>>();
+    const onRequest = async (request: FastifyRequest) => { callers.set(request, await signedIn(request)); };
+    const caller = (request: FastifyRequest) => callers.get(request)!;
+
     const after = (request: FastifyRequest): number => {
         const value = Number((request.query as { after?: string }).after ?? 0);
         if (!Number.isSafeInteger(value) || value < 0) throw new Refused('after must be an entry number', 400);
@@ -58,20 +64,20 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
 
     const framed = (entries: Uint8Array[]) => Buffer.from(concatBytes(entries.map(frame)));
 
-    app.get('/v1/clinics/:clinic/entries', async (request, reply) => {
-        const { clinic } = await signedIn(request);
+    app.get('/v1/clinics/:clinic/entries', { onRequest }, async (request, reply) => {
+        const { clinic } = caller(request);
         return reply.type(OCTETS).send(framed(await journal.entriesAfter(clinic, after(request))));
     });
 
-    app.post('/v1/clinics/:clinic/entries', { bodyLimit: MAX_ENTRY_BYTES }, async (request, reply) => {
-        const { clinic, device } = await signedIn(request);
+    app.post('/v1/clinics/:clinic/entries', { onRequest, bodyLimit: MAX_ENTRY_BYTES }, async (request, reply) => {
+        const { clinic, device } = caller(request);
         const from = after(request);
         if (await journal.append(clinic, body(request), device) === 'stored') return reply.status(201).send();
         return reply.status(409).type(OCTETS).send(framed(await journal.entriesAfter(clinic, from)));
     });
 
-    app.post('/v1/clinics/:clinic/turn', async (request, reply) => {
-        const { clinic, device } = await signedIn(request);
+    app.post('/v1/clinics/:clinic/turn', { onRequest }, async (request, reply) => {
+        const { clinic, device } = caller(request);
         const from = after(request);
         const left = new AbortController();
         reply.raw.on('close', () => left.abort());
@@ -79,22 +85,22 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
         return reply.type(OCTETS).send(framed(await journal.entriesAfter(clinic, from)));
     });
 
-    app.put('/v1/clinics/:clinic/snapshot', { bodyLimit: MAX_SNAPSHOT_BYTES }, async (request, reply) => {
-        const { clinic, device } = await signedIn(request);
+    app.put('/v1/clinics/:clinic/snapshot', { onRequest, bodyLimit: MAX_SNAPSHOT_BYTES }, async (request, reply) => {
+        const { clinic, device } = caller(request);
         await journal.addSnapshot(clinic, body(request), device);
         return reply.status(201).send();
     });
 
-    app.get('/v1/clinics/:clinic/snapshot', async (request, reply) => {
-        const { clinic } = await signedIn(request);
+    app.get('/v1/clinics/:clinic/snapshot', { onRequest }, async (request, reply) => {
+        const { clinic } = caller(request);
         const snapshot = await journal.latestSnapshot(clinic);
         if (!snapshot) throw new Refused('No snapshot yet', 404);
         return reply.type(OCTETS).send(snapshot);
     });
 
     // Held open: what the device missed, then each new entry as it is stored.
-    app.get('/v1/clinics/:clinic/live', async (request, reply) => {
-        const { clinic } = await signedIn(request);
+    app.get('/v1/clinics/:clinic/live', { onRequest }, async (request, reply) => {
+        const { clinic } = caller(request);
         const from = after(request);
         if (clinic.listeners.size >= MAX_LISTENERS) throw new Refused('Too many connections for this clinic', 429);
         reply.hijack();
@@ -110,11 +116,17 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
         heartbeat.unref?.();
         stream.on('close', () => { stop(); clearInterval(heartbeat); });
         stream.write(new Uint8Array(4));
-        for (let next = from; !stream.destroyed;) {
-            const missed = await journal.entriesAfter(clinic, next);
-            if (!missed.length) break;
-            missed.forEach(send);
-            next += missed.length;
+        try {
+            for (let next = from; !stream.destroyed;) {
+                const missed = await journal.entriesAfter(clinic, next);
+                if (!missed.length) break;
+                missed.forEach(send);
+                next += missed.length;
+            }
+        } catch (error) {
+            // The reply has started, so it can only be ended.
+            console.error('[journal]', error);
+            stream.destroy();
         }
     });
 

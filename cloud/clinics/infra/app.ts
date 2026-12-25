@@ -83,7 +83,9 @@ if (publicDemo && host === 'a') {
         zoneName,
         originDomain: `${publicDemo}.${clinicDomain(stage, zoneName)}`,
         originSecretParameter: `${clinicParameters(stage)}/${publicDemo}/origin-secret`,
-        parameterRegion: env.region
+        parameterRegion: env.region,
+        // Sign-up shares this distribution and its plan (host/nalamdesk-host, write_caddyfile).
+        signupDomain: signup ? `signup.${clinicDomain(stage, zoneName)}` : undefined
     });
 }
 

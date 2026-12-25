@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
+import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -19,6 +20,9 @@ let dir: string;
 let env: NodeJS.ProcessEnv;
 let server: ReturnType<typeof createSignupServer> | undefined;
 let base: string;
+/** Stands in for Cloudflare's check: the token "human" passes. */
+let verify: Server;
+let checks: URLSearchParams[];
 
 const at = (...parts: string[]) => path.join(dir, ...parts);
 const log = () => fs.readFileSync(at('log'), 'utf8');
@@ -55,6 +59,15 @@ beforeEach(async () => {
     fs.mkdirSync(at('bin'));
     fs.mkdirSync(at('stubs'));
     for (const [name, body] of Object.entries(STUBS)) fs.writeFileSync(at('bin', name), body, { mode: 0o755 });
+    // The host trying a secret key with Cloudflare.
+    fs.writeFileSync(at('bin', 'curl'), `#!/usr/bin/env bash
+secret=$(cat)
+echo "curl $*" >> "$STUB_LOG"
+[ -f "$STUB_DIR/curl-down" ] && exit 6
+[ -f "$STUB_DIR/curl-answer" ] && exec /bin/cat "$STUB_DIR/curl-answer"
+case "$secret" in wrong*) code=invalid-input-secret ;; *) code=invalid-input-response ;; esac
+printf '{"success":false,"error-codes":["%s"]}' "$code"
+`, { mode: 0o755 });
     fs.writeFileSync(at('log'), '');
     fs.writeFileSync(at('host.env'), [
         'STAGE=sandbox', `CLINIC_DOMAIN=${DOMAIN}`, 'BACKUP_BUCKET=backups',
@@ -63,7 +76,20 @@ beforeEach(async () => {
     ].join('\n'));
     env = { PATH: `${dir}/bin:${process.env.PATH}`, NALAMDESK_HOST_CONFIG: at('host.env'), STUB_LOG: at('log'), STUB_DIR: at('stubs'), DATA_DIR: at('srv'), ANSWER_SECONDS: '1' };
     signups();
-    server = createSignupServer({ inbox: inbox(), outbox: outbox(), domain: DOMAIN });
+    checks = [];
+    verify = createServer((request, response) => {
+        let body = '';
+        request.on('data', (chunk) => { body += chunk; });
+        request.on('end', () => {
+            const form = new URLSearchParams(body);
+            checks.push(form);
+            const token = form.get('response');
+            const hostname = token === 'elsewhere' ? 'other.example.in' : `signup.${DOMAIN}`;
+            response.end(JSON.stringify({ success: token !== 'robot', hostname, action: 'signup' }));
+        });
+    });
+    await new Promise<void>((resolve) => verify.listen(0, '127.0.0.1', resolve));
+    server = createSignupServer({ inbox: inbox(), outbox: outbox(), domain: DOMAIN, verifyUrl: `http://127.0.0.1:${(verify.address() as AddressInfo).port}/verify` });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
@@ -71,6 +97,8 @@ beforeEach(async () => {
 afterEach(async () => {
     server?.closeAllConnections();
     await new Promise((resolve) => server?.close(resolve));
+    verify.closeAllConnections();
+    await new Promise((resolve) => verify.close(resolve));
     fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -279,6 +307,42 @@ describe('signing up', () => {
         expect(run('signups', 'approve', 'nope').stderr).toContain('usage:');
     });
 
+    it('lets staff clear many waiting requests at once, from one link', async () => {
+        await ask();
+        signups();
+        const first = approvalPath();
+        expect(await page(first)).not.toContain('waiting requests');
+        const own = await ask({ clinicName: 'Junk One', email: 'one@example.in' });
+        signups();
+        await ask({ clinicName: 'Junk Two', email: 'two@example.in' });
+        signups();
+        expect(await page(first)).toContain('See all 3 waiting requests');
+
+        const list = await page(`${first}/waiting`);
+        const ticks = new Map([...list.matchAll(/value="([a-f0-9]{64})" checked><span><strong>([^<]*)</g)].map((m) => [m[2]!, m[1]!]));
+        expect([...ticks.keys()].sort()).toEqual(['Junk One', 'Junk Two', 'Sunrise Clinic']);
+        const body = new URLSearchParams([['request', ticks.get('Junk One')!], ['request', ticks.get('Junk Two')!], ['request', 'nonsense']]);
+        expect((await fetch(`${base}${first}/waiting`, { method: 'POST', body, redirect: 'manual' })).status).toBe(303);
+        expect(await page(`${first}/waiting`)).toContain('Rejecting');
+        signups();
+
+        expect(records().map((r) => [r.clinicName, r.status]).sort()).toEqual([['Junk One', 'rejected'], ['Junk Two', 'rejected'], ['Sunrise Clinic', 'pending']]);
+        expect(await page(own)).toContain("couldn't approve");
+        expect(await page(first)).toContain('Approve and set up');
+        expect(fs.readdirSync(inbox())).toEqual([]);
+    });
+
+    it('rejects nothing in bulk without the token the host made', async () => {
+        await ask();
+        signups();
+        const hash = fs.readdirSync(outbox()).find((f) => f.startsWith('a-'))!.slice(2, -5);
+        expect((await fetch(`${base}/a/${'0'.repeat(64)}/waiting`)).status).toBe(404);
+        fs.writeFileSync(path.join(inbox(), `${hash}.reject-many`), `${'1'.repeat(64)}\n${hash}`);
+        signups();
+        expect(records()).toMatchObject([{ status: 'pending' }]);
+        expect(fs.readdirSync(inbox())).toEqual([]);
+    });
+
     it('serves the page through Caddy, on a network with no way out, only when on', () => {
         expect(run('caddy-prepare').status).toBe(0);
         const caddyfile = () => fs.readFileSync(at('caddy', 'Caddyfile'), 'utf8');
@@ -289,11 +353,123 @@ describe('signing up', () => {
         expect(log()).toContain('systemctl restart nalamdesk-signup.service');
         expect(log()).toContain('docker network connect nd-signup nd-caddy');
 
+        expect(caddyfile()).toContain('key {remote_host}');
+        expect(caddyfile()).toContain('http://nd-caddy:8081 {');
+
         setting('SIGNUP', '');
         expect(run('caddy-prepare').status).toBe(0);
         expect(caddyfile()).not.toContain('signup');
+        expect(caddyfile()).not.toContain('8081');
         expect(run('signups').status).toBe(0);
         expect(run('signups', 'list').status).not.toBe(0);
+    });
+
+    it('answers only through CloudFront when it shares the public demo\'s', () => {
+        setting('PUBLIC_DEMO', 'demo');
+        setting('DEMO_SECRET_FILE', at('demo-secret'));
+        fs.writeFileSync(at('demo-secret'), 'sssh');
+        expect(run('caddy-prepare').status).toBe(0);
+        const caddyfile = fs.readFileSync(at('caddy', 'Caddyfile'), 'utf8');
+        expect(caddyfile).not.toContain(`signup.${DOMAIN}`);
+        expect(caddyfile).toContain('\t@signup {\n\t\theader X-Origin-Verify sssh\n\t\theader X-Nalamdesk-Site signup\n\t}\n');
+        // Told apart, and limited, by the visitor CloudFront names, not by CloudFront's own address.
+        expect(caddyfile).toContain('key {http.request.header.X-Nalamdesk-Viewer}');
+        expect(caddyfile).toContain('header_up X-Forwarded-For {http.request.header.X-Nalamdesk-Viewer}');
+        expect(caddyfile.indexOf('handle @signup')).toBeLessThan(caddyfile.indexOf('handle @cloudfront'));
+    });
+});
+
+describe('the CAPTCHA', () => {
+    const KEYS = 'param_nalamdesk_sandbox_clinics_signup_turnstile';
+    /** The host looks every few minutes; this makes it look now. */
+    const lookAgain = () => {
+        fs.rmSync(at('run', 'signup', 'turnstile-checked'), { force: true });
+        signups();
+    };
+    const turnOn = (value = 'site-key-0123456789 secret-key-0123456789') => {
+        fs.writeFileSync(at('stubs', KEYS), value);
+        lookAgain();
+    };
+
+    it('is off until there are keys', async () => {
+        const response = await fetch(`${base}/`);
+        expect(await response.text()).not.toContain('challenges.cloudflare.com');
+        expect(response.headers.get('content-security-policy')).not.toContain('cloudflare');
+        await ask();
+        expect(checks).toEqual([]);
+    });
+
+    it('is shown, and required, once there are', async () => {
+        turnOn();
+        const response = await fetch(`${base}/`);
+        const form = await response.text();
+        expect(form).toContain('data-sitekey="site-key-0123456789"');
+        expect(form).not.toContain('secret-key');
+        expect(form).toContain('https://challenges.cloudflare.com/turnstile/v0/api.js');
+        expect(response.headers.get('content-security-policy')).toContain('script-src https://challenges.cloudflare.com');
+        expect(response.headers.get('referrer-policy')).toBe('strict-origin');
+        // The secret never shows in the host's process list or log.
+        expect(log()).not.toContain('secret-key');
+
+        const without = await post('/', FORM);
+        expect(without.status).toBe(400);
+        expect(await without.text()).toContain('not a robot');
+        expect((await post('/', { ...FORM, 'cf-turnstile-response': 'robot' })).status).toBe(400);
+        // Solved, but on another of the widget's hostnames.
+        expect((await post('/', { ...FORM, 'cf-turnstile-response': 'elsewhere' })).status).toBe(400);
+        expect(fs.readdirSync(inbox())).toEqual([]);
+        expect((await post('/', { ...FORM, 'cf-turnstile-response': 'human' })).status).toBe(303);
+        expect(Object.fromEntries(checks.at(-1)!)).toMatchObject({ secret: 'secret-key-0123456789', response: 'human' });
+    });
+
+    it('does not count robots against the hour', async () => {
+        turnOn();
+        for (let i = 0; i < 8; i++) await post('/', { ...FORM, 'cf-turnstile-response': 'robot' });
+        expect((await post('/', { ...FORM, 'cf-turnstile-response': 'human' })).status).toBe(303);
+    });
+
+    it('takes nobody when the check cannot be made', async () => {
+        turnOn();
+        verify.closeAllConnections();
+        await new Promise((resolve) => verify.close(resolve));
+        expect((await post('/', { ...FORM, 'cf-turnstile-response': 'human' })).status).toBe(400);
+        await new Promise<void>((resolve) => verify.listen(0, '127.0.0.1', resolve));
+    });
+
+    it('is not turned on by a secret Cloudflare does not know, or by half a pair', async () => {
+        turnOn('site-key-0123456789 wrong-key-0123456789');
+        expect(await page('/')).not.toContain('data-sitekey');
+        turnOn('site-key-0123456789');
+        expect(await page('/')).not.toContain('data-sitekey');
+    });
+
+    it('waits for an answer that shows the secret is known', async () => {
+        for (const answer of ['<html>502 Bad Gateway</html>', '{"success":false,"error-codes":["internal-error"]}', '']) {
+            fs.writeFileSync(at('stubs', 'curl-answer'), answer);
+            turnOn();
+            expect(await page('/')).not.toContain('data-sitekey');
+        }
+        // Not marked as looked at, so the next run asks again.
+        fs.rmSync(at('stubs', 'curl-answer'));
+        signups();
+        expect(await page('/')).toContain('data-sitekey');
+    });
+
+    it('stays as it was while the keys cannot be read, and goes when they are removed', async () => {
+        turnOn();
+        fs.writeFileSync(at('stubs', 'ssm-down'), '');
+        lookAgain();
+        expect(await page('/')).toContain('data-sitekey');
+        fs.rmSync(at('stubs', 'ssm-down'));
+        fs.rmSync(at('stubs', KEYS));
+        lookAgain();
+        expect(await page('/')).not.toContain('data-sitekey');
+    });
+
+    it('is looked for only every few minutes', () => {
+        fs.writeFileSync(at('log'), '');
+        signups();
+        expect(log()).not.toContain('signup/turnstile');
     });
 });
 

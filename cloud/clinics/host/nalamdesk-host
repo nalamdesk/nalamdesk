@@ -98,6 +98,12 @@ SIGNUP_ANNOUNCE_PER_HOUR=${SIGNUP_ANNOUNCE_PER_HOUR:-10}
 SIGNUP_KEEP_DAYS=7
 SIGNUPS="$DATA_ROOT/signups"
 SIGNUP_RUN="$RUN_ROOT/signup"
+# "<site key> <secret key>" of a Cloudflare Turnstile widget. Without it the form
+# has no CAPTCHA. Looked at again every few minutes.
+TURNSTILE_PARAM="$PARAMS/signup/turnstile"
+TURNSTILE_VERIFY=https://challenges.cloudflare.com/turnstile/v0/siteverify
+TURNSTILE_MINUTES=5
+CURL=${CURL:-curl}
 
 die() { echo "nalamdesk-host: $*" >&2; exit 1; }
 
@@ -279,8 +285,18 @@ default_image() {
     echo "${newest:-$SERVER_IMAGE}"
 }
 
+# signup_route <what names the visitor> <indent>: the sign-up page's limits.
+signup_route() {
+    local who=$1 header=""
+    # Behind CloudFront the connection is CloudFront's, so the page is told who it is.
+    [ "$who" = '{remote_host}' ] || header=" {
+$2\t\theader_up X-Forwarded-For $who
+$2\t}"
+    printf '%b\n' "$2\trate_limit {\n$2\t\tzone nd-signup {\n$2\t\t\tkey $who\n$2\t\t\tevents 60\n$2\t\t\twindow 1m\n$2\t\t}\n$2\t}\n$2\trequest_body {\n$2\t\tmax_size 16KB\n$2\t}\n$2\treverse_proxy nd-signup:8080$header"
+}
+
 write_caddyfile() {
-    local id
+    local id secret
     mkdir -p "$CADDY_DIR"
     local tmp="$CADDY_DIR/.Caddyfile.$$"
     {
@@ -293,14 +309,30 @@ write_caddyfile() {
                 "$id" "$CLINIC_DOMAIN" "$id" "$CLINIC_RATE" "$id"
         done
         if [ -n "$SIGNUP" ]; then
-            printf '\nsignup.%s {\n\trate_limit {\n\t\tzone nd-signup {\n\t\t\tkey {remote_host}\n\t\t\tevents 60\n\t\t\twindow 1m\n\t\t}\n\t}\n\trequest_body {\n\t\tmax_size 16KB\n\t}\n\treverse_proxy nd-signup:8080\n}\n' \
-                "$CLINIC_DOMAIN"
+            # The page's one way out, for checking the CAPTCHA. Port 8081 is not
+            # published, so only the containers beside Caddy can reach it.
+            printf '\nhttp://nd-caddy:8081 {\n\thandle /turnstile/v0/siteverify {\n\t\treverse_proxy https://challenges.cloudflare.com {\n\t\t\theader_up Host challenges.cloudflare.com\n\t\t}\n\t}\n\thandle {\n\t\trespond 404\n\t}\n}\n'
+        fi
+        # Without a public demo there is no CloudFront for sign-up to share.
+        if [ -n "$SIGNUP" ] && [ -z "$PUBLIC_DEMO" ]; then
+            printf '\nsignup.%s {\n' "$CLINIC_DOMAIN"
+            signup_route '{remote_host}' ''
+            printf '}\n'
         fi
         # Behind CloudFront, so data sent out is covered by its flat price:
         # anyone coming straight to this server gets an empty refusal.
         if [ -n "$PUBLIC_DEMO" ] && [ -s "$DEMO_SECRET_FILE" ]; then
-            printf '\n%s.%s {\n\t@cloudfront header X-Origin-Verify %s\n\thandle @cloudfront {\n\t\trate_limit {\n\t\t\tzone nd-%s {\n\t\t\t\tkey static\n\t\t\t\tevents %s\n\t\t\t\twindow 10s\n\t\t\t}\n\t\t}\n\t\treverse_proxy nd-%s:3000\n\t}\n\thandle {\n\t\trespond 403\n\t}\n}\n' \
-                "$PUBLIC_DEMO" "$CLINIC_DOMAIN" "$(cat "$DEMO_SECRET_FILE")" "$PUBLIC_DEMO" "$CLINIC_RATE" "$PUBLIC_DEMO"
+            secret=$(cat "$DEMO_SECRET_FILE")
+            printf '\n%s.%s {\n' "$PUBLIC_DEMO" "$CLINIC_DOMAIN"
+            # Sign-up shares the demo's distribution. CloudFront says which of the
+            # two names was asked for, and who asked.
+            if [ -n "$SIGNUP" ]; then
+                printf '\t@signup {\n\t\theader X-Origin-Verify %s\n\t\theader X-Nalamdesk-Site signup\n\t}\n\thandle @signup {\n' "$secret"
+                signup_route '{http.request.header.X-Nalamdesk-Viewer}' $'\t'
+                printf '\t}\n'
+            fi
+            printf '\t@cloudfront header X-Origin-Verify %s\n\thandle @cloudfront {\n\t\trate_limit {\n\t\t\tzone nd-%s {\n\t\t\t\tkey static\n\t\t\t\tevents %s\n\t\t\t\twindow 10s\n\t\t\t}\n\t\t}\n\t\treverse_proxy nd-%s:3000\n\t}\n\thandle {\n\t\trespond 403\n\t}\n}\n' \
+                "$secret" "$PUBLIC_DEMO" "$CLINIC_RATE" "$PUBLIC_DEMO"
         fi
     } > "$tmp"
     chmod 644 "$tmp"
@@ -1354,6 +1386,40 @@ take_request() {
     publish "$rid"
 }
 
+# The CAPTCHA's keys, for the page, once someone has put them in Parameter Store.
+refresh_turnstile() {
+    local checked="$SIGNUP_RUN/turnstile-checked" file="$SIGNUP_RUN/outbox/turnstile.json" value site secret answer
+    [ -z "$(find "$checked" -mmin "-$TURNSTILE_MINUTES" 2>/dev/null)" ] || return 0
+    if ! value=$(ssm_get "$TURNSTILE_PARAM" 2>"$checked.err"); then
+        # Anything but "there is none" leaves what the page has, to try again.
+        grep -q ParameterNotFound "$checked.err" || return 0
+        value=""
+    fi
+    read -r site secret _ <<< "$value" || true
+    if [ -z "$value" ]; then
+        rm -f "$file"
+    elif ! [[ "$site" =~ ^[A-Za-z0-9_-]{10,100}$ && "$secret" =~ ^[A-Za-z0-9_-]{10,100}$ ]]; then
+        echo "nalamdesk-host: $TURNSTILE_PARAM must be the site key, a space and the secret key" >&2
+        rm -f "$file"
+    else
+        # A wrong secret would turn every clinic away, so it is tried first.
+        answer=$(printf '%s' "$secret" | "$CURL" -sS --max-time 10 --data-urlencode secret@- --data response=check "$TURNSTILE_VERIFY") || return 0
+        # Refusing the made-up response, rather than the secret, shows the secret is
+        # known. Any other answer says nothing, so it is asked again next time.
+        case "$(jq -r '(."error-codes" // []) as $errors
+                | if ($errors | index("invalid-input-secret")) then "unknown"
+                  elif .success == true or ($errors | index("invalid-input-response")) then "known"
+                  else "" end' 2>/dev/null <<< "$answer")" in
+            known) put_outbox turnstile "$(SITE=$site SECRET=$secret jq -nc '{siteKey: env.SITE, secretKey: env.SECRET}')" ;;
+            unknown)
+                echo "nalamdesk-host: Cloudflare does not know the secret key in $TURNSTILE_PARAM" >&2
+                rm -f "$file" ;;
+            *) return 0 ;;
+        esac
+    fi
+    touch "$checked"
+}
+
 # Staff pressed a button on the page their link opens.
 take_decision() {
     local hash=$1 verb=$2 token rid expected
@@ -1365,6 +1431,25 @@ take_decision() {
         if [ "$verb" = approve ]; then set_status "$rid" approved; else set_status "$rid" rejected; fi
         publish "$rid"
         return 0
+    done
+}
+
+# Staff ticked requests on the page that lists what is waiting. The file holds
+# the token of the link they came from, then one line for each request.
+take_rejections() {
+    local hash=$1 body token rid expected known=""
+    body=$(read_inbox "$2") || return 0
+    token=${body%%$'\n'*}
+    for rid in $(record_ids); do
+        expected=$(approve_token "$rid")
+        if [ "$expected" = "$token" ] && [ "$(sha_of "$expected")" = "$hash" ]; then known=1; break; fi
+    done
+    [ -n "$known" ] || return 0
+    for rid in $(record_ids); do
+        [ "$(field "$rid" status)" = pending ] || continue
+        grep -qx "$(sha_of "$(approve_token "$rid")")" <<< "$body" || continue
+        set_status "$rid" rejected
+        publish "$rid"
     done
 }
 
@@ -1396,6 +1481,7 @@ take_inbox() {
         name=$(basename "$file")
         if [[ "$name" =~ ^([a-f0-9]{32})\.request\.json$ ]]; then take_request "${BASH_REMATCH[1]}" "$file"
         elif [[ "$name" =~ ^([a-f0-9]{64})\.(approve|reject)$ ]]; then take_decision "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "$file"
+        elif [[ "$name" =~ ^([a-f0-9]{64})\.reject-many$ ]]; then take_rejections "${BASH_REMATCH[1]}" "$file"
         elif [[ "$name" =~ ^([a-f0-9]{32})\.(join|saved)$ ]]; then take_requester "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
         fi
         # After the answer is in the outbox, so the page never finds neither.
@@ -1505,6 +1591,7 @@ provision() {
 
 process_signups() {
     local rid
+    refresh_turnstile || echo "nalamdesk-host: the CAPTCHA's keys were not read" >&2
     take_inbox
     expire_signups
     for rid in $(record_ids); do publish "$rid"; done
@@ -1574,6 +1661,8 @@ cmd_signup_setup() {
     [ ! -e "$CLINICS/signup" ] || die "'signup' is a clinic on this host"
     signup_dirs
     ensure_signup_network
+    rm -f "$SIGNUP_RUN/turnstile-checked"
+    refresh_turnstile || echo "nalamdesk-host: the CAPTCHA's keys were not read" >&2
     write_caddyfile
     systemctl enable nalamdesk-signup.service >/dev/null 2>&1
     systemctl restart nalamdesk-signup.service

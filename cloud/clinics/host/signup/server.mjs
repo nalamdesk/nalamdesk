@@ -2,7 +2,8 @@
 // link, and the clinic reads its sign-in details on its own private page.
 //
 // It runs in a container with no network but Caddy, no AWS access and nothing
-// of any clinic. It only writes what was asked into an inbox and shows what the
+// of any clinic. Through Caddy it can reach one address outside: Cloudflare's
+// check of the CAPTCHA, when the host has the keys for one. It only writes what was asked into an inbox and shows what the
 // host put in the outbox (host/nalamdesk-host, `signups`). Everything in the
 // inbox is checked again there, and an approval carries a token only the host
 // could have made. No dependencies: it runs on the server image's Node.
@@ -23,6 +24,9 @@ const PER_HOUR = 40;
 /** Requests that may wait for approval at once. */
 export const MAX_WAITING = 50;
 const MAX_BODY = 8 * 1024;
+/** Cloudflare Turnstile: the script the form loads, and where Caddy passes the check on. */
+const TURNSTILE = 'https://challenges.cloudflare.com';
+const VERIFY_URL = 'http://nd-caddy:8081/turnstile/v0/siteverify';
 
 const RID = /^[a-f0-9]{32}$/;
 const TOKEN = /^[a-f0-9]{64}$/;
@@ -105,6 +109,10 @@ dd{margin:2px 0 0;overflow-wrap:anywhere}
 code{font:600 17px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;user-select:all}
 a{color:var(--accent)}
 .trap{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
+@media (max-width:520px){.affix{display:block}.affix input{border-radius:10px 10px 0 0!important}.affix span{min-height:32px;border-left:1px solid var(--line);border-top:0;border-radius:0 0 10px 10px}}
+.cf-turnstile{margin-top:16px;min-height:65px}
+.row{border-top:1px solid var(--line);padding-top:12px;margin-top:12px;overflow-wrap:anywhere}
+.row>span{min-width:0}
 `;
 
 function page(title, body, refresh) {
@@ -129,7 +137,7 @@ ${body}
 
 const message = (title, html, refresh) => page(title, `<section class="card"><h1>${escape(title).replace(/&#39;/g, "'")}</h1>${html}</section>`, refresh);
 
-export function formPage({ domain, values = {}, errors = {}, problem = '' }) {
+export function formPage({ domain, values = {}, errors = {}, problem = '', siteKey = '' }) {
     const v = (name) => escape(values[name]);
     const err = (name) => (errors[name] ? `<p class="error" id="${name}-error">${escape(errors[name])}</p>` : '');
     const aria = (name) => (errors[name] ? ` aria-invalid="true" aria-describedby="${name}-error"` : '');
@@ -154,9 +162,11 @@ ${input('city', 'City or town', 'autocomplete="address-level2" required')}
 <textarea id="notes" name="notes" maxlength="${FIELDS.notes}"${aria('notes')}>${v('notes')}</textarea>${err('notes')}
 <div class="trap" aria-hidden="true"><label for="website">Website</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
 <label class="check"><input type="checkbox" name="terms" value="yes"${values.terms === 'yes' ? ' checked' : ''}${aria('terms')}><span>I accept the <a href="${TERMS_URL}" target="_blank" rel="noopener">Terms of Use</a> and <a href="${PRIVACY_URL}" target="_blank" rel="noopener">Privacy Policy</a> for my clinic.</span></label>${err('terms')}
+${siteKey ? `<div class="cf-turnstile" data-sitekey="${escape(siteKey)}" data-action="signup" data-size="flexible"></div>
+<noscript><p class="error">Turn on JavaScript to send this form.</p></noscript>` : ''}
 <button type="submit">Send request</button>
 </form>
-</section>`);
+</section>${siteKey ? `\n<script src="${TURNSTILE}/turnstile/v0/api.js" async defer></script>` : ''}`);
 }
 
 const link = (url) => `<a href="${escape(url)}" rel="noreferrer">${escape(url)}</a>`;
@@ -206,8 +216,8 @@ ${working === 'saved' ? '<p class="muted small" role="status">Removing…</p>' :
     }
 }
 
-/** What staff see from the link in the alert. */
-export function reviewPage(token, state, decided) {
+/** What staff see from the link in the alert. `waiting` counts every request not yet decided. */
+export function reviewPage(token, state, decided, waiting = 0) {
     const rows = [['Clinic', state.clinicName], ['Link asked for', state.clinicId], ['Contact', state.contactName],
         ['Email', state.email], ['Phone', state.phone], ['City', state.city], ['Notes', state.notes]]
         .filter(([, value]) => value)
@@ -221,8 +231,22 @@ ${action(`/a/${token}/approve`, 'Approve and set up')}${action(`/a/${token}/reje
     else if (state.status === 'ready' || state.status === 'done') next = `<div class="banner" role="status">Approved and set up at ${link(state.link)}</div>`;
     else if (state.status === 'rejected') next = '<div class="banner" role="status">Rejected.</div>';
     else next = '<div class="banner bad" role="alert">Setting up failed. See the host\'s log.</div>';
-    return page('Clinic request', `<section class="card"><h1>Clinic request</h1><dl>${rows}</dl>${next}</section>`,
+    const all = waiting > 1 ? `<p class="small"><a href="${escape(`/a/${token}/waiting`)}">See all ${waiting} waiting requests</a></p>` : '';
+    return page('Clinic request', `<section class="card"><h1>Clinic request</h1><dl>${rows}</dl>${next}</section>${all}`,
         decided || state.status === 'approved' ? 5 : 0);
+}
+
+/** Every request still waiting, so that staff can clear many at once. */
+export function waitingPage(token, requests, deciding) {
+    const back = `<p class="small"><a href="${escape(`/a/${token}`)}">Back to the request</a></p>`;
+    const card = (html, refresh) => page('Waiting requests', `<section class="card"><h1>Waiting requests</h1>${html}</section>${back}`, refresh);
+    if (deciding) return card('<div class="banner" role="status">Rejecting…</div>', 3);
+    if (!requests.length) return card('<p>Nothing is waiting.</p>');
+    const items = requests.map((r) => `<label class="check row"><input type="checkbox" name="request" value="${r.hash}" checked><span><strong>${escape(r.clinicName)}</strong>, ${escape(r.city)}<br><span class="muted small">${escape([r.contactName, r.email, r.phone].filter(Boolean).join(' · '))}</span>${r.notes ? `<br><span class="small">${escape(r.notes)}</span>` : ''}</span></label>`).join('');
+    return card(`<p class="muted">Untick any that are real, then reject the rest. To approve one, use the link in its email.</p>
+<form method="post" action="${escape(`/a/${token}/waiting`)}">${items}
+<button type="submit">Reject ticked requests</button>
+</form>`);
 }
 
 const HEADERS = {
@@ -233,19 +257,22 @@ const HEADERS = {
     'x-frame-options': 'DENY'
 };
 
-export function createSignupServer({ inbox, outbox, domain, assets = fileURLToPath(new URL('.', import.meta.url)), now = Date.now }) {
+export function createSignupServer({ inbox, outbox, domain, assets = fileURLToPath(new URL('.', import.meta.url)), now = Date.now, verifyUrl = VERIFY_URL }) {
     const logos = { '/logo.svg': readFileSync(join(assets, 'logo.svg')), '/logo-dark.svg': readFileSync(join(assets, 'logo-dark.svg')) };
     let hour = 0;
     let sent = new Map();
     let total = 0;
 
     /** Whether this address may send another request this hour. */
-    const allow = (address) => {
+    const mayAsk = (address) => {
         const current = Math.floor(now() / 3_600_000);
         if (current !== hour) { hour = current; sent = new Map(); total = 0; }
-        const mine = sent.get(address) ?? 0;
-        if (mine >= PER_ADDRESS || total >= PER_HOUR) return false;
-        sent.set(address, mine + 1);
+        return (sent.get(address) ?? 0) < PER_ADDRESS && total < PER_HOUR;
+    };
+    /** Counts it, unless it has used the hour up meanwhile. */
+    const allow = (address) => {
+        if (!mayAsk(address)) return false;
+        sent.set(address, (sent.get(address) ?? 0) + 1);
         total++;
         return true;
     };
@@ -258,6 +285,32 @@ export function createSignupServer({ inbox, outbox, domain, assets = fileURLToPa
         }
     };
     const inInbox = (name) => existsSync(join(inbox, name));
+    // The host puts the CAPTCHA's keys here once it has them.
+    const captcha = () => {
+        const keys = read('turnstile.json');
+        return keys?.siteKey && keys?.secretKey ? keys : null;
+    };
+    /** Whether Cloudflare says a person ticked the box. Anything unclear is a no. */
+    const human = async (secret, token, address) => {
+        try {
+            const response = await fetch(verifyUrl, {
+                method: 'POST',
+                body: new URLSearchParams({ secret, response: token, remoteip: address }),
+                signal: AbortSignal.timeout(8000)
+            });
+            const answer = await response.json();
+            // Solved on this page: a widget may list other hostnames too.
+            return answer.success === true && answer.hostname === `signup.${domain}` && (!answer.action || answer.action === 'signup');
+        } catch {
+            console.error('signup: the CAPTCHA could not be checked');
+            return false;
+        }
+    };
+    /** Requests still to be decided, as the outbox has them. */
+    const undecided = () => readdirSync(outbox)
+        .filter((name) => /^a-[a-f0-9]{64}\.json$/.test(name))
+        .map((name) => ({ ...read(name), hash: name.slice(2, -5) }))
+        .filter((request) => request.status === 'pending');
     // Appears complete or not at all, and never replaces what is waiting.
     const leave = (name, content) => {
         if (inInbox(name)) return;
@@ -273,6 +326,14 @@ export function createSignupServer({ inbox, outbox, domain, assets = fileURLToPa
         response.end(body);
     };
     const redirect = (response, location) => send(response, 303, '', { location });
+    // Only the form loads anything from elsewhere: Cloudflare's script and frame.
+    const sendForm = (response, status, options) => {
+        const siteKey = captcha()?.siteKey;
+        send(response, status, formPage({ domain, siteKey, ...options }), siteKey ? {
+            'content-security-policy': `${HEADERS['content-security-policy']}; script-src ${TURNSTILE}; frame-src ${TURNSTILE}; connect-src ${TURNSTILE}`,
+            'referrer-policy': 'strict-origin'
+        } : {});
+    };
     const missing = (response) => send(response, 404, message('Page not found', '<p>This link has expired or is not complete.</p><a class="button plain" href="/">Ask for a clinic</a>'));
 
     const body = (request) => new Promise((resolve, reject) => {
@@ -294,7 +355,7 @@ export function createSignupServer({ inbox, outbox, domain, assets = fileURLToPa
 
         if (get && logos[path]) return send(response, 200, logos[path], { 'content-type': 'image/svg+xml', 'cache-control': 'max-age=3600' });
         if (get && path === '/health') return send(response, 200, 'ok', { 'content-type': 'text/plain' });
-        if (get && path === '/') return send(response, 200, formPage({ domain }));
+        if (get && path === '/') return sendForm(response, 200, {});
 
         if (post && path === '/') {
             const form = new URLSearchParams(await body(request));
@@ -302,12 +363,20 @@ export function createSignupServer({ inbox, outbox, domain, assets = fileURLToPa
             // A field people do not see: whoever fills it is not one.
             if (form.get('website')) return redirect(response, '/');
             const { request: asked, errors } = validate(form);
-            if (Object.keys(errors).length) return send(response, 400, formPage({ domain, values, errors }));
+            if (Object.keys(errors).length) return sendForm(response, 400, { values, errors });
             // Caddy sets this and ignores what the visitor sent.
             const address = String(request.headers['x-forwarded-for'] ?? request.socket.remoteAddress).split(',').pop().trim();
-            if (waiting() >= MAX_WAITING || !allow(address)) {
-                return send(response, 429, formPage({ domain, values, problem: 'We have too many requests right now. Please try again in an hour.' }));
+            const busy = () => sendForm(response, 429, { values, problem: 'We have too many requests right now. Please try again in an hour.' });
+            if (waiting() >= MAX_WAITING || !mayAsk(address)) return busy();
+            const keys = captcha();
+            if (keys) {
+                const token = form.get('cf-turnstile-response') ?? '';
+                // Before it is counted, so that robots cannot use up the hour for clinics.
+                if (!token || token.length > 2048 || !await human(keys.secretKey, token, address)) {
+                    return sendForm(response, 400, { values, problem: 'Complete the check above the button to show you are not a robot, then send again.' });
+                }
             }
+            if (!allow(address)) return busy();
             const rid = randomBytes(16).toString('hex');
             leave(`${rid}.request.json`, JSON.stringify({ ...asked, termsVersion: TERMS_VERSION }));
             return redirect(response, `/s/${rid}`);
@@ -329,12 +398,21 @@ export function createSignupServer({ inbox, outbox, domain, assets = fileURLToPa
             }
         }
 
-        match = /^\/a\/([^/]+)(?:\/(approve|reject))?$/.exec(path);
+        match = /^\/a\/([^/]+)(?:\/(approve|reject|waiting))?$/.exec(path);
         if (match && TOKEN.test(match[1])) {
             const [, token, verb] = match;
             const hash = sha256(token);
             const state = read(`a-${hash}.json`);
             if (!state) return missing(response);
+            if (verb === 'waiting') {
+                if (post) {
+                    const ticked = new URLSearchParams(await body(request)).getAll('request').filter((h) => TOKEN.test(h)).slice(0, MAX_WAITING);
+                    if (ticked.length) leave(`${hash}.reject-many`, [token, ...ticked].join('\n'));
+                    return redirect(response, `/a/${token}/waiting`);
+                }
+                if (get) return send(response, 200, waitingPage(token, undecided(), inInbox(`${hash}.reject-many`)));
+                return missing(response);
+            }
             // Only a button press decides: mail scanners follow links.
             if (post && verb) {
                 if (state.status === 'pending') leave(`${hash}.${verb}`, token);
@@ -342,7 +420,7 @@ export function createSignupServer({ inbox, outbox, domain, assets = fileURLToPa
             }
             if (get && !verb) {
                 const decided = ['approve', 'reject'].some((v) => inInbox(`${hash}.${v}`));
-                return send(response, 200, reviewPage(token, state, decided));
+                return send(response, 200, reviewPage(token, state, decided, undecided().length));
             }
         }
         return missing(response);

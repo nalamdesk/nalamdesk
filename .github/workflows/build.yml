@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       test_build:
-        description: Test build (allows a sandbox address, and the release stays a draft)
+        description: Test build (keeps a sandbox address, and the release stays a draft)
         type: boolean
         default: false
 
@@ -32,7 +32,7 @@ jobs:
         with:
           node-version: 22
 
-      # Before anything is tagged: the addresses are stamped into what is released.
+      # Says up front what the release will carry: the addresses are stamped into it.
       - name: Check the service addresses
         env:
           NALAMDESK_RELAY_URL: ${{ vars.NALAMDESK_RELAY_URL }}
@@ -130,6 +130,8 @@ jobs:
     env:
       NALAMDESK_RELAY_URL: ${{ vars.NALAMDESK_RELAY_URL }}
       NALAMDESK_BACKUP_API_URL: ${{ vars.NALAMDESK_BACKUP_API_URL }}
+      # A public release leaves a sandbox address out (check-release-addresses.js).
+      NALAMDESK_PUBLIC_RELEASE: ${{ !inputs.test_build }}
     strategy:
       # One OS failing must not cancel the others mid-upload.
       fail-fast: false
@@ -151,15 +153,6 @@ jobs:
 
       - name: Install Dependencies
         run: npm ci
-
-      - name: Check the relay address
-        shell: bash
-        run: |
-          if [ -z "$NALAMDESK_RELAY_URL" ]; then
-            echo "::warning::The repository variable NALAMDESK_RELAY_URL is not set, so this release cannot pair with NalamDesk Cloud."
-          else
-            echo "Relay: $NALAMDESK_RELAY_URL"
-          fi
 
       - name: Build Angular
         env:

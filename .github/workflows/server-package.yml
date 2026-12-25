@@ -52,6 +52,8 @@ env:
   # build:web stamps it into build-identity.json; empty means pairing is off.
   NALAMDESK_RELAY_URL: ${{ vars.NALAMDESK_RELAY_URL }}
   NALAMDESK_BACKUP_API_URL: ${{ vars.NALAMDESK_BACKUP_API_URL }}
+  # A public release leaves a sandbox address out (check-release-addresses.js).
+  NALAMDESK_PUBLIC_RELEASE: ${{ inputs.tag != '' && !inputs.test_build }}
   # WinSW 2.12.0 (https://github.com/winsw/winsw), pinned by checksum.
   WINSW_URL: https://github.com/winsw/winsw/releases/download/v2.12.0/WinSW-x64.exe
   WINSW_SHA256: 05b82d46ad331cc16bdc00de5c6332c1ef818df8ceefcd49c726553209b3a0da
@@ -167,6 +169,7 @@ jobs:
             NALAMDESK_BUILD_COMMIT=${{ github.sha }}
             NALAMDESK_RELAY_URL=${{ vars.NALAMDESK_RELAY_URL }}
             NALAMDESK_BACKUP_API_URL=${{ vars.NALAMDESK_BACKUP_API_URL }}
+            NALAMDESK_PUBLIC_RELEASE=${{ env.NALAMDESK_PUBLIC_RELEASE }}
           cache-from: type=gha,scope=server-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=server-${{ matrix.arch }}
 
@@ -270,6 +273,7 @@ jobs:
             NALAMDESK_BUILD_COMMIT=${{ github.sha }}
             NALAMDESK_RELAY_URL=${{ vars.NALAMDESK_RELAY_URL }}
             NALAMDESK_BACKUP_API_URL=${{ vars.NALAMDESK_BACKUP_API_URL }}
+            NALAMDESK_PUBLIC_RELEASE=${{ env.NALAMDESK_PUBLIC_RELEASE }}
           cache-from: type=gha,scope=server-${{ matrix.arch }}
 
   docker-manifest:

@@ -86,10 +86,15 @@ export function abhaErrorMessage(e: unknown, fallback: string): string {
     <div class="fixed inset-0 z-50 flex items-center justify-center p-4 print-scope-abha" role="dialog" aria-modal="true" aria-label="Link health ID">
       <div class="fixed inset-0 bg-black/50 no-print" (click)="close.emit()"></div>
       <div class="relative bg-white rounded-lg w-full max-w-md max-h-full overflow-y-auto shadow-lg border border-gray-200" data-testid="abha-panel">
-        <div class="px-6 py-4 border-b bg-gray-50 flex justify-between items-center no-print">
-          <div>
+        <!-- Demo mode takes over the header, so the warning costs the form no height (#262). -->
+        <div class="px-6 py-4 border-b flex justify-between items-center no-print" [ngClass]="demo ? 'bg-amber-100 border-amber-300' : 'bg-gray-50'">
+          <div *ngIf="!demo">
             <h3 class="text-lg font-bold text-gray-800">Health ID (ABHA)</h3>
             <p class="text-xs text-gray-500">Optional. Skipping changes nothing about this visit.</p>
+          </div>
+          <div *ngIf="demo" role="alert" data-testid="abha-demo">
+            <h3 class="text-lg font-bold text-amber-900">ABDM demo: this is not real</h3>
+            <p class="text-xs font-semibold text-amber-900">No health ID is checked or created with ABDM.</p>
           </div>
           <button (click)="close.emit()" class="text-gray-500 hover:text-gray-600" aria-label="Close">
             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>
@@ -98,7 +103,7 @@ export function abhaErrorMessage(e: unknown, fallback: string): string {
 
         <div class="p-6 space-y-4">
           <ng-container>
-          <div *ngIf="mockHint" class="p-3 rounded-lg border border-blue-200 bg-blue-50 text-blue-800 text-xs no-print">
+          <div *ngIf="mockHint" class="p-3 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 text-xs no-print">
             {{ mockHint }}
           </div>
 
@@ -119,7 +124,13 @@ export function abhaErrorMessage(e: unknown, fallback: string): string {
               </button>
               <button (click)="step = 'enroll'" class="btn btn-ghost btn-sm">New ID instead</button>
             </div>
-            <div *ngIf="foundName" class="mt-4 p-3 rounded-lg border border-green-200 bg-green-50 text-sm">
+            <div *ngIf="foundName && demo" data-testid="abha-demo-found" class="mt-4 p-3 rounded-lg border border-amber-300 bg-amber-50 text-sm">
+              <p class="font-bold text-amber-900">Not checked with ABDM</p>
+              <p class="text-amber-800 text-xs mt-1">The address is saved as typed. Nobody has confirmed that it belongs to {{ patientName || 'this patient' }}.</p>
+              <button (click)="link('')" [disabled]="busy" class="btn btn-outline btn-sm mt-3 w-full">Save address without verifying</button>
+              <button (click)="requestLoginOtp()" [disabled]="busy" class="btn btn-ghost btn-sm mt-2 w-full">Try the login code (demo)</button>
+            </div>
+            <div *ngIf="foundName && !demo" class="mt-4 p-3 rounded-lg border border-green-200 bg-green-50 text-sm">
               <p class="font-bold text-green-800">{{ foundName }}</p>
               <p class="text-green-700 text-xs mt-1">This health ID exists. Link it to {{ patientName || 'this patient' }}?</p>
               <button (click)="link(foundName)" [disabled]="busy" class="btn btn-primary btn-sm mt-3 w-full">Link Health ID</button>
@@ -274,7 +285,7 @@ export function abhaErrorMessage(e: unknown, fallback: string): string {
           <!-- Step 4: printable card -->
           <div *ngIf="step === 'card' && card">
             <div class="rounded-lg border border-gray-200 bg-gray-50 p-5 text-center">
-              <p class="text-xs font-bold uppercase tracking-widest text-gray-500">Health ID Card</p>
+              <p class="text-xs font-bold uppercase tracking-widest" [ngClass]="demo ? 'text-amber-700' : 'text-gray-500'">{{ demo ? 'Demo card, not a real ABHA' : 'Health ID Card' }}</p>
               <p class="text-xl font-bold text-gray-900 mt-2">{{ card.name || patientName }}</p>
               <p *ngIf="card.abhaNumber" class="font-mono text-gray-900 mt-1" data-testid="abha-number">{{ card.abhaNumber }}</p>
               <p class="font-mono text-blue-700 mt-1">{{ card.abhaAddress }}</p>
@@ -284,10 +295,11 @@ export function abhaErrorMessage(e: unknown, fallback: string): string {
               <img *ngIf="card.imageBase64" [src]="'data:' + (card.mimeType || 'image/png') + ';base64,' + card.imageBase64"
                    alt="Health ID card" class="mx-auto mt-4 max-h-48 rounded border border-gray-200">
             </div>
+            <p *ngIf="demo" class="mt-3 text-xs text-amber-800 no-print">This ID is made up. It is not saved to the patient's chart.</p>
             <div class="mt-4 flex gap-2 no-print">
-              <button *ngIf="!linkedDone" (click)="link(card.name)" [disabled]="busy" class="btn btn-primary btn-sm flex-1">Link to Patient</button>
-              <button (click)="printCard()" class="btn btn-outline btn-sm flex-1">Print Card</button>
-              <button (click)="downloadCard()" class="btn btn-outline btn-sm flex-1">Save PDF</button>
+              <button *ngIf="!linkedDone && !demo" (click)="link(card.name)" [disabled]="busy" class="btn btn-primary btn-sm flex-1">Link to Patient</button>
+              <button *ngIf="!demo" (click)="printCard()" class="btn btn-outline btn-sm flex-1">Print Card</button>
+              <button *ngIf="!demo" (click)="downloadCard()" class="btn btn-outline btn-sm flex-1">Save PDF</button>
               <button (click)="close.emit()" class="btn btn-ghost btn-sm">Done</button>
             </div>
             <!-- Email on the new ABHA; optional. -->
@@ -328,6 +340,8 @@ export class AbhaModalComponent {
     step: AbhaStep = 'lookup';
     busy = false;
     error = '';
+    /** ABDM is not being used: the mock gateway answers, and nothing it says is real. */
+    demo = false;
     mockHint = '';
     address = '';
     verifiedAddress = '';
@@ -368,6 +382,16 @@ export class AbhaModalComponent {
     card: { abhaNumber?: string; abhaAddress: string; name: string; gender?: string; dateOfBirth?: string; imageBase64?: string; mimeType?: string } | null = null;
 
     constructor(private dataService: DataService) { }
+
+    /** Demo mode is announced before the desk types anything, not after an answer. */
+    async ngOnInit(): Promise<void> {
+        try {
+            const config = await this.dataService.invoke<any>('abdmGetConfig');
+            if (config?.mock) this.demo = true;
+        } catch {
+            // Every mock answer says so too (noteMock).
+        }
+    }
 
     get workerConfirmation(): string {
         return abhaWorkerConfirmation(this.workerName);
@@ -731,22 +755,26 @@ export class AbhaModalComponent {
 
     async link(name: string): Promise<void> {
         if (this.busy || !this.patientId) return;
+        // A demo card carries a made-up ID, which never reaches a chart.
+        if (this.demo && this.step === 'card') return;
         const abhaAddress = this.step === 'card' && this.card
             ? this.card.abhaAddress
             : this.verifiedAddress;
         if (!abhaAddress) return;
+        // In demo mode only what the desk typed is kept: no made-up name or number.
+        const abhaName = this.demo ? '' : name || '';
         this.busy = true;
         this.error = '';
         try {
             await this.dataService.invoke('abdmLinkAbha', {
                 patientId: this.patientId,
                 abhaAddress,
-                abhaName: name || '',
+                abhaName,
                 // Only for the address the number came with.
-                ...(this.verifiedNumber?.abhaAddress === abhaAddress
+                ...(!this.demo && this.verifiedNumber?.abhaAddress === abhaAddress
                     ? { abhaNumber: this.verifiedNumber.abhaNumber } : {})
             });
-            this.linked.emit({ abhaAddress, abhaName: name || '' });
+            this.linked.emit({ abhaAddress, abhaName });
             this.linkedDone = true;
             this.close.emit();
         } catch (e) {
@@ -819,8 +847,8 @@ export class AbhaModalComponent {
     }
 
     private noteMock(result: any): void {
-        if (result?.mock && !this.mockHint) {
-            this.mockHint = result?.hint || 'Mock gateway: demo data, nothing leaves this device.';
-        }
+        if (!result?.mock) return;
+        this.demo = true;
+        if (!this.mockHint) this.mockHint = result?.hint || 'Mock gateway: demo data, nothing leaves this device.';
     }
 }

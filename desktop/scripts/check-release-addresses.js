@@ -1,7 +1,9 @@
 /**
- * Stops a release that would pair clinics with a sandbox. The NalamDesk Cloud
- * addresses are stamped into what is released, and an installed copy keeps
- * them until it is updated. NALAMDESK_TEST_BUILD=true lets one through on purpose.
+ * Keeps a sandbox out of a public release. The NalamDesk Cloud addresses are
+ * stamped into what is released, and an installed copy keeps them until it is
+ * updated. A public release (NALAMDESK_PUBLIC_RELEASE=true) leaves such an
+ * address out, so it ships without that cloud service; a test build keeps it
+ * and stays a draft. Run directly, this says what the release will carry.
  */
 const ADDRESSES = ['NALAMDESK_RELAY_URL', 'NALAMDESK_BOOKING_API_URL', 'NALAMDESK_BACKUP_API_URL'];
 
@@ -19,17 +21,23 @@ function refusedAddresses(env) {
     });
 }
 
+/** What to stamp for one address: nothing where a public release must not carry it. */
+function stampedAddress(env, name) {
+    if (env.NALAMDESK_PUBLIC_RELEASE === 'true' && refusedAddresses(env).includes(name)) return null;
+    return env[name] || null;
+}
+
 if (require.main === module) {
+    const testBuild = process.env.NALAMDESK_TEST_BUILD === 'true';
     const found = refusedAddresses(process.env);
     if (found.length) {
         const list = found.map((name) => `${name}=${process.env[name]}`).join(', ');
-        if (process.env.NALAMDESK_TEST_BUILD === 'true') {
-            console.log(`::warning::Test build with ${list}. It stays a draft and is not for real clinics.`);
-        } else {
-            console.error(`::error::This release would ship a sandbox or unusable address: ${list}. Change the repository variable, or run again with "Test build" ticked.`);
-            process.exit(1);
-        }
+        console.log(testBuild
+            ? `::warning::Test build with ${list}. It stays a draft and is not for real clinics.`
+            : `::warning::This release leaves out ${list}: a sandbox or unusable address. It ships without that cloud service.`);
     }
+    const relay = stampedAddress({ ...process.env, NALAMDESK_PUBLIC_RELEASE: String(!testBuild) }, 'NALAMDESK_RELAY_URL');
+    if (!relay) console.log('::warning::This release cannot pair with NalamDesk Cloud, so ABDM runs in demo mode.');
 }
 
-module.exports = { refusedAddresses };
+module.exports = { refusedAddresses, stampedAddress };

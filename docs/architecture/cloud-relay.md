@@ -204,16 +204,17 @@ Release builds stamp the relay address into `build-identity.json`
 (`desktop/scripts/stamp-build-identity.js`), and the app reads it through
 `getCloudServiceUrl('relay', ...)`. The Automated Release workflow and the
 NalamDesk Server packages take it from the repository variable
-**`NALAMDESK_RELAY_URL`**. Set it to the bridge URL of the stage clinics
-should pair with: the sandbox URL while NHA sandbox registration is under
-way, then the production URL. A release without it still builds, with a
-warning, but cannot pair. For development, `NALAMDESK_RELAY_URL` in the
+**`NALAMDESK_RELAY_URL`**. For development, `NALAMDESK_RELAY_URL` in the
 environment overrides the stamped value.
 
-An Automated Release stops before it tags anything if a stamped address is a
-sandbox one or not an https address (`desktop/scripts/check-release-addresses.js`).
-For a release that is meant for testing, tick **Test build** when running it.
-A test build stays a draft in `nalamdesk/releases`, so that no installed copy
+A public release leaves out any cloud address that is a sandbox one or not an
+https address (`desktop/scripts/check-release-addresses.js`). The variable can
+therefore stay on the sandbox URL while NHA sandbox registration is under way:
+the release still builds, with a warning, but cannot pair, and ABDM runs in
+demo mode, which the app says on screen. Set the variable to the production URL
+when that exists. For a release that is meant to reach the sandbox, tick
+**Test build** when running the Automated Release. A test build keeps the
+address, stays a draft in `nalamdesk/releases` so that no installed copy
 updates to it, and its server image is not tagged `latest`.
 
 ## One-time setup

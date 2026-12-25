@@ -9,11 +9,14 @@ const SANDBOX = 'https://abdm-sandbox.cloud.example.com';
 const PRODUCTION = 'https://abdm.cloud.example.com';
 
 describe('the release address check', () => {
+    const { stampedAddress } = require(script);
+
     it.each(['NALAMDESK_RELAY_URL', 'NALAMDESK_BOOKING_API_URL', 'NALAMDESK_BACKUP_API_URL'])(
-        'stops a release with a sandbox %s', (name) => {
+        'leaves a sandbox %s out of a public release', (name) => {
+            expect(stampedAddress({ [name]: SANDBOX, NALAMDESK_PUBLIC_RELEASE: 'true' }, name)).toBeNull();
             const result = run({ [name]: SANDBOX });
-            expect(result.status).toBe(1);
-            expect(result.stderr).toContain(`${name}=${SANDBOX}`);
+            expect(result.status).toBe(0);
+            expect(result.stdout).toContain(`leaves out ${name}=${SANDBOX}`);
         });
 
     it.each([
@@ -23,24 +26,39 @@ describe('the release address check', () => {
         'https://abc.execute-api.example.com/sandbox/relay',
         'http://abdm.cloud.example.com',
         'localhost:3900'
-    ])('stops a release with %s', (address) => {
-        expect(run({ NALAMDESK_RELAY_URL: address }).status).toBe(1);
+    ])('leaves %s out of a public release', (address) => {
+        expect(stampedAddress({ NALAMDESK_RELAY_URL: address, NALAMDESK_PUBLIC_RELEASE: 'true' }, 'NALAMDESK_RELAY_URL')).toBeNull();
     });
 
-    it('lets a ticked test build through, and says what it is', () => {
+    it('keeps the sandbox in a test build and a developer build', () => {
+        for (const flag of ['false', undefined]) {
+            expect(stampedAddress({ NALAMDESK_RELAY_URL: SANDBOX, NALAMDESK_PUBLIC_RELEASE: flag }, 'NALAMDESK_RELAY_URL')).toBe(SANDBOX);
+        }
         const result = run({ NALAMDESK_RELAY_URL: SANDBOX, NALAMDESK_TEST_BUILD: 'true' });
-        expect(result.status).toBe(0);
         expect(result.stdout).toContain('not for real clinics');
+        expect(result.stdout).not.toContain('demo mode');
     });
 
-    it('lets production addresses, and none at all, through', () => {
-        expect(run({ NALAMDESK_RELAY_URL: PRODUCTION, NALAMDESK_TEST_BUILD: 'false' }).status).toBe(0);
-        expect(run({ NALAMDESK_RELAY_URL: '' }).status).toBe(0);
+    it('keeps a production address, and says when a release cannot pair', () => {
+        expect(stampedAddress({ NALAMDESK_RELAY_URL: PRODUCTION, NALAMDESK_PUBLIC_RELEASE: 'true' }, 'NALAMDESK_RELAY_URL')).toBe(PRODUCTION);
+        expect(run({ NALAMDESK_RELAY_URL: PRODUCTION }).stdout).toBe('');
+        for (const address of ['', SANDBOX]) expect(run({ NALAMDESK_RELAY_URL: address }).stdout).toContain('ABDM runs in demo mode');
     });
 
     const workflowFile = (name: string) => fs.readFileSync(path.join(root, '.github', 'workflows', name), 'utf8');
 
-    it('runs before a release is tagged', () => {
+    it('is what every released build stamps with', () => {
+        expect(fs.readFileSync(path.join(root, 'desktop', 'scripts', 'stamp-build-identity.js'), 'utf8'))
+            .toContain("stampedAddress(process.env, 'NALAMDESK_RELAY_URL')");
+        expect(workflowFile('build.yml')).toContain('NALAMDESK_PUBLIC_RELEASE: ${{ !inputs.test_build }}');
+        const server = workflowFile('server-package.yml');
+        expect(server).toContain("NALAMDESK_PUBLIC_RELEASE: ${{ inputs.tag != '' && !inputs.test_build }}");
+        expect(server.match(/NALAMDESK_PUBLIC_RELEASE=\$\{\{ env\.NALAMDESK_PUBLIC_RELEASE \}\}/g)).toHaveLength(2);
+        expect(fs.readFileSync(path.join(root, 'desktop', 'packaging', 'server', 'Dockerfile'), 'utf8'))
+            .toContain('ARG NALAMDESK_PUBLIC_RELEASE');
+    });
+
+    it('speaks up before a release is tagged', () => {
         const workflow = workflowFile('build.yml');
         const check = workflow.indexOf('check-release-addresses.js');
         expect(check).toBeGreaterThan(-1);

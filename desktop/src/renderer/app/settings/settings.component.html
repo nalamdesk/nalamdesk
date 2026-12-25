@@ -275,7 +275,7 @@
                     <span *ngIf="abdmConfig.forced_mock">The mock gateway is on, so ABDM is not being used.</span>
                 </div>
                 <div *ngIf="!abdmConfig.paired && !abdmConfig.unavailable" class="p-3 rounded-lg border border-blue-200 bg-blue-50 text-blue-800 text-sm">
-                    Mock gateway is active. Pair {{ sealed ? 'the clinic computer' : 'this computer' }} with NalamDesk Cloud under General to reach ABDM. Health IDs and bookings keep working offline.
+                    Mock gateway (demo mode) is active. Nothing here is real ABDM: no health ID is checked or created. Pair {{ sealed ? 'the clinic computer' : 'this computer' }} with NalamDesk Cloud under General to reach ABDM. Bookings keep working offline.
                 </div>
                 <label class="mt-4 flex items-start gap-2 text-sm text-gray-600 cursor-pointer">
                     <input type="checkbox" [(ngModel)]="abdmConfig.forced_mock" (change)="saveAbdmConfig()"

@@ -75,11 +75,11 @@ export async function planCommand(args: string[], store: PlanStore, nowMs: numbe
         if (!current) throw new Error('There is no plan to change from. Set it without --from.');
         // A change already in effect is now the plan itself, with no end of its own.
         const applied = changed(current, nowMs);
-        const { plan: was, status, source, periodEnd, graceUntil } = current;
+        const { plan: was, status, source, periodEnd, graceUntil, period } = current;
         const kept: Subscription = applied
             // A prepaid plan keeps its end; the others are open-ended after a change.
-            ? { plan: applied.plan, status: 'active', source, ...(source === 'prepaid' ? { periodEnd, graceUntil } : {}) }
-            : { plan: was, status, source, periodEnd, graceUntil };
+            ? { plan: applied.plan, status: 'active', source, ...(source === 'prepaid' ? { periodEnd, graceUntil, period: applied.period ?? period } : {}) }
+            : { plan: was, status, source, periodEnd, graceUntil, period };
         if (status === 'cancelled' || status === 'past_due' || endsAt(kept) < at) {
             throw new Error('The current plan is cancelled, unpaid or ends before that date. Set the new plan without --from.');
         }

@@ -6,9 +6,9 @@ import type { BillingView, PlanOffer } from '../../../shared/billing';
 import { billingAvailable, PlanComponent } from './plan.component';
 
 const quotas = { abdmCallsPerDay: 2000, backupStoredBytes: 10 * 1024 ** 3, backupUploadsPerDay: 2 };
-const offer = (patch: Partial<PlanOffer> = {}): PlanOffer => ({ plan: 'starter', price: 299_900, quotas, kind: 'new', amount: 299_900, ...patch });
+const offer = (patch: Partial<PlanOffer> = {}): PlanOffer => ({ plan: 'starter', period: 'year', price: 299_900, quotas, kind: 'new', amount: 299_900, ...patch });
 const view = (patch: object = {}): BillingView => ({
-    available: true, linked: true, configured: true, testMode: true, enforced: false, plan: null, paidUntil: null, next: null,
+    available: true, linked: true, configured: true, testMode: true, enforced: false, plan: null, paidUntil: null, period: null, next: null,
     quotas, offers: [offer()], pending: null, payments: [], ...patch
 });
 const zone = { run: (work: () => unknown) => work() };
@@ -20,13 +20,13 @@ describe('PlanComponent', () => {
     it('shows the plan and starts a payment through the server', async () => {
         const invoke = vi.fn(async (method: string) => method === 'billingCheckout'
             ? { url: 'https://rzp.io/i/x', amount: 299_900, testMode: true }
-            : view({ pending: { url: 'https://rzp.io/i/x', plan: 'starter', amount: 299_900 } }));
+            : view({ pending: { url: 'https://rzp.io/i/x', plan: 'starter', period: 'year', amount: 299_900 } }));
         const component = create({ invoke });
         await component.ngOnInit();
         expect(component.current).toBe('No plan yet.');
         expect(component.action(offer())).toBe('Buy for ₹2,999');
         await component.buy('starter');
-        expect(invoke).toHaveBeenCalledWith('billingCheckout', { plan: 'starter' });
+        expect(invoke).toHaveBeenCalledWith('billingCheckout', { plan: 'starter', period: 'year' });
         expect(component.payUrl).toBe('https://rzp.io/i/x');
     });
 
@@ -44,11 +44,23 @@ describe('PlanComponent', () => {
         expect(component.current).toBe('You are on the Starter plan.');
     });
 
+    it('shows monthly or yearly prices, and buys the one shown', async () => {
+        const offers = [offer({ period: 'month', price: 29_900, amount: 29_900 }), offer()];
+        const invoke = vi.fn(async (method: string) => method === 'billingCheckout' ? { url: 'https://rzp.io/i/m' } : view({ offers }));
+        const component = create({ invoke });
+        await component.ngOnInit();
+        expect(component.offers.map((o) => o.price)).toEqual([299_900]);
+        component.period = 'month';
+        expect(component.offers.map((o) => o.price)).toEqual([29_900]);
+        await component.buy('starter');
+        expect(invoke).toHaveBeenCalledWith('billingCheckout', { plan: 'starter', period: 'month' });
+    });
+
     it('words each kind of purchase, and shows errors', async () => {
         const component = create({ invoke: vi.fn(async () => { throw new Error('Payments are not set up yet.'); }) });
         expect(component.action(offer({ kind: 'renewal' }))).toBe('Renew for ₹2,999');
         expect(component.action(offer({ plan: 'pro', kind: 'upgrade', amount: 649_950 }))).toBe('Upgrade for ₹6,499.5');
-        expect(component.action(offer({ kind: 'downgrade' }))).toBe('Move to Starter next year for ₹2,999');
+        expect(component.action(offer({ kind: 'downgrade' }))).toBe('Move to Starter when your plan ends, for ₹2,999');
         expect(component.reason(offer({ unavailable: 'too_early' }))).toContain('60 days');
         await component.ngOnInit();
         expect(component.error).toBe('Payments are not set up yet.');

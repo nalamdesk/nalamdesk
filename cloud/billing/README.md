@@ -1,12 +1,12 @@
 # NalamDesk billing
 
 Paying for a [cloud plan](../../docs/architecture/cloud-plans.md) (#404). One
-yearly payment on a Razorpay payment link; no autopay. Runs on the sandbox
+payment for a month or a year on a Razorpay payment link; no autopay. Runs on the sandbox
 only (`cloud/services.json`), and takes only test keys there.
 
 ## How it works
 
-1. A clinic's computer sends a signed `POST /billing/checkout {plan}`. It signs
+1. A clinic's computer sends a signed `POST /billing/checkout {plan, period}`. It signs
    with the key it already has: the backup folder's upload key, or the paired
    device's. An `also` proof signed by the second key puts both on one plan.
 2. The API makes a payment link and records an order in Core's accounts table.
@@ -16,9 +16,20 @@ only (`cloud/services.json`), and takes only test keys there.
    lost webhook only delays it until the clinic looks.
 
 The plan and the order's `paid` mark are written together, so a payment counts
-once. A paid plan runs a year and then 15 days' grace. It can be renewed in the
-last 60 days, and an upgrade takes the unused part of the year off the price.
-Prices are in [`plans.ts`](../shared/src/plans.ts).
+once. Prices are in [`plans.ts`](../shared/src/plans.ts); the rest of the terms
+are in [`purchase.ts`](src/purchase.ts):
+
+| | Month | Year |
+| --- | --- | --- |
+| Starter | ₹299 | ₹2,999 |
+| Pro | ₹799 | ₹7,999 |
+| Grace after the end | 7 days | 15 days |
+| Next one can be paid | last 7 days | last 60 days |
+
+Moving from monthly to yearly on the same plan can be done at any time, and the
+new year starts when the paid month ends. An upgrade starts at once and takes
+the unused part of what was paid off the price. A downgrade waits for the paid
+time to end.
 
 | Route | Signed by | Answers |
 | --- | --- | --- |

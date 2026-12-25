@@ -23,8 +23,19 @@ describe('the desktop client against the billing API', () => {
         const made = await billing.checkout('starter');
         expect(made).toEqual({ url: 'https://rzp.test/plink_1', amount: 299_900, testMode: true });
         await cloud.pay(made.url);
-        expect(await billing.status()).toMatchObject({ plan: 'starter' });
+        expect(await billing.status()).toMatchObject({ plan: 'starter', period: 'year' });
         expect((await cloud.account(backup))!.members).toHaveLength(2);
+    });
+
+    it('buys a month when asked to', async () => {
+        const cloud = setup();
+        const backup = cloud.clinic('backup');
+        const billing = desktop(cloud, () => [identity(backup)]);
+        const made = await billing.checkout('pro', 'month');
+        expect(made.amount).toBe(79_900);
+        await cloud.pay(made.url);
+        expect(await billing.status()).toMatchObject({ plan: 'pro', period: 'month' });
+        await expect(billing.checkout('pro', 'week')).rejects.toThrow('bad_request');
     });
 
     it('works with a wrong clock', async () => {

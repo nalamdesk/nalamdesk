@@ -26,14 +26,15 @@ export async function activate(deps: ActivationDeps, orderId: string, paymentId:
         const { member, account } = await holder(deps.plans, order);
         const actor = `razorpay ${paymentId}`;
         try {
-            if (!settle(account, order.plan, order.amount, paidAt)) {
+            const paid = (current: Account | null) => settle(current, order.plan, order.period, order.amount, order.createdAt, paidAt);
+            if (!paid(account)) {
                 await deps.client.send(new TransactWriteItemsCommand({
                     TransactItems: [deps.orders.close(order, { status: 'review', paidAt, paymentId })]
                 }));
                 return 'needs_review';
             }
             const saved = await deps.plans.setSubscription(member, (current) => {
-                const next = settle(current, order.plan, order.amount, paidAt);
+                const next = paid(current);
                 // The account moved since it was read: try again from the top.
                 if (!next) throw Object.assign(new Error('moved'), { name: 'TransactionCanceledException' });
                 return next;

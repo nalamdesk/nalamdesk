@@ -29,8 +29,16 @@ export const PLANS = {
 
 export type PlanId = keyof typeof PLANS;
 
-/** The plans a clinic can buy, with their yearly price in paise (#404). */
-export const PLAN_PRICES = { starter: 299_900, pro: 799_900 } as const;
+/**
+ * The plans a clinic can buy, with their price in paise for a month and for a
+ * year (#404). A year costs about ten months.
+ */
+export const PLAN_PRICES = {
+    starter: { month: 29_900, year: 299_900 },
+    pro: { month: 79_900, year: 799_900 }
+} as const;
+export type BillingPeriod = 'month' | 'year';
+export const isBillingPeriod = (value: unknown): value is BillingPeriod => value === 'month' || value === 'year';
 export type PaidPlanId = keyof typeof PLAN_PRICES;
 export const isPaidPlanId = (value: unknown): value is PaidPlanId => typeof value === 'string' && Object.hasOwn(PLAN_PRICES, value);
 
@@ -50,8 +58,10 @@ export interface Subscription {
     periodEnd?: number;
     /** Epoch ms. A failed payment, or a prepaid plan that ran out, keeps the plan until then. */
     graceUntil?: number;
+    /** How long a prepaid plan was bought for; a year when absent. */
+    period?: BillingPeriod;
     /** A change waiting for the period to end, such as a downgrade. */
-    next?: { plan: PlanId; at: number };
+    next?: { plan: PlanId; at: number; period?: BillingPeriod };
 }
 
 /** Epoch ms at which the subscription runs out on its own; Infinity if it does not. */

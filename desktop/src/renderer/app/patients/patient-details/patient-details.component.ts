@@ -29,9 +29,11 @@ import { isSealedRecords } from '../../services/sealed-mode';
     imports: [TranslatePipe, CommonModule, FormsModule, ReactiveFormsModule, DatePickerComponent, SharedTableComponent, AbhaModalComponent, ReasonDialogComponent, LabResultsPanelComponent, DialogDirective],
     styles: [`
         @media print {
+            .chart-page { height: auto !important; overflow: visible !important; }
+
             /* Hide everything by default */
-            div.min-h-screen > div:first-child, /* Header */
-            div.min-h-screen > div:nth-child(2) { /* Main Content */
+            div.chart-page > div:first-child, /* Header */
+            div.chart-page > div:nth-child(2) { /* Main Content */
                 display: none !important;
             }
 
@@ -68,7 +70,7 @@ import { isSealedRecords } from '../../services/sealed-mode';
         }
     `],
     template: `
-    <div class="min-h-screen bg-gray-50 flex flex-col">
+    <div class="chart-page h-full overflow-y-auto bg-gray-50 flex flex-col">
       <!-- Header / Breadcrumbs -->
       <div class="bg-white border-b px-4 md:px-6 py-3 flex flex-wrap justify-between items-center gap-2 sticky top-0 z-10">
         <div class="flex w-full md:w-auto min-w-0 items-center gap-2 text-sm text-gray-500">
@@ -264,11 +266,11 @@ import { isSealedRecords } from '../../services/sealed-mode';
         </div>
 
         <!-- RIGHT COL: Tabbed Clinical Chart -->
-        <div class="col-span-12 md:col-span-8">
+        <div class="col-span-12 md:col-span-8 min-w-0">
 <div class="bg-white rounded-lg shadow-sm border border-gray-200 flex flex-col h-[calc(100vh-15rem)] min-h-[360px]">
                 <div class="px-6 py-3 border-b flex flex-wrap justify-between items-center bg-gray-50/50 rounded-t-lg gap-2">
                     <!-- Tabs -->
-                    <div class="flex items-center gap-2">
+                    <div class="flex max-w-full items-center gap-2 overflow-x-auto">
                         <button type="button" (click)="activeTab = 'visits'"
                                 [class.bg-white]="activeTab === 'visits'"
                                 [class.shadow-sm]="activeTab === 'visits'"

@@ -13197,10 +13197,6 @@ html:has(.drawer-toggle:checked) {
   height: 100%;
 }
 
-.max-h-20 {
-  max-height: 5rem;
-}
-
 .max-h-32 {
   max-height: 8rem;
 }
@@ -13509,6 +13505,10 @@ html:has(.drawer-toggle:checked) {
   max-width: calc(100vw - 2rem);
 }
 
+.max-w-full {
+  max-width: 100%;
+}
+
 .max-w-lg {
   max-width: 32rem;
 }
@@ -13783,6 +13783,11 @@ html:has(.drawer-toggle:checked) {
   gap: 2rem;
 }
 
+.gap-x-1 {
+  -moz-column-gap: 0.25rem;
+       column-gap: 0.25rem;
+}
+
 .gap-x-2 {
   -moz-column-gap: 0.5rem;
        column-gap: 0.5rem;
@@ -13887,6 +13892,10 @@ html:has(.drawer-toggle:checked) {
 
 .self-end {
   align-self: flex-end;
+}
+
+.overflow-auto {
+  overflow: auto;
 }
 
 .overflow-hidden {
@@ -14511,11 +14520,6 @@ html:has(.drawer-toggle:checked) {
 .bg-red-700 {
   --tw-bg-opacity: 1;
   background-color: rgb(185 28 28 / var(--tw-bg-opacity, 1));
-}
-
-.bg-red-900 {
-  --tw-bg-opacity: 1;
-  background-color: rgb(127 29 29 / var(--tw-bg-opacity, 1));
 }
 
 .bg-red-900\/50 {
@@ -15217,11 +15221,6 @@ html:has(.drawer-toggle:checked) {
   color: rgb(107 33 168 / var(--tw-text-opacity, 1));
 }
 
-.text-red-100 {
-  --tw-text-opacity: 1;
-  color: rgb(254 226 226 / var(--tw-text-opacity, 1));
-}
-
 .text-red-200 {
   --tw-text-opacity: 1;
   color: rgb(254 202 202 / var(--tw-text-opacity, 1));
@@ -15647,12 +15646,11 @@ textarea::placeholder {
   color: #b91c1c;
 }
 
-/* The consultation is bounded to the screen: only the chart scrolls, so the
-   patient's name and the finish buttons stay in view. Other pages keep
-   scrolling as a document. */
+/* Signed-in pages are bounded to the screen: the menus and the top bar stay
+   in place and each page scrolls its own content. */
 
 @media screen {
-  app-root:has(app-visit) {
+  app-root:has(app-main-layout) {
     display: flex;
     flex-direction: column;
     height: 100vh;
@@ -15660,33 +15658,45 @@ textarea::placeholder {
     overflow: hidden;
   }
 
-  app-root:has(app-visit) app-main-layout {
+  app-root:has(app-main-layout) app-main-layout {
     display: flex;
     flex-direction: column;
     flex: 1 1 0;
     min-height: 0;
   }
 
-  app-root:has(app-visit) .drawer {
+  app-root:has(app-main-layout) .drawer {
     flex: 1 1 0;
     min-height: 0;
     grid-template-rows: minmax(0, 1fr);
   }
 
-  app-root:has(app-visit) .drawer-content {
+  app-root:has(app-main-layout) .drawer-content {
     height: 100%;
     min-height: 0;
     overflow: hidden;
   }
 
-  app-root:has(app-visit) .drawer-content > .navbar {
+  app-root:has(app-main-layout) .drawer-content > .navbar {
     flex: none;
   }
 
-  app-root:has(app-visit) .drawer-content > main {
+  app-root:has(app-main-layout) .drawer-content > main {
     height: auto;
     min-height: 0;
   }
+
+  /* The routed page fills the space under the top bar, so its own h-full and
+       overflow-y-auto have a height to work against. */
+
+  app-root:has(app-main-layout) .drawer-content > main > router-outlet ~ :not(app-tour-overlay, app-visit) {
+    display: block;
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  /* The consultation: only the chart scrolls, so the patient's name and the
+       finish buttons stay in view. */
 
   app-root:has(app-visit) app-visit {
     display: flex;
@@ -15697,7 +15707,7 @@ textarea::placeholder {
 }
 
 @media screen and (min-width: 1024px) {
-  app-root:has(app-visit) .drawer-side {
+  app-root:has(app-main-layout) .drawer-side {
     height: 100%;
   }
 }
@@ -16126,6 +16136,10 @@ app-visit .visit-chart {
     cursor: default;
     background-color: transparent;
   }
+}
+
+.first-letter\:uppercase::first-letter {
+  text-transform: uppercase;
 }
 
 .last\:mb-0:last-child {
@@ -16900,10 +16914,6 @@ app-visit .visit-chart {
     justify-content: flex-end;
   }
 
-  .md\:gap-0 {
-    gap: 0px;
-  }
-
   .md\:gap-3 {
     gap: 0.75rem;
   }
@@ -16914,17 +16924,6 @@ app-visit .visit-chart {
 
   .md\:gap-6 {
     gap: 1.5rem;
-  }
-
-  .md\:divide-x > :not([hidden]) ~ :not([hidden]) {
-    --tw-divide-x-reverse: 0;
-    border-right-width: calc(1px * var(--tw-divide-x-reverse));
-    border-left-width: calc(1px * calc(1 - var(--tw-divide-x-reverse)));
-  }
-
-  .md\:divide-gray-200 > :not([hidden]) ~ :not([hidden]) {
-    --tw-divide-opacity: 1;
-    border-color: rgb(229 231 235 / var(--tw-divide-opacity, 1));
   }
 
   .md\:self-auto {
@@ -16982,14 +16981,6 @@ app-visit .visit-chart {
 
   .md\:pb-8 {
     padding-bottom: 2rem;
-  }
-
-  .md\:pl-4 {
-    padding-left: 1rem;
-  }
-
-  .md\:pr-4 {
-    padding-right: 1rem;
   }
 
   .md\:pt-8 {
@@ -17066,14 +17057,6 @@ app-visit .visit-chart {
 
   .lg\:mt-4 {
     margin-top: 1rem;
-  }
-
-  .lg\:block {
-    display: block;
-  }
-
-  .lg\:inline {
-    display: inline;
   }
 
   .lg\:flex {

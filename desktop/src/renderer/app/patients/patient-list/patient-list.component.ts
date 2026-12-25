@@ -27,7 +27,7 @@ import { DialogDirective } from '../../shared/directives/dialog.directive';
   standalone: true,
   imports: [CommonModule, FormsModule, ReactiveFormsModule, DatePickerComponent, SharedTableComponent, ViewToggleComponent, ReasonDialogComponent, TranslatePipe, DialogDirective],
   template: `
-    <div class="h-full bg-gray-100 p-4 md:p-6 flex flex-col overflow-hidden">
+    <div class="h-full bg-gray-100 p-4 md:p-6 flex flex-col overflow-y-auto">
       <div class="w-full">
         <div class="flex flex-wrap items-center gap-2 mb-4 md:mb-6">
           <h1 class="grow-[999] md:grow-0 md:mr-auto text-2xl font-bold text-gray-800">{{ 'Patients' | t }}</h1>

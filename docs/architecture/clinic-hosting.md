@@ -272,7 +272,7 @@ before sign-up stops creating them.
 | The page | Container `nd-signup` (`host/signup/server.mjs`, on the server image's Node), 128 MB, read-only, on a network with no way out. It holds no AWS access and nothing of any clinic. |
 | What it may ask for | It writes requests and button presses into a 4 MB in-memory inbox. `nalamdesk-host signups`, started by each change and every 30 seconds, checks them again and writes what the page may show into an outbox it can only read. |
 | Approval | The link's token is an HMAC with a key only the host has, so a taken-over page cannot approve anything it was not given the link to. |
-| Floods | 5 requests an hour from one address and 40 from everyone, 50 waiting at most, 10 alert emails an hour, and Caddy answers 429 past 60 requests a minute from one address. Behind CloudFront, WAF also blocks an address past 300 requests to the page in 5 minutes, before they reach the server. |
+| Floods | 5 requests an hour from one address and 40 from everyone, 50 waiting at most, 10 alert emails an hour, and Caddy answers 429 past 60 requests a minute from one address. Behind CloudFront, the demo's WAF rules also apply, so an address past 1,000 requests in 5 minutes is blocked before it reaches the server. |
 | Robots | A field people do not see and, once set up, a Cloudflare Turnstile check, made before a request counts towards the hour's limits. |
 | Cost | A request creates nothing. Behind CloudFront's Free plan there are no overage charges. |
 

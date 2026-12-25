@@ -379,6 +379,35 @@ describe('signing up', () => {
     });
 });
 
+describe('early access', () => {
+    it('stops taking requests when the host has no room, and starts again when there is', async () => {
+        setting('SIGNUP_MAX_CLINICS', '1');
+        expect(await page('/')).toContain('Set up your clinic');
+        expect(run('add', 'lotus', 'Lotus Clinic').status).toBe(0);
+        signups();
+        const full = await page('/');
+        expect(full).toContain('Early access is full');
+        expect(full).not.toContain('<form');
+        expect((await post('/', FORM)).status).toBe(409);
+        expect(fs.readdirSync(inbox())).toEqual([]);
+
+        setting('SIGNUP_MAX_CLINICS', '2');
+        signups();
+        expect(await page('/')).toContain('Set up your clinic');
+    });
+
+    it('says on the sandbox that real patient records do not belong there', async () => {
+        const notice = 'do not enter real patient information';
+        expect(await page('/')).not.toContain(notice);
+        const beta = createSignupServer({ inbox: inbox(), outbox: outbox(), domain: DOMAIN, beta: true });
+        await new Promise<void>((resolve) => beta.listen(0, '127.0.0.1', resolve));
+        const form = await (await fetch(`http://127.0.0.1:${(beta.address() as AddressInfo).port}/`)).text();
+        beta.closeAllConnections();
+        await new Promise((resolve) => beta.close(resolve));
+        expect(form).toContain(notice);
+    });
+});
+
 describe('the CAPTCHA', () => {
     const KEYS = 'param_nalamdesk_sandbox_clinics_signup_turnstile';
     /** The host looks every few minutes; this makes it look now. */

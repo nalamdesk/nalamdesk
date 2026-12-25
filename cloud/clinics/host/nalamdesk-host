@@ -1504,6 +1504,16 @@ expire_signups() {
     done
 }
 
+# The page says so when there is no room, instead of taking requests that would
+# only wait.
+publish_places() {
+    if [ "$(clinic_ids | wc -l)" -ge "$SIGNUP_MAX_CLINICS" ]; then
+        put_outbox places '{"full":true}'
+    else
+        rm -f "$SIGNUP_RUN/outbox/places.json"
+    fi
+}
+
 # Tells staff about new requests, a few an hour at most.
 announce_signups() {
     local rid count sent="$SIGNUP_RUN/announced" hour status intro
@@ -1592,6 +1602,7 @@ provision() {
 process_signups() {
     local rid
     refresh_turnstile || echo "nalamdesk-host: the CAPTCHA's keys were not read" >&2
+    publish_places
     take_inbox
     expire_signups
     for rid in $(record_ids); do publish "$rid"; done
@@ -1603,6 +1614,7 @@ process_signups() {
         take_inbox
     done
     announce_signups
+    publish_places
 }
 
 list_signups() {
@@ -1663,6 +1675,7 @@ cmd_signup_setup() {
     ensure_signup_network
     rm -f "$SIGNUP_RUN/turnstile-checked"
     refresh_turnstile || echo "nalamdesk-host: the CAPTCHA's keys were not read" >&2
+    publish_places
     write_caddyfile
     systemctl enable nalamdesk-signup.service >/dev/null 2>&1
     systemctl restart nalamdesk-signup.service

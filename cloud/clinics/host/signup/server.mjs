@@ -137,7 +137,14 @@ ${body}
 
 const message = (title, html, refresh) => page(title, `<section class="card"><h1>${escape(title).replace(/&#39;/g, "'")}</h1>${html}</section>`, refresh);
 
-export function formPage({ domain, values = {}, errors = {}, problem = '', siteKey = '' }) {
+// The sandbox is where clinics try the beta: nobody's real records belong there.
+const BETA = '<div class="banner">Early access to the beta. This is a test environment, so please do not enter real patient information.</div>';
+
+/** Shown instead of the form once the host has no room for another clinic. */
+export const fullPage = () => message('Early access is full',
+    '<p>All our early access places are taken for now. Please try again later.</p><a class="button plain" href="https://nalamdesk.com/" rel="noreferrer">About NalamDesk</a>');
+
+export function formPage({ domain, values = {}, errors = {}, problem = '', siteKey = '', beta = false }) {
     const v = (name) => escape(values[name]);
     const err = (name) => (errors[name] ? `<p class="error" id="${name}-error">${escape(errors[name])}</p>` : '');
     const aria = (name) => (errors[name] ? ` aria-invalid="true" aria-describedby="${name}-error"` : '');
@@ -147,6 +154,7 @@ export function formPage({ domain, values = {}, errors = {}, problem = '', siteK
         `<label for="${name}">${label}${hint ? ` <span class="muted">${hint}</span>` : ''}</label><input id="${name}" name="${name}" value="${v(name)}" maxlength="${FIELDS[name]}" ${attrs}${aria(name)}>${err(name)}`;
     return page('Set up your clinic', `
 ${banner ? `<div class="banner bad" role="alert">${escape(banner)}</div>` : ''}
+${beta ? BETA : ''}
 <section class="card">
 <h1>Set up your clinic</h1>
 <p class="muted">Ask for a NalamDesk we run for you. We check each request, then your sign-in details appear on a private page you get when you send this.</p>
@@ -177,7 +185,7 @@ const when = (iso) => {
 };
 
 /** The requester's own page, at an address only they have. */
-export function statusPage(rid, state, working) {
+export function statusPage(rid, state, working, beta = false) {
     const name = `<strong>${escape(state.clinicName)}</strong>`;
     const keep = '<div class="banner"><strong>Keep this page.</strong> Bookmark it or copy its address. It is the only way to get your sign-in details.</div>';
     switch (state.status) {
@@ -190,6 +198,7 @@ export function statusPage(rid, state, working) {
             if (!details) return message('Your clinic is ready', `<p>${name} is at ${link(state.link)}. Your sign-in details are being fetched.</p>`, 5);
             const expires = when(details.joinExpires);
             return page('Your clinic is ready', `
+${beta ? BETA : ''}
 <section class="card">
 <h1>Your clinic is ready</h1>
 <p>Save these somewhere safe now. We remove them from this page after 7 days.</p>
@@ -257,7 +266,7 @@ const HEADERS = {
     'x-frame-options': 'DENY'
 };
 
-export function createSignupServer({ inbox, outbox, domain, assets = fileURLToPath(new URL('.', import.meta.url)), now = Date.now, verifyUrl = VERIFY_URL }) {
+export function createSignupServer({ inbox, outbox, domain, assets = fileURLToPath(new URL('.', import.meta.url)), now = Date.now, verifyUrl = VERIFY_URL, beta = false }) {
     const logos = { '/logo.svg': readFileSync(join(assets, 'logo.svg')), '/logo-dark.svg': readFileSync(join(assets, 'logo-dark.svg')) };
     let hour = 0;
     let sent = new Map();
@@ -285,6 +294,7 @@ export function createSignupServer({ inbox, outbox, domain, assets = fileURLToPa
         }
     };
     const inInbox = (name) => existsSync(join(inbox, name));
+    const full = () => read('places.json')?.full === true;
     // The host puts the CAPTCHA's keys here once it has them.
     const captcha = () => {
         const keys = read('turnstile.json');
@@ -329,7 +339,7 @@ export function createSignupServer({ inbox, outbox, domain, assets = fileURLToPa
     // Only the form loads anything from elsewhere: Cloudflare's script and frame.
     const sendForm = (response, status, options) => {
         const siteKey = captcha()?.siteKey;
-        send(response, status, formPage({ domain, siteKey, ...options }), siteKey ? {
+        send(response, status, formPage({ domain, siteKey, beta, ...options }), siteKey ? {
             'content-security-policy': `${HEADERS['content-security-policy']}; script-src ${TURNSTILE}; frame-src ${TURNSTILE}; connect-src ${TURNSTILE}`,
             'referrer-policy': 'strict-origin'
         } : {});
@@ -355,9 +365,10 @@ export function createSignupServer({ inbox, outbox, domain, assets = fileURLToPa
 
         if (get && logos[path]) return send(response, 200, logos[path], { 'content-type': 'image/svg+xml', 'cache-control': 'max-age=3600' });
         if (get && path === '/health') return send(response, 200, 'ok', { 'content-type': 'text/plain' });
-        if (get && path === '/') return sendForm(response, 200, {});
+        if (get && path === '/') return full() ? send(response, 200, fullPage()) : sendForm(response, 200, {});
 
         if (post && path === '/') {
+            if (full()) return send(response, 409, fullPage());
             const form = new URLSearchParams(await body(request));
             const values = Object.fromEntries(form);
             // A field people do not see: whoever fills it is not one.
@@ -392,7 +403,7 @@ export function createSignupServer({ inbox, outbox, domain, assets = fileURLToPa
                 return redirect(response, `/s/${rid}`);
             }
             if (get && !verb) {
-                if (state) return send(response, 200, statusPage(rid, state, ['join', 'saved'].find((v) => inInbox(`${rid}.${v}`))));
+                if (state) return send(response, 200, statusPage(rid, state, ['join', 'saved'].find((v) => inInbox(`${rid}.${v}`)), beta));
                 if (!inInbox(`${rid}.request.json`)) return missing(response);
                 return send(response, 200, message('We have your request', '<p>One moment…</p>', 3));
             }
@@ -442,7 +453,7 @@ export function createSignupServer({ inbox, outbox, domain, assets = fileURLToPa
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const domain = process.env.SIGNUP_DOMAIN;
     if (!domain) throw new Error('SIGNUP_DOMAIN is not set');
-    createSignupServer({ inbox: process.env.SIGNUP_INBOX ?? '/signup/inbox', outbox: process.env.SIGNUP_OUTBOX ?? '/signup/outbox', domain })
+    createSignupServer({ inbox: process.env.SIGNUP_INBOX ?? '/signup/inbox', outbox: process.env.SIGNUP_OUTBOX ?? '/signup/outbox', domain, beta: process.env.STAGE === 'sandbox' })
         .listen(8080, '0.0.0.0', () => console.log('signup: listening'));
     process.on('SIGTERM', () => process.exit(0));
 }

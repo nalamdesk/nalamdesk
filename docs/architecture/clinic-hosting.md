@@ -315,7 +315,8 @@ it. Email addresses are not verified.
   demo clinics (`host/prove-upgrades.sh`). The results are in the run's summary.
 - **stopAt:** the server backs up every clinic to S3 and terminates itself. Its
   disk and public IP go with it. The workflow refuses `up` after this time, and
-  removes the rest of the stack on 30 and 31 December.
+  removes the rest of the stack on the dates in its schedule, which move with
+  `stopAt`.
 - **down:** removes the host now. The backups bucket and the clinics' keys in
   Parameter Store stay, and the next `up` restores from them.
 

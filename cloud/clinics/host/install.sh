@@ -70,6 +70,7 @@ if [ -n "$STOP_AT" ]; then
     systemctl daemon-reload
     systemctl enable nalamdesk-stop.timer >/dev/null 2>&1
     systemctl restart nalamdesk-stop.timer
+    echo "This host stops at $STOP_AT."
 fi
 
 # The deploy workflow publishes both images before it creates the host, so they
@@ -127,7 +128,7 @@ if [ -n "$STOP_AT" ] && [ -n "$SOURCE_REF" ]; then
     for env in "$DATA_ROOT"/clinics/*/clinic.env; do
         [ -f "$env" ] || continue
         id=$(basename "$(dirname "$env")")
-        /opt/nalamdesk-host/nalamdesk-host upgrade "$id" "commit-$SOURCE_REF" || echo "clinic $id was not upgraded" >&2
+        /opt/nalamdesk-host/nalamdesk-host upgrade "$id" "commit-$SOURCE_REF" || echo "clinic '$id' was not upgraded" >&2
     done
 fi
 echo "NalamDesk host ready."

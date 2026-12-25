@@ -24,8 +24,8 @@ fontsource); no third-party requests on the page.
 
 The home page is short on purpose: a visitor should get the point from the
 headline, three real screens and one button. Longer detail goes on its own
-page: `/features/`, `/server/`, `/hosting/`, `/security/`, `/abdm/` and
-`/questions/`. New detail belongs there, not on the home page.
+page: `/features/`, `/server/`, `/pricing/`, `/hosting/`, `/security/`,
+`/abdm/` and `/questions/`. New detail belongs there, not on the home page.
 
 - `src/layouts/Site.astro` is the header and footer, `Detail.astro` the layout
   of the detail pages, and `src/lib/links.ts` the shared addresses.
@@ -38,7 +38,8 @@ page: `/features/`, `/server/`, `/hosting/`, `/security/`, `/abdm/` and
 
 The desktop app and the self-hosted NalamDesk Server (app and browser
 clients, facilities and departments, per-facility roles, vault key
-providers, off-site backups), plus two labelled exceptions: the hosted
+providers, off-site backups), the Cloud plans and their limits (no amounts
+until the production launch), plus two labelled exceptions: the hosted
 service as "coming soon" (no price, no sign-up) and NHA's Digital Health
 Incentive Scheme (recheck https://abdm.gov.in/DHIS when its terms end in
 March 2027; NalamDesk is not live on production ABDM). No placeholders:

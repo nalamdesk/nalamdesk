@@ -324,7 +324,7 @@ describe('PatientListComponent', () => {
         mockPatientService.getPatients.mockClear();
         component.toggleArchived();
         expect(component.showArchived).toBe(true);
-        expect(mockPatientService.getPatients).toHaveBeenCalledWith('', true);
+        expect(mockPatientService.getPatients).toHaveBeenCalledWith('', true, 100);
     });
 
     it('archives a chart with a reason through the dialog', async () => {

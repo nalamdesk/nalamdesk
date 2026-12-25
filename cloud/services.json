@@ -1,4 +1,4 @@
 {
-  "sandbox": ["relay", "backup"],
+  "sandbox": ["relay", "backup", "billing"],
   "production": ["backup"]
 }

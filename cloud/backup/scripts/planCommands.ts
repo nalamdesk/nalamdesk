@@ -77,7 +77,8 @@ export async function planCommand(args: string[], store: PlanStore, nowMs: numbe
         const applied = changed(current, nowMs);
         const { plan: was, status, source, periodEnd, graceUntil } = current;
         const kept: Subscription = applied
-            ? { plan: applied.plan, status: 'active', source }
+            // A prepaid plan keeps its end; the others are open-ended after a change.
+            ? { plan: applied.plan, status: 'active', source, ...(source === 'prepaid' ? { periodEnd, graceUntil } : {}) }
             : { plan: was, status, source, periodEnd, graceUntil };
         if (status === 'cancelled' || status === 'past_due' || endsAt(kept) < at) {
             throw new Error('The current plan is cancelled, unpaid or ends before that date. Set the new plan without --from.');

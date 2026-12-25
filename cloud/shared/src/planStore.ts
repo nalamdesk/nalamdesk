@@ -41,7 +41,7 @@ function toAccount(item: Item | undefined): Account | null {
     const nextPlan = next?.['plan']?.S;
     return {
         accountId, plan, status,
-        source: item['source']?.S === 'payment' ? 'payment' : 'manual',
+        source: item['source']?.S === 'payment' || item['source']?.S === 'prepaid' ? item['source'].S : 'manual',
         members: (item['members']?.L ?? []).flatMap((value) => {
             const kind = value.M?.['kind']?.S;
             const id = value.M?.['id']?.S;
@@ -96,9 +96,11 @@ export class PlanStore {
      * Sets a member's subscription, making an account for it first if it has
      * none. A change that depends on the current one is given as a function of
      * it, so it fails if the account moves meanwhile. The change and its audit
-     * row are written together.
+     * row are written together, with any `extra` writes, so a payment and the
+     * plan it buys land or fail as one.
      */
-    async setSubscription(member: Member, change: Subscription | ((current: Account | null) => Subscription), actor: string): Promise<Account> {
+    async setSubscription(member: Member, change: Subscription | ((current: Account | null) => Subscription), actor: string,
+        extra: TransactWriteItem[] = []): Promise<Account> {
         const before = await this.accountFor(member);
         const subscription = typeof change === 'function' ? change(before) : change;
         const account: Account = {
@@ -109,7 +111,7 @@ export class PlanStore {
             version: (before?.version ?? 0) + 1,
             updatedAt: this.nowMs()
         };
-        await this.write(account, before, actor, 'set', before ? [] : [this.claim(member, account.accountId)]);
+        await this.write(account, before, actor, 'set', [...(before ? [] : [this.claim(member, account.accountId)]), ...extra]);
         return account;
     }
 

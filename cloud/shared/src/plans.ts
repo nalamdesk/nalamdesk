@@ -29,6 +29,11 @@ export const PLANS = {
 
 export type PlanId = keyof typeof PLANS;
 
+/** The plans a clinic can buy, with their yearly price in paise (#404). */
+export const PLAN_PRICES = { starter: 299_900, pro: 799_900 } as const;
+export type PaidPlanId = keyof typeof PLAN_PRICES;
+export const isPaidPlanId = (value: unknown): value is PaidPlanId => typeof value === 'string' && Object.hasOwn(PLAN_PRICES, value);
+
 export const isPlanId = (value: unknown): value is PlanId => typeof value === 'string' && Object.hasOwn(PLANS, value);
 
 export type AccountStatus = 'active' | 'trialing' | 'past_due' | 'cancelled';
@@ -36,11 +41,14 @@ export type AccountStatus = 'active' | 'trialing' | 'past_due' | 'cancelled';
 export interface Subscription {
     plan: PlanId;
     status: AccountStatus;
-    /** `manual`: set by staff. `payment`: kept up to date by the payment provider (#404). */
-    source: 'manual' | 'payment';
+    /**
+     * `manual`: set by staff. `payment`: kept up to date by the payment
+     * provider. `prepaid`: paid once for a fixed time (#404).
+     */
+    source: 'manual' | 'payment' | 'prepaid';
     /** Epoch ms. When a cancelled, trial or manual subscription ends. */
     periodEnd?: number;
-    /** Epoch ms. A failed payment keeps the plan until then. */
+    /** Epoch ms. A failed payment, or a prepaid plan that ran out, keeps the plan until then. */
     graceUntil?: number;
     /** A change waiting for the period to end, such as a downgrade. */
     next?: { plan: PlanId; at: number };
@@ -48,6 +56,8 @@ export interface Subscription {
 
 /** Epoch ms at which the subscription runs out on its own; Infinity if it does not. */
 export function endsAt({ status, source, periodEnd, graceUntil }: Subscription): number {
+    // Nothing renews a prepaid plan by itself, so the clock ends it.
+    if (source === 'prepaid') return graceUntil ?? periodEnd ?? 0;
     if (status === 'cancelled') return periodEnd ?? 0;
     if (status === 'past_due') return graceUntil ?? periodEnd ?? 0;
     // A paid plan is not dropped by the clock: a late webhook must not cut a clinic off (#404).
@@ -64,7 +74,8 @@ export function changed(subscription: Subscription, nowMs: number): Subscription
 /** What the subscription buys right now, or null once it has run out. */
 export function inForce(subscription: Subscription, nowMs: number): PlanId | null {
     const next = changed(subscription, nowMs);
-    if (next) return next.plan;
+    // A prepaid plan still ends when the time paid for is up, changed or not.
+    if (next) return subscription.source === 'prepaid' && nowMs >= endsAt(subscription) ? null : next.plan;
     return nowMs >= endsAt(subscription) ? null : subscription.plan;
 }
 

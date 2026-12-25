@@ -8,7 +8,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "install-all": "for d in core relay backup booking/api booking/web booking/infra; do (cd $d && npm ci --ignore-scripts) || exit 1; done",
+    "install-all": "for d in core relay backup billing booking/api booking/web booking/infra; do (cd $d && npm ci --ignore-scripts) || exit 1; done",
     "synth": "cdk synth --quiet",
     "deploy": "cdk deploy --all"
   },

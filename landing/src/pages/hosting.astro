@@ -1,5 +1,6 @@
 ---
 import Detail from '../layouts/Detail.astro';
+import { signup } from '../lib/links';
 
 const cards = [
   {
@@ -30,12 +31,21 @@ const h2 = 'font-display text-[clamp(26px,2.8vw,36px)] font-extrabold leading-[1
 const link = 'inline-block py-1 font-semibold text-cobalt hover:text-cobalt-dark hover:underline';
 ---
 <Detail
-  title="Hosted NalamDesk, coming soon"
-  description="NalamDesk run for your clinic and opened in a browser. Coming soon, not open for sign-up yet."
-  heading="Hosted NalamDesk is coming soon"
-  intro="For clinics that prefer not to run a server. Sign-up is not yet open."
+  title="Hosted NalamDesk, early access"
+  description="NalamDesk run for your clinic and opened in a browser. Request early access to the beta."
+  heading="Hosted NalamDesk is in early access"
+  intro="For clinics that prefer not to run a server. You can try the beta now."
 >
-  <div class="grid gap-6 md:grid-cols-3">
+  <div class="rounded-2xl border border-line bg-white p-6 md:flex md:items-center md:justify-between md:gap-10 md:p-8">
+    <div>
+      <span class="inline-block rounded-full bg-cobalt-soft px-3 py-1 text-[15px] font-medium text-cobalt-dark">Early access to the beta</span>
+      <h2 class="mt-4 font-display text-[22px] font-bold leading-tight">Ask for a clinic of your own</h2>
+      <p class="mt-2 max-w-[60ch]">We check each request before setting it up. This is a test environment, so please do not enter real patient information.</p>
+    </div>
+    <a href={signup} class="btn mt-6 w-full shrink-0 md:mt-0 md:w-auto">Request early access</a>
+  </div>
+
+  <div class="mt-6 grid gap-6 md:grid-cols-3">
     {cards.map(({ title, body, icon }) => (
       <div class="flex flex-col rounded-2xl border border-line bg-white p-6">
         <span class="grid size-10 place-items-center rounded-xl bg-cobalt-soft text-cobalt">

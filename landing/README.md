@@ -40,7 +40,8 @@ The desktop app and the self-hosted NalamDesk Server (app and browser
 clients, facilities and departments, per-facility roles, vault key
 providers, off-site backups), the Cloud plans and their limits (no amounts
 until the production launch), plus two labelled exceptions: the hosted
-service as "coming soon" (no price, no sign-up) and NHA's Digital Health
+service as early access to the beta (no price; visitors ask for a clinic on
+the test environment and we approve each one) and NHA's Digital Health
 Incentive Scheme (recheck https://abdm.gov.in/DHIS when its terms end in
 March 2027; NalamDesk is not live on production ABDM). No placeholders:
 everything else renders finished copy drawn from shipped workflows (queue and

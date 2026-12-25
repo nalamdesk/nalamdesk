@@ -10,6 +10,7 @@ const PASSWORD = 'a long made-up password';
 
 let data: string;
 let journal: ChildProcess;
+let running: ElectronApplication | null = null;
 
 test.beforeEach(async () => {
     data = fs.mkdtempSync(path.join(os.tmpdir(), 'sealed-desktop-'));
@@ -20,8 +21,19 @@ test.beforeEach(async () => {
     await expect.poll(() => fetch(`http://localhost:${PORT}`).then((r) => r.status, () => 0)).toBe(404);
 });
 
-test.afterEach(() => {
-    journal?.kill();
+/** Stops the journal and waits for it, so that the next test's can have the port. */
+async function stopJournal() {
+    if (!journal || journal.exitCode !== null || journal.signalCode !== null) return;
+    const gone = new Promise((resolve) => journal.once('exit', resolve));
+    journal.kill();
+    await gone;
+}
+
+test.afterEach(async () => {
+    // A test that failed left its app open.
+    await running?.close().catch(() => undefined);
+    running = null;
+    await stopJournal();
     fs.rmSync(data, { recursive: true, force: true });
 });
 
@@ -36,6 +48,7 @@ async function start(more: Record<string, string> = {}) {
     delete env['ELECTRON_RUN_AS_NODE'];
     // A shared runner gives Chromium no sandbox of its own.
     const app = await electron.launch({ args: ['--no-sandbox', 'dist/main/entry.js'], cwd: desktop, env });
+    running = app;
     const page = await app.firstWindow();
     page.on('console', (message) => console.log(`[desktop] ${message.type()}: ${message.text()}`));
     return { app, page };

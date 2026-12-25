@@ -130,9 +130,9 @@ export function startSealed(service: string): void {
             event.preventDefault();
             window?.hide();
         });
-        // A reload, a sign-out and opening the clinic each replace the page.
-        window.webContents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
-            if (!isMainFrame || isSameDocument) return;
+        // A reload, a sign-out and opening the clinic each replace the page. Once the new one is
+        // in place, so that what the old one asked for while it loaded goes too.
+        window.webContents.on('did-navigate', () => {
             page.abort();
             page = new AbortController();
         });

@@ -26,6 +26,7 @@ const MESSAGES: Record<string, string> = {
     too_early: 'Your plan can be renewed in the last 60 days before it ends.',
     already_covered: 'Your current plan already covers this.',
     daily_limit: 'Too many payment links were made today. Try again tomorrow.',
+    busy: 'A payment link is already being made. Try again in a moment.',
     provider_unreachable: PROVIDER_DOWN,
     clock_skew: 'This computer\'s clock is wrong. Set the date and time, then try again.'
 };

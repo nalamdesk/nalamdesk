@@ -17,7 +17,7 @@ ExecStart=/usr/bin/docker run --rm --name nd-signup --network nd-signup \
     -v /opt/nalamdesk-host/signup:/signup/app:ro \
     -v /run/nalamdesk/signup/inbox:/signup/inbox \
     -v /run/nalamdesk/signup/outbox:/signup/outbox:ro \
-    -e SIGNUP_DOMAIN=${CLINIC_DOMAIN} \
+    -e SIGNUP_DOMAIN=${CLINIC_DOMAIN} -e STAGE=${STAGE} \
     --entrypoint node ${SERVER_IMAGE} /signup/app/server.mjs
 ExecStop=/usr/bin/docker stop -t 10 nd-signup
 TimeoutStopSec=30

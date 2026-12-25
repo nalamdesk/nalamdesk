@@ -11,17 +11,28 @@ LOG=/var/log/nalamdesk-apply.log
 # (it is not for Session Manager's history on a host with real clinics); a test
 # host holds only made-up data.
 check_logs() {
-    local log
+    local log id
     for log in /srv/nalamdesk/upgrades/*.check.log; do
         [ -f "$log" ] || continue
+        # Only our own test clinics' logs may leave the host.
+        id=$(basename "$log" .check.log)
+        [[ " ${DEMO_CLINICS:-} " == *" $id "* ]] || continue
         grep -qiE 'error|exception|fatal|denied|cannot|refus|check failed' "$log" || continue
         echo "--- $(basename "$log") ($(date -u -r "$log" +%FT%TZ))"
         grep -viE 'password|recovery|join code|token' "$log" | tail -n 25 | cut -c1-240
     done
 }
 
-check_logs
-bash "$HERE/install.sh" > "$LOG" 2>&1 || { tail -n 40 "$LOG"; exit 1; }
-# Only what says how the clinics fared: the output of this run is public.
-grep -E "Clinic '|NalamDesk host ready|could not|did not|not upgraded|not be restored" "$LOG" || true
+# The settings this deploy brought.
+# shellcheck source=/dev/null
+. "$HERE/host.env"
+# The output of this run is public: no clinic that signed up is named in it.
+public() {
+    # shellcheck disable=SC2086  # one argument for each of our clinics
+    bash "$HERE/public-log.sh" ${DEMO_CLINICS:-} ${PUBLIC_DEMO:-}
+}
+check_logs | public
+bash "$HERE/install.sh" > "$LOG" 2>&1 || { tail -n 40 "$LOG" | public; exit 1; }
+# Only what says how the clinics fared.
+grep -E "Clinic '|NalamDesk host ready|stops at|could not|did not|not upgraded|not be restored" "$LOG" | public || true
 [ "${1:-}" != --prove ] || bash "$HERE/prove-upgrades.sh"

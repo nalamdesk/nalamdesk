@@ -108,7 +108,7 @@ jobs:
               { echo "### What the host measured"; echo '```'
                 aws_read ssm get-command-invocation --command-id "$command" --instance-id "$INSTANCE" --query StandardOutputContent --output text
                 aws_read ssm get-command-invocation --command-id "$command" --instance-id "$INSTANCE" --query StandardErrorContent --output text
-                echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+                echo '```'; } | cloud/clinics/host/public-log.sh demo-clinic demo-two demo | tee -a "$GITHUB_STEP_SUMMARY"
               [ "$status" = Success ] || { echo "::error::the test stopped early or a check failed"; exit 1; }
               exit 0
             fi

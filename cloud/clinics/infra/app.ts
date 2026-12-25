@@ -16,6 +16,7 @@ import { parseReleases } from './releases.js';
 //     [-c publicDemo=demo]      a clinic anyone may try, at demo.<zone> behind CloudFront
 //     [-c alertEmail=ops@example.in]   emailed when a clinic's upgrade is undone
 //     [-c testClinics=our-clinic]   clinics here that are offered releases first
+//     [-c signup=manual|auto [-c signupMaxClinics=10]]   the sign-up page, at signup.<domain>
 //     [-c sourceRef=<commit>]   run the server image built from this commit
 //     [-c amiId=ami-...]   pins the AMI; otherwise the latest Amazon Linux 2023 arm64, kept in cdk.context.json
 const app = new App();
@@ -37,6 +38,10 @@ const backups = new ClinicBackupsStack(app, backupsStackName(stage, host), { env
 const publicDemo = context('publicDemo');
 if (publicDemo && !/^[a-z][a-z0-9-]{1,40}$/.test(publicDemo)) throw new Error(`publicDemo must be a clinic id: "${publicDemo}"`);
 
+const signup = context('signup');
+if (signup && signup !== 'manual' && signup !== 'auto') throw new Error(`signup is manual or auto: "${signup}"`);
+const signupMaxClinics = context('signupMaxClinics');
+
 const releases = new ClinicReleasesStack(app, releasesStackName(stage, host), {
     env,
     bucket: backups.bucket,
@@ -48,6 +53,7 @@ const clinics = new ClinicsStack(app, stackName(stage, host), {
     backups: backups.bucket,
     test: stopAt ? { stopAt, demoClinics: context('demoClinics')?.split(','), proveUpgrades: context('proveUpgrades') === 'true' } : undefined,
     publicDemo,
+    signup: signup ? { approval: signup as 'manual' | 'auto', maxClinics: signupMaxClinics ? Number(signupMaxClinics) : undefined } : undefined,
     sourceRef: context('sourceRef'),
     availabilityZone: context('availabilityZone'),
     clinicCpus: context('clinicCpus'),

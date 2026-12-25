@@ -7,6 +7,7 @@
 //   npm run clinic -- join-code  --stage sandbox --clinic sunrise --reason "Ticket 42" [--computer "Front desk"] [--minutes 60]
 //   npm run clinic -- devices    --stage sandbox --clinic sunrise --reason "Ticket 42" list | revoke <id>
 //   npm run clinic -- list       --stage sandbox
+//   npm run clinic -- signups    --stage sandbox list | approve <request> | reject <request>
 //   npm run clinic -- upgrade    --stage sandbox --clinic sunrise --version v0.0.16 --reason "Ticket 42"
 //   npm run clinic -- go-back    --stage sandbox --clinic sunrise --reason "Ticket 42" [--lose-changes]
 //   npm run clinic -- update-host --stage sandbox

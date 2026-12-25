@@ -101,6 +101,13 @@ describe('ClinicsStack', () => {
         synth('a', { instanceType: 't4g.small' }).hasResourceProperties('AWS::EC2::Instance', { InstanceType: 't4g.small' });
     });
 
+    it('turns the sign-up page on only when asked, on the first host', () => {
+        expect(template.findOutputs('SignupUrl')).toEqual({});
+        expect(synth('a', { signup: { approval: 'manual' } }).findOutputs('SignupUrl').SignupUrl!.Value).toBe('https://signup.clinics-sandbox.example.in');
+        expect(() => synth('b', { signup: { approval: 'manual' } })).toThrow(/first host/);
+        expect(() => synth('a', { signup: { approval: 'auto', maxClinics: 0 } })).toThrow(/maxClinics/);
+    });
+
     it('rejects a host name that would not make a safe tag or stack name', () => {
         expect(() => synth('B-1')).toThrow(/host must be/);
     });

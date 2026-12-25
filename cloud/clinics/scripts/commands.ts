@@ -8,6 +8,8 @@ export type CliRequest =
     | { command: 'devices'; stage?: string; host: string; clinic: string; reason: string; action: 'list' }
     | { command: 'devices'; stage?: string; host: string; clinic: string; reason: string; action: 'revoke'; device: string }
     | { command: 'list'; stage?: string; host: string }
+    | { command: 'signups'; stage?: string; host: string; action: 'list' }
+    | { command: 'signups'; stage?: string; host: string; action: 'approve' | 'reject'; request: string }
     | { command: 'upgrade'; stage?: string; host: string; clinic: string; reason: string; version: string }
     | { command: 'go-back'; stage?: string; host: string; clinic: string; reason: string; loseChanges: boolean }
     | { command: 'update-host'; stage?: string; host: string };
@@ -72,8 +74,14 @@ export function parseCli(argv: string[]): CliRequest {
         case 'go-back':
             return { command, ...base, clinic: clinic(), reason: required('reason'), loseChanges: flags['lose-changes'] === true };
         case 'list': return { command, ...base };
+        case 'signups': {
+            const [action = 'list', request] = positional;
+            if (action === 'list') return { command, ...base, action };
+            if ((action === 'approve' || action === 'reject') && /^[a-f0-9]{12}$/.test(request ?? '')) return { command, ...base, action, request: request! };
+            throw new Error('signups takes list, approve <request> or reject <request>.');
+        }
         case 'update-host': return { command, ...base };
-        default: throw new Error('Commands: add, handoff, join-code, devices, list, upgrade, go-back, update-host.');
+        default: throw new Error('Commands: add, handoff, join-code, devices, list, signups, upgrade, go-back, update-host.');
     }
 }
 
@@ -102,6 +110,10 @@ export function buildHostCommand(request: Exclude<CliRequest, { command: 'handof
             };
         case 'list':
             return { script: `${HOST} list`, comment: 'list' };
+        case 'signups':
+            return request.action === 'list'
+                ? { script: `${HOST} signups list`, comment: 'signups list' }
+                : { script: `${HOST} signups ${request.action} ${q(request.request)}`, comment: `signups ${request.action} ${request.request}` };
         case 'update-host':
             return {
                 script: [

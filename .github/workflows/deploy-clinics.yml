@@ -5,6 +5,7 @@ name: Deploy test clinic host
 # cloud/clinics/test-run.json: merging a change to that file deploys it.
 #   action "up"    one EC2 server that stops itself at stopAt
 #   action "down"  remove the server; the backups bucket and clinic keys stay
+#   signup         the sign-up page at signup.<clinic domain>: manual or auto approval
 #   publicDemo     a clinic anyone may try, at demo.<zone> behind CloudFront's
 #                  Free plan (no overage charges); removed with the server
 # The schedule removes the host after its stop date even if nobody does.
@@ -131,6 +132,7 @@ jobs:
             echo "instance_type=$(jq -r .instanceType test-run.json)"
             echo "demo_clinics=$(jq -r '.demoClinics | join(",")' test-run.json)"
             echo "public_demo=$(jq -r '.publicDemo // ""' test-run.json)"
+            echo "signup=$(jq -r '.signup // ""' test-run.json)"
             echo "zones=$(jq -r '.availabilityZones | join(" ")' test-run.json)"
             echo "prove=$(jq -r '.proveUpgrades // false' test-run.json)"
           } >> "$GITHUB_OUTPUT"
@@ -168,6 +170,7 @@ jobs:
           INSTANCE_TYPE: ${{ steps.request.outputs.instance_type }}
           DEMO_CLINICS: ${{ steps.request.outputs.demo_clinics }}
           PUBLIC_DEMO: ${{ steps.request.outputs.public_demo }}
+          SIGNUP: ${{ steps.request.outputs.signup }}
           ZONES: ${{ steps.request.outputs.zones }}
           PROVE: ${{ steps.request.outputs.prove }}
           # A secret, so that the address is not printed in this public log.
@@ -179,7 +182,7 @@ jobs:
           echo "started=$(date -u +%s)" >> "$GITHUB_OUTPUT"
           args=(-c "stage=$STAGE" -c "zoneName=$ZONE_NAME" -c "stopAt=$STOP_AT" -c "instanceType=$INSTANCE_TYPE" \
             -c "demoClinics=$DEMO_CLINICS" -c "publicDemo=$PUBLIC_DEMO" -c "sourceRef=$GITHUB_SHA" -c "proveUpgrades=$PROVE" \
-            -c "alertEmail=$ALERT_EMAIL")
+            -c "alertEmail=$ALERT_EMAIL" -c "signup=$SIGNUP")
           if [ "$ACTION" != up ]; then
             # The demo's front door goes first; without a server it has nothing to show.
             if [ -n "$PUBLIC_DEMO" ]; then
@@ -263,6 +266,15 @@ jobs:
               echo "Sign-in details: Parameter Store \`/nalamdesk/$STAGE/clinics/$clinic/handoff\`."
             } >> "$GITHUB_STEP_SUMMARY"
           done
+
+      - name: Check the sign-up page
+        if: steps.wait.outcome == 'success' && steps.request.outputs.signup != ''
+        env:
+          DOMAIN: ${{ steps.wait.outputs.domain }}
+        run: |
+          url="https://signup.$DOMAIN"
+          curl -fsS --retry 20 --retry-delay 15 --retry-all-errors --max-time 15 "$url/health"
+          echo "### Sign-up page: $url" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Check that one clinic's traffic does not slow another
         if: steps.request.outputs.action == 'up'

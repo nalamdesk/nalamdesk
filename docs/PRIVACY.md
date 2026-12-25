@@ -1,6 +1,6 @@
 # Privacy Policy — NalamDesk
 
-**Last updated:** 2026-12-24
+**Last updated:** 2026-12-25
 
 ## Summary
 
@@ -69,6 +69,15 @@ but no patient records.
   a random vault ID and the database key locked under the recovery code).
 - The newest copy is kept and older copies for 30 days. Write to
   `hello@nalamdesk.com` to have a clinic's copies deleted.
+
+## Asking for a hosted clinic
+
+- The sign-up page collects the clinic's name, city, the contact's name, email
+  and phone number, and any note you add. NalamDesk uses them to check the
+  request and to reach you, and receives them by email.
+- A request that is not answered is deleted after 7 days, and a refused one
+  after 30. An approved one is kept while the clinic is set up and for 30 days
+  after its sign-in details are removed from your page.
 
 ## Optional AI add-on
 

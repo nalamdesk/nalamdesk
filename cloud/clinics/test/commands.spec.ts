@@ -32,6 +32,13 @@ describe('operator CLI', () => {
         expect(() => parseCli(['devices', '--clinic', 'sunrise', '--reason', 'r'])).toThrow(/list, or revoke/);
     });
 
+    it('lists and answers sign-up requests', () => {
+        const run = (...argv: string[]) => buildHostCommand(parseCli(argv) as never, 'b').script;
+        expect(run('signups', '--stage', 'sandbox', 'list')).toBe('/opt/nalamdesk-host/nalamdesk-host signups list');
+        expect(run('signups', 'approve', '0123456789ab')).toBe(`/opt/nalamdesk-host/nalamdesk-host signups approve '0123456789ab'`);
+        expect(() => parseCli(['signups', 'approve', 'x; reboot'])).toThrow(/approve <request>/);
+    });
+
     it('updates the host from the scripts the last deploy put in S3', () => {
         const { script } = buildHostCommand(parseCli(['update-host', '--stage', 'sandbox']) as never, 'my-bucket');
         expect(script).toContain('s3://my-bucket/host/');

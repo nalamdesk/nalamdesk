@@ -1,0 +1,67 @@
+import * as crypto from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+// The desktop's client against this API, so the two cannot drift apart.
+import { BillingService } from '../../../desktop/src/main/cloud/BillingService';
+import { setup } from './helpers.js';
+
+function desktop(cloud: ReturnType<typeof setup>, identities: () => any[], clockOffset = 0) {
+    return new BillingService({
+        baseUrl: () => 'http://127.0.0.1:1', identities, nowMs: () => cloud.clock.now + clockOffset,
+        fetchFn: (async (url: string, init: RequestInit) => cloud.app.request(url, init)) as typeof fetch
+    });
+}
+const identity = (clinic: { deviceId: string; privateKey: crypto.KeyObject }) => ({ deviceId: clinic.deviceId, hipId: '', privateKey: clinic.privateKey });
+
+describe('the desktop client against the billing API', () => {
+    it('buys a plan for both of a clinic\'s keys and shows it', async () => {
+        const cloud = setup();
+        const backup = cloud.clinic('backup');
+        const device = cloud.clinic('relay');
+        const billing = desktop(cloud, () => [identity(backup), identity(device)]);
+
+        expect(await billing.status()).toMatchObject({ available: true, linked: true, plan: null, testMode: true });
+        const made = await billing.checkout('starter');
+        expect(made).toEqual({ url: 'https://rzp.test/plink_1', amount: 299_900, testMode: true });
+        await cloud.pay(made.url);
+        expect(await billing.status()).toMatchObject({ plan: 'starter' });
+        expect((await cloud.account(backup))!.members).toHaveLength(2);
+    });
+
+    it('works with a wrong clock', async () => {
+        const cloud = setup();
+        const backup = cloud.clinic('backup');
+        const device = cloud.clinic('relay');
+        const billing = desktop(cloud, () => [identity(backup), identity(device)], -3_600_000);
+        await cloud.pay((await billing.checkout('starter')).url);
+        expect((await cloud.account(backup))!.members).toHaveLength(2);
+    });
+
+    it('uses the other key when one is not accepted', async () => {
+        const cloud = setup();
+        const revoked = cloud.clinic('backup', 'revoked');
+        const device = cloud.clinic('relay');
+        const billing = desktop(cloud, () => [identity(revoked), null, identity(device)]);
+        await cloud.pay((await billing.checkout('pro')).url);
+        expect(await billing.status()).toMatchObject({ linked: true, plan: 'pro' });
+
+        const half = desktop(cloud, () => [identity(cloud.clinic('backup')), identity(revoked)]);
+        expect((await half.checkout('starter')).amount).toBe(299_900);
+    });
+
+    it('says what to do when the cloud does not know the clinic', async () => {
+        const cloud = setup();
+        const stranger = { deviceId: 'dev_unknown_1', hipId: '', privateKey: crypto.generateKeyPairSync('ed25519').privateKey };
+        for (const keys of [[], [stranger]]) {
+            const billing = desktop(cloud, () => keys);
+            expect(await billing.status()).toEqual({ available: true, linked: false });
+            await expect(billing.checkout('starter')).rejects.toThrow('Turn on cloud backup');
+        }
+        await expect(desktop(cloud, () => []).checkout('gold')).rejects.toThrow('bad_request');
+    });
+
+    it('is absent from a build without a billing address', async () => {
+        const billing = new BillingService({ baseUrl: () => null, identities: () => [] });
+        expect(billing.available()).toBe(false);
+        expect(await billing.status()).toEqual({ available: false, linked: false });
+    });
+});

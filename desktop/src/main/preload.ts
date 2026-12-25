@@ -19,6 +19,11 @@ contextBridge.exposeInMainWorld('electron', {
     connectToServer: (data: { serverUrl: string; code: string; deviceName: string }) => ipcRenderer.invoke('client:join', data),
     resetUserPassword: (data: { targetUserId: number; currentAdminPassword: string; temporaryPassword: string }) => ipcRenderer.invoke('auth:resetUserPassword', data),
     // ...
+    billing: {
+        available: () => ipcRenderer.invoke('billing:available'),
+        status: () => ipcRenderer.invoke('billing:status'),
+        checkout: (data: { plan: 'starter' | 'pro' }) => ipcRenderer.invoke('billing:checkout', data)
+    },
     cloudBackup: {
         status: () => ipcRenderer.invoke('cloudBackup:status'),
         enable: (data: { recoveryCode: string, clinicName: string, phone: string }) => ipcRenderer.invoke('cloudBackup:enable', data),

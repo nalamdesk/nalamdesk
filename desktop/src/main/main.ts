@@ -21,8 +21,8 @@ import { DatabaseService } from './services/DatabaseService';
 import { assertBackupFolder, backupCopyTarget as copyTargetFor } from './services/BackupFolder';
 import { CLINIC_EVENT_TOPICS, createClinicServices, type ClinicServiceEvent } from '../server/runtime/clinicServices';
 import {
-    assertMethodAccess, BACKUP_IPC_CHANNELS, backupScheduleFollower, CLOUD_BACKUP_IPC_CHANNELS, CLOUD_IPC_CHANNELS,
-    createBackupMethods, createCloudBackup, createCloudBackupMethods, createCloudMethods
+    assertMethodAccess, BACKUP_IPC_CHANNELS, backupScheduleFollower, BILLING_IPC_CHANNELS, CLOUD_BACKUP_IPC_CHANNELS, CLOUD_IPC_CHANNELS,
+    createBackupMethods, createBilling, createBillingMethods, createCloudBackup, createCloudBackupMethods, createCloudMethods
 } from '../server/runtime/clinicMethods';
 import { abhaConsentAuditDetail, assertAbhaConsent } from '../shared/abha-consent';
 import { getCloudServiceUrl } from '../shared/runtime-config';
@@ -1890,6 +1890,23 @@ apiServer.registerServiceMethods({ ...cloudMethods, ...backupMethods }, backupSc
 const cloudBackupMethods = createCloudBackupMethods(cloudBackup, backupService, databaseService);
 for (const [channel, name] of CLOUD_BACKUP_IPC_CHANNELS) {
     const method = cloudBackupMethods[name]!;
+    ipcMain.handle(channel, async (_event, ...args) => {
+        const user = sessionService.getUser();
+        assertMethodAccess(method.access, user);
+        try {
+            return { ok: true, value: await method.run(args, user) };
+        } catch (error: any) {
+            return { ok: false, error: error.message };
+        }
+    });
+}
+
+// Over IPC only, like cloud backup: the desktop's LAN API has no TLS to carry a payment link.
+const billingMethods = createBillingMethods(createBilling(
+    cloudBackup, () => clinicServices.cloudLink.pairing.signingIdentity(),
+    () => getCloudServiceUrl('billing', stampedIdentity)), databaseService);
+for (const [channel, name] of BILLING_IPC_CHANNELS) {
+    const method = billingMethods[name]!;
     ipcMain.handle(channel, async (_event, ...args) => {
         const user = sessionService.getUser();
         assertMethodAccess(method.access, user);

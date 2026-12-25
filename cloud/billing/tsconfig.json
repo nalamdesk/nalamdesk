@@ -12,5 +12,7 @@
     "rootDir": ".",
     "types": ["node"]
   },
-  "include": ["src", "test", "infra"]
+  "include": ["src", "test", "infra"],
+  // Runs the desktop's own sources, which the desktop type-checks.
+  "exclude": ["test/desktop.spec.ts"]
 }

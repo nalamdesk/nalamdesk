@@ -42,23 +42,24 @@ export function getApiPort(isPackaged: boolean): number {
     return isPackaged ? PROD_API_PORT : DEV_API_PORT;
 }
 
-export type CloudAudience = 'relay' | 'booking' | 'backup';
+export type CloudAudience = 'relay' | 'booking' | 'backup' | 'billing';
 
 /**
  * NalamDesk Cloud addresses (#154): the relay (ABDM bridge, pairing,
- * mailbox), the online booking API and private backup. A release build carries them in
+ * mailbox), the online booking API, private backup and billing. A release build carries them in
  * build-identity.json (stamped from the same variables); the environment
  * overrides that for development. Without one, that service is unavailable.
  */
 export function getCloudServiceUrl(
     audience: CloudAudience,
-    stamped: { relayUrl?: string | null; bookingApiUrl?: string | null; backupApiUrl?: string | null } | null = null,
+    stamped: { relayUrl?: string | null; bookingApiUrl?: string | null; backupApiUrl?: string | null; billingApiUrl?: string | null } | null = null,
     env: NodeJS.ProcessEnv = process.env
 ): string | null {
     const raw = {
         relay: env['NALAMDESK_RELAY_URL'] || stamped?.relayUrl,
         booking: env['NALAMDESK_BOOKING_API_URL'] || stamped?.bookingApiUrl,
-        backup: env['NALAMDESK_BACKUP_API_URL'] || stamped?.backupApiUrl
+        backup: env['NALAMDESK_BACKUP_API_URL'] || stamped?.backupApiUrl,
+        billing: env['NALAMDESK_BILLING_API_URL'] || stamped?.billingApiUrl
     }[audience];
     return normalizeCloudUrl(raw);
 }

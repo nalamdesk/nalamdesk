@@ -38,6 +38,7 @@ jobs:
           NALAMDESK_RELAY_URL: ${{ vars.NALAMDESK_RELAY_URL }}
           NALAMDESK_BOOKING_API_URL: ${{ vars.NALAMDESK_BOOKING_API_URL }}
           NALAMDESK_BACKUP_API_URL: ${{ vars.NALAMDESK_BACKUP_API_URL }}
+          NALAMDESK_BILLING_API_URL: ${{ vars.NALAMDESK_BILLING_API_URL }}
           NALAMDESK_TEST_BUILD: ${{ inputs.test_build }}
         run: node desktop/scripts/check-release-addresses.js
 
@@ -130,6 +131,7 @@ jobs:
     env:
       NALAMDESK_RELAY_URL: ${{ vars.NALAMDESK_RELAY_URL }}
       NALAMDESK_BACKUP_API_URL: ${{ vars.NALAMDESK_BACKUP_API_URL }}
+      NALAMDESK_BILLING_API_URL: ${{ vars.NALAMDESK_BILLING_API_URL }}
       # A public release leaves a sandbox address out (check-release-addresses.js).
       NALAMDESK_PUBLIC_RELEASE: ${{ !inputs.test_build }}
     strategy:

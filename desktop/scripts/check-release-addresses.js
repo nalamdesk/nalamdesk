@@ -5,7 +5,7 @@
  * address out, so it ships without that cloud service; a test build keeps it
  * and stays a draft. Run directly, this says what the release will carry.
  */
-const ADDRESSES = ['NALAMDESK_RELAY_URL', 'NALAMDESK_BOOKING_API_URL', 'NALAMDESK_BACKUP_API_URL'];
+const ADDRESSES = ['NALAMDESK_RELAY_URL', 'NALAMDESK_BOOKING_API_URL', 'NALAMDESK_BACKUP_API_URL', 'NALAMDESK_BILLING_API_URL'];
 
 /** Anything that names a sandbox, and anything that is not an https address at all. */
 function refusedAddresses(env) {

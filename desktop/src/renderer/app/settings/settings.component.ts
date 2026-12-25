@@ -13,6 +13,7 @@ import { ColDef, ValueGetterParams } from 'ag-grid-community';
 import { DatePickerComponent } from '../shared/components/date-picker/date-picker.component';
 import { CloudLinkComponent } from './cloud-link.component';
 import { CloudBackupComponent } from './cloud-backup.component';
+import { billingAvailable, PlanComponent } from './plan.component';
 import { CatalogSettingsComponent } from './catalog-settings.component';
 import { JoinedComputersComponent } from './joined-computers.component';
 import { ServerVersionComponent } from './server-version.component';
@@ -41,7 +42,7 @@ import { LIST_PAGE_SIZE, LoadMoreComponent, totalOf } from '../shared/components
 @Component({
   selector: 'app-settings',
   standalone: true,
-  imports: [TranslatePipe, CommonModule, FormsModule, SharedTableComponent, ActionRendererComponent, DatePickerComponent, CatalogSettingsComponent, CloudLinkComponent, ClinicComputerComponent, CloudBackupComponent, JoinedComputersComponent, FacilitiesAdminComponent, ServerVersionComponent, DialogDirective, AiAddonComponent, LoadMoreComponent],
+  imports: [TranslatePipe, CommonModule, FormsModule, SharedTableComponent, ActionRendererComponent, DatePickerComponent, CatalogSettingsComponent, CloudLinkComponent, ClinicComputerComponent, PlanComponent, CloudBackupComponent, JoinedComputersComponent, FacilitiesAdminComponent, ServerVersionComponent, DialogDirective, AiAddonComponent, LoadMoreComponent],
   templateUrl: './settings.component.html',
   styles: [`
     :host { display: block; height: 100%; }
@@ -423,6 +424,9 @@ export class SettingsComponent implements OnInit, OnDestroy {
   readonly profileService = inject(PracticeProfileService);
   constructor(private ngZone: NgZone, private dialogService?: DialogService, private toastService?: ToastService) { }
 
+  /** Set for an admin in a build with a billing service: Settings then has a Plan tab. */
+  hasBilling = false;
+
   ngOnInit() {
     this.currentUser = this.authService.getUser();
     this.loadSettings();
@@ -430,6 +434,9 @@ export class SettingsComponent implements OnInit, OnDestroy {
     this.loadAppVersion();
     // The dashboard links straight to the backup tab.
     if (this.canManageBackups && this.router.url?.includes('tab=backup')) this.switchTab('backup');
+    if (this.currentUser?.role === 'admin' && !this.sealed) {
+      void billingAvailable(this.dataService).then((found) => this.ngZone.run(() => { this.hasBilling = found; }));
+    }
     if (this.isElectron) void this.loadDefaultBackupPath();
     if (this.canManageBackups && !this.sealed) void this.loadBackupHealth();
     if (!this.isElectron && this.currentUser?.role === 'admin' && !this.sealed) this.loadServerBackups().catch(() => undefined);

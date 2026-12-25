@@ -9,6 +9,7 @@ export interface BuildIdentity {
     relayUrl?: string | null;
     bookingApiUrl?: string | null;
     backupApiUrl?: string | null;
+    billingApiUrl?: string | null;
 }
 
 export interface AppVersionInfo {

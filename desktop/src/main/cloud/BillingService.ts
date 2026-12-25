@@ -55,6 +55,16 @@ function safeLink(value: unknown): string {
     throw new BillingError('bad_link');
 }
 
+/** The screen opens the pending link too, so it passes the same test as a new one. */
+function checked(details: BillingDetails): BillingDetails {
+    if (!details.pending) return details;
+    try {
+        return { ...details, pending: { ...details.pending, url: safeLink(details.pending.url) } };
+    } catch {
+        return { ...details, pending: null };
+    }
+}
+
 export class BillingService {
     private readonly client: SignedCloudClient;
 
@@ -76,7 +86,7 @@ export class BillingService {
             const response = await this.client.withIdentity(identity).signed('billing', 'GET', '/billing/plan');
             if (response.status === 401 && response.body?.error !== 'clock_skew') continue;
             if (response.status !== 200) throw failure(response);
-            const details = response.body as BillingDetails;
+            const details = checked(response.body as BillingDetails);
             if (details.plan) return { ...details, available: true, linked: true };
             first ??= details;
         }

@@ -59,6 +59,19 @@ describe('the desktop client against the billing API', () => {
         await expect(desktop(cloud, () => []).checkout('gold')).rejects.toThrow('bad_request');
     });
 
+    it('never passes on a payment link that is not https', async () => {
+        const answer = (url: string) => new BillingService({
+            baseUrl: () => 'http://127.0.0.1:1',
+            identities: () => [{ deviceId: 'dev_00000001', hipId: '', privateKey: crypto.generateKeyPairSync('ed25519').privateKey }],
+            fetchFn: (async () => new Response(JSON.stringify({ plan: null, url, pending: { url, plan: 'starter', amount: 1 } }))) as typeof fetch
+        });
+        for (const url of ['file:///etc/passwd', 'http://pay.example.com/x', 'smb://host/share', 'not a link']) {
+            expect(await answer(url).status()).toMatchObject({ linked: true, pending: null });
+            await expect(answer(url).checkout('starter')).rejects.toThrow('bad_link');
+        }
+        expect(await answer('https://rzp.io/i/x').status()).toMatchObject({ pending: { url: 'https://rzp.io/i/x' } });
+    });
+
     it('is absent from a build without a billing address', async () => {
         const billing = new BillingService({ baseUrl: () => null, identities: () => [] });
         expect(billing.available()).toBe(false);

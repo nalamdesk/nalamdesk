@@ -81,11 +81,11 @@ declare global {
                 summariseVisits: (patientId: number) => Promise<import('../main/ai/summaryService').PatientSummary>;
             };
             db: {
-                getPatients: (query: string) => Promise<any[]>;
+                getPatients: (query: string, includeArchived?: boolean, limit?: number) => Promise<any[]>;
                 savePatient: (patient: any) => Promise<any>;
                 deletePatient: (id: number) => Promise<any>;
                 getVisits: (patientId: number) => Promise<any[]>;
-                getAllVisits: (limit: number) => Promise<any[]>;
+                getAllVisits: (limit: number, filter?: { query?: string; date?: string }) => Promise<any[]>;
                 saveVisit: (visit: any) => Promise<any>;
                 getVisitPrescriptions: (visitId: number) => Promise<any[]>;
                 cancelPrescription: (input: { visitId: number; reason: string }) => Promise<any[]>;

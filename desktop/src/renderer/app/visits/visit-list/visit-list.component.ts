@@ -12,11 +12,12 @@ import { ColDef } from 'ag-grid-community';
 import { billingSummary, rupees } from '../../shared/components/billing/billing-state';
 import { BILLING_ROLES } from '../../guards/billing.guard';
 import { TranslatePipe } from '../../i18n/t.pipe';
+import { LIST_PAGE_SIZE, LoadMoreComponent, totalOf } from '../../shared/components/load-more/load-more.component';
 
 @Component({
   selector: 'app-visit-list',
   standalone: true,
-  imports: [TranslatePipe, CommonModule, FormsModule, RouterModule, SharedTableComponent, ViewToggleComponent, ReasonDialogComponent],
+  imports: [TranslatePipe, CommonModule, FormsModule, RouterModule, SharedTableComponent, ViewToggleComponent, ReasonDialogComponent, LoadMoreComponent],
   template: `
     <div class="h-full bg-gray-100 p-4 md:p-6 flex flex-col overflow-auto">
       <div class="w-full">
@@ -39,12 +40,14 @@ import { TranslatePipe } from '../../i18n/t.pipe';
           </span>
         </div>
         
+        <app-load-more [shown]="visits.length" [total]="totalVisits" [loading]="loading" (more)="loadMore()"></app-load-more>
+
         <div class="flex-1 h-[calc(100vh-150px)]" [ngClass]="mobileView === 'grid' ? 'block' : 'hidden md:block'">
            <app-shared-table
-              [rowData]="visibleVisits()"
+              [rowData]="visits"
               [columnDefs]="colDefs"
-              emptyTitle="No visits yet"
-              emptyHint="Finished consultations appear here."
+              [emptyTitle]="searchTerm ? 'No visits match this search' : 'No visits yet'"
+              [emptyHint]="searchTerm ? '' : 'Finished consultations appear here.'"
               [loading]="loading"
               [multiSelect]="isAdmin"
               (selectionChanged)="selectedVisits = $event"
@@ -69,8 +72,8 @@ import { TranslatePipe } from '../../i18n/t.pipe';
             </button>
             <span *ngIf="cardSelectMode" class="text-xs text-gray-500">{{ selectedVisits.length }} selected</span>
           </div>
-          <div *ngIf="visibleVisits().length === 0" class="text-center text-sm text-gray-600 py-8">No visits found</div>
-          <div *ngFor="let v of visibleVisits()" (click)="onCardTap(v)"
+          <div *ngIf="visits.length === 0" class="text-center text-sm text-gray-600 py-8">No visits found</div>
+          <div *ngFor="let v of visits" (click)="onCardTap(v)"
                class="bg-white rounded-lg border border-gray-200 p-3 shadow-sm"
                [ngClass]="isCardSelected(v) ? 'ring-2 ring-blue-500 border-blue-500' : ''">
             <div class="flex items-center gap-2">
@@ -116,12 +119,22 @@ export class VisitListComponent implements OnInit {
   }
   set searchTerm(value: string) {
     this._searchTerm = value;
-    this.pruneHiddenSelections();
+    this.limit = LIST_PAGE_SIZE;
+    void this.loadVisits();
+  }
+
+  totalVisits = 0;
+  private limit = LIST_PAGE_SIZE;
+  private loadRequest = 0;
+
+  loadMore(): void {
+    this.limit += LIST_PAGE_SIZE;
+    void this.loadVisits();
   }
 
   /** Batch delete must only cover visits currently visible. */
   private pruneHiddenSelections(): void {
-    const visible = new Set(this.visibleVisits().map((v: any) => v?.id));
+    const visible = new Set(this.visits.map((v: any) => v?.id));
     this.selectedVisits = this.selectedVisits.filter((v: any) => visible.has(v?.id));
   }
   // Narrow-viewport layout override; desktop always uses the grid.
@@ -131,15 +144,6 @@ export class VisitListComponent implements OnInit {
   setMobileView(view: CompactView): void {
     this.mobileView = view;
     persistCompactView(VisitListComponent.MOBILE_VIEW_KEY, view);
-  }
-
-  // Client-side search over the loaded page (getAllVisits caps at 100 rows),
-  // matching the queue pattern: one filter for every viewport.
-  visibleVisits(): any[] {
-    const term = this.searchTerm.trim().toLowerCase();
-    if (!term) return this.visits;
-    return this.visits.filter((v: any) => [v?.patient_name, v?.diagnosis, v?.doctor_name, v?.symptoms]
-      .some((field: unknown) => String(field ?? '').toLowerCase().includes(term)));
   }
 
   colDefs: ColDef[] = [
@@ -198,9 +202,17 @@ export class VisitListComponent implements OnInit {
   /** Adds what was billed and paid to the rows on screen; the list works without it. */
   private async loadBilling(): Promise<void> {
     if (!this.canSeeBilling || !this.visits.length) return;
+    const request = this.loadRequest;
     try {
-      const billing = await this.dataService.invoke<any[]>('getBillingVisits', { visitIds: this.visits.map((v) => v.id) });
-      const byVisit = new Map((billing || []).map((row) => [row.visit_id, billingSummary(row)]));
+      // getBillingVisits takes at most 500 visits at a time.
+      const ids = this.visits.map((v) => v.id);
+      const billing: any[] = [];
+      for (let i = 0; i < ids.length; i += 500) {
+        billing.push(...(await this.dataService.invoke<any[]>('getBillingVisits', { visitIds: ids.slice(i, i + 500) }) || []));
+      }
+      // A newer load fetches its own figures.
+      if (request !== this.loadRequest) return;
+      const byVisit = new Map(billing.map((row) => [row.visit_id, billingSummary(row)]));
       this.ngZone.run(() => {
         this.visits = this.visits.map((v) => {
           const summary = byVisit.get(v.id);
@@ -243,17 +255,22 @@ export class VisitListComponent implements OnInit {
 
   async loadVisits() {
     this.loading = true;
+    // A slow earlier search must not overwrite a newer one.
+    const request = ++this.loadRequest;
     try {
-      const data = await this.dataService.invoke<any>('getAllVisits', 100);
+      const query = this.searchTerm.trim();
+      const data = await this.dataService.invoke<any>('getAllVisits', this.limit, ...(query ? [{ query }] : []));
+      if (request !== this.loadRequest) return;
       this.ngZone.run(() => {
         this.visits = data;
+        this.totalVisits = totalOf(data);
         this.pruneHiddenSelections();
         this.loading = false;
       });
       await this.loadBilling();
     } catch (e) {
       console.error('Failed to load visits', e);
-      this.loading = false;
+      if (request === this.loadRequest) this.loading = false;
     }
   }
 

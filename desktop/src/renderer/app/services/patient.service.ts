@@ -47,8 +47,8 @@ export class PatientService {
 
   constructor(private dataService: DataService) { }
 
-  async getPatients(query: string = '', includeArchived = false): Promise<Patient[]> {
-    return await this.dataService.invoke<any>('getPatients', query, includeArchived);
+  async getPatients(query: string = '', includeArchived = false, limit?: number): Promise<Patient[]> {
+    return await this.dataService.invoke<any>('getPatients', query, includeArchived, ...(limit ? [limit] : []));
   }
 
   async savePatient(patient: Patient): Promise<any> {

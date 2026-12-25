@@ -36,7 +36,7 @@ contextBridge.exposeInMainWorld('electron', {
         getLocalBackupHealth: () => ipcRenderer.invoke('backup:getLocalBackupHealth'),
     },
     db: {
-        getPatients: (query: string, includeArchived?: boolean) => ipcRenderer.invoke('db:getPatients', query, includeArchived ?? false),
+        getPatients: (query: string, includeArchived?: boolean, limit?: number) => ipcRenderer.invoke('db:getPatients', query, includeArchived ?? false, limit),
         findDuplicateCandidates: (input: any) => ipcRenderer.invoke('db:findDuplicateCandidates', input),
         previewPatientMerge: (input: any) => ipcRenderer.invoke('db:previewPatientMerge', input),
         mergePatients: (input: any) => ipcRenderer.invoke('db:mergePatients', input),
@@ -66,7 +66,7 @@ contextBridge.exposeInMainWorld('electron', {
         savePatient: (patient: any) => ipcRenderer.invoke('db:savePatient', patient),
         deletePatient: (id: number) => ipcRenderer.invoke('db:deletePatient', id),
         getVisits: (patientId: number) => ipcRenderer.invoke('db:getVisits', patientId),
-        getAllVisits: (limit: number) => ipcRenderer.invoke('db:getAllVisits', limit),
+        getAllVisits: (limit: number, filter?: { query?: string; date?: string }) => ipcRenderer.invoke('db:getAllVisits', limit, filter),
         saveVisit: (visit: any) => ipcRenderer.invoke('db:saveVisit', visit),
         getVisitPrescriptions: (visitId: number) => ipcRenderer.invoke('db:getVisitPrescriptions', visitId),
         cancelPrescription: (input: any) => ipcRenderer.invoke('db:cancelPrescription', input),

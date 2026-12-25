@@ -77,32 +77,25 @@ describe('VisitListComponent layout', () => {
         expect(component.selectedVisits).toHaveLength(0);
     });
 
-    it('drops selections hidden by search', () => {
+    it('searches on the server and drops selections the search hides', async () => {
         const component = new VisitListComponent({ run: (fn: () => void) => fn() } as any, { navigate: vi.fn() } as any);
-        component.visits = [
-            { id: 1, patient_name: 'Ramesh Gupta' },
-            { id: 2, patient_name: 'Arjun Karthik' }
-        ] as any;
+        const invoke = vi.fn(() => Promise.resolve([{ id: 2, patient_name: 'Arjun Karthik', total_count: 1 }]));
+        (component as any).dataService = { invoke };
         component.selectedVisits = [{ id: 1 }, { id: 2 }] as any;
-        component.searchTerm = 'arjun';
+        component.searchTerm = ' arjun ';
+        await Promise.resolve();
+        expect(invoke).toHaveBeenCalledWith('getAllVisits', 100, { query: 'arjun' });
         expect(component.selectedVisits.map((v: any) => v.id)).toEqual([2]);
     });
 
-    it('filters visits client-side across patient, diagnosis, and doctor', () => {
+    it('says how many visits there are and loads more on request', async () => {
         const component = new VisitListComponent({ run: (fn: () => void) => fn() } as any, { navigate: vi.fn() } as any);
-        component.visits = [
-            { patient_name: 'Ramesh Gupta', diagnosis: 'Hypertension', doctor_name: 'Dr. Meera Krishnan' },
-            { patient_name: 'Arjun Karthik', diagnosis: 'Viral fever', doctor_name: 'Dr. Meera Krishnan' }
-        ] as any;
-        expect(component.visibleVisits()).toHaveLength(2);
-        component.searchTerm = 'ramesh';
-        expect(component.visibleVisits()).toHaveLength(1);
-        component.searchTerm = 'fever';
-        expect(component.visibleVisits()).toHaveLength(1);
-        component.searchTerm = 'meera';
-        expect(component.visibleVisits()).toHaveLength(2);
-        component.searchTerm = 'no-match-xyz';
-        expect(component.visibleVisits()).toHaveLength(0);
+        const invoke = vi.fn(() => Promise.resolve([{ id: 1, total_count: 640 }]));
+        (component as any).dataService = { invoke };
+        await component.loadVisits();
+        expect(component.totalVisits).toBe(640);
+        component.loadMore();
+        expect(invoke).toHaveBeenLastCalledWith('getAllVisits', 200);
     });
 
     it('marks selected visits entered-in-error with one shared reason', async () => {

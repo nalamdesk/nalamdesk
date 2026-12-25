@@ -67,13 +67,25 @@ describe('PatientListComponent', () => {
         await component.loadPatients();
 
         expect(component.patients).toEqual(patients);
-        expect(mockPatientService.getPatients).toHaveBeenCalledWith('', false);
+        expect(mockPatientService.getPatients).toHaveBeenCalledWith('', false, 100);
     });
 
     it('should search patients', async () => {
         component.searchQuery = 'Doe';
         await component.onSearch();
-        expect(mockPatientService.getPatients).toHaveBeenCalledWith('Doe', false);
+        expect(mockPatientService.getPatients).toHaveBeenCalledWith('Doe', false, 100);
+    });
+
+    it('says how many match and loads the next page on request', async () => {
+        mockPatientService.getPatients.mockResolvedValue([{ id: 1, name: 'John', total_count: 160 }]);
+        await component.loadPatients();
+        expect(component.totalPatients).toBe(160);
+
+        component.loadMore();
+        expect(mockPatientService.getPatients).toHaveBeenLastCalledWith('', false, 200);
+
+        component.onSearch();
+        expect(mockPatientService.getPatients).toHaveBeenLastCalledWith('', false, 100);
     });
 
     it('should add patient to queue', async () => {
@@ -312,7 +324,7 @@ describe('PatientListComponent', () => {
         mockPatientService.getPatients.mockClear();
         component.toggleArchived();
         expect(component.showArchived).toBe(true);
-        expect(mockPatientService.getPatients).toHaveBeenCalledWith('', true);
+        expect(mockPatientService.getPatients).toHaveBeenCalledWith('', true, 100);
     });
 
     it('archives a chart with a reason through the dialog', async () => {

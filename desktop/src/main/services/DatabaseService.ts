@@ -1103,21 +1103,30 @@ export class DatabaseService {
     }
 
     // Patients
-    getPatients(query: string = '', includeArchived = false) {
+    /**
+     * Every matching patient, newest first. With a `limit`, one page of them,
+     * each row carrying `total_count` so a list can say how many there are.
+     */
+    getPatients(query: string = '', includeArchived = false, limit?: number) {
+        const paged = Number.isInteger(limit) && (limit as number) > 0;
+        const columns = paged ? '*, COUNT(*) OVER () AS total_count' : '*';
+        const page = paged ? (limit as number) : -1;
         if (!query) {
-            return this.db.prepare(`SELECT * FROM patients WHERE merged_into IS NULL ${includeArchived ? '' : 'AND active != 0'} ORDER BY created_at DESC LIMIT 50`).all();
+            return this.db.prepare(`SELECT ${columns} FROM patients WHERE merged_into IS NULL ${includeArchived ? '' : 'AND active != 0'}
+                ORDER BY created_at DESC, id DESC LIMIT ?`).all(page);
         }
-        const search = `%${query.trim()}%`;
+        const search = `%${query.trim().replace(/[\\%_]/g, '\\$&')}%`;
         // Identifier-aware search (#55): chart columns plus the
         // extensible registry, so an ABHA number or insurance id finds
         // the chart without knowing which system holds it.
         return this.db.prepare(`
-        SELECT * FROM patients
-      WHERE (name LIKE ? OR mobile LIKE ? OR mrn LIKE ? OR abha_number LIKE ? OR abha_address LIKE ?
-        OR EXISTS (SELECT 1 FROM patient_identifiers WHERE patient_id = patients.id AND value LIKE ?))
+        SELECT ${columns} FROM patients
+      WHERE (name LIKE ? ESCAPE '\\' OR mobile LIKE ? ESCAPE '\\' OR mrn LIKE ? ESCAPE '\\'
+        OR abha_number LIKE ? ESCAPE '\\' OR abha_address LIKE ? ESCAPE '\\'
+        OR EXISTS (SELECT 1 FROM patient_identifiers WHERE patient_id = patients.id AND value LIKE ? ESCAPE '\\'))
         AND merged_into IS NULL ${includeArchived ? '' : 'AND active != 0'}
-            ORDER BY created_at DESC
-                `).all(search, search, search, search, search, search);
+            ORDER BY created_at DESC, id DESC LIMIT ?
+                `).all(search, search, search, search, search, search, page);
     }
 
     /**
@@ -3021,16 +3030,34 @@ export class DatabaseService {
         }));
     }
 
-    getAllVisits(limit: number = 50) {
+    /**
+     * Finished visits, newest first: at most `limit` of them (-1 for all), each
+     * row carrying `total_count` of those that match. The filter runs here, so
+     * a search reaches visits older than the page.
+     */
+    getAllVisits(limit: number = 50, filter?: { query?: string; date?: string }) {
+        let where = '';
+        const params: (string | number)[] = [this.facilityId()];
+        const term = String(filter?.query || '').trim();
+        if (term) {
+            const like = `%${term.replace(/[\\%_]/g, '\\$&')}%`;
+            where += ` AND (p.name LIKE ? ESCAPE '\\' OR v.diagnosis LIKE ? ESCAPE '\\'
+                OR d.name LIKE ? ESCAPE '\\' OR v.symptoms LIKE ? ESCAPE '\\')`;
+            params.push(like, like, like, like);
+        }
+        if (filter?.date != null) {
+            where += " AND date(v.date, 'localtime') = ?";
+            params.push(this.calendarDay(filter.date));
+        }
         const visits = this.db.prepare(`
-            SELECT v.*, p.name as patient_name, d.name as doctor_name 
+            SELECT v.*, p.name as patient_name, d.name as doctor_name, COUNT(*) OVER () AS total_count
             FROM visits v 
             JOIN patients p ON v.patient_id = p.id
             LEFT JOIN users d ON v.doctor_id = d.id 
-            WHERE v.status = 'finished' AND v.facility_id = ?
-            ORDER BY v.date DESC
+            WHERE v.status = 'finished' AND v.facility_id = ?${where}
+            ORDER BY v.date DESC, v.id DESC
             LIMIT ?
-        `).all(this.facilityId(), limit);
+        `).all(...params, limit);
         return visits.map((v: any) => ({
             ...v,
             prescription: v.prescription_json ? JSON.parse(v.prescription_json) : []
@@ -5193,7 +5220,7 @@ export class DatabaseService {
 
     getAuditLogs(limit: number = 100) {
         return this.db.prepare(`
-            SELECT al.*, u.name as actor_name, d.name as device_name
+            SELECT al.*, u.name as actor_name, d.name as device_name, COUNT(*) OVER () AS total_count
             FROM audit_logs al 
             LEFT JOIN users u ON al.user_id = u.id 
             LEFT JOIN joined_devices d ON al.device_id = d.id

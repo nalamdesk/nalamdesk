@@ -37,10 +37,11 @@ export interface ServerBackup {
   warning?: string;
 }
 
+import { LIST_PAGE_SIZE, LoadMoreComponent, totalOf } from '../shared/components/load-more/load-more.component';
 @Component({
   selector: 'app-settings',
   standalone: true,
-  imports: [TranslatePipe, CommonModule, FormsModule, SharedTableComponent, ActionRendererComponent, DatePickerComponent, CatalogSettingsComponent, CloudLinkComponent, ClinicComputerComponent, CloudBackupComponent, JoinedComputersComponent, FacilitiesAdminComponent, ServerVersionComponent, DialogDirective, AiAddonComponent],
+  imports: [TranslatePipe, CommonModule, FormsModule, SharedTableComponent, ActionRendererComponent, DatePickerComponent, CatalogSettingsComponent, CloudLinkComponent, ClinicComputerComponent, CloudBackupComponent, JoinedComputersComponent, FacilitiesAdminComponent, ServerVersionComponent, DialogDirective, AiAddonComponent, LoadMoreComponent],
   templateUrl: './settings.component.html',
   styles: [`
     :host { display: block; height: 100%; }
@@ -1193,11 +1194,22 @@ export class SettingsComponent implements OnInit, OnDestroy {
     }
   }
 
+  totalAuditLogs = 0;
+  private auditLimit = LIST_PAGE_SIZE;
+
   async loadAuditLogs() {
     try {
-      const logs = await this.dataService.invoke<any>('getAuditLogs', 100);
-      this.ngZone.run(() => this.auditLogs = logs);
+      const logs = await this.dataService.invoke<any>('getAuditLogs', this.auditLimit);
+      this.ngZone.run(() => {
+        this.auditLogs = logs;
+        this.totalAuditLogs = totalOf(logs);
+      });
     } catch (e) { console.error(e); }
+  }
+
+  loadMoreAuditLogs() {
+    this.auditLimit += LIST_PAGE_SIZE;
+    void this.loadAuditLogs();
   }
 
   openRecoveryModal() {

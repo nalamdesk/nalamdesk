@@ -736,6 +736,7 @@
         <!-- 5. AUDIT TAB -->
         <div *ngIf="activeTab === 'audit'" class="h-full flex flex-col p-4 md:p-8">
             <h2 class="flex-none text-2xl font-bold text-gray-800 mb-6">Audit Logs</h2>
+            <app-load-more class="flex-none" [shown]="auditLogs.length" [total]="totalAuditLogs" (more)="loadMoreAuditLogs()"></app-load-more>
             <div class="flex-1 min-h-0 overflow-hidden">
                 <app-shared-table [rowData]="auditLogs" [columnDefs]="auditColumnDefs" [pagination]="true"
                     [pageSize]="50">

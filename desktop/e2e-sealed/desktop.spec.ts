@@ -11,7 +11,7 @@ const PASSWORD = 'a long made-up password';
 let data: string;
 let journal: ChildProcess;
 
-test.beforeAll(async () => {
+test.beforeEach(async () => {
     data = fs.mkdtempSync(path.join(os.tmpdir(), 'sealed-desktop-'));
     journal = spawn('node', ['dist/sealed-tools/journal.js'], {
         cwd: desktop, stdio: 'inherit',
@@ -20,17 +20,18 @@ test.beforeAll(async () => {
     await expect.poll(() => fetch(`http://localhost:${PORT}`).then((r) => r.status, () => 0)).toBe(404);
 });
 
-test.afterAll(() => {
+test.afterEach(() => {
     journal?.kill();
     fs.rmSync(data, { recursive: true, force: true });
 });
 
-async function start() {
+async function start(more: Record<string, string> = {}) {
     const env: Record<string, string> = {
         ...process.env as Record<string, string>,
         NALAMDESK_E2E_USER_DATA: path.join(data, 'computer'),
         NALAMDESK_SEALED_RECORDS: '1',
-        NALAMDESK_SEALED_SERVICE: `http://localhost:${PORT}`
+        NALAMDESK_SEALED_SERVICE: `http://localhost:${PORT}`,
+        ...more
     };
     delete env['ELECTRON_RUN_AS_NODE'];
     // A shared runner gives Chromium no sandbox of its own.
@@ -62,6 +63,20 @@ const connector = (app: ElectronApplication, ask: Ask) => app.evaluate(async (_e
 const status = (page: Page) => page.locator('#status');
 const press = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click();
 
+/** Signs the clinic up, from a computer that has none yet. */
+async function signUp(page: Page) {
+    await expect(status(page)).toHaveText('This browser is not part of a clinic.');
+    const invite = execFileSync('node', ['dist/sealed-tools/invite.js', '--data', data], { cwd: desktop, encoding: 'utf8' }).trim();
+    await page.locator('#invite').fill(invite);
+    await page.locator('#admin-name').fill('Dr. Test');
+    await page.locator('#admin-username').fill('doctor');
+    await page.locator('#admin-password').fill(PASSWORD);
+    await page.locator('#accept-terms').check();
+    await press(page, 'Start');
+    await expect(status(page)).toHaveText('Open. Sign in.');
+    await press(page, 'I have written it down');
+}
+
 async function signIn(page: Page) {
     await page.locator('#username').fill('doctor');
     await page.locator('#password').fill(PASSWORD);
@@ -73,15 +88,7 @@ test('the desktop app is one of the clinic\'s devices, running its own pages', a
     let { app, page } = await start();
     await expect(status(page)).toHaveText('This browser is not part of a clinic.');
     expect(page.url()).toBe('nalamdesk-sealed://app/app.html');
-    const invite = execFileSync('node', ['dist/sealed-tools/invite.js', '--data', data], { cwd: desktop, encoding: 'utf8' }).trim();
-    await page.locator('#invite').fill(invite);
-    await page.locator('#admin-name').fill('Dr. Test');
-    await page.locator('#admin-username').fill('doctor');
-    await page.locator('#admin-password').fill(PASSWORD);
-    await page.locator('#accept-terms').check();
-    await press(page, 'Start');
-    await expect(status(page)).toHaveText('Open. Sign in.');
-    await press(page, 'I have written it down');
+    await signUp(page);
     await signIn(page);
     await press(page, 'Add a made-up patient');
     await expect(status(page)).toHaveText('Saved.');
@@ -108,5 +115,50 @@ test('the desktop app is one of the clinic\'s devices, running its own pages', a
     // The connector opens again from its own files, with the service gone.
     expect(await connector(app, { step: 'open' })).toEqual({ offline: true, patients: 2 });
     await connector(app, { step: 'close' });
+    await app.close();
+});
+
+test('the computer made the clinic computer answers its own window', async () => {
+    const { app, page } = await start({ NALAMDESK_RELAY_URL: 'http://localhost:1' });
+    // A runner has no keychain the app will trust, so one stands in.
+    await app.evaluate(({ safeStorage }) => {
+        safeStorage.isEncryptionAvailable = () => true;
+        safeStorage.getSelectedStorageBackend = () => 'gnome_libsecret';
+        safeStorage.encryptString = (value: string) => Buffer.from(value);
+        safeStorage.decryptString = (value: Buffer) => value.toString();
+    });
+    await signUp(page);
+    await page.getByRole('link', { name: 'Open the clinic', exact: true }).click();
+    await page.locator('#username').fill('doctor');
+    await page.locator('#password').fill(PASSWORD);
+    await press(page, 'Login');
+    await expect(page.getByRole('link', { name: 'Patients', exact: true }).first()).toBeVisible();
+
+    await page.evaluate(() => { location.hash = '#/settings'; });
+    await page.getByText('General', { exact: true }).click();
+    await press(page, 'Use this computer');
+    await expect(page.getByTestId('clinic-computer-chosen')).toContainText('which is this one');
+    // The card asks the clinic computer, which answers through the same service.
+    await expect(page.getByTestId('cloud-link').getByLabel('HFR facility ID')).toBeVisible();
+
+    // And a save still gets through while both hold their streams open.
+    await page.evaluate(() => { location.hash = '#/dashboard'; });
+    await page.getByRole('button', { name: 'Load demo data' }).first().click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Load demo data' }).click();
+    await expect(page.getByText('You are exploring demo data')).toBeVisible();
+    await app.close();
+});
+
+test('pages that come and go leave no connection to the service behind', async () => {
+    const { app, page } = await start();
+    await signUp(page);
+    // Each page opens a live stream, and Chromium allows the service six connections.
+    for (let i = 0; i < 8; i++) {
+        await page.reload();
+        await expect(status(page)).toHaveText('Open. Sign in.');
+    }
+    await signIn(page);
+    await press(page, 'Add a made-up patient');
+    await expect(status(page)).toHaveText('Saved.');
     await app.close();
 });

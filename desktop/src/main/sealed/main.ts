@@ -37,12 +37,19 @@ export function startSealed(service: string): void {
 
         const records = session.fromPartition('persist:sealed');
         const send = ((input: string, init?: RequestInit) => net.fetch(input, init)) as typeof globalThis.fetch;
-        records.protocol.handle(SEALED_SCHEME, sealedHandler({ service, webRoot, fetch: send }));
+        let page = new AbortController();
+        records.protocol.handle(SEALED_SCHEME, sealedHandler({ service, webRoot, fetch: send, pageGone: () => page.signal }));
         // The camera reads join codes; nothing else is asked for.
         records.setPermissionRequestHandler((_contents, permission, callback) => callback(permission === 'media'));
         records.setPermissionCheckHandler((_contents, permission) => permission === 'media');
         records.webRequest.onBeforeRequest((details, callback) =>
             callback({ cancel: !ALLOWED.some((prefix) => details.url.startsWith(prefix)) }));
+
+        // The clinic computer has connections of its own to the service. A plain HTTP one allows
+        // six, and its two open streams and the window's waiting requests together need more, so
+        // that its answer, and the window's next save, would wait behind them until they time out.
+        const own = session.fromPartition('sealed-connector');
+        const connectorSend = ((input: string, init?: RequestInit) => own.fetch(input, init)) as typeof globalThis.fetch;
 
         let window: BrowserWindow | null = null;
         const show = () => {
@@ -90,7 +97,7 @@ export function startSealed(service: string): void {
                 if (app.isPackaged) void autoUpdater.checkForUpdatesAndNotify().catch((error) => console.warn('[sealed] no update was found', error));
             },
             dir: path.join(app.getPath('userData'), 'sealed-connector'),
-            keyStore: new ElectronSafeStorageDeviceKeyStore(), service, name: hostname(), load: loadConnector, fetch: send,
+            keyStore: new ElectronSafeStorageDeviceKeyStore(), service, name: hostname(), load: loadConnector, fetch: connectorSend,
             // A source run, which this is, takes the addresses from its environment.
             cloud: { relayUrl: getCloudServiceUrl('relay'), bookingUrl: getCloudServiceUrl('booking'), appVersion: app.getVersion() }
         });
@@ -122,6 +129,12 @@ export function startSealed(service: string): void {
             if (quitting || !keep.on) return;
             event.preventDefault();
             window?.hide();
+        });
+        // A reload, a sign-out and opening the clinic each replace the page.
+        window.webContents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
+            if (!isMainFrame || isSameDocument) return;
+            page.abort();
+            page = new AbortController();
         });
         window.setMenu(null);
         // Only the published terms open, in the person's own browser.

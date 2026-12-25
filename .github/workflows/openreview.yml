@@ -44,7 +44,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: sankara-sabapathy/openreview@v0.26.0 # v0.26.0: feedback rollup, prompt cache, budgets, routing, analyzers, verification, evidence tools
+      - uses: sankara-sabapathy/openreview@v0.27.0 # v0.27.0: bounded evidence investigator + verification, budgets, routing, analyzers
         env:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
           PR_NUMBER: ${{ inputs.pr }}

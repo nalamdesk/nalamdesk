@@ -34,7 +34,7 @@ import { normalizeAbhaNumber, validateAbhaNumber, validateIdentifier } from '../
 import { durationEndDate } from '../../shared/clinical-timing';
 import { localDateISO } from '../../shared/local-date';
 import { currentAuditDeviceId } from './AuditContext';
-import { FacilityAdmin, assertAdminDemotionAllowed, grantNewUserRole } from './FacilityAdmin';
+import { FacilityAdmin, assertAccountRemovalAllowed, assertAdminDemotionAllowed, grantNewUserRole } from './FacilityAdmin';
 import { finalizeRxLines, formatRxIssues, rxLinesKey, sameRxOrder, type FinalRxLine } from '../../shared/prescription-order';
 import { flagResult, parseLabNumber } from '../../shared/lab-catalog';
 import { clearDemoClinic, seedDemoClinic, type DemoClinicSnapshot } from './demoClinic';
@@ -468,6 +468,10 @@ export class DatabaseService {
             emergency_contact_phone: safeUser.emergency_contact_phone
         };
         const demoted = assertAdminDemotionAllowed(this.db, existing, safeUser.role, actingUserId);
+        // The edit form's "Disable User" is a deactivation like any other.
+        if (Number(existing.active) === 1 && Number(safeUser.active) !== 1) {
+            assertAccountRemovalAllowed(this.db, existing, actingUserId, 'deactivate');
+        }
         const result = this.db.prepare(query).run(params);
         if (demoted) this.db.prepare('UPDATE users SET org_admin = 0 WHERE id = ?').run(Number(user.id));
         const role = String(safeUser.role ?? '').trim().toLowerCase();
@@ -539,13 +543,8 @@ export class DatabaseService {
         // Deactivation, not erasure: staff rows anchor authorship across
         // visits, payments, merges, and audit history. Hard purge is a
         // separate, dependency-checked retention operation (purgeUser).
-        const user = this.db.prepare('SELECT username FROM users WHERE id = ?').get(id);
-        if (user?.username === 'admin') {
-            throw new Error('Cannot deactivate the admin user.');
-        }
-        if (actingUserId != null && Number(actingUserId) === Number(id)) {
-            throw new Error('You cannot deactivate your own account.');
-        }
+        const user = this.db.prepare('SELECT id, username, active, org_admin FROM users WHERE id = ?').get(id);
+        if (user) assertAccountRemovalAllowed(this.db, user, actingUserId, 'deactivate');
         const result = this.db.prepare('UPDATE users SET active = 0 WHERE id = ?').run(id);
         if (actingUserId) {
             this.logAudit('USER_DEACTIVATE', 'users', id, actingUserId, `Deactivated user ${id}`);
@@ -561,9 +560,9 @@ export class DatabaseService {
      * sweep is the orphan guard, not the schema).
      */
     purgeUser(id: number, actingUserId?: number) {
-        const user = this.db.prepare('SELECT username FROM users WHERE id = ?').get(id) as any;
+        const user = this.db.prepare('SELECT id, username, active, org_admin FROM users WHERE id = ?').get(id) as any;
         if (!user) throw new Error('User not found.');
-        if (user.username === 'admin') throw new Error('Cannot purge the admin user.');
+        assertAccountRemovalAllowed(this.db, user, actingUserId, 'purge');
         const dependencies: string[] = [];
         const attributions: [string, string, string][] = [
             ['visits', 'doctor_id', 'visit(s)'],

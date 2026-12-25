@@ -533,6 +533,46 @@ describe('SettingsComponent Validation', () => {
         deleteSpy.mockRestore();
     });
 
+    it('offers no deactivate or purge for your own account, and says why in the form', () => {
+        component.currentUser = { id: 7 };
+        const params = (component as any).userColumnDefs.find((c: any) => c.headerName === 'Actions').cellRendererParams;
+        const own = { id: 7, username: 'asha', active: 1 };
+        expect(params.canDelete(own)).toBe(false);
+        expect(params.canPurge(own)).toBe(false);
+        expect(component.cannotDisable(own)).toBe(true);
+        expect(component.cannotDisable({ id: 8, username: 'ravi', active: 1 })).toBe(false);
+        expect(component.cannotDisable({ id: 1, username: 'admin', active: 0 })).toBe(false);
+        expect(component.cannotDisable({ username: 'admin' })).toBe(false);
+    });
+
+    it('leaves your own account out when deactivating a selection', async () => {
+        const dialogSpy = vi.fn(() => Promise.resolve(true));
+        (component as any).dialogService = { open: dialogSpy };
+        component.currentUser = { id: 7 };
+        mockData.invoke.mockResolvedValue([]);
+        component.selectedUsers = [{ id: 7 }, { id: 8, username: 'ravi' }];
+        await component.deleteSelectedUsers();
+        expect(mockData.invoke).toHaveBeenCalledWith('deleteUser', 8);
+        expect(mockData.invoke).not.toHaveBeenCalledWith('deleteUser', 7);
+
+        mockData.invoke.mockClear();
+        component.selectedUsers = [{ id: 7 }];
+        await component.deleteSelectedUsers();
+        expect(mockData.invoke).not.toHaveBeenCalled();
+        expect(dialogSpy).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Deactivate failed' }));
+    });
+
+    it('shows why a deactivation was refused', async () => {
+        const dialogSpy = vi.fn(() => Promise.resolve(true));
+        (component as any).dialogService = { open: dialogSpy };
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        mockData.invoke.mockRejectedValue(new Error("Error invoking remote method 'db:deleteUser': FacilityAdminError: At least one organisation admin must remain."));
+        await component.deleteUser(9);
+        expect(dialogSpy).toHaveBeenLastCalledWith(expect.objectContaining({
+            title: 'Deactivate failed', message: 'At least one organisation admin must remain.'
+        }));
+    });
+
     it('deactivates instead of deleting, with Deactivate copy', async () => {
         const dialogSpy = vi.fn(() => Promise.resolve(true));
         (component as any).dialogService = { open: dialogSpy };

@@ -217,6 +217,11 @@ export function resolveDbMethodArgs(method: string, args: unknown[], actingUserI
             const payload = payloadObject(args[0]);
             return [payload['id'] ?? args[0], String(payload['reason'] || ''), actingUserId];
         }
+        // Who is acting comes from the session, never from the page: it stops
+        // people deactivating themselves and puts their name in the audit log.
+        case 'saveUser':
+            return [args[0], actingUserId];
+        case 'deleteUser':
         case 'unarchivePatient':
         case 'purgeUser': {
             return [Number(payloadObject(args[0])['id'] ?? args[0]), actingUserId];

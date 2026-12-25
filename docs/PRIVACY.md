@@ -78,6 +78,11 @@ but no patient records.
 - A request that is not answered is deleted after 7 days, and a refused one
   after 30. An approved one is kept while the clinic is set up and for 30 days
   after its sign-in details are removed from your page.
+- The page is served through Amazon CloudFront. It may ask Cloudflare Turnstile
+  to check that a person is sending the form: your browser then talks to
+  Cloudflare, which sees your internet address and details of your browser, under
+  its [Turnstile privacy terms](https://www.cloudflare.com/turnstile-privacy-policy/).
+  What you type in the form is not sent to it.
 
 ## Optional AI add-on
 

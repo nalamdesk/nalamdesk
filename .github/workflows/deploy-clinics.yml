@@ -7,7 +7,8 @@ name: Deploy test clinic host
 #   action "down"  remove the server; the backups bucket and clinic keys stay
 #   signup         the sign-up page at signup.<clinic domain>: manual or auto approval
 #   publicDemo     a clinic anyone may try, at demo.<zone> behind CloudFront's
-#                  Free plan (no overage charges); removed with the server
+#                  Free plan (no overage charges); removed with the server.
+#                  The sign-up page shares that distribution when there is one.
 # The schedule removes the host after its stop date even if nobody does.
 on:
   push:
@@ -267,15 +268,6 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           done
 
-      - name: Check the sign-up page
-        if: steps.wait.outcome == 'success' && steps.request.outputs.signup != ''
-        env:
-          DOMAIN: ${{ steps.wait.outputs.domain }}
-        run: |
-          url="https://signup.$DOMAIN"
-          curl -fsS --retry 20 --retry-delay 15 --retry-all-errors --max-time 15 "$url/health"
-          echo "### Sign-up page: $url" >> "$GITHUB_STEP_SUMMARY"
-
       - name: Check that one clinic's traffic does not slow another
         if: steps.request.outputs.action == 'up'
         working-directory: ./cloud/clinics
@@ -307,6 +299,7 @@ jobs:
           INSTANCE_TYPE: ${{ steps.request.outputs.instance_type }}
           DEMO_CLINICS: ${{ steps.request.outputs.demo_clinics }}
           PUBLIC_DEMO: ${{ steps.request.outputs.public_demo }}
+          SIGNUP: ${{ steps.request.outputs.signup }}
           DOMAIN: ${{ steps.wait.outputs.domain }}
         run: |
           origin="https://$PUBLIC_DEMO.$DOMAIN/api/server/hello"
@@ -322,7 +315,8 @@ jobs:
           done
           npx cdk deploy "NalamdeskClinicsDemo-$STAGE" --exclusively --require-approval never --progress events \
             --outputs-file "$RUNNER_TEMP/demo.json" -c "stage=$STAGE" -c "zoneName=$ZONE_NAME" -c "stopAt=$STOP_AT" \
-            -c "instanceType=$INSTANCE_TYPE" -c "demoClinics=$DEMO_CLINICS" -c "publicDemo=$PUBLIC_DEMO" -c "sourceRef=$GITHUB_SHA"
+            -c "instanceType=$INSTANCE_TYPE" -c "demoClinics=$DEMO_CLINICS" -c "publicDemo=$PUBLIC_DEMO" -c "sourceRef=$GITHUB_SHA" \
+            -c "signup=$SIGNUP"
 
       # The protection is only real if the plan is on and nothing gets round it.
       - name: Check the demo and its cost protection
@@ -344,6 +338,26 @@ jobs:
           direct=$(curl -s -o /dev/null --max-time 15 -w '%{http_code}' "https://$PUBLIC_DEMO.$DOMAIN/")
           [ "$direct" = 403 ] || { echo "::error::The server answered a direct visit with $direct"; exit 1; }
           echo "### Public demo: $url (CloudFront plan $tier, $status; direct visits refused)" >> "$GITHUB_STEP_SUMMARY"
+
+      # Behind CloudFront when there is a demo, whose step has put it there.
+      - name: Check the sign-up page
+        if: steps.wait.outcome == 'success' && steps.request.outputs.signup != '' && steps.demo.outcome != 'failure'
+        shell: bash
+        env:
+          DOMAIN: ${{ steps.wait.outputs.domain }}
+          PUBLIC_DEMO: ${{ steps.request.outputs.public_demo }}
+        run: |
+          url="https://signup.$DOMAIN"
+          # A new record can take a few minutes to replace the clinics' wildcard.
+          for attempt in $(seq 1 30); do
+            headers=$(curl -fsS --max-time 15 -D - -o /dev/null "$url/health" || true)
+            if [ -n "$headers" ] && { [ -z "$PUBLIC_DEMO" ] || grep -qi '^x-amz-cf-id:' <<< "$headers"; }; then break; fi
+            [ "$attempt" != 30 ] || { echo "::error::$url did not answer${PUBLIC_DEMO:+ through CloudFront}"; exit 1; }
+            sleep 20
+          done
+          page=$(curl -fsS --max-time 15 "$url/")
+          grep -q 'Set up your clinic' <<< "$page"
+          echo "### Sign-up page: $url" >> "$GITHUB_STEP_SUMMARY"
 
       # What the load cost in CPU credits. Basic monitoring reports every 5 minutes.
       - name: Show CPU use and credits

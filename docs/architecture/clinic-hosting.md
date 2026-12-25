@@ -238,6 +238,12 @@ With `-c signup=manual` (`signup` in `test-run.json`), a clinic asks for itself
 at `https://signup.clinics-sandbox.<zone>` (`signup.clinics.<zone>` in
 production), and approving the request creates it. First host only.
 
+With a public demo, the page is behind the demo's CloudFront distribution, as a
+second name on it: an AWS account has three Free flat-rate plans, and one plan
+covers one distribution. A CloudFront Function tells the host which name was
+asked for and the visitor's address. Without a public demo the host serves the
+page directly, with no CloudFront or WAF in front of it.
+
 1. The clinic fills the form and is sent to a private page. There is no email
    or SMS service yet, so that page is where its sign-in details appear.
 2. The alert address (`NALAMDESK_ALERT_EMAIL`) is emailed the request and a
@@ -254,6 +260,9 @@ production), and approving the request creates it. First host only.
    clinic says it has saved them or 7 days pass. The handoff parameter is kept,
    as for any clinic, since a restore needs its recovery code.
 
+Each request's page links to a list of everything still waiting, where staff
+can reject many at once.
+
 A request nobody answers lapses after 7 days. `-c signup=auto` skips the
 approval. `-c signupMaxClinics` (10) is the most clinics the host may have
 before sign-up stops creating them.
@@ -263,7 +272,29 @@ before sign-up stops creating them.
 | The page | Container `nd-signup` (`host/signup/server.mjs`, on the server image's Node), 128 MB, read-only, on a network with no way out. It holds no AWS access and nothing of any clinic. |
 | What it may ask for | It writes requests and button presses into a 4 MB in-memory inbox. `nalamdesk-host signups`, started by each change and every 30 seconds, checks them again and writes what the page may show into an outbox it can only read. |
 | Approval | The link's token is an HMAC with a key only the host has, so a taken-over page cannot approve anything it was not given the link to. |
-| Floods | 5 requests an hour from one address and 40 from everyone, 50 waiting at most, 10 alert emails an hour, and Caddy answers 429 past 60 requests a minute. |
+| Floods | 5 requests an hour from one address and 40 from everyone, 50 waiting at most, 10 alert emails an hour, and Caddy answers 429 past 60 requests a minute from one address. Behind CloudFront, WAF also blocks an address past 300 requests to the page in 5 minutes, before they reach the server. |
+| Robots | A field people do not see and, once set up, a Cloudflare Turnstile check, made before a request counts towards the hour's limits. |
+| Cost | A request creates nothing. Behind CloudFront's Free plan there are no overage charges. |
+
+### The CAPTCHA
+
+It is off until a Turnstile widget's keys are in Parameter Store. Add a widget
+in Managed mode for the page's hostname, then:
+
+```sh
+aws ssm put-parameter --region ap-south-1 --type SecureString \
+  --name /nalamdesk/<stage>/clinics/signup/turnstile \
+  --value '<site key> <secret key>'
+```
+
+The host looks every five minutes, tries the secret with Cloudflare first and
+leaves the check off if Cloudflare does not know it. Deleting the parameter
+turns it off. The page has no way out except to this check, through Caddy. If
+the check cannot be made, the request is refused.
+
+What this does not stop: a large flood can still reach the server's own address
+through the clinics' links, where only AWS Shield Standard stands in front of
+it. Email addresses are not verified.
 
 ## Short-lived test host
 

@@ -5,7 +5,7 @@ import * as s3 from 'aws-cdk-lib/aws-s3';
 import { describe, expect, it } from 'vitest';
 import { ClinicBackupsStack } from '../infra/backups-stack.js';
 import { ClinicsStack } from '../infra/clinics-stack.js';
-import { DemoEdgeStack } from '../infra/demo-edge-stack.js';
+import { DemoEdgeStack, siteFunctionCode } from '../infra/demo-edge-stack.js';
 
 function synth(host = 'a', extra: Partial<ConstructorParameters<typeof ClinicsStack>[2]> = {}) {
     const app = new App();
@@ -201,5 +201,59 @@ describe('DemoEdgeStack', () => {
         expect(config.WebACLId).toBeDefined();
         expect(config.Origins[0].DomainName).toBe('demo.clinics-sandbox.example.in');
         expect(config.Origins[0].OriginCustomHeaders[0].HeaderName).toBe('X-Origin-Verify');
+        template.resourceCountIs('AWS::CloudFront::Function', 0);
+    });
+});
+
+describe('DemoEdgeStack with sign-up', () => {
+    const template = Template.fromStack(new DemoEdgeStack(new App(), 'Demo', {
+        env: { account: '111111111111', region: 'us-east-1' },
+        stage: 'sandbox',
+        domainName: 'demo.example.in',
+        zoneName: 'example.in',
+        originDomain: 'demo.clinics-sandbox.example.in',
+        originSecretParameter: '/nalamdesk/sandbox/clinics/demo/origin-secret',
+        parameterRegion: 'ap-south-1',
+        signupDomain: 'signup.clinics-sandbox.example.in'
+    }));
+    const config = (Object.values(template.findResources('AWS::CloudFront::Distribution'))[0] as any).Properties.DistributionConfig;
+
+    it('adds the second name to the one distribution and its plan', () => {
+        template.resourceCountIs('AWS::CloudFront::Distribution', 1);
+        template.resourceCountIs('AWS::PricingPlanManager::Subscription', 1);
+        expect(config.Aliases).toEqual(['demo.example.in', 'signup.clinics-sandbox.example.in']);
+        template.hasResourceProperties('AWS::CertificateManager::Certificate', { SubjectAlternativeNames: ['signup.clinics-sandbox.example.in'] });
+        for (const Type of ['A', 'AAAA']) {
+            template.hasResourceProperties('AWS::Route53::RecordSet', { Name: 'signup.clinics-sandbox.example.in.', Type });
+        }
+    });
+
+    it('limits one address on sign-up more tightly, within the plan\'s five rules', () => {
+        const rules = (Object.values(template.findResources('AWS::WAFv2::WebACL'))[0] as any).Properties.Rules;
+        expect(rules.length).toBeLessThanOrEqual(5);
+        const rule = rules.find((r: any) => r.Name === 'signup-rate-per-address');
+        expect(rule.Statement.RateBasedStatement.ScopeDownStatement.ByteMatchStatement).toMatchObject({
+            FieldToMatch: { SingleHeader: { Name: 'host' } }, SearchString: 'signup.clinics-sandbox.example.in'
+        });
+    });
+
+    it('runs the function on every behaviour', () => {
+        for (const behaviour of [config.DefaultCacheBehavior, ...config.CacheBehaviors]) {
+            expect(behaviour.FunctionAssociations).toMatchObject([{ EventType: 'viewer-request' }]);
+        }
+    });
+
+    it('says which name was asked for and who asked, whatever the visitor sent', () => {
+        const handler = new Function(`${siteFunctionCode('signup.clinics-sandbox.example.in')}; return handler;`)();
+        const event = (host: string, uri = '/') => ({
+            viewer: { ip: '203.0.113.9' },
+            request: { uri, headers: { host: { value: host }, 'x-nalamdesk-site': { value: 'signup' }, 'x-nalamdesk-viewer': { value: '10.0.0.1' } } }
+        });
+        const demo = handler(event('demo.example.in'));
+        expect(demo.headers['x-nalamdesk-site'].value).toBe('demo');
+        expect(demo.headers['x-nalamdesk-viewer'].value).toBe('203.0.113.9');
+        expect(handler(event('Signup.clinics-sandbox.example.in')).headers['x-nalamdesk-site'].value).toBe('signup');
+        expect(handler(event('signup.clinics-sandbox.example.in', '/assets/index.js'))).toEqual({ statusCode: 404 });
+        expect(handler(event('demo.example.in', '/assets/index.js')).uri).toBe('/assets/index.js');
     });
 });

@@ -80,6 +80,11 @@ If your clinic runs NalamDesk Server with a trusted certificate, you can add Nal
     *   **Changing a finished prescription:** Edit the visit and choose **Update Record**. You are asked for a reason, the old version is cancelled, and a new version is issued under your name that names the one it replaces. **Cancel prescription** ends it with a reason. Either way the old version stays in the record, and medicines that are no longer prescribed stop showing as current.
     *   **Print:** Click "Print" (or "Download PDF" on a past visit) to print the stored prescription with the clinic, doctor, patient and prescription number. Every print after the first is marked as a copy. A print taken before the visit is finished is marked provisional.
 
+### WhatsApp confirmations and reminders
+*   On **Appointments**, each upcoming booking with a mobile number has a **WhatsApp** button. After you accept an online request, the same button appears above the request list.
+*   WhatsApp opens with the message typed. Read it, change it if you like, and press send. The computer needs WhatsApp or WhatsApp Web signed in to the clinic's number.
+*   For tomorrow's reminders, pick tomorrow's date on **Appointments** and send one for each patient. Send only to patients who agreed to receive messages.
+
 ### 4. Online Booking (Cloud Sync) ☁️
 *   **Overview:** NalamDesk allows patients to book appointments online via a public link. These appointments automatically appear in your Desktop App.
 *   **How to Enable:**

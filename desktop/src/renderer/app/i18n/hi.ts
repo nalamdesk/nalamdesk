@@ -308,5 +308,14 @@ export const HI: Record<string, string> = {
     'Add diagnosis': 'निदान जोड़ें',
     "By using NalamDesk you accept these terms.": "NalamDesk का उपयोग करके आप इन शर्तों को स्वीकार करते हैं।",
     "Terms of Use": "उपयोग की शर्तें",
-    "Privacy Policy": "गोपनीयता नीति"
+    "Privacy Policy": "गोपनीयता नीति",
+    'WhatsApp': 'व्हाट्सऐप',
+    'Send on WhatsApp': 'व्हाट्सऐप पर भेजें',
+    'Hello, your appointment at {clinic} is on {date} at {time}.': 'नमस्ते, {clinic} में आपका अपॉइंटमेंट {date} को {time} बजे है।',
+    'Hello, your appointment at {clinic} is on {date}.': 'नमस्ते, {clinic} में आपका अपॉइंटमेंट {date} को है।',
+    'Hello, your appointment is on {date} at {time}.': 'नमस्ते, आपका अपॉइंटमेंट {date} को {time} बजे है।',
+    'Hello, your appointment is on {date}.': 'नमस्ते, आपका अपॉइंटमेंट {date} को है।',
+    'Booked {name} on {date} at {time}.': '{name} का अपॉइंटमेंट {date} को {time} बजे बुक हुआ।',
+    'Could not open WhatsApp': 'व्हाट्सऐप नहीं खुल सका',
+    'Check that this computer has a web browser, then try again.': 'जाँचें कि इस कंप्यूटर में वेब ब्राउज़र है, फिर दोबारा कोशिश करें।'
 };

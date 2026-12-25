@@ -308,5 +308,14 @@ export const TA: Record<string, string> = {
     'Add diagnosis': 'கண்டறிதலைச் சேர்',
     "By using NalamDesk you accept these terms.": "நலம்டெஸ்க்கைப் பயன்படுத்துவதன் மூலம் இந்த விதிமுறைகளை ஏற்கிறீர்கள்.",
     "Terms of Use": "பயன்பாட்டு விதிமுறைகள்",
-    "Privacy Policy": "தனியுரிமைக் கொள்கை"
+    "Privacy Policy": "தனியுரிமைக் கொள்கை",
+    'WhatsApp': 'வாட்ஸ்அப்',
+    'Send on WhatsApp': 'வாட்ஸ்அப்பில் அனுப்பு',
+    'Hello, your appointment at {clinic} is on {date} at {time}.': 'வணக்கம், {clinic} இல் உங்கள் சந்திப்பு {date} அன்று {time} மணிக்கு உள்ளது.',
+    'Hello, your appointment at {clinic} is on {date}.': 'வணக்கம், {clinic} இல் உங்கள் சந்திப்பு {date} அன்று உள்ளது.',
+    'Hello, your appointment is on {date} at {time}.': 'வணக்கம், உங்கள் சந்திப்பு {date} அன்று {time} மணிக்கு உள்ளது.',
+    'Hello, your appointment is on {date}.': 'வணக்கம், உங்கள் சந்திப்பு {date} அன்று உள்ளது.',
+    'Booked {name} on {date} at {time}.': '{name} அவர்களுக்கு {date} அன்று {time} மணிக்கு சந்திப்பு பதிவு செய்யப்பட்டது.',
+    'Could not open WhatsApp': 'வாட்ஸ்அப்பைத் திறக்க முடியவில்லை',
+    'Check that this computer has a web browser, then try again.': 'இந்தக் கணினியில் இணைய உலாவி இருப்பதைச் சரிபார்த்து, மீண்டும் முயலவும்.'
 };

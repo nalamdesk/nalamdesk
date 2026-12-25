@@ -289,4 +289,57 @@ describe('AppointmentsComponent', () => {
         expect(component.canFulfill({ id: 9, status: 'arrived' } as any)).toBe(false);
         expect(component.canFulfill({ id: 9, status: 'booked' } as any)).toBe(false);
     });
+
+    it('offers WhatsApp only for a booking still ahead', () => {
+        const row = (status: string, date: string) => ({ status, date } as any);
+        expect(component.canMessage(row('booked', '2999-01-01'))).toBe(true);
+        expect(component.canMessage(row('confirmed', component.day))).toBe(true);
+        expect(component.canMessage(row('cancelled', '2999-01-01'))).toBe(false);
+        expect(component.canMessage(row('confirmed', '2000-01-01'))).toBe(false);
+    });
+
+    it('offers one next action for each status', () => {
+        (component as any).authService = { getUser: () => ({ role: 'receptionist' }) };
+        const next = (status: string) => component.nextAction({ status } as any);
+        expect(next('booked')).toBe('Confirm');
+        expect(next('confirmed')).toBe('Check in');
+        expect(next('arrived')).toBeNull();
+        expect(next('cancelled')).toBeNull();
+        (component as any).authService = { getUser: () => ({ role: 'doctor' }) };
+        expect(next('arrived')).toBe('Link visit');
+    });
+
+    it('moves a day at a time across month ends and comes back to today', () => {
+        const today = component.day;
+        component.day = '2026-12-31';
+        component.step(1);
+        expect(component.day).toBe('2027-01-01');
+        expect(mockDataService.invoke).toHaveBeenCalledWith('getAppointments', '2027-01-01');
+        component.step(-1);
+        expect(component.day).toBe('2026-12-31');
+        component.goToday();
+        expect(component.day).toBe(today);
+        expect(component.dayTitle.startsWith('Today · ')).toBe(true);
+    });
+
+    it('sends each menu choice to its action', async () => {
+        const row = { id: 3, patient_id: 7, status: 'confirmed', date: '2026-10-05', time: '09:00' } as any;
+        const choose = (action: any) => {
+            component.menu = { row, x: 0, y: 0 };
+            return component.menuAction(action);
+        };
+        await choose('cancel');
+        expect([component.showReasonDialog, component.reasonTarget, component.menu]).toEqual([true, 'cancelled', null]);
+        await choose('no-show');
+        expect(component.reasonTarget).toBe('no-show');
+        await choose('reschedule');
+        expect(component.rescheduling).toBe(row);
+        await choose('history');
+        expect(component.expandedId).toBe(3);
+    });
+
+    it('sums up the day in words', () => {
+        component.rows = [{ status: 'booked' }, { status: 'confirmed' }, { status: 'confirmed' }] as any;
+        expect(component.summary).toBe('3 bookings: 1 to confirm, 2 confirmed');
+    });
 });

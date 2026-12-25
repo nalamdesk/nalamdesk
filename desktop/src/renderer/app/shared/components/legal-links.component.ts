@@ -1,6 +1,7 @@
 import { Component } from '@angular/core';
 import { PRIVACY_URL, TERMS_URL } from '../../../../shared/terms';
 import { TranslatePipe } from '../../i18n/t.pipe';
+import { openInBrowser } from '../services/external-link';
 
 /** Links to the published terms and privacy policy; the desktop app opens them in the browser. */
 @Component({
@@ -18,9 +19,6 @@ export class LegalLinksComponent {
   readonly privacyUrl = PRIVACY_URL;
 
   open(event: Event, url: string): void {
-    const utils = (globalThis as any).electron?.utils;
-    if (!utils?.openExternal) return;
-    event.preventDefault();
-    void utils.openExternal(url);
+    void openInBrowser(event, url);
   }
 }

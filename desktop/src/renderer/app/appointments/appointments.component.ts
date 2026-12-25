@@ -1,4 +1,4 @@
-import { Component, NgZone, OnInit, inject } from '@angular/core';
+import { Component, HostListener, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { DataService } from '../services/api.service';
@@ -11,6 +11,8 @@ import { I18nService } from '../i18n/i18n.service';
 import { ReasonDialogComponent } from '../shared/components/reason-dialog/reason-dialog.component';
 import { TranslatePipe } from '../i18n/t.pipe';
 import { DialogDirective } from '../shared/directives/dialog.directive';
+import { WhatsappButtonComponent } from '../shared/components/whatsapp-button/whatsapp-button.component';
+import { sqliteUtc } from '../dashboard/queue-board.component';
 
 interface DayRow {
     id: number;
@@ -29,71 +31,133 @@ interface DayRow {
     token_no?: number | null;
 }
 
+/** The page is in English; days and times are written the Indian way. */
+const LOCALE = 'en-IN';
+const MENU_WIDTH = 208;
+
+const STATUS_LABELS: Record<string, string> = {
+    proposed: 'Requested',
+    booked: 'To confirm',
+    confirmed: 'Confirmed',
+    arrived: 'Checked in',
+    fulfilled: 'Seen',
+    cancelled: 'Cancelled',
+    'no-show': 'No-show'
+};
+
 @Component({
     selector: 'app-appointments',
     standalone: true,
-    imports: [CommonModule, FormsModule, ReasonDialogComponent, DialogDirective, TranslatePipe],
+    imports: [CommonModule, FormsModule, ReasonDialogComponent, DialogDirective, TranslatePipe, WhatsappButtonComponent],
     template: `
-    <div class="h-full bg-gray-100 p-4 md:p-6 flex flex-col overflow-y-auto">
-      <div class="flex flex-wrap items-end justify-between gap-2 mb-4">
-        <div>
-          <h1 class="text-2xl font-bold text-gray-800">Appointments</h1>
-          <p class="text-sm text-gray-500">{{ rows.length }} bookings · {{ counts }}</p>
+    <div class="h-full w-full overflow-y-auto bg-gray-100 p-4 md:p-6" (scroll)="closeMenu()">
+      <div class="mx-auto w-full max-w-[1100px]">
+        <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h1 class="mr-auto font-display text-2xl font-bold text-gray-900">Appointments</h1>
+          <div class="order-last flex w-full items-center gap-1.5 md:order-none md:w-auto">
+              <button type="button" (click)="step(-1)" aria-label="Previous day" data-testid="appointments-prev"
+                      class="btn btn-sm btn-ghost btn-square border border-gray-300 bg-white max-md:h-11 max-md:w-11">
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+              </button>
+              <input type="date" [(ngModel)]="day" (ngModelChange)="load()" aria-label="Appointment day"
+                     class="h-8 min-w-0 max-md:h-11 max-md:flex-1 rounded-md border border-gray-300 bg-white px-2.5 text-sm" />
+              <button type="button" (click)="step(1)" aria-label="Next day" data-testid="appointments-next"
+                      class="btn btn-sm btn-ghost btn-square border border-gray-300 bg-white max-md:h-11 max-md:w-11">
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+              </button>
+              <button type="button" *ngIf="!isToday" (click)="goToday()"
+                      class="btn btn-sm btn-ghost border border-gray-300 bg-white max-md:h-11">Today</button>
+          </div>
+          <button type="button" (click)="openCreate()" class="btn btn-sm btn-primary max-md:h-11">+ Book</button>
         </div>
-        <div class="flex items-center gap-2">
-          <input type="date" [(ngModel)]="day" (ngModelChange)="load()" aria-label="Appointment day"
-                 class="border border-gray-300 rounded-md px-2.5 py-1.5 text-sm bg-white" />
-          <button (click)="openCreate()" class="bg-blue-600 text-white px-4 py-1.5 rounded-md hover:bg-blue-700 text-sm font-medium">
-            + Book
-          </button>
-        </div>
+
+        <section class="rounded-lg border border-gray-200 bg-white shadow-sm" aria-labelledby="appointments-day">
+          <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-gray-200 px-4 py-3">
+            <h2 id="appointments-day" class="font-display text-base font-semibold text-gray-900">{{ dayTitle }}</h2>
+            <p *ngIf="rows.length" class="text-sm text-gray-600" data-testid="appointments-summary">{{ summary }}</p>
+          </div>
+
+          <div *ngIf="rows.length === 0" class="px-4 py-12 text-center text-sm text-gray-600">
+            {{ loading ? 'Loading…' : 'No bookings for this day' }}
+          </div>
+
+          <ul *ngIf="rows.length" class="divide-y divide-gray-200">
+            <li *ngFor="let r of rows; trackBy: trackRow" class="px-4 py-3" data-testid="appointment-row">
+              <div class="grid grid-cols-[4.75rem_minmax(0,1fr)] gap-x-3 gap-y-1 lg:grid-cols-[5rem_minmax(0,1fr)_auto] lg:items-center lg:gap-x-4 xl:grid-cols-[5rem_minmax(0,1fr)_9rem_auto]">
+                <div class="row-span-2 xl:row-span-1">
+                  <div class="text-sm font-semibold tabular-nums" [class.text-gray-900]="!isClosed(r)" [class.text-gray-600]="isClosed(r)">{{ timeLabel(r.time) }}</div>
+                  <div *ngIf="r.token_no != null" class="text-xs tabular-nums text-gray-600" title="Today's token number">Token {{ r.token_no }}</div>
+                </div>
+
+                <div class="min-w-0">
+                  <div class="truncate text-sm font-semibold" [class.text-gray-900]="!isClosed(r)" [class.text-gray-600]="isClosed(r)">{{ r.patient_name || 'Unknown patient' }}</div>
+                  <div class="text-sm text-gray-600">{{ r.reason || 'No reason recorded' }}<span *ngIf="r.patient_mobile" class="tabular-nums"> · {{ r.patient_mobile }}</span></div>
+                  <div *ngIf="r.original_date || r.original_time" class="text-xs text-gray-600">
+                    Moved from {{ shortDate(r.original_date) }} {{ r.original_time ? timeLabel(r.original_time) : '' }}
+                  </div>
+                </div>
+
+                <div class="text-sm lg:col-start-2 xl:col-start-auto" [class.text-gray-900]="r.status === 'booked'" [class.font-medium]="r.status === 'booked'"
+                     [class.text-gray-600]="r.status !== 'booked'">{{ statusLabel(r.status) }}</div>
+
+                <div class="col-span-2 mt-1 flex items-center gap-2 lg:col-span-1 lg:col-start-3 lg:row-span-2 lg:row-start-1 lg:mt-0 lg:justify-end xl:col-start-auto xl:row-span-1 xl:row-start-auto">
+                  <div class="empty:hidden lg:empty:block lg:w-28">
+                    <button type="button" *ngIf="nextAction(r) as action" (click)="runNext(r)"
+                            class="btn btn-sm btn-ghost w-full flex-nowrap whitespace-nowrap border border-gray-300 bg-white font-medium text-blue-700 max-md:h-11">{{ action }}</button>
+                  </div>
+                  <div class="empty:hidden lg:empty:block lg:w-32">
+                    <app-whatsapp-button *ngIf="canMessage(r)" [compact]="true" [phone]="r.patient_mobile" [date]="r.date" [time]="r.time" [clinic]="clinicName"></app-whatsapp-button>
+                  </div>
+                  <button type="button" (click)="openMenu(r, $event)" aria-haspopup="menu" [attr.aria-expanded]="menu?.row?.id === r.id"
+                          [attr.aria-label]="'More actions for ' + (r.patient_name || 'this booking')" data-testid="appointment-more"
+                          class="btn btn-sm btn-ghost btn-square ml-auto text-gray-600 max-md:h-11 max-md:w-11 lg:ml-0">
+                    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+                  </button>
+                </div>
+              </div>
+
+              <div *ngIf="linkingId === r.id" class="mt-3 border-t border-gray-200 pt-2 text-sm text-gray-600 lg:ml-24">
+                <div *ngIf="(linkCandidates[r.id] || []).length === 0">No finished, unlinked visits for this patient yet</div>
+                <div *ngFor="let v of linkCandidates[r.id]" class="flex items-center justify-between gap-2 py-1">
+                  <span class="min-w-0">Visit #{{ v.id }} · {{ historyTime(v.started_at || v.created_at) }} · {{ v.diagnosis || 'no diagnosis' }}</span>
+                  <button type="button" (click)="fulfill(r, v)" [disabled]="linkingBusy" class="btn btn-sm btn-ghost border border-gray-300 text-blue-700 disabled:opacity-50 max-md:h-11">Link</button>
+                </div>
+              </div>
+
+              <div *ngIf="expandedId === r.id" class="mt-3 space-y-1 border-t border-gray-200 pt-2 text-sm text-gray-600 lg:ml-24" data-testid="appointment-history">
+                <div class="flex items-center justify-between gap-2">
+                  <h3 class="text-xs font-semibold text-gray-900">History</h3>
+                  <button type="button" (click)="toggleHistory(r)" class="btn btn-xs btn-ghost text-gray-600 max-md:h-11">Hide</button>
+                </div>
+                <div *ngIf="(history[r.id] || []).length === 0">No history yet</div>
+                <div *ngFor="let h of history[r.id]">
+                  <span class="tabular-nums">{{ historyTime(h.created_at) }}</span> ·
+                  <span class="text-gray-900">{{ statusLabel(h.to_status) }}</span>
+                  <span *ngIf="h.actor_name"> by {{ h.actor_name }}</span>
+                  <span *ngIf="h.reason"> · {{ h.reason }}</span>
+                </div>
+                <div *ngIf="r.status_reason">Reason: {{ r.status_reason }}</div>
+              </div>
+            </li>
+          </ul>
+        </section>
       </div>
 
-      <div class="flex-1 overflow-y-auto space-y-2 pb-4">
-        <div *ngIf="rows.length === 0" class="text-center text-sm text-gray-600 py-8">No bookings for this day</div>
-        <div *ngFor="let r of rows" class="bg-white rounded-lg border border-gray-200 p-3 shadow-sm">
-          <div class="flex items-center gap-3">
-            <div class="text-sm font-mono font-bold text-gray-700 w-12 shrink-0">{{ r.time || '--:--' }}</div>
-            <span *ngIf="r.token_no != null" class="font-display font-bold text-blue-700 shrink-0" title="Today's token number">#{{ r.token_no }}</span>
-            <div class="min-w-0 flex-1">
-              <div class="font-bold text-gray-800 truncate">{{ r.patient_name || 'Unknown patient' }}</div>
-              <div class="text-xs text-gray-500 truncate">{{ r.reason || 'No reason recorded' }}</div>
-              <div *ngIf="r.original_date || r.original_time" class="text-[11px] max-md:text-xs text-amber-700">
-                Moved from {{ r.original_date }} {{ r.original_time }}
-              </div>
-            </div>
-            <span class="text-[10px] max-md:text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded-full shrink-0" [ngClass]="statusClass(r.status)">
-              {{ r.status }}
-            </span>
-          </div>
-          <div class="mt-2 flex flex-wrap items-center gap-1.5">
-            <button *ngIf="r.status === 'booked'" (click)="transition(r, 'confirmed')" class="btn btn-xs btn-ghost border border-gray-200">Confirm</button>
-            <button *ngIf="canCheckIn(r.status)" (click)="checkIn(r)" class="btn btn-xs btn-primary">Check in</button>
-            <button *ngIf="canFulfill(r)" (click)="toggleLink(r)" class="btn btn-xs btn-ghost border border-gray-200">Link visit</button>
-            <button *ngIf="canReschedule(r)" (click)="openReschedule(r)" class="btn btn-xs btn-ghost border border-gray-200">Reschedule</button>
-            <button *ngIf="canCancel(r)" (click)="askReason(r, 'cancelled')" class="btn btn-xs btn-ghost border border-red-200 text-red-600">Cancel</button>
-            <button *ngIf="r.status === 'confirmed' || r.status === 'arrived'" (click)="askReason(r, 'no-show')" class="btn btn-xs btn-ghost border border-gray-200">No-show</button>
-            <button (click)="toggleHistory(r)" class="btn btn-xs btn-ghost text-gray-500">History</button>
-          </div>
-          <div *ngIf="linkingId === r.id" class="mt-2 border-t border-gray-100 pt-2 text-xs text-gray-600 space-y-1">
-            <div *ngIf="(linkCandidates[r.id] || []).length === 0" class="text-gray-500">No finished, unlinked visits for this patient yet</div>
-            <div *ngFor="let v of linkCandidates[r.id]" class="flex items-center justify-between gap-2">
-              <span>Visit #{{ v.id }} · {{ v.started_at || v.created_at || '' }} · {{ v.diagnosis || 'no diagnosis' }}</span>
-              <button (click)="fulfill(r, v)" [disabled]="linkingBusy" class="btn btn-xs btn-primary disabled:opacity-50">Link</button>
-            </div>
-          </div>
-          <div *ngIf="expandedId === r.id" class="mt-2 border-t border-gray-100 pt-2 text-xs text-gray-600 space-y-1">
-            <div *ngIf="(history[r.id] || []).length === 0" class="text-gray-500">No history yet</div>
-            <div *ngFor="let h of history[r.id]">
-              <span class="font-mono">{{ h.created_at }}</span>
-              {{ h.from_status }} → <b>{{ h.to_status }}</b>
-              <span *ngIf="h.reason" class="text-gray-500">· {{ h.reason }}</span>
-              <span *ngIf="h.actor_name" class="text-gray-500">· {{ h.actor_name }}</span>
-            </div>
-            <div *ngIf="r.status_reason" class="text-gray-500">Reason: {{ r.status_reason }}</div>
-          </div>
+      <ng-container *ngIf="menu">
+        <div class="fixed inset-0 z-40" (click)="closeMenu()"></div>
+        <div role="menu" aria-label="Booking actions" (keydown)="onMenuKey($event)" data-testid="appointment-menu"
+             class="fixed z-50 w-52 rounded-lg border border-gray-200 bg-white py-1 shadow-lg"
+             [style.left.px]="menu.x" [style.top.px]="menu.y">
+          <button type="button" role="menuitem" *ngIf="canReschedule(menu.row)" (click)="menuAction('reschedule')"
+                  class="block w-full px-4 py-2 text-left text-sm text-gray-900 hover:bg-gray-50 focus:bg-gray-100 max-md:min-h-11">Reschedule</button>
+          <button type="button" role="menuitem" (click)="menuAction('history')"
+                  class="block w-full px-4 py-2 text-left text-sm text-gray-900 hover:bg-gray-50 focus:bg-gray-100 max-md:min-h-11">{{ expandedId === menu.row.id ? 'Hide history' : 'View history' }}</button>
+          <button type="button" role="menuitem" *ngIf="canNoShow(menu.row)" (click)="menuAction('no-show')"
+                  class="block w-full px-4 py-2 text-left text-sm text-gray-900 hover:bg-gray-50 focus:bg-gray-100 max-md:min-h-11">Mark no-show</button>
+          <button type="button" role="menuitem" *ngIf="canCancel(menu.row)" (click)="menuAction('cancel')"
+                  class="block w-full border-t border-gray-200 px-4 py-2 text-left text-sm text-red-700 hover:bg-gray-50 focus:bg-gray-100 max-md:min-h-11">Cancel booking</button>
         </div>
-      </div>
+      </ng-container>
 
       <div *ngIf="showCreate" appDialog (appDialogClose)="closeCreate()" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
         <div class="bg-white rounded-lg w-full max-w-md shadow-xl overflow-hidden">
@@ -151,6 +215,7 @@ export class AppointmentsComponent implements OnInit {
     day = localDay();
     rows: DayRow[] = [];
     loading = false;
+    clinicName = '';
     expandedId: number | null = null;
     history: Record<number, any[]> = {};
 
@@ -166,6 +231,9 @@ export class AppointmentsComponent implements OnInit {
     reasonTarget: 'cancelled' | 'no-show' = 'cancelled';
     reasonRow: DayRow | null = null;
 
+    menu: { row: DayRow; x: number; y: number } | null = null;
+    private menuTrigger: HTMLElement | null = null;
+
     linkingId: number | null = null;
     linkCandidates: Record<number, any[]> = {};
     linkingBusy = false;
@@ -176,23 +244,147 @@ export class AppointmentsComponent implements OnInit {
 
     ngOnInit() {
         void this.load();
+        void this.loadClinicName();
     }
 
-    get counts(): string {
-        const c: Record<string, number> = {};
-        for (const r of this.rows) c[r.status] = (c[r.status] || 0) + 1;
-        return Object.entries(c).map(([k, v]) => `${v} ${k}`).join(' · ') || 'none';
-    }
-
-    statusClass(status: string): string {
-        switch (status) {
-            case 'confirmed': return 'bg-blue-100 text-blue-700';
-            case 'arrived': return 'bg-green-100 text-green-700';
-            case 'fulfilled': return 'bg-gray-200 text-gray-600';
-            case 'cancelled': return 'bg-red-100 text-red-600';
-            case 'no-show': return 'bg-amber-100 text-amber-700';
-            default: return 'bg-gray-100 text-gray-600';
+    private async loadClinicName(): Promise<void> {
+        try {
+            const settings = await this.dataService.invoke<any>('getPublicSettings');
+            this.clinicName = settings?.clinic_name || '';
+        } catch {
+            // The message then leaves the clinic's name out.
         }
+    }
+
+    /** A confirmation or reminder only makes sense for a booking still ahead. */
+    canMessage(r: DayRow): boolean {
+        return (r.status === 'booked' || r.status === 'confirmed') && r.date >= localDay();
+    }
+
+    get isToday(): boolean {
+        return this.day === localDay();
+    }
+
+    /** "Tomorrow · Friday, 25 December": the day in words, whatever the input's format. */
+    get dayTitle(): string {
+        const date = parseDay(this.day);
+        if (!date) return 'Choose a day';
+        const long = date.toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long' });
+        const now = new Date();
+        const near = ([[-1, 'Yesterday'], [0, 'Today'], [1, 'Tomorrow']] as const).find(([offset]) =>
+            localDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset)) === this.day);
+        return near ? `${near[1]} · ${long}` : long;
+    }
+
+    get summary(): string {
+        const c = new Map<string, number>();
+        for (const r of this.rows) c.set(r.status, (c.get(r.status) || 0) + 1);
+        const parts = [...c].map(([status, n]) => `${n} ${this.statusLabel(status).toLowerCase()}`);
+        return `${this.rows.length} ${this.rows.length === 1 ? 'booking' : 'bookings'}: ${parts.join(', ')}`;
+    }
+
+    step(delta: number): void {
+        const date = parseDay(this.day) ?? new Date();
+        this.day = localDay(new Date(date.getFullYear(), date.getMonth(), date.getDate() + delta));
+        void this.load();
+    }
+
+    goToday(): void {
+        this.day = localDay();
+        void this.load();
+    }
+
+    statusLabel(status: string): string {
+        return STATUS_LABELS[status] ?? status;
+    }
+
+    timeLabel(time: string | undefined): string {
+        const match = /^(\d{1,2}):(\d{2})/.exec(time ?? '');
+        if (!match) return 'No time';
+        return new Date(2000, 0, 1, Number(match[1]), Number(match[2])).toLocaleTimeString(LOCALE, { hour: 'numeric', minute: '2-digit' });
+    }
+
+    shortDate(day: string | undefined): string {
+        return parseDay(day)?.toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' }) ?? '';
+    }
+
+    /** SQLite writes UTC without saying so. */
+    historyTime(value: string | undefined): string {
+        const date = sqliteUtc(value);
+        return date ? date.toLocaleString(LOCALE, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
+    }
+
+    /** Cancelled and missed bookings stay listed, but step back. */
+    isClosed(r: DayRow): boolean {
+        return r.status === 'cancelled' || r.status === 'no-show';
+    }
+
+    /** The one thing reception most likely does next with this booking. */
+    nextAction(r: DayRow): 'Confirm' | 'Check in' | 'Link visit' | null {
+        if (r.status === 'booked') return 'Confirm';
+        if (canCheckIn(r.status)) return 'Check in';
+        return this.canFulfill(r) ? 'Link visit' : null;
+    }
+
+    async runNext(r: DayRow): Promise<void> {
+        const action = this.nextAction(r);
+        if (action === 'Confirm') await this.transition(r, 'confirmed');
+        else if (action === 'Check in') await this.checkIn(r);
+        else if (action === 'Link visit') await this.toggleLink(r);
+    }
+
+    canNoShow(r: DayRow): boolean {
+        return r.status === 'confirmed' || r.status === 'arrived';
+    }
+
+    openMenu(r: DayRow, event: Event): void {
+        const trigger = event.currentTarget as HTMLElement;
+        const rect = trigger.getBoundingClientRect();
+        const items = [this.canReschedule(r), true, this.canNoShow(r), this.canCancel(r)].filter(Boolean).length;
+        const height = items * (window.innerWidth < 768 ? 44 : 36) + 10;
+        const below = rect.bottom + 4;
+        this.menuTrigger = trigger;
+        this.menu = {
+            row: r,
+            x: Math.max(8, rect.right - MENU_WIDTH),
+            y: below + height > window.innerHeight ? Math.max(8, rect.top - height - 4) : below
+        };
+        setTimeout(() => document.querySelector<HTMLElement>('[data-testid="appointment-menu"] [role="menuitem"]')?.focus());
+    }
+
+    /** Focus goes back to the row's button, so a dialog opened next returns there too. */
+    @HostListener('window:resize')
+    closeMenu(): void {
+        if (!this.menu) return;
+        this.menu = null;
+        this.menuTrigger?.focus({ preventScroll: true });
+    }
+
+    onMenuKey(event: KeyboardEvent): void {
+        if (event.key === 'Escape' || event.key === 'Tab') {
+            event.preventDefault();
+            this.closeMenu();
+            return;
+        }
+        const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+        if (!step) return;
+        event.preventDefault();
+        const items = Array.from((event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="menuitem"]'));
+        const at = items.indexOf(document.activeElement as HTMLElement);
+        items[(at + step + items.length) % items.length]?.focus();
+    }
+
+    async menuAction(action: 'reschedule' | 'history' | 'no-show' | 'cancel'): Promise<void> {
+        const row = this.menu?.row;
+        this.closeMenu();
+        if (!row) return;
+        if (action === 'reschedule') this.openReschedule(row);
+        else if (action === 'history') await this.toggleHistory(row);
+        else this.askReason(row, action === 'cancel' ? 'cancelled' : 'no-show');
+    }
+
+    trackRow(_: number, r: DayRow): number {
+        return r.id;
     }
 
     canReschedule(r: DayRow): boolean {
@@ -449,4 +641,10 @@ export class AppointmentsComponent implements OnInit {
 function localDay(when: Date = new Date()): string {
     const pad = (n: number) => String(n).padStart(2, '0');
     return `${when.getFullYear()}-${pad(when.getMonth() + 1)}-${pad(when.getDate())}`;
+}
+
+/** A YYYY-MM-DD day as a local date, or null. */
+function parseDay(day: string | undefined): Date | null {
+    const [y, m, d] = String(day ?? '').split('-').map(Number);
+    return y && m && d ? new Date(y, m - 1, d) : null;
 }

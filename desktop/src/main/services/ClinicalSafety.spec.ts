@@ -1332,21 +1332,34 @@ describe('Clinical Safety, Practitioner Provenance & Actionable Triage', () => {
 
             const state: any = service.seedDemoData(99);
             expect(state.seeded).toBe(true);
-            expect(state.patientIds).toHaveLength(5);
+            expect(state.patientIds).toHaveLength(160);
             expect(service.getDemoSeedState().seeded).toBe(true);
             expect(() => service.seedDemoData(99)).toThrow('already loaded');
-            expect(service.getPatients('')).toHaveLength(5);
-            expect(db.prepare('SELECT COUNT(*) as count FROM patient_queue').get()).toMatchObject({ count: 3 });
+            const count = (sql: string) => Number((db.prepare(sql).get() as any).n);
+            const filled = ['visits', 'vitals', 'prescription_items', 'invoices', 'payments', 'lab_results',
+                'follow_ups', 'appointments', 'patient_conditions', 'patient_medications', 'patient_allergies', 'stock_batches'];
+            for (const table of filled) {
+                expect(count(`SELECT COUNT(*) AS n FROM ${table}`), table).toBeGreaterThan(5);
+            }
+            expect(count("SELECT COUNT(*) AS n FROM patient_queue WHERE status = 'waiting'")).toBe(7);
+            expect(count("SELECT COUNT(*) AS n FROM patient_queue WHERE status = 'completed'")).toBe(8);
+            // Numbers no real phone has, and no invoice series of the clinic's own used up.
+            expect(count("SELECT COUNT(*) AS n FROM patients WHERE mobile NOT LIKE '5%'")).toBe(0);
+            expect(count("SELECT COUNT(*) AS n FROM invoices WHERE number NOT LIKE 'DEMO-%'")).toBe(0);
+            expect(service.getQueueBoard().waiting).toHaveLength(7);
 
             // A hand-deleted demo row must not break cleanup.
-            db.prepare('DELETE FROM patients WHERE id = ?').run(state.patientIds[0]);
+            db.prepare('DELETE FROM patient_allergies WHERE patient_id = ?').run(state.patientIds[0]);
+            db.prepare('DELETE FROM patient_conditions').run();
             const cleared: any = service.clearDemoData(99);
             expect(cleared.seeded).toBe(false);
             expect(service.getDemoSeedState().seeded).toBe(false);
-            expect(db.prepare('SELECT COUNT(*) as count FROM patients').get()).toMatchObject({ count: 0 });
-            expect(db.prepare('SELECT COUNT(*) as count FROM patient_queue').get()).toMatchObject({ count: 0 });
-            expect(db.prepare('SELECT COUNT(*) as count FROM vitals').get()).toMatchObject({ count: 0 });
-            expect(db.prepare('SELECT COUNT(*) as count FROM appointments').get()).toMatchObject({ count: 0 });
+            for (const table of [...filled, 'patients', 'patient_queue', 'prescriptions', 'invoice_items',
+                'lab_orders', 'stock_moves', 'stock_reorder_levels', 'appointment_history']) {
+                expect(count(`SELECT COUNT(*) AS n FROM ${table}`), table).toBe(0);
+            }
+            // Loading again works after removing.
+            expect(service.seedDemoData(99).seeded).toBe(true);
         });
 
         it('assigns immutable clinic MRNs on registration', () => {

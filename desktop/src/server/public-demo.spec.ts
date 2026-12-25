@@ -45,7 +45,7 @@ describe('public demo clinic', () => {
         expect(user).toMatchObject({ role: 'doctor', name: 'Dr. Priya Raman' });
         const queue = await post('/api/ipc/getQueue', [], token);
         expect(queue.statusCode).toBe(200);
-        expect(queue.json()).toHaveLength(3);
+        expect(queue.json()).toHaveLength(7);
     });
 
     it('lets the CDN keep files named by their content, and nothing else', async () => {

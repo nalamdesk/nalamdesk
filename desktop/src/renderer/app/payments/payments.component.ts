@@ -31,9 +31,9 @@ export interface PaymentRow { visit: any; summary: BillingSummary; }
           <input type="date" [ngModel]="day" (ngModelChange)="setDay($event)" [max]="today()" data-testid="payments-day"
                  class="border border-gray-300 rounded-md px-2 py-1.5 text-sm bg-white max-md:min-h-11" />
         </label>
-        <button type="button" (click)="showClose()" class="px-3 py-2 text-sm font-semibold text-gray-800 bg-white border border-gray-300 rounded-md hover:bg-gray-50 max-md:min-h-11">
+        <button type="button" *ngIf="close" (click)="showClose()" class="px-3 py-2 text-sm font-semibold text-gray-800 bg-white border border-gray-300 rounded-md hover:bg-gray-50 max-md:min-h-11">
           {{ 'Daily close' | t }}<span *ngIf="close?.review?.length" class="ml-2 px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs">{{ close.review.length }}</span></button>
-        <button type="button" (click)="printClose()" [disabled]="!close" class="px-3 py-2 text-sm font-semibold text-gray-800 bg-white border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 max-md:min-h-11">
+        <button type="button" *ngIf="close" (click)="printClose()" class="px-3 py-2 text-sm font-semibold text-gray-800 bg-white border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 max-md:min-h-11">
           {{ 'Print daily close' | t }}</button>
       </div>
 
@@ -213,7 +213,8 @@ export class PaymentsComponent implements OnInit, OnDestroy {
     try {
       const [visits, close, settings] = await Promise.all([
         this.dataService.invoke<any[]>('getBillingVisits', { date: day }),
-        this.dataService.invoke<any>('getDailyClose', day),
+        // The daily close is admin-only; without it the day's bills still load.
+        this.dataService.invoke<any>('getDailyClose', day).catch(() => null),
         this.dataService.invoke<any>('getPublicSettings').catch(() => null)
       ]);
       this.ngZone.run(() => {

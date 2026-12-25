@@ -37,6 +37,7 @@ import { currentAuditDeviceId } from './AuditContext';
 import { FacilityAdmin, assertAdminDemotionAllowed, grantNewUserRole } from './FacilityAdmin';
 import { finalizeRxLines, formatRxIssues, rxLinesKey, sameRxOrder, type FinalRxLine } from '../../shared/prescription-order';
 import { flagResult, parseLabNumber } from '../../shared/lab-catalog';
+import { clearDemoClinic, seedDemoClinic, type DemoClinicSnapshot } from './demoClinic';
 import { medicineMatchesAllergy, type AllergyMedicine } from '../../shared/allergy-match';
 
 export class DatabaseService {
@@ -708,15 +709,6 @@ export class DatabaseService {
     // ------------------------------------------------------------------
     private static readonly DEMO_SEED_META_KEY = 'demo_seed_snapshot';
 
-    /** Demo clinic patients: realistic Indian primary-care case mix. */
-    private static readonly DEMO_PATIENTS = [
-        { name: 'Meenakshi Sundaram', age: 54, gender: 'Female', mobile: '9840010001', address: '12 Mela Masi Street, Madurai', blood_group: 'B+' },
-        { name: 'Rajesh Kumar', age: 41, gender: 'Male', mobile: '9840010002', address: '45 Anna Nagar, Chennai', blood_group: 'O+' },
-        { name: 'Fatima Begum', age: 63, gender: 'Female', mobile: '9840010003', address: '8 Mosque Street, Trichy', blood_group: 'A+' },
-        { name: 'Arun Prakash', age: 29, gender: 'Male', mobile: '9840010004', address: '3 Gandhi Nagar, Coimbatore', blood_group: 'AB+' },
-        { name: 'Lakshmi Ammal', age: 71, gender: 'Female', mobile: '9840010005', address: '21 Temple Street, Tanjore', blood_group: 'O-' }
-    ];
-
     getDemoSeedState() {
         try {
             const row = this.db.prepare('SELECT value FROM app_meta WHERE key = ?')
@@ -734,9 +726,9 @@ export class DatabaseService {
     }
 
     /**
-     * Loads a small demo clinic so first-run users see live pages instead
-     * of empty tables. Refuses when already seeded or when real patients
-     * exist, so demo rows can never mingle silently with clinic data.
+     * Loads the made-up demo clinic (demoClinic.ts) so first-run users see
+     * live pages instead of empty tables. Refuses when already seeded or when
+     * real patients exist, so demo rows can never mingle with clinic data.
      */
     seedDemoData(actingUserId?: number) {
         if (this.getDemoSeedState().seeded) throw new Error('Demo data is already loaded.');
@@ -744,47 +736,26 @@ export class DatabaseService {
         if (existing && Number(existing.count) > 0) {
             throw new Error('Clinic already has patients. Remove demo data first or start from an empty clinic.');
         }
-        const today = new Date().toISOString().slice(0, 10);
-        const snapshot: { seededAt: string; patientIds: number[]; queueIds: number[]; vitalIds: number[]; appointmentIds: number[] } = {
-            seededAt: new Date().toISOString(), patientIds: [], queueIds: [], vitalIds: [], appointmentIds: []
-        };
+        const actorId = Number(actingUserId);
+        if (!Number.isInteger(actorId) || actorId <= 0) throw new Error('A signed-in user is required to load demo data.');
+        let count = 0;
         const seed = this.db.transaction(() => {
-            DatabaseService.DEMO_PATIENTS.forEach((demo, index) => {
-                const saved: any = this.savePatient({ ...demo });
-                const patientId = Number(saved?.lastInsertRowid ?? saved?.id);
-                if (!Number.isInteger(patientId) || patientId <= 0) {
-                    throw new Error('Demo seed could not create the patient record.');
-                }
-                snapshot.patientIds.push(patientId);
-                // First three patients are waiting; the fourth has vitals
-                // recorded; the fifth holds today's appointment.
-                if (index < 3) {
-                    const queued: any = this.addToQueue(
-                        patientId, { priority: index + 1, triage_notes: 'Demo walk-in' }, actingUserId);
-                    snapshot.queueIds.push(Number(queued.lastInsertRowid ?? queued.id));
-                }
-                if (index === 3) {
-                    const vital: any = this.saveVitals({
-                        patient_id: patientId,
-                        systolic_bp: 120, diastolic_bp: 80, pulse: 72, spo2: 98, temperature: 98.6
-                    }, actingUserId);
-                    snapshot.vitalIds.push(Number(vital.lastInsertRowid ?? vital.id));
-                }
-                if (index === 4) {
-                    const appt: any = this.saveAppointment({
-                        patient_id: patientId, date: today, time: '10:30', reason: 'Diabetes review'
-                    });
-                    snapshot.appointmentIds.push(Number(appt.lastInsertRowid));
-                }
+            const snapshot = seedDemoClinic({
+                db: this.db,
+                facilityId: this.facilityId(),
+                actorId,
+                savePatient: (patient) => this.savePatient(patient),
+                addToQueue: (patientId, options, actor) => this.addToQueue(patientId, options, actor)
             });
+            count = snapshot.patientIds.length;
             this.db.prepare(`INSERT INTO app_meta (key, value, updated_at)
                 VALUES (?, ?, CURRENT_TIMESTAMP)
                 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`)
-                .run(DatabaseService.DEMO_SEED_META_KEY, JSON.stringify(snapshot));
+                .run(DatabaseService.DEMO_SEED_META_KEY,
+                    JSON.stringify({ seededAt: new Date().toISOString(), ...snapshot }));
         });
         seed();
-        this.logAudit('SEED', 'patients', 0, actingUserId,
-            `Loaded demo clinic (${snapshot.patientIds.length} patients)`);
+        this.logAudit('SEED', 'patients', 0, actingUserId, `Loaded demo clinic (${count} made-up patients)`);
         return this.getDemoSeedState();
     }
 
@@ -813,7 +784,7 @@ export class DatabaseService {
 
     /**
      * Fills an empty vault as the public demo clinic (NALAMDESK_DEMO): one
-     * doctor account every visitor shares, a few made-up patients, and a
+     * doctor account every visitor shares, the made-up demo clinic, and a
      * marker without which the server refuses to sign anyone in unasked.
      */
     async seedPublicDemo(doctor: { username: string; password: string }) {
@@ -823,13 +794,7 @@ export class DatabaseService {
             specialty: 'General Medicine', license_number: 'DEMO-0000'
         });
         const doctorId = Number((this.getUserByUsername(doctor.username) as any).id);
-        const { patientIds } = this.seedDemoData(doctorId);
-        const [meenakshi, , fatima] = patientIds;
-        this.saveCondition({ patient_id: meenakshi, condition_name: 'Type 2 diabetes mellitus', onset_date: '2021-04-01' }, doctorId);
-        this.saveMedication({ patient_id: meenakshi, medicine_name: 'Metformin 500 mg', dosage: '1 tablet', frequency: 'Twice daily' }, doctorId);
-        this.saveAllergy({ patient_id: meenakshi, substance: 'Penicillin', reaction: 'Rash' }, doctorId);
-        this.saveCondition({ patient_id: fatima, condition_name: 'Hypertension', onset_date: '2018-09-01' }, doctorId);
-        this.saveMedication({ patient_id: fatima, medicine_name: 'Amlodipine 5 mg', dosage: '1 tablet', frequency: 'Once daily' }, doctorId);
+        this.seedDemoData(doctorId);
         this.db.prepare('INSERT INTO app_meta (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)')
             .run(DatabaseService.PUBLIC_DEMO_META_KEY, '1');
     }
@@ -839,13 +804,13 @@ export class DatabaseService {
     }
 
     /**
-     * Removes exactly the rows recorded in the seed snapshot. Tolerates
-     * rows the user already deleted by hand; refuses when never seeded.
+     * Removes the demo patients with everything recorded for them, and the
+     * demo stock. Refuses when never seeded.
      */
     clearDemoData(actingUserId?: number) {
         const state = this.getDemoSeedState();
         if (!state.seeded) throw new Error('No demo data to remove.');
-        let snapshot: { patientIds?: number[]; queueIds?: number[]; vitalIds?: number[]; appointmentIds?: number[] };
+        let snapshot: Partial<DemoClinicSnapshot>;
         try {
             snapshot = JSON.parse((this.db.prepare('SELECT value FROM app_meta WHERE key = ?')
                 .get(DatabaseService.DEMO_SEED_META_KEY) as any)?.value || '{}');
@@ -853,18 +818,7 @@ export class DatabaseService {
             snapshot = {};
         }
         const clear = this.db.transaction(() => {
-            for (const id of snapshot.appointmentIds || []) {
-                this.db.prepare('DELETE FROM appointments WHERE id = ?').run(Number(id));
-            }
-            for (const id of snapshot.queueIds || []) {
-                this.db.prepare('DELETE FROM patient_queue WHERE id = ?').run(Number(id));
-            }
-            for (const id of snapshot.vitalIds || []) {
-                this.db.prepare('DELETE FROM vitals WHERE id = ?').run(Number(id));
-            }
-            for (const id of snapshot.patientIds || []) {
-                this.db.prepare('DELETE FROM patients WHERE id = ?').run(Number(id));
-            }
+            clearDemoClinic(this.db, this.facilityId(), snapshot);
             this.db.prepare('DELETE FROM app_meta WHERE key = ?').run(DatabaseService.DEMO_SEED_META_KEY);
         });
         clear();

@@ -7,9 +7,11 @@ import { AccessPolicy } from '../../main/services/AccessPolicy';
 import type { DatabaseService } from '../../main/services/DatabaseService';
 import { chooseFacility } from '../../main/services/FacilitySession';
 import { ALLOWED_IPC_METHODS } from '../../shared/access';
+import { abdmSettingsPatch, abdmSettingsView } from '../../shared/abdm-config';
 import { invokeDbMethod } from '../../shared/ipc-db-args';
 import { EXPORT_PASSWORD_MIN, sealExport } from './export-file';
 import type { SealedDevice } from './sealed-device';
+import { CONNECTOR_METHODS, connectorAllows, isConnector, NO_CLINIC_COMPUTER } from '../../shared/sealed/connector';
 
 /** As the server asks: longer for the people who manage everything. */
 export const MIN_PASSWORD = { admin: 12, staff: 6 };
@@ -237,6 +239,46 @@ export class StaffSession {
         });
     }
 
+    /** The clinic computer chosen for ABDM and online booking, and whether it has since been removed. */
+    async connector(): Promise<{ device: string; label: string; removed: boolean } | null> {
+        const chosen = await this.device.run((records) => {
+            this.roleIn(records);
+            return records.getSealedConnector();
+        });
+        return chosen && { ...chosen, removed: !this.approved(chosen.device) };
+    }
+
+    /** By an administrator, once the computer has been approved as a device. */
+    async chooseConnector(device: string, label: string): Promise<void> {
+        await this.device.run((records) => {
+            if (this.roleIn(records) !== 'admin') throw new Error('Only an administrator can do that');
+            if (!isConnector(device) || !this.approved(device)) throw new Error('That computer has not been approved');
+            const { userId } = this.who!;
+            const name = String(label).trim().slice(0, 60) || 'Clinic computer';
+            records.saveSealedConnector(device, name, userId);
+            records.logAudit('CLINIC_COMPUTER_CHOSEN', 'users', userId, userId, `Chose ${name} (${device})`);
+        });
+    }
+
+    /** Stops using the clinic computer, and removes it from the clinic's devices. */
+    async removeConnector(): Promise<void> {
+        const chosen = await this.device.run((records) => {
+            if (this.roleIn(records) !== 'admin') throw new Error('Only an administrator can do that');
+            const found = records.getSealedConnector();
+            if (!found) return null;
+            const { userId } = this.who!;
+            records.clearSealedConnector();
+            records.logAudit('CLINIC_COMPUTER_REMOVED', 'users', userId, userId, `Stopped using ${found.label} (${found.device})`);
+            return found;
+        });
+        // Only ever a clinic computer's own device, never the one in use here.
+        if (chosen && isConnector(chosen.device) && this.approved(chosen.device)) await this.device.removeDevice(chosen.device);
+    }
+
+    private approved(device: string): boolean {
+        return Object.prototype.hasOwnProperty.call(this.device.devices.current, device);
+    }
+
     /** The role now, so that a change made on another device counts at once. */
     private roleIn(records: DatabaseService): string {
         const role = this.who && records.getFacilityRole(this.who.userId, this.who.facilityId);
@@ -252,17 +294,101 @@ export class StaffSession {
         if (await this.role() !== 'admin') throw new Error('Only an administrator can do that');
     }
 
+    private policyFor(records: DatabaseService): AccessPolicy {
+        return this.policy ??= new AccessPolicy({
+            getRoles: () => records.getAllRoles(),
+            getAllOverrides: () => records.getAllOverrides() as any
+        });
+    }
+
+    /** One of the clinic computer's methods: the role is checked here, and again there. */
+    private async askConnector(method: string, args: unknown[]): Promise<unknown> {
+        const asked = await this.device.run((records) => {
+            const role = this.roleIn(records);
+            const access = CONNECTOR_METHODS[method];
+            const allowed = access === 'policy'
+                ? this.policyFor(records).allows(role, method, this.who!.userId)
+                : connectorAllows(access, role);
+            if (!allowed) {
+                records.auditDenial({ user: { id: this.who!.userId, role }, method, channel: 'ipc' });
+                return { refused: true as const };
+            }
+            return { refused: false as const, to: records.getSealedConnector()?.device };
+        });
+        if (asked.refused) throw new Error('Your role does not allow that');
+        if (!asked.to) throw new Error(NO_CLINIC_COMPUTER);
+        return this.device.ask(asked.to, method, args, this.who!);
+    }
+
+    /**
+     * The facility's ABDM settings are in the records; how the connection
+     * stands is the clinic computer's to say, and it may be off.
+     */
+    private async abdmConfig(): Promise<unknown> {
+        const settings = await this.device.run((records) => {
+            const role = this.roleIn(records);
+            if (!this.policyFor(records).allows(role, 'abdmGetConfig', this.who!.userId)) {
+                throw new Error('Your role does not allow that');
+            }
+            return records.getSettings();
+        });
+        const view = { ...abdmSettingsView(settings), mock: false, forced_mock: !!(settings as any)?.abdm_mock, paired: false, paired_hfr_id: '' };
+        try {
+            const there = await this.askConnector('abdmGetConfig', []) as Record<string, unknown>;
+            const { mock, forced_mock, paired, paired_hfr_id } = there;
+            return { ...view, mock, forced_mock, paired, paired_hfr_id };
+        } catch (error: any) {
+            return { ...view, unavailable: String(error?.message ?? error) };
+        }
+    }
+
+    /**
+     * A patient linking records from their app is read a code at the desk. The
+     * clinic computer holds it, so it is asked for and never saved.
+     */
+    private async withLinkCodes(items: any[]): Promise<unknown[]> {
+        if (!['doctor', 'receptionist', 'admin'].includes(await this.role())) return items;
+        let unavailable: string | undefined;
+        const shown: unknown[] = [];
+        for (const item of items) {
+            if (item.kind !== 'hip-link-otp') {
+                shown.push(item);
+                continue;
+            }
+            let waiting: any = {};
+            try { waiting = JSON.parse(item.payload || '{}'); } catch { /* shown without a name */ }
+            let linkCode: unknown = null;
+            const live = !(Date.parse(waiting.expiresAt) <= Date.now());
+            if (live && !unavailable) {
+                try {
+                    linkCode = await this.askConnector('abdmHipLinkCode', [item.request_id]);
+                } catch (error: any) {
+                    unavailable = String(error?.message ?? error);
+                }
+            }
+            shown.push({ ...item, linkPatient: waiting.patientName ?? null, linkCode, ...(live && unavailable ? { linkUnavailable: unavailable } : {}) });
+        }
+        return shown;
+    }
+
+    /** A pasted recipient key is read by the clinic computer before it is saved. */
+    private async recipientKey(method: string, args: unknown[]): Promise<((input: string) => unknown) | undefined> {
+        const key = String((args[0] as any)?.recipient_key ?? '').trim();
+        if (method !== 'abdmSaveConfig' || !key) return undefined;
+        const read = await this.askConnector('abdmReadRecipientKey', [key]);
+        return () => read;
+    }
+
     /** One of the records methods, if this person's role allows it. */
     async call(method: string, args: unknown[]): Promise<unknown> {
+        if (method === 'abdmGetConfig') return this.abdmConfig();
+        if (Object.prototype.hasOwnProperty.call(CONNECTOR_METHODS, method)) return this.askConnector(method, args);
+        const parseKey = await this.recipientKey(method, args);
         let denied: { id: number; role: string } | null = null;
         const answered = this.device.run(async (records) => {
             const role = this.roleIn(records);
             const { userId } = this.who!;
-            this.policy ??= new AccessPolicy({
-                getRoles: () => records.getAllRoles(),
-                getAllOverrides: () => records.getAllOverrides() as any
-            });
-            if (!ALLOWED_IPC_METHODS.includes(method) || !this.policy.allows(role, method, userId)) {
+            if (!ALLOWED_IPC_METHODS.includes(method) || !this.policyFor(records).allows(role, method, userId)) {
                 denied = { id: userId, role };
                 throw new Error('Your role does not allow that');
             }
@@ -271,9 +397,32 @@ export class StaffSession {
             if (method === 'saveUser' && !input?.id) assertPassword(String(input?.role).toLowerCase(), input?.password);
             // These take who is acting from the session, never from the page.
             const given = method === 'saveUser' || method === 'deleteUser' ? [input, userId] : cleared;
+            // ABDM's own names for two writes, as a server takes them.
+            const payload = (given[0] || {}) as Record<string, any>;
+            if (method === 'abdmSaveConfig') return records.saveSettings(abdmSettingsPatch(payload, parseKey));
+            if (method === 'abdmLinkAbha') {
+                return records.linkAbhaAddress(payload['patientId'], {
+                    abhaAddress: payload['abhaAddress'] ?? null, abhaName: payload['abhaName'] ?? null
+                }, userId);
+            }
+            // The desktop's name for what the records call something else.
+            if (method === 'abdmAcceptShareTokenAndCheckIn') {
+                return records.acceptShareTokenAndCheckIn(payload['tokenId'] ?? payload['id'], userId);
+            }
+            if (method === 'abdmHiuGetConsents') return records.getConsents(payload['patientId'] ?? null);
+            if (method === 'abdmHiuImportMedication') {
+                return records.importExternalMedication(Number(payload['patientId']), {
+                    medicine_name: payload['medicine_name'] ?? payload['name'],
+                    dosage: payload['dosage'],
+                    frequency: payload['frequency'],
+                    source: payload['source']
+                }, payload['overrideReason'] ?? null, userId);
+            }
+            if (method === 'abdmGetInbox') return records.getPendingInbox();
+            if (method === 'abdmAckInbox') return records.ackInbox(payload['id'], userId);
             return invokeDbMethod(records, method, given, this.who!);
         });
-        return answered.catch(async (error) => {
+        const result = answered.catch(async (error) => {
             // Noted on its own, so that being offline does not hide the refusal.
             const user = denied as { id: number; role: string } | null;
             if (user) {
@@ -282,5 +431,6 @@ export class StaffSession {
             }
             throw error;
         });
+        return method === 'abdmGetInbox' ? this.withLinkCodes(await result as any[]) : result;
     }
 }

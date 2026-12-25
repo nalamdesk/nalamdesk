@@ -4,7 +4,9 @@
  */
 import type { ServerTransport, TransportRequest, TransportResponse } from '../../shared/server-client';
 import { topicsForMethod } from '../../server/events';
+import type { ClinicComputer, DesktopConnector } from '../../shared/sealed/connector';
 import { RecordsClient } from '../worker/records-client';
+import { clinicComputer } from './clinic-computer';
 
 const records = new RecordsClient('/records.worker.js');
 const streams = new Set<(text: string) => void>();
@@ -69,5 +71,19 @@ const transport: ServerTransport = {
     }
 };
 
-(globalThis as { nalamdeskSealed?: { transport: ServerTransport } }).nalamdeskSealed = { transport };
+// Only the desktop app gives its pages a connector of their own.
+const desktop = (globalThis as { nalamdeskConnector?: DesktopConnector }).nalamdeskConnector;
+const chooser = clinicComputer(async (op, arg) => {
+    await ready;
+    return records.request(op, arg);
+}, desktop);
+// This page's own choice changes what the other cards show, and no other device's save tells it.
+const changed = <T>(work: Promise<T>) => work.finally(() => publish('resync', {}));
+const computer: ClinicComputer = {
+    status: () => chooser.status(),
+    choose: () => changed(chooser.choose()),
+    remove: () => changed(chooser.remove())
+};
+
+(globalThis as { nalamdeskSealed?: { transport: ServerTransport; computer: ClinicComputer } }).nalamdeskSealed = { transport, computer };
 void ready.catch((error) => console.error('[sealed] could not open the records', error));

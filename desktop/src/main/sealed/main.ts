@@ -1,9 +1,16 @@
 /** The sealed records window. Nothing of the usual app starts beside it. */
-import { app, BrowserWindow, dialog, net, protocol, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, powerSaveBlocker, protocol, session, shell, Tray } from 'electron';
+import { autoUpdater } from 'electron-updater';
 import { existsSync } from 'node:fs';
+import { hostname } from 'node:os';
 import * as path from 'node:path';
+import { getCloudServiceUrl } from '../../shared/runtime-config';
 import { PRIVACY_URL, TERMS_URL } from '../../shared/terms';
+import { ElectronSafeStorageDeviceKeyStore } from '../services/DeviceKeyStore';
+import { loadConnector } from './connector';
+import { connectorHost } from './connector-host';
 import { SEALED_ORIGIN, SEALED_SCHEME, sealedHandler } from './shell';
+import { unattended } from './unattended';
 
 const ALLOWED = [`${SEALED_ORIGIN}/`, 'blob:', 'data:', 'devtools:'];
 
@@ -17,7 +24,8 @@ export function startSealed(service: string): void {
         app.quit();
         return;
     }
-    app.on('window-all-closed', () => app.quit());
+    let quitting = false;
+    app.on('before-quit', () => { quitting = true; });
 
     void app.whenReady().then(() => {
         const webRoot = path.join(__dirname, '../../sealed-web');
@@ -29,16 +37,104 @@ export function startSealed(service: string): void {
 
         const records = session.fromPartition('persist:sealed');
         const send = ((input: string, init?: RequestInit) => net.fetch(input, init)) as typeof globalThis.fetch;
-        records.protocol.handle(SEALED_SCHEME, sealedHandler({ service, webRoot, fetch: send }));
+        let page = new AbortController();
+        records.protocol.handle(SEALED_SCHEME, sealedHandler({ service, webRoot, fetch: send, pageGone: () => page.signal }));
         // The camera reads join codes; nothing else is asked for.
         records.setPermissionRequestHandler((_contents, permission, callback) => callback(permission === 'media'));
         records.setPermissionCheckHandler((_contents, permission) => permission === 'media');
         records.webRequest.onBeforeRequest((details, callback) =>
             callback({ cancel: !ALLOWED.some((prefix) => details.url.startsWith(prefix)) }));
 
-        const window = new BrowserWindow({
-            width: 1000, height: 800, title: 'NalamDesk',
-            webPreferences: { session: records, nodeIntegration: false, contextIsolation: true, sandbox: true }
+        // The clinic computer has connections of its own to the service. A plain HTTP one allows
+        // six, and its two open streams and the window's waiting requests together need more, so
+        // that its answer, and the window's next save, would wait behind them until they time out.
+        const own = session.fromPartition('sealed-connector');
+        const connectorSend = ((input: string, init?: RequestInit) => own.fetch(input, init)) as typeof globalThis.fetch;
+
+        let window: BrowserWindow | null = null;
+        const show = () => {
+            if (quitting) return;
+            window?.show();
+            window?.focus();
+        };
+        app.on('second-instance', show);
+        app.on('activate', show);
+        const keep = unattended({
+            tray: () => {
+                const icon = nativeImage.createFromPath(path.join(webRoot, 'screens/assets/icons/icon-192.png'));
+                const tray = new Tray(icon.resize({ width: 16, height: 16 }));
+                tray.setToolTip('NalamDesk clinic computer');
+                tray.setContextMenu(Menu.buildFromTemplate([
+                    { label: 'Open NalamDesk', click: show },
+                    { type: 'separator' },
+                    { label: 'Quit (ABDM and online booking stop)', click: () => app.quit() }
+                ]));
+                tray.on('click', show);
+                return () => tray.destroy();
+            },
+            stayAwake: () => {
+                const id = powerSaveBlocker.start('prevent-app-suspension');
+                return () => powerSaveBlocker.stop(id);
+            },
+            // A run from source needs its environment, which a start at login would not have.
+            openAtLogin: (on) => {
+                if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: on, args: ['--hidden'] });
+            }
+        });
+        app.on('window-all-closed', () => {
+            if (!keep.on) app.quit();
+        });
+
+        const connector = connectorHost({
+            onHold: (held) => {
+                keep.hold(held);
+                // With the tray gone, a hidden window could not be opened again.
+                if (!held) show();
+            },
+            onOutdated: () => {
+                // So that someone sees why ABDM and online booking have stopped.
+                show();
+                if (app.isPackaged) void autoUpdater.checkForUpdatesAndNotify().catch((error) => console.warn('[sealed] no update was found', error));
+            },
+            dir: path.join(app.getPath('userData'), 'sealed-connector'),
+            keyStore: new ElectronSafeStorageDeviceKeyStore(), service, name: hostname(), load: loadConnector, fetch: connectorSend,
+            // A source run, which this is, takes the addresses from its environment.
+            cloud: { relayUrl: getCloudServiceUrl('relay'), bookingUrl: getCloudServiceUrl('booking'), appVersion: app.getVersion() }
+        });
+        /** Only this app's own pages may ask. */
+        const offer = (action: string, work: (...args: any[]) => unknown) =>
+            ipcMain.handle(`connector:${action}`, (event, ...args) => {
+                if (!event.senderFrame?.url.startsWith(`${SEALED_ORIGIN}/`)) throw new Error('Not allowed');
+                return work(...args);
+            });
+        offer('request', () => connector.request());
+        offer('join', (code) => connector.join(String(code)));
+        offer('status', () => connector.status());
+        offer('stop', () => connector.stop());
+        // Started at login, it waits in the tray; without a clinic computer to run, it shows.
+        const hidden = process.argv.includes('--hidden')
+            || (process.platform === 'darwin' && app.getLoginItemSettings().wasOpenedAtLogin);
+        void connector.start()
+            .catch((error) => console.error('[sealed] the connector did not start', error))
+            .then(() => { if (hidden && !keep.on) show(); });
+
+        window = new BrowserWindow({
+            width: 1000, height: 800, title: 'NalamDesk', show: !hidden,
+            webPreferences: {
+                session: records, nodeIntegration: false, contextIsolation: true, sandbox: true,
+                preload: path.join(__dirname, 'preload.js')
+            }
+        });
+        window.on('close', (event) => {
+            if (quitting || !keep.on) return;
+            event.preventDefault();
+            window?.hide();
+        });
+        // A reload, a sign-out and opening the clinic each replace the page. Once the new one is
+        // in place, so that what the old one asked for while it loaded goes too.
+        window.webContents.on('did-navigate', () => {
+            page.abort();
+            page = new AbortController();
         });
         window.setMenu(null);
         // Only the published terms open, in the person's own browser.

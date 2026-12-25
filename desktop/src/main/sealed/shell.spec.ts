@@ -28,6 +28,7 @@ describe('the sealed address', () => {
     const sent: Array<{ url: string; init: RequestInit }> = [];
     let answer: () => Promise<Response> = async () => new Response('kept', { status: 201 });
     let handle: ReturnType<typeof sealedHandler>;
+    let page = new AbortController();
 
     beforeAll(async () => {
         root = await fs.mkdtemp(path.join(os.tmpdir(), 'sealed-shell-'));
@@ -38,7 +39,8 @@ describe('the sealed address', () => {
         await fs.writeFile(path.join(root, 'secret.txt'), 'not for the page');
         handle = sealedHandler({
             service: 'https://records.example.in', webRoot: path.join(root, 'web'),
-            fetch: vi.fn(async (url: any, init: any) => { sent.push({ url, init }); return answer(); }) as typeof fetch
+            fetch: vi.fn(async (url: any, init: any) => { sent.push({ url, init }); return answer(); }) as typeof fetch,
+            pageGone: () => page.signal
         });
     });
 
@@ -75,6 +77,18 @@ describe('the sealed address', () => {
         expect(sent[0].url).toBe('https://records.example.in/v1/clinics/c1/entries?after=7');
         expect([...new Headers(sent[0].init.headers).keys()]).toEqual(['authorization', 'content-type']);
         expect(new Uint8Array(sent[0].init.body as ArrayBuffer)).toEqual(new Uint8Array([1, 2]));
+    });
+
+    it('gives up what a page asked for once that page is gone', async () => {
+        await get('/v1/clinics/c1/live?after=1');
+        const { signal } = sent.at(-1)!.init;
+        expect(signal!.aborted).toBe(false);
+        page.abort();
+        expect(signal!.aborted).toBe(true);
+        // The next page's requests are its own.
+        page = new AbortController();
+        await get('/v1/clinics/c1/live?after=1');
+        expect(sent.at(-1)!.init.signal!.aborted).toBe(false);
     });
 
     it('reports a lost connection as one', async () => {

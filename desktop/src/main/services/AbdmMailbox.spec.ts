@@ -200,7 +200,7 @@ describeUnits('live HIU consent through the relay on a real database (#164)', ()
         const records = db.prepare('SELECT consent_id, care_context_ref, bundle_json FROM abdm_fetched_records').all();
         expect(records).toEqual([{ consent_id: consent.id, care_context_ref: 'cc-1', bundle_json: JSON.stringify({ resourceType: 'Bundle', id: 'outside' }) }]);
         expect(service.findHiuArtefact('id', 'art-1').transfer_status).toBe('transferred');
-        expect(calls.at(-1)).toMatchObject({ path: '/data-flow/v3/health-information/notify', body: { notification: { statusNotification: { sessionStatus: 'TRANSFERRED', hipId: 'HIP-A' } } } });
+        expect(calls.at(-1)).toMatchObject({ path: '/data-flow/v3/health-information/notify', body: { notification: { statusNotification: { sessionStatus: 'RECEIVED', hipId: 'HIP-A' } } } });
         db.close();
     });
 

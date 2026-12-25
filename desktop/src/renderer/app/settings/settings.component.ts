@@ -26,6 +26,7 @@ import { ServerConnectionService } from '../services/server-connection.service';
 import { TranslatePipe } from '../i18n/t.pipe';
 import { DialogDirective } from '../shared/directives/dialog.directive';
 import { isSealedRecords } from '../services/sealed-mode';
+import { ClinicComputerComponent } from './clinic-computer.component';
 
 /** A backup file on the NalamDesk Server, as `backupList` describes it. */
 export interface ServerBackup {
@@ -39,7 +40,7 @@ export interface ServerBackup {
 @Component({
   selector: 'app-settings',
   standalone: true,
-  imports: [TranslatePipe, CommonModule, FormsModule, SharedTableComponent, ActionRendererComponent, DatePickerComponent, CatalogSettingsComponent, CloudLinkComponent, CloudBackupComponent, JoinedComputersComponent, FacilitiesAdminComponent, ServerVersionComponent, DialogDirective, AiAddonComponent],
+  imports: [TranslatePipe, CommonModule, FormsModule, SharedTableComponent, ActionRendererComponent, DatePickerComponent, CatalogSettingsComponent, CloudLinkComponent, ClinicComputerComponent, CloudBackupComponent, JoinedComputersComponent, FacilitiesAdminComponent, ServerVersionComponent, DialogDirective, AiAddonComponent],
   templateUrl: './settings.component.html',
   styles: [`
     :host { display: block; height: 100%; }
@@ -83,7 +84,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
   isElectron = !!(window as any).electron;
 
   // ABDM gateway (separate tab; secret handled via its own IPC, never in settings)
-  abdmConfig: { mock: boolean; forced_mock: boolean; paired: boolean; paired_hfr_id: string; hip_id: string; counter_id: string; hfr_id: string; hpr_id: string; hip_endpoint: string; has_recipient_key: boolean } =
+  abdmConfig: { mock: boolean; forced_mock: boolean; paired: boolean; paired_hfr_id: string; hip_id: string; counter_id: string; hfr_id: string; hpr_id: string; hip_endpoint: string; has_recipient_key: boolean; unavailable?: string } =
     { mock: true, forced_mock: false, paired: false, paired_hfr_id: '', hip_id: '', counter_id: '', hfr_id: '', hpr_id: '', hip_endpoint: '', has_recipient_key: false };
   abdmRecipientKey = '';
   abdmTest: { ok: boolean; mode: string; detail: string; latencyMs?: number } | null = null;
@@ -404,7 +405,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
     if (tab === 'audit') {
       this.loadAuditLogs();
     }
-    if (tab === 'abdm' && !this.sealed) {
+    if (tab === 'abdm') {
       this.loadAbdmConfig();
       this.loadInbox();
     }
@@ -581,7 +582,6 @@ export class SettingsComponent implements OnInit, OnDestroy {
   }
 
   async loadAbdmConfig() {
-    if (this.sealed) return;
     try {
       const config = await this.dataService.invoke<any>('abdmGetConfig');
       this.ngZone.run(() => {
@@ -596,7 +596,8 @@ export class SettingsComponent implements OnInit, OnDestroy {
             hfr_id: config.hfr_id || '',
             hpr_id: config.hpr_id || '',
             hip_endpoint: config.hip_endpoint || '',
-            has_recipient_key: !!config.has_recipient_key
+            has_recipient_key: !!config.has_recipient_key,
+            unavailable: config.unavailable || ''
           };
           this.abdmRecipientKey = '';
           void this.generateQr();
@@ -606,7 +607,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
   }
 
   async saveAbdmConfig() {
-    if (this.abdmBusy || this.sealed) return;
+    if (this.abdmBusy) return;
     this.abdmBusy = true;
     try {
       const payload: Record<string, unknown> = {
@@ -634,7 +635,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
   }
 
   async testAbdm() {
-    if (this.abdmBusy || this.sealed) return;
+    if (this.abdmBusy) return;
     this.abdmBusy = true;
     try {
       const result = await this.dataService.invoke<any>('abdmTestConnectivity');
@@ -663,7 +664,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
   }
 
   async simulateShare() {
-    if (this.abdmBusy || this.sealed) return;
+    if (this.abdmBusy) return;
     this.abdmBusy = true;
     try {
       const token: any = await this.dataService.invoke('abdmSimulateShare');
@@ -678,7 +679,6 @@ export class SettingsComponent implements OnInit, OnDestroy {
   }
 
   async loadInbox() {
-    if (this.sealed) return;
     try {
       const items = await this.dataService.invoke<any[]>('abdmGetInbox').catch(() => []);
       this.ngZone.run(() => { this.inboxItems = items || []; });
@@ -686,7 +686,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
   }
 
   async ackInbox(id: number) {
-    if (this.abdmBusy || this.sealed) return;
+    if (this.abdmBusy) return;
     this.abdmBusy = true;
     try {
       await this.dataService.invoke('abdmAckInbox', { id });

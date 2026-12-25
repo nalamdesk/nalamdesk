@@ -2261,6 +2261,22 @@ export const MIGRATIONS = [
                 if (!/duplicate column/i.test((e as Error).message)) throw e;
             }
         }
+    },
+    {
+        version: 69,
+        up: (db: any) => {
+            // The one computer of a clinic with sealed records that does ABDM
+            // and online booking for the others. Nothing else reads it.
+            db.exec(`
+                CREATE TABLE IF NOT EXISTS sealed_connector (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    device_id TEXT NOT NULL,
+                    label TEXT NOT NULL,
+                    chosen_by INTEGER,
+                    chosen_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                )
+            `);
+        }
     }
 ];
 

@@ -424,6 +424,19 @@ describeUnits('HiuService (live through the relay)', () => {
         await expect(oldStore.svc.requestConsent({ abhaAddress: 'a@sbx', hiTypes: ['Prescription'] })).rejects.toThrow('not configured for live');
     });
 
+    it('sends through the relay object, whose send reads its own state', async () => {
+        const relay = {
+            sent: [] as string[],
+            isMockMode: () => false,
+            async send(_base: string, _method: string, path: string) { this.sent.push(path); return {}; }
+        };
+        const { svc } = live({ relay });
+
+        await svc.requestConsent({ abhaAddress: 'a@sbx', hiTypes: ['Prescription'] });
+
+        expect(relay.sent).toHaveLength(1);
+    });
+
     it('records the consent manager ID from on-init and applies a notify that came first', async () => {
         const { svc, store } = live();
         const row = await svc.requestConsent({ abhaAddress: 'a@sbx', hiTypes: ['Prescription'] });
@@ -553,7 +566,7 @@ it('applies a status callback to the matching consent request', async () => {
         expect((send.mock.calls[0] as any[])[2]).toBe('/data-flow/v3/health-information/notify');
         expect((send.mock.calls[0] as any[])[3].notification).toMatchObject({
             consentId: 'art-1', transactionId: 'txn-1', notifier: { type: 'HIU', id: 'IN3310000001' },
-            statusNotification: { sessionStatus: 'TRANSFERRED', hipId: 'HIP-A', statusResponses: [{ careContextReference: 'cc-1', hiStatus: 'OK' }] }
+            statusNotification: { sessionStatus: 'RECEIVED', hipId: 'HIP-A', statusResponses: [{ careContextReference: 'cc-1', hiStatus: 'OK' }] }
         });
 
         send.mockClear();

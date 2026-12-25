@@ -5,6 +5,7 @@
  * again on top of what came first, so numbers such as tokens and bills stay
  * unique.
  */
+import { OUTDATED, UPDATE_NEEDS_SERVICE } from '../../shared/sealed/connector';
 import { DatabaseService } from '../../main/services/DatabaseService';
 import { auditContext } from '../../main/services/AuditContext';
 import { invokeDbMethod } from '../../shared/ipc-db-args';
@@ -21,6 +22,8 @@ import { FrameReader } from '../../shared/sealed/wire';
 import { BrowserDatabase } from '../engine/database';
 import type { Sqlite3 } from '../engine/load-sqlite';
 import type { PageChanges } from '../engine/page-file';
+import { CALLS_AT_ONCE } from '../../shared/sealed/calls';
+import { AnswerOptions, answerCalls, askDevice, atOnce, CallContext, CallHandler } from './calls';
 import { JournalClient, JournalError, Unreachable } from './journal-client';
 import type { Anchor, DeviceStore } from './local-store';
 
@@ -31,6 +34,8 @@ const JUMP_AFTER = 1000;
 /** More kept entries than this and the device folds them into its own snapshot. */
 const KEPT_ENTRIES = 200;
 const ATTEMPTS = 20;
+/** How long a call waits for this device to catch up with the other end. */
+const REACH_MS = 10_000;
 /** The journal sends something at least every 25 seconds. */
 const QUIET_MS = 60_000;
 
@@ -71,8 +76,7 @@ const NOT_CONFIRMED = 'The save could not be confirmed. Check whether it is ther
 
 const REMOVED = 'This device was removed from the clinic';
 /** Said when the records are ahead of this page's code, which reloading replaces. */
-export const OUTDATED = 'NalamDesk has been updated. Reload this page to carry on.';
-export const UPDATE_NEEDS_SERVICE = 'NalamDesk has been updated. Connect to the internet once, so that the records can be brought up to date.';
+export { OUTDATED, UPDATE_NEEDS_SERVICE };
 
 const schemaOf = (db: BrowserDatabase) => Number(db.pragma('user_version', { simple: true }) || 0);
 
@@ -109,6 +113,7 @@ export class SealedDevice {
     private tail: Promise<unknown> = Promise.resolve();
     private alarm: string | null = null;
     private live: AbortController | null = null;
+    private answering: AbortController | null = null;
     private closed = false;
 
     constructor(private readonly options: SealedDeviceOptions) {
@@ -585,6 +590,56 @@ export class SealedDevice {
         });
     }
 
+    /** A screen can ask for more at once than the journal holds for one device. */
+    private readonly inTurn = atOnce(CALLS_AT_ONCE);
+
+    /** Asks the clinic computer `to` to run a method that needs its outside connections. */
+    async ask(to: string, method: string, args: unknown[], actor: RequestContext): Promise<unknown> {
+        void this.database; // throws unless the records are open and trusted
+        try {
+            return await this.inTurn(() => askDevice(this.callContext(), to, method, args, actor));
+        } catch (error) {
+            if (isRemoval(error)) this.raise((error as Error).message);
+            throw error;
+        }
+    }
+
+    /** As the clinic computer: takes other devices' calls until the device closes. */
+    async answer(handle: CallHandler, options?: AnswerOptions): Promise<void> {
+        this.answering?.abort();
+        const stop = this.answering = new AbortController();
+        if (this.closed) return;
+        try {
+            await answerCalls(this.callContext(), handle, stop.signal, options);
+        } catch (error) {
+            this.raise((error as Error).message);
+        }
+    }
+
+    /** Catches up to save `n`, waiting `ms` at most; the live stream brings it otherwise. */
+    async reach(n: number, ms = REACH_MS): Promise<void> {
+        if (this.position.n >= n) return;
+        let timer: ReturnType<typeof setTimeout>;
+        const caughtUp = this.exclusively(async () => {
+            const before = this.position.n;
+            if (before >= n) return;
+            await this.catchUp();
+            if (this.position.n !== before) this.options.onChange?.();
+        }).catch((error) => console.warn('[sealed] could not catch up', error));
+        await Promise.race([caughtUp, new Promise<void>((resolve) => { timer = setTimeout(resolve, ms); })]);
+        clearTimeout(timer!);
+    }
+
+    private callContext(): CallContext {
+        const { clinic, device, signingKey, boxKey, journal } = this.options;
+        return {
+            clinic, device, signingKey, boxKey, journal,
+            devices: () => this.known.current,
+            at: () => this.position.n,
+            reach: (n) => this.reach(n)
+        };
+    }
+
     /** A hash of the whole database, the same on devices that are level. */
     fingerprint(): Promise<{ n: number; database: string }> {
         return this.exclusively(async () => ({ n: this.position.n, database: await sha256Hex(this.database.file.bytes().slice()) }));
@@ -593,6 +648,7 @@ export class SealedDevice {
     close() {
         this.closed = true;
         this.live?.abort();
+        this.answering?.abort();
         this.db?.close();
         this.db = null;
         this.options.store.close();

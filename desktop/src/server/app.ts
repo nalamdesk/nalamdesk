@@ -16,7 +16,8 @@ import { ALLOWED_IPC_METHODS } from '../shared/access';
 import { hashUrlForPathname } from '../shared/hash-app-path';
 import { AbdmRelayService, abdmConfigView } from '../main/services/AbdmRelayService';
 import { AbdmAbhaService } from '../main/services/AbdmAbhaService';
-import { abhaConsentAuditDetail, assertAbhaConsent } from '../shared/abha-consent';
+import { abdmSettingsPatch } from '../shared/abdm-config';
+import { ABDM_IDENTITY_METHODS, abdmIdentityMethod } from './runtime/abdmIdentityMethods';
 import { HiuService } from '../main/services/HiuService';
 import { HipService } from '../main/services/HipService';
 import { AccessPolicy } from '../main/services/AccessPolicy';
@@ -180,76 +181,12 @@ export class ApiServer {
         const { relay, abha, hiu, hip } = this.abdmServices();
         const payload = ((args || [])[0] || {}) as Record<string, any>;
         const db = this.dbService as any;
+        if (ABDM_IDENTITY_METHODS.includes(method)) return abdmIdentityMethod(method, payload, user, { db, relay, abha });
         switch (method) {
             case 'abdmGetConfig':
                 return abdmConfigView(db.getSettings(), relay);
-            case 'abdmSaveConfig': {
-                const patch: Record<string, unknown> = {};
-                if (typeof payload['hip_id'] === 'string') patch['abdm_hip_id'] = String(payload['hip_id']).trim();
-                if (typeof payload['counter_id'] === 'string') patch['abdm_counter_id'] = String(payload['counter_id']).trim();
-                for (const key of ['hfr_id', 'hpr_id']) {
-                    if (typeof payload[key] === 'string') {
-                        if (String(payload[key]).trim().length > 100) {
-                            throw new Error('Registry IDs must be under 100 characters.');
-                        }
-                        patch[`abdm_${key}`] = String(payload[key]).trim();
-                    }
-                }
-                if (typeof payload['hip_endpoint'] === 'string') {
-                    const endpoint = String(payload['hip_endpoint']).trim();
-                    if (endpoint && !/^https:\/\//.test(endpoint)) {
-                        throw new Error('Transfer endpoint must be an https URL.');
-                    }
-                    patch['abdm_hip_endpoint'] = endpoint;
-                }
-                if (typeof payload['recipient_key'] === 'string') {
-                    const key = String(payload['recipient_key']).trim();
-                    if (key) {
-                        patch['abdm_recipient_key'] = JSON.stringify(parseKeyMaterial(key));
-                    }
-                }
-                if (payload['mock'] !== undefined) patch['abdm_mock'] = payload['mock'] ? 1 : 0;
-                return db.saveSettings(patch);
-            }
-            case 'abdmTestConnectivity':
-                return relay.testConnectivity();
-            case 'abdmSimulateShare': {
-                if (!relay.isMockMode()) {
-                    throw new Error('Demo scans are only available while the mock gateway is active.');
-                }
-                const demo = Math.floor(1000 + Math.random() * 9000);
-                return db.receiveAbhaShare({
-                    name: 'Demo Patient', age: 34, gender: 'Female', mobile: '9876500000',
-                    abhaAddress: `demo.patient${demo}@sbx`, abhaName: 'Demo Patient'
-                }, user?.id);
-            }
-            case 'abdmAbhaLookup':
-                return abha.lookupAddress(payload['abhaAddress']);
-            case 'abdmAbhaRequestOtp': {
-                // Consent is checked and recorded against the patient before
-                // the Aadhaar number goes anywhere (CRT_ABHA_102).
-                const consent = assertAbhaConsent(payload['consent']);
-                db.logAudit('ABHA_CONSENT', 'patients', Number(payload['patientId']) || null, user?.id ?? null, abhaConsentAuditDetail(consent, user));
-                return abha.requestEnrollmentOtp({ via: payload['via'], identifier: payload['identifier'], mobile: payload['mobile'], consent });
-            }
-            case 'abdmAbhaConfirmOtp':
-                return abha.confirmEnrollmentOtp(payload['txnId'], payload['otp']);
-            case 'abdmAbhaRequestLoginOtp':
-                return abha.requestLoginOtp(payload['abhaAddress'], payload['via'] === 'aadhaar' ? 'aadhaar' : 'mobile');
-            case 'abdmAbhaConfirmLoginOtp':
-                return abha.verifyLoginOtp(payload['txnId'], payload['otp']);
-            case 'abdmAbhaContactOtp':
-                return abha.requestContactOtp(payload['txnId'], payload['kind'] === 'email' ? 'email' : 'mobile', payload['value']);
-            case 'abdmAbhaVerifyContact':
-                return abha.verifyContactOtp(payload['txnId'], payload['kind'] === 'email' ? 'email' : 'mobile', payload['otp']);
-            case 'abdmAbhaSuggest':
-                return abha.suggestAbhaAddresses(payload['txnId']);
-            case 'abdmAbhaSetAddress':
-                return abha.setEnrolAbhaAddress(payload['txnId'], payload['abhaAddress'], payload['previous']);
-            case 'abdmAbhaFindByMobile':
-                return abha.findByMobile(payload['mobile']);
-            case 'abdmAbhaFoundOtp':
-                return abha.requestFoundOtp(payload['txnId'], Number(payload['index']));
+            case 'abdmSaveConfig':
+                return db.saveSettings(abdmSettingsPatch(payload, parseKeyMaterial));
             case 'abdmHiuGetPublicKey':
                 return hiu.ensureKeypair();
             case 'abdmHiuRequestConsent':
@@ -300,8 +237,6 @@ export class ApiServer {
                     payload['overrideReason'] ?? null,
                     user?.id
                 );
-            case 'abdmAbhaCard':
-                return abha.getCard(payload['abhaAddress']);
             case 'abdmLinkAbha':
                 return db.linkAbhaAddress(payload['patientId'], {
                     abhaAddress: payload['abhaAddress'] ?? null,

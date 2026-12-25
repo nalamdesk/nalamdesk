@@ -768,7 +768,7 @@ function isPublicAddress(address: string): boolean {
 }
 
 /** Records only ever go to an HTTPS address on a public host name. */
-function checkedPushUrl(value: unknown): string {
+export function checkedPushUrl(value: unknown): string {
     let url: URL;
     try {
         url = new URL(String(value ?? ''));

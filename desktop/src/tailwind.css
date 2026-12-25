@@ -81,11 +81,10 @@ textarea::placeholder {
     color: theme('colors.red.700');
 }
 
-/* The consultation is bounded to the screen: only the chart scrolls, so the
-   patient's name and the finish buttons stay in view. Other pages keep
-   scrolling as a document. */
+/* Signed-in pages are bounded to the screen: the menus and the top bar stay
+   in place and each page scrolls its own content. */
 @media screen {
-    app-root:has(app-visit) {
+    app-root:has(app-main-layout) {
         display: flex;
         flex-direction: column;
         height: 100vh;
@@ -93,34 +92,44 @@ textarea::placeholder {
         overflow: hidden;
     }
 
-    app-root:has(app-visit) app-main-layout {
+    app-root:has(app-main-layout) app-main-layout {
         display: flex;
         flex-direction: column;
         flex: 1 1 0;
         min-height: 0;
     }
 
-    app-root:has(app-visit) .drawer {
+    app-root:has(app-main-layout) .drawer {
         flex: 1 1 0;
         min-height: 0;
         grid-template-rows: minmax(0, 1fr);
     }
 
-    app-root:has(app-visit) .drawer-content {
+    app-root:has(app-main-layout) .drawer-content {
         height: 100%;
         min-height: 0;
         overflow: hidden;
     }
 
-    app-root:has(app-visit) .drawer-content > .navbar {
+    app-root:has(app-main-layout) .drawer-content > .navbar {
         flex: none;
     }
 
-    app-root:has(app-visit) .drawer-content > main {
+    app-root:has(app-main-layout) .drawer-content > main {
         height: auto;
         min-height: 0;
     }
 
+    /* The routed page fills the space under the top bar, so its own h-full and
+       overflow-y-auto have a height to work against. */
+    app-root:has(app-main-layout) .drawer-content > main > router-outlet ~ :not(app-tour-overlay, app-visit) {
+        display: block;
+        flex: 1 1 0;
+        min-height: 0;
+    }
+
+    /* The consultation: only the chart scrolls, so the patient's name and the
+       finish buttons stay in view. */
     app-root:has(app-visit) app-visit {
         display: flex;
         flex-direction: column;
@@ -130,7 +139,7 @@ textarea::placeholder {
 }
 
 @media screen and (min-width: 1024px) {
-    app-root:has(app-visit) .drawer-side {
+    app-root:has(app-main-layout) .drawer-side {
         height: 100%;
     }
 }

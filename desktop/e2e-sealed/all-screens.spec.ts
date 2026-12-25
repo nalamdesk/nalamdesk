@@ -302,14 +302,16 @@ test('walks every screen on a sealed device with made-up details', async ({ page
                 await link.click();
                 const modal = page.getByRole('dialog', { name: 'Link health ID' });
                 await visible(modal);
-                await textShown(modal.locator('[data-testid="abha-unavailable"]'), /not available with sealed records/i);
+                await visible(modal.locator('[data-testid="abha-panel"]').getByText('Health ID address or ABHA number'));
                 await modal.getByRole('button', { name: 'Close' }).first().click();
                 await expect.soft(modal).toBeHidden({ timeout: SHORT });
             }
         });
         await guarded('patient-details', 'open ABDM external tab', async () => {
             await page.getByRole('button', { name: /^External/ }).click();
-            await textShown(page.locator('[data-testid="external-unavailable"]'), /not available with sealed records/i);
+            // Nothing to show yet, and the clinic computer that would hold records is not chosen.
+            await visible(page.getByRole('button', { name: 'Request records' }));
+            await textShown(page.locator('[data-testid="external-unavailable"]'), /Choose a clinic computer/);
         });
     });
 
@@ -339,7 +341,7 @@ test('walks every screen on a sealed device with made-up details', async ({ page
             await page.locator('#consultation-fee').fill('300');
             await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
             await visible(page.getByText(/Saved successfully/), MEDIUM);
-            await textShown(page.locator('[data-testid="cloud-link-unavailable"]'), /not available with sealed records/i);
+            await textShown(page.locator('[data-testid="cloud-link-unavailable"]'), /Choose a clinic computer/);
             await textShown(page.locator('[data-testid="server-version-unavailable"]'), /not available with sealed records/i);
         });
 
@@ -402,7 +404,7 @@ test('walks every screen on a sealed device with made-up details', async ({ page
 
         await tab('settings/abdm', async () => {
             await page.getByRole('button', { name: 'ABDM', exact: true }).click();
-            await textShown(page.locator('[data-testid="abdm-unavailable"]'), /not available with sealed records/i);
+            await textShown(page.locator('[data-testid="abdm-connection-unavailable"]'), /Choose a clinic computer/);
         });
     });
 
@@ -425,7 +427,7 @@ test('walks every screen on a sealed device with made-up details', async ({ page
     await step('online-booking', async () => {
         await clickSidebar('Online Booking');
         await visible(page.getByRole('heading', { name: 'Online Booking Management', exact: true }), MEDIUM);
-        await textShown(page.locator('[data-testid="booking-setup-banner"]'), /not available with sealed records/i, MEDIUM);
+        await textShown(page.locator('[data-testid="booking-setup-banner"]'), /Choose a clinic computer/, MEDIUM);
     });
 
     await step('visit', async () => {

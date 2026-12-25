@@ -135,16 +135,101 @@ is being held back, or has not been online.
 A member device opens NalamDesk's own screens at `/screens/`. Their requests are
 answered in the records worker (`device/screens-api.ts`) with the signed-in
 person's role, so nothing they ask leaves the device; only sealed saves do.
-Sign-in, staff accounts, passwords and the records methods work. Screens that
-need a server of their own (ABDM, the booking mailbox, joining computers,
-backups) say they are not available yet.
+Sign-in, staff accounts, passwords and the records methods work. ABDM and
+online booking go to the clinic computer (below). Screens that need a server of
+their own (joining computers, backups, server updates) say they are not
+available yet.
+
+## The connector's device
+
+ABDM and online booking need outside connections, so one clinic computer
+runs a second device for them: the connector, in the desktop app's main
+process, on Node. It has its own name (`connector-xxxxxx`) and keys, is
+approved and removed like any device, and keeps its identity, wrapped by the
+keychain, and its sealed copy as files (`node/`). A file cut short by a crash
+is fetched again. `npm run build:sealed` bundles it into
+`dist/sealed-connector/`, which `main/sealed/connector.ts` loads.
+
+An administrator chooses the clinic computer on that computer, in Settings:
+the app makes the connector's keys, the records worker approves them like any
+device's, and the choice is saved in the records (`screens/clinic-computer.ts`).
+The page can only ask the app to make a join request, take a join code, report
+where things stand, or stop. The app opens the connector when it starts, and
+deletes its files once it is removed from the clinic.
+
+## Calls to the connector
+
+A phone asks the connector for what needs its outside connections with a call:
+one request and one reply, passed on by the journal service, which holds them
+in memory only and can read neither (`shared/sealed/calls.ts`). The request is
+sealed to the connector's X25519 key and signed by the sender; the reply is
+sealed under a key that only that request carried. The connector runs a call
+once, only if a current device signed it, it names this connector, it is at
+most 60 seconds old and it was made after the connector started. Each side
+catches up to the other's last save, so a call sees what was just entered and
+its result shows at once. Neither side sends a call twice.
+
+## The connector's cloud work
+
+While the records name it as the clinic computer, the connector keeps one
+NalamDesk Cloud link per paired facility, as a server does
+(`sealed/node/connector-cloud.ts`). It reads pairing rows from a copy in
+memory and saves them through the journal. The `cloud*` methods of a server
+(pairing, listing, times, the mailbox, accepting and declining a booking) run
+on it: a device asks with a call, and the person's role is checked on that
+device and again on the connector, and both note a refusal. A booking request
+is saved and only then acknowledged; its row, keyed by the booking reference,
+is what keeps it from being applied twice. A save that fails leaves the request
+in the mailbox, and the connector fetches it again within seconds. The request
+lists are read from each device's own records.
+
+It also runs ABDM's identity calls (creating and verifying an ABHA, the card,
+the connection test), so codes under way and patients' own tokens stay in its
+memory. Aadhaar numbers and OTPs travel only in sealed calls. A profile shared
+at the counter is applied in one save with a note of the item and nothing of
+what it carried, and the gateway is answered after that save counts. The item
+stays in the mailbox until the gateway has taken the answer, or it has been
+tried five times. Linking and sending records run there too, with the code a
+linking patient is read and the gateway's link tokens in its memory only;
+records are pushed to public HTTPS addresses.
+
+Outside records are asked for by the connector, with a key pair and nonce of its
+own for each request, and arrive in its mailbox. They are written to files in
+its `outside/` folder, a file and a random key for each consent artefact, with
+the keys wrapped by the keychain (`sealed/node/outside-records.ts`). The shared
+records hold the consent, its status, the hospital and the dates, and no
+clinical content. Files go when the consent ends or is revoked, at the erase
+date, after 30 days, or when staff clear them. A push that arrives before ABDM
+has confirmed its request waits in the mailbox. A medicine a clinician imports
+becomes part of the clinic's own chart. The connection's state is the
+connector's to say; the ABDM settings are read from each device's records.
+
+The connector accepts only the sandbox relay
+and booking addresses (`abdm-sandbox.`, `book-sandbox.` or this computer), and
+takes them from the environment of a source run.
+
+While this computer is a clinic computer, closing the window leaves an icon in
+the tray, the computer is kept from sleeping and an installed app starts at
+login (Windows and macOS). The mailbox is looked at every 30 seconds while the
+doorbell is not connected, and at once after a sleep. A connector on older code
+than the records asks an installed app to look for an update. Installers do not
+carry the sealed pages yet, so the last two apply once they do.
+
+`e2e-sealed/booking.spec.ts` books online against a made-up cloud
+(`sealed/testing/fake-cloud.ts`) and accepts on a second browser.
+
+A call names who is acting, and the connector takes the sending device's word
+for it: every approved device holds the clinic key and can already write any
+record, roles included. Roles are kept by the app on each device, not by
+cryptography, which the outside security review must weigh.
 
 ## Not built yet
 
-Device names, replacing the recovery code, saving without internet, ABDM and
-booking. `e2e-sealed/all-screens.spec.ts` walks the screens that do work.
+Device names, replacing the recovery code, and saving without internet.
+`e2e-sealed/all-screens.spec.ts` walks the screens that do work.
 The check page acts as made-up staff and checks no role. The check page's join
 code and device keys are made by its tool, which real clinics must never use.
 No real patient data before an outside security review.
+The ABDM flows have not been run against ABDM's sandbox from a sealed clinic.
 Before it is switched on, the terms and privacy policy must describe sealed
 hosting; they do not yet.

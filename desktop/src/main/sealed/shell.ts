@@ -55,27 +55,36 @@ export interface SealedFiles {
     service: string;
     webRoot: string;
     fetch: typeof globalThis.fetch;
+    /**
+     * Fires when the page now showing goes. Electron does not abort what that page asked for,
+     * and a live stream left behind would hold one of the six connections to the service for good.
+     */
+    pageGone?: () => AbortSignal;
 }
 
-export function sealedHandler({ service, webRoot, fetch: send }: SealedFiles): (request: Request) => Promise<Response> {
+export function sealedHandler({ service, webRoot, fetch: send, pageGone }: SealedFiles): (request: Request) => Promise<Response> {
     const root = resolve(webRoot);
     return async (request) => {
         const url = new URL(request.url);
         if (url.host !== 'app') return notFound();
-        if (url.pathname.startsWith('/v1/')) return forward(request, url, service, send);
+        if (url.pathname.startsWith('/v1/')) return forward(request, url, service, send, pageGone);
         if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 });
         return serve(request, url, root);
     };
 }
 
-async function forward(request: Request, url: URL, service: string, send: typeof globalThis.fetch): Promise<Response> {
+/** `AbortSignal.any`, which the types this is compiled with do not know yet. */
+const anyOf = (signals: AbortSignal[]) => (AbortSignal as unknown as { any(all: AbortSignal[]): AbortSignal }).any(signals);
+
+async function forward(request: Request, url: URL, service: string, send: typeof globalThis.fetch, pageGone?: () => AbortSignal): Promise<Response> {
     // Only the two headers the service reads are sent on.
     const headers = new Headers();
     for (const name of ['authorization', 'content-type']) {
         const value = request.headers.get(name);
         if (value !== null) headers.set(name, value);
     }
-    const init: RequestInit = { method: request.method, headers, redirect: 'error', signal: request.signal };
+    const signal = pageGone ? anyOf([request.signal, pageGone()]) : request.signal;
+    const init: RequestInit = { method: request.method, headers, redirect: 'error', signal };
     if (request.method !== 'GET' && request.method !== 'HEAD') init.body = await request.arrayBuffer();
     let answer: Response;
     try {

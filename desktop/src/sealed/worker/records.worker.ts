@@ -240,6 +240,9 @@ function run(request: Request): unknown {
         case 'resetPassword': return signedIn().resetPassword(request.arg.username, request.arg.temporary);
         case 'forgotPassword': return forgotPassword(request.arg);
         case 'remove': return remove(request.arg.device);
+        case 'connector': return signedIn().connector();
+        case 'chooseConnector': return signedIn().chooseConnector(request.arg.device, request.arg.label);
+        case 'removeConnector': return signedIn().removeConnector();
         case 'devices': return devices();
         case 'checkCode': return opened().checkCode();
         case 'call': return call(request.arg);

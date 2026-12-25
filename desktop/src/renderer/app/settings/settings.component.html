@@ -187,6 +187,7 @@
                 <p class="text-xs text-gray-500">Packaged desktop builds check a clinic update feed. This app does not claim full code-signature verification unless a later signed release channel is configured.</p>
             </div>
 
+            <app-clinic-computer *ngIf="sealed && currentUser?.role === 'admin'"></app-clinic-computer>
             <app-cloud-link *ngIf="canManageBackups" [isAdmin]="currentUser?.role === 'admin'"></app-cloud-link>
         </div>
 
@@ -196,10 +197,7 @@
 
         <!-- ABDM TAB -->
         <div *ngIf="activeTab === 'abdm'" class="h-full overflow-y-auto p-4 md:p-8">
-            <div *ngIf="sealed" class="max-w-2xl rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900" data-testid="abdm-unavailable">
-                ABDM is not available with sealed records yet.
-            </div>
-            <div *ngIf="!sealed">
+            <div>
             <h2 class="text-2xl font-bold text-gray-800 mb-6">ABDM Gateway</h2>
 
             <div class="bg-white p-4 md:p-6 rounded-lg shadow-sm border border-gray-200 mb-6">
@@ -257,7 +255,7 @@
                         <label class="block text-sm font-medium text-gray-700 mb-1">Recipient Key Material</label>
                         <input [(ngModel)]="abdmRecipientKey" name="abdm_recipient_key" placeholder="Paste the recipient's ABDM keyMaterial JSON here" autocomplete="off"
                             class="w-full border-gray-300 rounded-md shadow-sm focus:border-blue-500 focus:ring-blue-500 border p-2 font-mono text-sm">
-                        <p class="text-xs text-gray-500 mt-1">Stored on this device only. It is never displayed again.</p>
+                        <p class="text-xs text-gray-500 mt-1">Stored {{ sealed ? 'with the sealed records' : 'on this device only' }}. It is never displayed again.</p>
                     </div>
                 </div>
                 <div class="mt-6 flex items-center gap-4">
@@ -268,13 +266,16 @@
 
             <div class="bg-white p-4 md:p-6 rounded-lg shadow-sm border border-gray-200 mb-6">
                 <h3 class="text-lg font-medium text-gray-800 mb-2">ABDM Connection</h3>
-                <p class="text-sm text-gray-500 mb-4">NalamDesk Cloud connects this computer to ABDM. No ABDM password is kept on this computer.</p>
+                <p class="text-sm text-gray-500 mb-4">NalamDesk Cloud connects {{ sealed ? 'the clinic computer' : 'this computer' }} to ABDM. No ABDM password is kept on {{ sealed ? 'it' : 'this computer' }}.</p>
+                <div *ngIf="abdmConfig.unavailable" class="p-3 rounded-lg border border-gray-200 bg-gray-50 text-gray-600 text-sm" data-testid="abdm-connection-unavailable">
+                    {{ abdmConfig.unavailable }}
+                </div>
                 <div *ngIf="abdmConfig.paired" class="p-3 rounded-lg border border-green-200 bg-green-50 text-green-800 text-sm">
                     Paired with NalamDesk Cloud as facility <span class="font-mono font-medium">{{ abdmConfig.paired_hfr_id }}</span>.
                     <span *ngIf="abdmConfig.forced_mock">The mock gateway is on, so ABDM is not being used.</span>
                 </div>
-                <div *ngIf="!abdmConfig.paired" class="p-3 rounded-lg border border-blue-200 bg-blue-50 text-blue-800 text-sm">
-                    Mock gateway is active. Pair this computer with NalamDesk Cloud under General to reach ABDM. Health IDs and bookings keep working offline.
+                <div *ngIf="!abdmConfig.paired && !abdmConfig.unavailable" class="p-3 rounded-lg border border-blue-200 bg-blue-50 text-blue-800 text-sm">
+                    Mock gateway is active. Pair {{ sealed ? 'the clinic computer' : 'this computer' }} with NalamDesk Cloud under General to reach ABDM. Health IDs and bookings keep working offline.
                 </div>
                 <label class="mt-4 flex items-start gap-2 text-sm text-gray-600 cursor-pointer">
                     <input type="checkbox" [(ngModel)]="abdmConfig.forced_mock" (change)="saveAbdmConfig()"
@@ -335,7 +336,7 @@
                         <span *ngIf="item.kind !== 'hip-link-otp'" class="text-sm font-medium text-gray-800">{{ item.kind }}</span>
                         <span *ngIf="item.kind === 'hip-link-otp'" class="text-sm font-medium text-gray-800">
                             Health ID link code for {{ item.linkPatient || 'patient' }}:
-                            <span class="font-mono">{{ item.linkCode || 'expired' }}</span>
+                            <span class="font-mono">{{ item.linkCode || item.linkUnavailable || 'expired' }}</span>
                         </span>
                         <span class="block text-xs text-gray-500 truncate">{{ item.created_at }}</span>
                     </div>

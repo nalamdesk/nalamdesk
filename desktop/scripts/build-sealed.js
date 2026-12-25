@@ -1,6 +1,7 @@
 // Builds the sealed records pages, their worker and the tools:
 //   dist/sealed-web/    served by the journal (NALAMDESK_SEALED_WEB)
 //   dist/sealed-tools/  the journal and the clinic tool, run with node
+//   dist/sealed-connector/  the connector's device, loaded by the desktop app
 // Not part of the app's build or packaging.
 const esbuild = require('esbuild');
 const { execFileSync } = require('node:child_process');
@@ -10,6 +11,7 @@ const path = require('node:path');
 const root = path.join(__dirname, '..');
 const source = path.join(root, 'src', 'sealed');
 const web = path.join(root, 'dist', 'sealed-web');
+const connector = path.join(root, 'dist', 'sealed-connector');
 const shim = (name) => path.join(source, 'worker', 'shims', `${name}.ts`);
 
 function buildScreens() {
@@ -84,6 +86,16 @@ async function build() {
     fs.copyFileSync(path.join(source, 'app', 'app.css'), path.join(web, 'app.css'));
     fs.copyFileSync(require.resolve('@sqlite.org/sqlite-wasm/sqlite3.wasm'), path.join(web, 'sqlite3.wasm'));
     fs.copyFileSync(path.join(root, 'node_modules', '@cedar-policy', 'cedar-wasm', 'web', 'cedar_wasm_bg.wasm'), path.join(web, 'cedar.wasm'));
+    fs.rmSync(connector, { recursive: true, force: true });
+    await esbuild.build({
+        entryPoints: [path.join(source, 'node', 'connector-device.ts')],
+        outfile: path.join(connector, 'device.mjs'),
+        bundle: true, platform: 'node', format: 'esm', target: 'node22', logLevel: 'warning', absWorkingDir: root,
+        // SQLite's build is a development dependency, so it goes inside; the app's own packages stay outside.
+        external: Object.keys(require('../package.json').dependencies).concat('electron'),
+        banner: { js: "import { createRequire } from 'node:module';\nconst require = createRequire(import.meta.url);" }
+    });
+    fs.copyFileSync(require.resolve('@sqlite.org/sqlite-wasm/sqlite3.wasm'), path.join(connector, 'sqlite3.wasm'));
     await esbuild.build({
         entryPoints: {
             'make-check-clinic': path.join(source, 'tools', 'make-check-clinic.ts'),

@@ -26,7 +26,7 @@ import { DialogDirective } from '../shared/directives/dialog.directive';
   standalone: true,
   imports: [CommonModule, DatePipe, FormsModule, VitalsFormComponent, SharedTableComponent, ViewToggleComponent, ReasonDialogComponent, TranslatePipe, DialogDirective],
   template: `
-    <div class="h-full bg-gray-100 p-4 md:p-8 font-sans flex flex-col overflow-hidden">
+    <div class="h-full bg-gray-100 p-4 md:p-8 font-sans flex flex-col overflow-y-auto">
       <div class="w-full">
         <!-- Header: Queue is top-level nav (sidebar + breadcrumb), so no back
              button. Subline is operational counts, not marketing copy. -->

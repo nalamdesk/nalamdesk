@@ -51,11 +51,20 @@ export interface HiuDeps {
     /** The clinician named on a consent request. */
     requester?: (actingUserId?: number) => { name: string; hprId: string | null };
     newRequestId?: () => string;
+    /**
+     * Makes and keeps a key pair for one records request, as ABDM asks.
+     * Without it every request names the clinic's one stored pair.
+     */
+    requestKeys?: (requestId: string) => Promise<FideliusKeyMaterial>;
+    /** Records are asked for only once the artefact's details, with its erase date, are in. */
+    detailsFirst?: boolean;
 }
 
 /** A live transfer a data push belongs to: the consent artefact it answers. */
 export interface HiuTransfer {
     artefactId: string;
+    /** The request the push answers, whose keys open it. */
+    requestId: string | null;
     consent: any;
     /** The consent's own erase date; cached records never outlive it. */
     dataEraseAt: string | null;
@@ -154,9 +163,10 @@ export class HiuService {
     }
 
     private async gateway(path: string, body: unknown, requestId?: string): Promise<any> {
-        const send = this.deps.relay?.send;
-        if (!send) throw new Error('This computer is not paired with NalamDesk Cloud, so ABDM is in mock mode.');
-        return send('gateway', 'POST', path, body, { 'request-id': requestId ?? this.newRequestId() });
+        const relay = this.deps.relay;
+        if (!relay?.send) throw new Error('This computer is not paired with NalamDesk Cloud, so ABDM is in mock mode.');
+        // Called on the relay itself: its send() reads its own settings through "this".
+        return relay.send('gateway', 'POST', path, body, { 'request-id': requestId ?? this.newRequestId() });
     }
 
     private liveStore() {
@@ -590,11 +600,16 @@ export class HiuService {
         const dataPushUrl = String(this.deps.dataPushUrl?.() ?? '').trim();
         if (!dataPushUrl) throw new Error('This computer has no data push address yet; pair it with NalamDesk Cloud again.');
         // The key material is read here too: its first use writes the keypair.
-        const { artefacts, keyMaterial } = await this.unit(() => {
+        const { artefacts, shared } = await this.unit(() => {
             const granted = store.getHiuArtefacts(Number(consent.id)).filter((a) => a.status === 'granted');
             if (granted.length === 0) throw new Error('The consent manager has not sent the granted consent yet. Try again shortly.');
-            return { artefacts: granted, keyMaterial: this.keyMaterial() };
+            const ready = this.deps.detailsFirst ? granted.filter((a) => a.hip_id) : granted;
+            return { artefacts: ready, shared: this.deps.requestKeys ? null : this.keyMaterial() };
         });
+        if (artefacts.length === 0) {
+            await this.fetchArtefactDetails(Number(consent.id));
+            throw new Error('The consent manager has not sent the consent details yet. Try again shortly.');
+        }
         const fallback = this.dateRange(consent.date_from, consent.date_to);
         let requested = 0;
         for (const artefact of artefacts) {
@@ -602,6 +617,8 @@ export class HiuService {
             await this.unit(() => store.updateHiuArtefact(artefact.id, {
                 hi_request_id: requestId, transaction_id: null, transfer_status: 'requested', error: null
             }));
+            // Kept before it is sent: the push may answer at once.
+            const keyMaterial = shared ?? await this.deps.requestKeys!(requestId);
             await this.gateway(HI_REQUEST, {
                 hiRequest: {
                     consent: { id: artefact.id },
@@ -635,6 +652,7 @@ export class HiuService {
         const count = Number(page?.pageCount);
         return {
             artefactId: artefact.id,
+            requestId: artefact.hi_request_id ?? null,
             consent,
             dataEraseAt: artefact.data_erase_at ?? null,
             lastPage: !(Number.isFinite(number) && Number.isFinite(count)) || number >= count
@@ -653,6 +671,8 @@ export class HiuService {
         if (ok && !transfer.lastPage) return null;
         const artefact = store?.findHiuArtefact?.('id', transfer.artefactId);
         const hiuId = String(this.deps.hiuId?.() ?? '');
+        // The status values are those in ABDM's developer portal for an HIU
+        // (M3, POST .../data-flow/v3/health-information/notify). TRANSFERRED is the HIP's.
         return () => this.gateway(HI_NOTIFY, {
             notification: {
                 consentId: transfer.artefactId,
@@ -660,7 +680,7 @@ export class HiuService {
                 doneAt: new Date(this.nowMs()).toISOString(),
                 notifier: { type: 'HIU', id: hiuId },
                 statusNotification: {
-                    sessionStatus: ok ? 'TRANSFERRED' : 'FAILED',
+                    sessionStatus: ok ? 'RECEIVED' : 'FAILED',
                     hipId: artefact?.hip_id ?? '',
                     statusResponses: careContextRefs.filter((ref): ref is string => !!ref).map((ref) => ({
                         careContextReference: ref,
@@ -673,7 +693,7 @@ export class HiuService {
     }
 
     /** Minimal mock clinical document; PR3 parses this shape back. */
-    private buildMockClinicalBundle(consent: any): unknown {
+    buildMockClinicalBundle(consent: any): unknown {
         const stamp = new Date(this.nowMs()).toISOString();
         return {
             resourceType: 'Bundle',

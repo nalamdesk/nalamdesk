@@ -1,6 +1,6 @@
 version: 1
 # Floor for the action release; the workflow `uses:` ref selects it.
-requires_action: ">=0.19.0"
+requires_action: ">=0.26.0"
 
 defaults:
   command: "/review"
@@ -11,7 +11,7 @@ defaults:
   # v0.19's per-attempt timeout/deadline clamps keep a hung provider from
   # stretching the run past this.
   max_runtime_s: 300
-  max_output_tokens: 64000 # explicit: v0.19 caps calls at 16k by default; Muse reasons at length
+  max_output_tokens: 64000 # explicit: default caps calls at 16k; Muse reasons at length
   effort: auto # docs-only -> main only; sensitive/large -> deep
   analyzers: true # deterministic secret/pattern scan, no model call
   verify: auto # bounded read-only finding verification on deep reviews

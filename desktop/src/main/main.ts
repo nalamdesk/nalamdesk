@@ -862,10 +862,10 @@ handleGuardedDb('db:getDashboardStats', () => {
 });
 
 // Patients
-handleGuardedDb('db:getPatients', (_, query, includeArchived) => {
+handleGuardedDb('db:getPatients', (_, query, includeArchived, limit) => {
     const user = sessionService.getUser();
     if (!user) throw new Error('Unauthorized');
-    return databaseService.getPatients(query, includeArchived === true);
+    return databaseService.getPatients(query, includeArchived === true, limit);
 });
 handleGuardedDb('db:findDuplicateCandidates', (_, input) => {
     const user = sessionService.getUser();
@@ -1002,10 +1002,10 @@ handleGuardedDb('db:getVisits', (_, patientId) => {
     if (!user) throw new Error('Unauthorized');
     return databaseService.getVisits(patientId);
 });
-handleGuardedDb('db:getAllVisits', (_, limit) => {
+handleGuardedDb('db:getAllVisits', (_, limit, filter) => {
     const user = sessionService.getUser();
     if (!user) throw new Error('Unauthorized');
-    return databaseService.getAllVisits(limit);
+    return databaseService.getAllVisits(limit, filter);
 });
 handleGuardedDb('db:saveVisit', (_, visit) => {
     const user = sessionService.getUser();

@@ -201,7 +201,7 @@ describe('DatabaseService', () => {
             expect(mockDb.prepare).toHaveBeenCalledWith(expect.stringContaining('patient_identifiers'));
             expect(mockStatement.all).toHaveBeenCalledWith(
                 expect.stringContaining('John'), expect.any(String), expect.any(String),
-                expect.any(String), expect.any(String), expect.any(String));
+                expect.any(String), expect.any(String), expect.any(String), -1);
         });
     });
 

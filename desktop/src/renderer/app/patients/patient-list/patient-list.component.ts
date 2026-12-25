@@ -17,6 +17,7 @@ import { normalizeAbhaNumber, validateAbhaNumber } from '../../../../shared/pati
 import { ReasonDialogComponent } from '../../shared/components/reason-dialog/reason-dialog.component';
 import { localDateISO } from '../../../../shared/local-date';
 import { TranslatePipe } from '../../i18n/t.pipe';
+import { LIST_PAGE_SIZE, LoadMoreComponent, totalOf } from '../../shared/components/load-more/load-more.component';
 import { I18nService } from '../../i18n/i18n.service';
 import { ToastService } from '../../shared/services/toast.service';
 import { queuedMessage } from '../../shared/services/queue-messages';
@@ -25,7 +26,7 @@ import { DialogDirective } from '../../shared/directives/dialog.directive';
 @Component({
   selector: 'app-patient-list',
   standalone: true,
-  imports: [CommonModule, FormsModule, ReactiveFormsModule, DatePickerComponent, SharedTableComponent, ViewToggleComponent, ReasonDialogComponent, TranslatePipe, DialogDirective],
+  imports: [CommonModule, FormsModule, ReactiveFormsModule, DatePickerComponent, SharedTableComponent, ViewToggleComponent, ReasonDialogComponent, TranslatePipe, DialogDirective, LoadMoreComponent],
   template: `
     <div class="h-full bg-gray-100 p-4 md:p-6 flex flex-col overflow-y-auto">
       <div class="w-full">
@@ -57,6 +58,8 @@ import { DialogDirective } from '../../shared/directives/dialog.directive';
             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-5 h-5"><path stroke-linecap="round" stroke-linejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" /></svg>
           </span>
         </div>
+
+        <app-load-more [shown]="patients.length" [total]="totalPatients" [loading]="loading" (more)="loadMore()"></app-load-more>
 
         <!-- AG Grid Data Table -->
         <div class="flex-1 h-[calc(100vh-200px)]" [ngClass]="mobileView === 'grid' ? 'block' : 'hidden md:block'">
@@ -631,28 +634,42 @@ export class PatientListComponent implements OnInit {
       }
       if (params['editId']) {
         const id = Number(params['editId']);
-        setTimeout(() => {
-          const p = this.patients.find(pt => pt.id === id);
-          if (p) {
-            this.editPatient(p);
-          }
-        }, 500);
+        setTimeout(() => void this.editById(id), 500);
       }
     });
   }
 
+  totalPatients = 0;
+  private limit = LIST_PAGE_SIZE;
+  private loadRequest = 0;
+
   async loadPatients() {
     this.loading = true;
+    // A slow earlier search must not overwrite a newer one.
+    const request = ++this.loadRequest;
     try {
-      const data = await this.patientService.getPatients(this.searchQuery, this.showArchived);
+      const data = await this.patientService.getPatients(this.searchQuery, this.showArchived, this.limit);
+      if (request !== this.loadRequest) return;
       this.ngZone.run(() => {
         this.patients = data;
+        this.totalPatients = totalOf(data);
         this.updateGridData();
         this.loading = false;
       });
     } catch (e) {
       console.error('Failed to load patients', e);
-      this.loading = false;
+      if (request === this.loadRequest) this.loading = false;
+    }
+  }
+
+  /** The patient asked for may be older than the page on screen. */
+  private async editById(id: number) {
+    try {
+      const patient = this.patients.find(pt => pt.id === id)
+        ?? await this.dataService.invoke<any>('getPatientById', id);
+      if (patient) this.ngZone.run(() => this.editPatient(patient));
+    } catch (e) {
+      console.error('Failed to open the patient', e);
     }
   }
 
@@ -662,6 +679,7 @@ export class PatientListComponent implements OnInit {
 
   toggleArchived(): void {
     this.showArchived = !this.showArchived;
+    this.limit = LIST_PAGE_SIZE;
     void this.loadPatients();
   }
 
@@ -730,7 +748,13 @@ export class PatientListComponent implements OnInit {
   }
 
   onSearch() {
+    this.limit = LIST_PAGE_SIZE;
     this.loadPatients();
+  }
+
+  loadMore() {
+    this.limit += LIST_PAGE_SIZE;
+    void this.loadPatients();
   }
 
   openAddModal() {

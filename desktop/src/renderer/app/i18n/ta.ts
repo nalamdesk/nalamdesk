@@ -317,5 +317,7 @@ export const TA: Record<string, string> = {
     'Hello, your appointment is on {date}.': 'வணக்கம், உங்கள் சந்திப்பு {date} அன்று உள்ளது.',
     'Booked {name} on {date} at {time}.': '{name} அவர்களுக்கு {date} அன்று {time} மணிக்கு சந்திப்பு பதிவு செய்யப்பட்டது.',
     'Could not open WhatsApp': 'வாட்ஸ்அப்பைத் திறக்க முடியவில்லை',
-    'Check that this computer has a web browser, then try again.': 'இந்தக் கணினியில் இணைய உலாவி இருப்பதைச் சரிபார்த்து, மீண்டும் முயலவும்.'
+    'Check that this computer has a web browser, then try again.': 'இந்தக் கணினியில் இணைய உலாவி இருப்பதைச் சரிபார்த்து, மீண்டும் முயலவும்.',
+    'Showing {shown} of {total}': '{total} இல் {shown} காட்டப்படுகிறது',
+    'Load more': 'மேலும் காட்டு'
 };

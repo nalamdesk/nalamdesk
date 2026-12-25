@@ -317,5 +317,7 @@ export const HI: Record<string, string> = {
     'Hello, your appointment is on {date}.': 'नमस्ते, आपका अपॉइंटमेंट {date} को है।',
     'Booked {name} on {date} at {time}.': '{name} का अपॉइंटमेंट {date} को {time} बजे बुक हुआ।',
     'Could not open WhatsApp': 'व्हाट्सऐप नहीं खुल सका',
-    'Check that this computer has a web browser, then try again.': 'जाँचें कि इस कंप्यूटर में वेब ब्राउज़र है, फिर दोबारा कोशिश करें।'
+    'Check that this computer has a web browser, then try again.': 'जाँचें कि इस कंप्यूटर में वेब ब्राउज़र है, फिर दोबारा कोशिश करें।',
+    'Showing {shown} of {total}': '{total} में से {shown} दिख रहे हैं',
+    'Load more': 'और दिखाएँ'
 };

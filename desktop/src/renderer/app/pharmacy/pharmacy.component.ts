@@ -177,7 +177,8 @@ export class PharmacyComponent implements OnInit {
 
   async loadToday(): Promise<void> {
     try {
-      const visits = await this.dataService.invoke<any[]>('getAllVisits', 100);
+      // All of today's, however busy the day: the list is what is left to dispense.
+      const visits = await this.dataService.invoke<any[]>('getAllVisits', -1, { date: localDateISO() });
       this.ngZone.run(() => { this.todayVisits = visitsToDispense(visits || [], localDateISO()); });
     } catch { /* list stays empty */ }
   }

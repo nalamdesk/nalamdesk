@@ -210,6 +210,11 @@ way, then the production URL. A release without it still builds, with a
 warning, but cannot pair. For development, `NALAMDESK_RELAY_URL` in the
 environment overrides the stamped value.
 
+An Automated Release stops before it tags anything if a stamped address is a
+sandbox one (`desktop/scripts/check-release-addresses.js`). For a release that
+is meant for testing, tick **Test build** when running it. A test build is
+published like any other release.
+
 ## One-time setup
 
 Done once per AWS account, from a computer with admin credentials.

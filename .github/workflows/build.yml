@@ -2,6 +2,11 @@ name: Automated Release
 
 on:
   workflow_dispatch:
+    inputs:
+      test_build:
+        description: Test build, not for real clinics (allows a sandbox address)
+        type: boolean
+        default: false
 
 concurrency:
   group: automated-release
@@ -26,6 +31,15 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+
+      # Before anything is tagged: the addresses are stamped into what is released.
+      - name: Check the service addresses
+        env:
+          NALAMDESK_RELAY_URL: ${{ vars.NALAMDESK_RELAY_URL }}
+          NALAMDESK_BOOKING_API_URL: ${{ vars.NALAMDESK_BOOKING_API_URL }}
+          NALAMDESK_BACKUP_API_URL: ${{ vars.NALAMDESK_BACKUP_API_URL }}
+          NALAMDESK_TEST_BUILD: ${{ inputs.test_build }}
+        run: node desktop/scripts/check-release-addresses.js
 
       - name: Bump Version & Push Tag
         id: bump

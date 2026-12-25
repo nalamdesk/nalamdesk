@@ -8,16 +8,16 @@ export function fakeAccountsTable() {
         send: async (command: any) => {
             const input = command.input;
             if (input.Key) return { Item: items.get(input.Key.pk.S) };
-            if (input.Item) { items.set(input.Item.pk.S, input.Item); return {}; }
-            const puts = input.TransactItems.map((entry: any) => entry.Put);
+            const puts = input.Item ? [input] : input.TransactItems.map((entry: any) => entry.Put);
+            const refused = input.Item ? 'ConditionalCheckFailedException' : 'TransactionCanceledException';
             for (const put of puts) {
                 const existing = items.get(put.Item.pk.S);
-                if (put.ConditionExpression === 'attribute_not_exists(pk)' && existing) throw named('TransactionCanceledException');
+                if (put.ConditionExpression === 'attribute_not_exists(pk)' && existing) throw named(refused);
                 if (put.ConditionExpression === '#s = :created' && existing?.['status']?.S !== put.ExpressionAttributeValues[':created'].S) {
-                    throw named('TransactionCanceledException');
+                    throw named(refused);
                 }
                 if (put.ConditionExpression === '#v = :v' && existing?.['version']?.N !== put.ExpressionAttributeValues[':v'].N) {
-                    throw named('TransactionCanceledException');
+                    throw named(refused);
                 }
             }
             for (const put of puts) items.set(put.Item.pk.S, put.Item);

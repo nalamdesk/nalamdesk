@@ -29,6 +29,8 @@ const HOUR_MS = 3_600_000;
 /** How long a payment link stays payable; asking again reuses it. */
 const LINK_MS = 24 * HOUR_MS;
 const LINKS_PER_DAY = 10;
+/** Longer than the call that makes a link may take. */
+const CLAIM_MS = 20_000;
 const PROOF_SKEW_MS = 5 * 60_000;
 
 /** What a second identity signs to share the plan being bought. */
@@ -150,10 +152,15 @@ export function createBillingApp(deps: BillingDeps): Hono {
         if (latest && latest.status === 'created' && latest.plan === plan && latest.kind === price.kind && latest.testMode === testKeys(keys)
             && now() < latest.expiresAt - HOUR_MS && latest.also?.id === also?.id) return reply(latest);
 
+        // Another checkout is making its link right now.
+        if (history.orderIds.length && !latest && now() - history.claimedAt < CLAIM_MS) return refuse(409, 'busy');
+
         const day = new Date(now()).toISOString().slice(0, 10);
         if (history.day === day && history.made >= LINKS_PER_DAY) return refuse(429, 'daily_limit');
         const orderId = `ord_${crypto.randomBytes(12).toString('hex')}`;
         const expiresAt = now() + LINK_MS;
+        const claimed = await deps.orders.claim(member, history, orderId, day, now());
+        if (!claimed) return refuse(409, 'busy');
         let link;
         try {
             link = await deps.provider.createLink(keys, {
@@ -161,13 +168,14 @@ export function createBillingApp(deps: BillingDeps): Hono {
                 description: `NalamDesk ${plan === 'pro' ? 'Pro' : 'Starter'} plan, one year`
             });
         } catch (error) {
+            await deps.orders.release(member, claimed);
             return refuse(502, (error as Error).message.startsWith('razorpay_') ? (error as Error).message : 'provider_unreachable');
         }
         const order: Order = {
             orderId, member, ...(also ? { also } : {}), plan, kind: price.kind, amount: price.amount, status: 'created',
             linkId: link.id, url: link.url, createdAt: now(), expiresAt, testMode: testKeys(keys)
         };
-        await deps.orders.add(order, history, day);
+        await deps.orders.add(order);
         return reply(order);
     });
 

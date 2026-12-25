@@ -28,9 +28,12 @@ export interface Order {
 
 export interface History {
     orderIds: string[];
-    /** New links made on `day`, to cap them. */
+    /** New links started on `day`, to cap them. */
     day: string;
     made: number;
+    /** When the newest order ID was taken; its order follows once the link is made. */
+    claimedAt: number;
+    version: number;
 }
 
 const KEPT = 12;
@@ -95,17 +98,51 @@ export class OrderStore {
         return {
             orderIds: (item?.['orderIds']?.L ?? []).flatMap((value) => (value.S ? [value.S] : [])),
             day: item?.['day']?.S ?? '',
-            made: Number(item?.['made']?.N ?? 0)
+            made: Number(item?.['made']?.N ?? 0),
+            claimedAt: Number(item?.['claimedAt']?.N ?? 0),
+            version: Number(item?.['version']?.N ?? 0)
         };
     }
 
-    async add(order: Order, history: History, day: string): Promise<void> {
-        await this.put(orderItem(order));
-        await this.put({
-            pk: S(historyKey(order.member)),
-            orderIds: { L: [order.orderId, ...history.orderIds].slice(0, KEPT).map(S) },
-            day: S(day), made: N(history.day === day ? history.made + 1 : 1)
+    /**
+     * Puts `orderId` at the front of the member's history and counts it against
+     * the day, before its link is made: of two checkouts at once only one gets
+     * the slot, and an order with a link is never missing from the history.
+     * Returns the history as written, or null when another call wrote first.
+     */
+    async claim(member: Member, history: History, orderId: string, day: string, nowMs: number): Promise<History | null> {
+        return this.write(member, history.version, {
+            orderIds: [orderId, ...history.orderIds].slice(0, KEPT),
+            day, made: history.day === day ? history.made + 1 : 1, claimedAt: nowMs, version: history.version + 1
         });
+    }
+
+    /** Takes a claimed order ID out again when no link was made; it still counts. */
+    async release(member: Member, claimed: History): Promise<void> {
+        await this.write(member, claimed.version, { ...claimed, orderIds: claimed.orderIds.slice(1), claimedAt: 0, version: claimed.version + 1 });
+    }
+
+    private async write(member: Member, seen: number, next: History): Promise<History | null> {
+        try {
+            await this.client.send(new PutItemCommand({
+                TableName: this.tableName,
+                Item: {
+                    pk: S(historyKey(member)), orderIds: { L: next.orderIds.map(S) }, day: S(next.day),
+                    made: N(next.made), claimedAt: N(next.claimedAt), version: N(next.version)
+                },
+                ...(seen
+                    ? { ConditionExpression: '#v = :v', ExpressionAttributeNames: { '#v': 'version' }, ExpressionAttributeValues: { ':v': N(seen) } }
+                    : { ConditionExpression: 'attribute_not_exists(pk)' })
+            }));
+        } catch (error) {
+            if ((error as Error).name === 'ConditionalCheckFailedException') return null;
+            throw error;
+        }
+        return next;
+    }
+
+    async add(order: Order): Promise<void> {
+        await this.put(orderItem(order));
     }
 
     /** The write that moves an unpaid order on; it fails if another call already did. */

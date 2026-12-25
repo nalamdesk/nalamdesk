@@ -57,6 +57,25 @@ describe('buying a plan', () => {
         expect((await checkout(cloud, clinic)).body.url).not.toBe(first.body.url);
     });
 
+    it('makes one link when two checkouts arrive at once', async () => {
+        const cloud = setup();
+        const clinic = cloud.clinic();
+        const both = await Promise.all([checkout(cloud, clinic), checkout(cloud, clinic, 'pro')]);
+        expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
+        expect(both.find((r) => r.status === 409)!.body).toEqual({ error: 'busy' });
+        expect(cloud.links.size).toBe(1);
+    });
+
+    it('frees the slot at once when Razorpay fails, and keeps the earlier link findable', async () => {
+        const cloud = setup();
+        const clinic = cloud.clinic();
+        const first = await checkout(cloud, clinic);
+        cloud.provider.fail = true;
+        expect((await checkout(cloud, clinic, 'pro')).status).toBe(502);
+        cloud.provider.fail = false;
+        expect((await checkout(cloud, clinic)).body.url).toBe(first.body.url);
+    });
+
     it('stops after ten new links in a day', async () => {
         const cloud = setup();
         const clinic = cloud.clinic();

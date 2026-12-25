@@ -2,6 +2,11 @@ name: Automated Release
 
 on:
   workflow_dispatch:
+    inputs:
+      test_build:
+        description: Test build (keeps a sandbox address, and the release stays a draft)
+        type: boolean
+        default: false
 
 concurrency:
   group: automated-release
@@ -26,6 +31,15 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+
+      # Says up front what the release will carry: the addresses are stamped into it.
+      - name: Check the service addresses
+        env:
+          NALAMDESK_RELAY_URL: ${{ vars.NALAMDESK_RELAY_URL }}
+          NALAMDESK_BOOKING_API_URL: ${{ vars.NALAMDESK_BOOKING_API_URL }}
+          NALAMDESK_BACKUP_API_URL: ${{ vars.NALAMDESK_BACKUP_API_URL }}
+          NALAMDESK_TEST_BUILD: ${{ inputs.test_build }}
+        run: node desktop/scripts/check-release-addresses.js
 
       - name: Bump Version & Push Tag
         id: bump
@@ -116,6 +130,8 @@ jobs:
     env:
       NALAMDESK_RELAY_URL: ${{ vars.NALAMDESK_RELAY_URL }}
       NALAMDESK_BACKUP_API_URL: ${{ vars.NALAMDESK_BACKUP_API_URL }}
+      # A public release leaves a sandbox address out (check-release-addresses.js).
+      NALAMDESK_PUBLIC_RELEASE: ${{ !inputs.test_build }}
     strategy:
       # One OS failing must not cancel the others mid-upload.
       fail-fast: false
@@ -137,15 +153,6 @@ jobs:
 
       - name: Install Dependencies
         run: npm ci
-
-      - name: Check the relay address
-        shell: bash
-        run: |
-          if [ -z "$NALAMDESK_RELAY_URL" ]; then
-            echo "::warning::The repository variable NALAMDESK_RELAY_URL is not set, so this release cannot pair with NalamDesk Cloud."
-          else
-            echo "Relay: $NALAMDESK_RELAY_URL"
-          fi
 
       - name: Build Angular
         env:
@@ -196,12 +203,14 @@ jobs:
     uses: ./.github/workflows/server-package.yml
     with:
       tag: ${{ needs.bump-version.outputs.new_tag }}
+      test_build: ${{ inputs.test_build }}
     secrets:
       RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 
   publish-release:
     needs: [bump-version, build-and-release, server-packages]
-    if: ${{ needs.build-and-release.result == 'success' && needs.server-packages.result == 'success' }}
+    # A test build stays a draft, so that no installed copy updates to it.
+    if: ${{ !inputs.test_build && needs.build-and-release.result == 'success' && needs.server-packages.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

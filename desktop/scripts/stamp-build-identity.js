@@ -4,6 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { execSync } = require('node:child_process');
+const { stampedAddress } = require('./check-release-addresses');
 
 const pkg = require('../package.json');
 
@@ -22,10 +23,10 @@ const identity = {
     commit: resolveCommit(),
     buildId: process.env.GITHUB_RUN_ID || process.env.NALAMDESK_BUILD_ID || null,
     // NalamDesk Cloud addresses (#154); a build without them cannot pair.
-    relayUrl: process.env.NALAMDESK_RELAY_URL || null,
-    bookingApiUrl: process.env.NALAMDESK_BOOKING_API_URL || null,
+    relayUrl: stampedAddress(process.env, 'NALAMDESK_RELAY_URL'),
+    bookingApiUrl: stampedAddress(process.env, 'NALAMDESK_BOOKING_API_URL'),
     // Private cloud backup; a build without it does not offer it.
-    backupApiUrl: process.env.NALAMDESK_BACKUP_API_URL || null
+    backupApiUrl: stampedAddress(process.env, 'NALAMDESK_BACKUP_API_URL')
 };
 
 const dest = path.join(__dirname, '..', 'build-identity.json');

@@ -65,6 +65,8 @@ test.describe.serial('ABHA enrolment dialog and gateway choice', () => {
         await registerPatientViaModal(w, { name: patientName, mobile: '9888888801', age: '30', gender: 'Female' });
         await gridRow(w, patientName).click();
         await w.locator('button:has-text("Link Health ID")').first().click();
+        // Unpaired, so the desk is told before typing anything that none of this is real.
+        await expect(dialog().locator('[data-testid="abha-demo"]')).toContainText('this is not real');
         await w.locator('button:has-text("New ID instead")').click();
 
         const boxes = dialog().locator('[data-testid="abha-consent"] input[type="checkbox"]');
@@ -107,6 +109,13 @@ test.describe.serial('ABHA enrolment dialog and gateway choice', () => {
         await dialog().locator('input[placeholder="Enter the code sent to the patient"]').fill('482916');
         await dialog().locator('button:has-text("Verify & Create ID")').click();
         await expect(dialog().locator('text=@sbx').first()).toBeVisible({ timeout: 15000 });
+        // The made-up ID cannot be put on the chart or printed.
+        await expect(dialog().getByText('Demo card, not a real ABHA')).toBeVisible();
+        for (const name of ['Link to Patient', 'Print Card', 'Save PDF']) {
+            await expect(dialog().getByRole('button', { name })).toHaveCount(0);
+        }
+        const dir = process.env['ABHA_SHOTS'];
+        if (dir) await ctx.window.screenshot({ path: `${dir}/demo-card.png` });
     });
 });
 

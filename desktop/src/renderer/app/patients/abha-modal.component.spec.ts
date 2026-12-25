@@ -34,14 +34,42 @@ describe('AbhaModalComponent', () => {
         expect(component.foundName).toBe('Asha Worker');
         expect(component.mockHint).toContain('Mock');
 
+        // Demo mode: the typed address may be kept, the mock's name may not.
         await component.link('Asha Worker');
         expect(mockDataService.invoke).toHaveBeenCalledWith('abdmLinkAbha', {
             patientId: 7,
             abhaAddress: 'asha.worker@sbx',
-            abhaName: 'Asha Worker'
+            abhaName: ''
         });
-        expect(linked).toEqual([{ abhaAddress: 'asha.worker@sbx', abhaName: 'Asha Worker' }]);
+        expect(linked).toEqual([{ abhaAddress: 'asha.worker@sbx', abhaName: '' }]);
         expect(closed).toHaveLength(1);
+    });
+
+    it('announces demo mode as soon as the dialog opens', async () => {
+        mockDataService.invoke.mockResolvedValue({ mock: true });
+        await component.ngOnInit();
+        expect(mockDataService.invoke).toHaveBeenCalledWith('abdmGetConfig');
+        expect(component.demo).toBe(true);
+    });
+
+    it('never saves a made-up demo ID to the chart', async () => {
+        component.demo = true;
+        component.step = 'card';
+        component.card = { abhaAddress: 'demo.patient1234@sbx', name: 'Demo Patient' };
+        await component.link('Demo Patient');
+        expect(mockDataService.invoke).not.toHaveBeenCalled();
+    });
+
+    it('keeps the name of a health ID ABDM really answered for', async () => {
+        mockDataService.invoke.mockImplementation((method: string) =>
+            Promise.resolve(method === 'abdmAbhaLookup' ? { exists: true, name: 'Asha Worker', mock: false } : { id: 7 }));
+        component.address = 'asha.worker@abdm';
+        await component.lookup();
+        expect(component.demo).toBe(false);
+        await component.link('Asha Worker');
+        expect(mockDataService.invoke).toHaveBeenCalledWith('abdmLinkAbha', {
+            patientId: 7, abhaAddress: 'asha.worker@abdm', abhaName: 'Asha Worker'
+        });
     });
 
     it('saves the ABHA number ABDM returned with the verified code', async () => {

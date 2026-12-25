@@ -1,0 +1,74 @@
+import { spawnSync } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+
+const root = path.join(__dirname, '..', '..', '..');
+const script = path.join(root, 'desktop', 'scripts', 'check-release-addresses.js');
+const run = (env: Record<string, string>) => spawnSync(process.execPath, [script], { env, encoding: 'utf8' });
+const SANDBOX = 'https://abdm-sandbox.cloud.example.com';
+const PRODUCTION = 'https://abdm.cloud.example.com';
+
+describe('the release address check', () => {
+    const { stampedAddress } = require(script);
+
+    it.each(['NALAMDESK_RELAY_URL', 'NALAMDESK_BOOKING_API_URL', 'NALAMDESK_BACKUP_API_URL'])(
+        'leaves a sandbox %s out of a public release', (name) => {
+            expect(stampedAddress({ [name]: SANDBOX, NALAMDESK_PUBLIC_RELEASE: 'true' }, name)).toBeNull();
+            const result = run({ [name]: SANDBOX });
+            expect(result.status).toBe(0);
+            expect(result.stdout).toContain(`leaves out ${name}=${SANDBOX}`);
+        });
+
+    it.each([
+        'abdm-sandbox.cloud.example.com',
+        'https://api.abdm-sandbox.cloud.example.com',
+        'https://sandbox-relay.cloud.example.com',
+        'https://abc.execute-api.example.com/sandbox/relay',
+        'http://abdm.cloud.example.com',
+        'localhost:3900'
+    ])('leaves %s out of a public release', (address) => {
+        expect(stampedAddress({ NALAMDESK_RELAY_URL: address, NALAMDESK_PUBLIC_RELEASE: 'true' }, 'NALAMDESK_RELAY_URL')).toBeNull();
+    });
+
+    it('keeps the sandbox in a test build and a developer build', () => {
+        for (const flag of ['false', undefined]) {
+            expect(stampedAddress({ NALAMDESK_RELAY_URL: SANDBOX, NALAMDESK_PUBLIC_RELEASE: flag }, 'NALAMDESK_RELAY_URL')).toBe(SANDBOX);
+        }
+        const result = run({ NALAMDESK_RELAY_URL: SANDBOX, NALAMDESK_TEST_BUILD: 'true' });
+        expect(result.stdout).toContain('not for real clinics');
+        expect(result.stdout).not.toContain('demo mode');
+    });
+
+    it('keeps a production address, and says when a release cannot pair', () => {
+        expect(stampedAddress({ NALAMDESK_RELAY_URL: PRODUCTION, NALAMDESK_PUBLIC_RELEASE: 'true' }, 'NALAMDESK_RELAY_URL')).toBe(PRODUCTION);
+        expect(run({ NALAMDESK_RELAY_URL: PRODUCTION }).stdout).toBe('');
+        for (const address of ['', SANDBOX]) expect(run({ NALAMDESK_RELAY_URL: address }).stdout).toContain('ABDM runs in demo mode');
+    });
+
+    const workflowFile = (name: string) => fs.readFileSync(path.join(root, '.github', 'workflows', name), 'utf8');
+
+    it('is what every released build stamps with', () => {
+        expect(fs.readFileSync(path.join(root, 'desktop', 'scripts', 'stamp-build-identity.js'), 'utf8'))
+            .toContain("stampedAddress(process.env, 'NALAMDESK_RELAY_URL')");
+        expect(workflowFile('build.yml')).toContain('NALAMDESK_PUBLIC_RELEASE: ${{ !inputs.test_build }}');
+        const server = workflowFile('server-package.yml');
+        expect(server).toContain("NALAMDESK_PUBLIC_RELEASE: ${{ inputs.tag != '' && !inputs.test_build }}");
+        expect(server.match(/NALAMDESK_PUBLIC_RELEASE=\$\{\{ env\.NALAMDESK_PUBLIC_RELEASE \}\}/g)).toHaveLength(2);
+        expect(fs.readFileSync(path.join(root, 'desktop', 'packaging', 'server', 'Dockerfile'), 'utf8'))
+            .toContain('ARG NALAMDESK_PUBLIC_RELEASE');
+    });
+
+    it('speaks up before a release is tagged', () => {
+        const workflow = workflowFile('build.yml');
+        const check = workflow.indexOf('check-release-addresses.js');
+        expect(check).toBeGreaterThan(-1);
+        expect(check).toBeLessThan(workflow.indexOf('git tag $NEW_TAG'));
+    });
+
+    it('keeps a test build from reaching installed copies', () => {
+        const workflow = workflowFile('build.yml');
+        expect(workflow).toContain('if: ${{ !inputs.test_build && needs.build-and-release.result');
+        expect(workflow).toContain('test_build: ${{ inputs.test_build }}');
+        expect(workflowFile('server-package.yml')).toContain('[ "$TEST_BUILD" = "true" ] || tags+=(-t "$IMAGE:latest")');
+    });
+});

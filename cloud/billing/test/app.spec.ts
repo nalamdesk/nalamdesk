@@ -1,6 +1,6 @@
 import { PLAN_PRICES } from '@nalamdesk/cloud-shared';
 import { describe, expect, it } from 'vitest';
-import { GRACE_MS, YEAR_MS } from '../src/purchase.js';
+import { TERMS, YEAR_MS } from '../src/purchase.js';
 import { keyPair, NOW, setup } from './helpers.js';
 
 const checkout = (cloud: ReturnType<typeof setup>, who: ReturnType<ReturnType<typeof setup>['clinic']>, plan: unknown = 'starter', extra: object = {}) =>
@@ -11,17 +11,29 @@ describe('buying a plan', () => {
         const cloud = setup();
         const clinic = cloud.clinic();
         const made = await checkout(cloud, clinic, 'starter', { customer: { name: 'Sunrise Clinic', email: 'not-an-email' } });
-        expect(made).toMatchObject({ status: 200, body: { amount: PLAN_PRICES.starter, currency: 'INR', testMode: true } });
+        expect(made).toMatchObject({ status: 200, body: { amount: PLAN_PRICES.starter.year, currency: 'INR', testMode: true } });
         const link = [...cloud.links.values()][0]!;
         expect(link).toMatchObject({ amount: 299_900, customer: { name: 'Sunrise Clinic' }, referenceId: made.body.orderId });
         expect(link.customer).not.toHaveProperty('email');
         expect(await cloud.account(clinic)).toBeNull(); // nothing until the money arrives
 
         expect((await cloud.pay(made.body.url)).status).toBe(200);
-        expect(await cloud.account(clinic)).toMatchObject({ plan: 'starter', source: 'prepaid', periodEnd: NOW + YEAR_MS, graceUntil: NOW + YEAR_MS + GRACE_MS });
+        expect(await cloud.account(clinic)).toMatchObject({ plan: 'starter', source: 'prepaid', periodEnd: NOW + YEAR_MS, graceUntil: NOW + YEAR_MS + TERMS.year.graceMs });
         const status = await cloud.call(clinic, 'GET', '/billing/plan');
         expect(status.body).toMatchObject({ plan: 'starter', paidUntil: NOW + YEAR_MS, pending: null, testMode: true, enforced: false });
-        expect(status.body.payments).toEqual([{ at: NOW, plan: 'starter', amount: 299_900, paymentId: 'pay_plink_1', needsReview: false }]);
+        expect(status.body.payments).toEqual([{ at: NOW, plan: 'starter', period: 'year', amount: 299_900, paymentId: 'pay_plink_1', needsReview: false }]);
+    });
+
+    it('sells a month, and refuses any other length', async () => {
+        const cloud = setup();
+        const clinic = cloud.clinic();
+        const made = await checkout(cloud, clinic, 'pro', { period: 'month' });
+        expect(made.body.amount).toBe(79_900);
+        expect([...cloud.links.values()][0]!.description).toBe('NalamDesk Pro plan, one month');
+        await cloud.pay(made.body.url);
+        expect(await cloud.account(clinic)).toMatchObject({ plan: 'pro', period: 'month', periodEnd: Date.UTC(2027, 0, 25, 6) });
+        expect((await cloud.call(clinic, 'GET', '/billing/plan')).body).toMatchObject({ plan: 'pro', period: 'month' });
+        expect((await checkout(cloud, clinic, 'pro', { period: 'week' })).status).toBe(400);
     });
 
     it('counts one payment once, however often it is reported', async () => {
@@ -51,7 +63,7 @@ describe('buying a plan', () => {
         const again = await checkout(cloud, clinic);
         expect(again.body.url).toBe(first.body.url);
         expect(cloud.links.size).toBe(1);
-        expect((await cloud.call(clinic, 'GET', '/billing/plan')).body.pending).toEqual({ url: first.body.url, plan: 'starter', amount: 299_900 });
+        expect((await cloud.call(clinic, 'GET', '/billing/plan')).body.pending).toEqual({ url: first.body.url, plan: 'starter', period: 'year', amount: 299_900 });
         // A day later the link has lapsed, so a new one is made.
         cloud.clock.now += 24 * 3_600_000;
         expect((await checkout(cloud, clinic)).body.url).not.toBe(first.body.url);
@@ -99,7 +111,7 @@ describe('buying a plan', () => {
         const backup = cloud.clinic('backup');
         const device = cloud.clinic('relay');
         await cloud.plans.setSubscription({ kind: 'relay', id: device.memberId },
-            { plan: 'starter', status: 'active', source: 'prepaid', periodEnd: NOW + 86_400_000, graceUntil: NOW + 86_400_000 + GRACE_MS }, 'test');
+            { plan: 'starter', status: 'active', source: 'prepaid', periodEnd: NOW + 86_400_000, graceUntil: NOW + 86_400_000 + TERMS.year.graceMs }, 'test');
         const made = await checkout(cloud, backup, 'starter', { also: cloud.proof(backup, device) });
         await cloud.pay(made.body.url);
         const account = (await cloud.account(backup))!;
@@ -152,9 +164,12 @@ describe('buying a plan', () => {
         cloud.clock.now += YEAR_MS / 2;
         const { body } = await cloud.call(clinic, 'GET', '/billing/plan');
         expect(body.enforced).toBe(true);
-        expect(body.offers[0]).toMatchObject({ plan: 'starter', price: 299_900, unavailable: 'too_early' });
-        expect(body.offers[1]).toMatchObject({ plan: 'pro', price: 799_900, kind: 'upgrade', amount: 649_950 });
-        expect(body.offers[1].quotas.backupStoredBytes).toBe(40 * 1024 ** 3);
+        const offer = (plan: string, period: string) => body.offers.find((o: any) => o.plan === plan && o.period === period);
+        expect(body.period).toBe('year');
+        expect(offer('starter', 'year')).toMatchObject({ price: 299_900, unavailable: 'too_early' });
+        expect(offer('pro', 'year')).toMatchObject({ price: 799_900, kind: 'upgrade', amount: 649_950 });
+        expect(offer('pro', 'month')).toMatchObject({ price: 79_900, unavailable: 'credit_exceeds' });
+        expect(offer('pro', 'year').quotas.backupStoredBytes).toBe(40 * 1024 ** 3);
     });
 });
 

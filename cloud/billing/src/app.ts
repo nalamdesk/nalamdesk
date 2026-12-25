@@ -1,7 +1,7 @@
 import * as crypto from 'node:crypto';
 import {
-    createDeviceAuthenticator, ed25519PublicKey, inForce, isPaidPlanId, PLAN_PRICES, quotasFor,
-    type DeviceRegistry, type Member, type NonceStore, type PaidPlanId, type PlanId, type PlanStore
+    createDeviceAuthenticator, ed25519PublicKey, inForce, isBillingPeriod, isPaidPlanId, PLAN_PRICES, quotasFor,
+    type BillingPeriod, type DeviceRegistry, type Member, type NonceStore, type PaidPlanId, type PlanId, type PlanStore
 } from '@nalamdesk/cloud-shared';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -9,7 +9,7 @@ import { activate, type ActivationDeps } from './activate.js';
 import { memberFor } from './identity.js';
 import { stdoutLogger, type BillingLogger } from './log.js';
 import type { Order, OrderStore } from './orders.js';
-import { quote } from './purchase.js';
+import { periodNow, quote } from './purchase.js';
 import { testKeys, validWebhook, type PaymentProvider, type RazorpayKeys } from './razorpay.js';
 
 export interface BillingDeps {
@@ -129,7 +129,8 @@ export function createBillingApp(deps: BillingDeps): Hono {
             return refuse(400, 'bad_request');
         }
         const plan: unknown = input?.plan;
-        if (!isPaidPlanId(plan)) return refuse(400, 'bad_request');
+        const period: unknown = input?.period ?? 'year';
+        if (!isPaidPlanId(plan) || !isBillingPeriod(period)) return refuse(400, 'bad_request');
         const keys = await deps.keys();
         if (!keys) return refuse(503, 'billing_not_configured');
         let also: Member | undefined;
@@ -139,7 +140,7 @@ export function createBillingApp(deps: BillingDeps): Hono {
             also = other;
         }
         const account = await deps.plans.accountFor(member) ?? (also ? await deps.plans.accountFor(also) : null);
-        const price = quote(account, plan, now());
+        const price = quote(account, plan, period, now());
         if (!price.ok) return refuse(409, price.code);
 
         const history = await deps.orders.history(member);
@@ -149,7 +150,7 @@ export function createBillingApp(deps: BillingDeps): Hono {
             return c.json({ orderId: order.orderId, url: order.url, amount: order.amount, currency: 'INR', testMode: order.testMode });
         };
         // The same link again, so two taps cannot become two payments.
-        if (latest && latest.status === 'created' && latest.plan === plan && latest.kind === price.kind && latest.testMode === testKeys(keys)
+        if (latest && latest.status === 'created' && latest.plan === plan && latest.period === period && latest.kind === price.kind && latest.testMode === testKeys(keys)
             && now() < latest.expiresAt - HOUR_MS && latest.also?.id === also?.id) return reply(latest);
 
         // Another checkout is making its link right now.
@@ -165,14 +166,14 @@ export function createBillingApp(deps: BillingDeps): Hono {
         try {
             link = await deps.provider.createLink(keys, {
                 amount: price.amount, referenceId: orderId, expiresAt, customer: contact(input.customer),
-                description: `NalamDesk ${plan === 'pro' ? 'Pro' : 'Starter'} plan, one year`
+                description: `NalamDesk ${plan === 'pro' ? 'Pro' : 'Starter'} plan, one ${period}`
             });
         } catch (error) {
             await deps.orders.release(member, claimed);
             return refuse(502, (error as Error).message.startsWith('razorpay_') ? (error as Error).message : 'provider_unreachable');
         }
         const order: Order = {
-            orderId, member, ...(also ? { also } : {}), plan, kind: price.kind, amount: price.amount, status: 'created',
+            orderId, member, ...(also ? { also } : {}), plan, period, kind: price.kind, amount: price.amount, status: 'created',
             linkId: link.id, url: link.url, createdAt: now(), expiresAt, testMode: testKeys(keys)
         };
         await deps.orders.add(order);
@@ -187,9 +188,9 @@ export function createBillingApp(deps: BillingDeps): Hono {
         const orders = keys ? await reconcile(keys, member) : [];
         const account = await deps.plans.accountFor(member);
         const plan = account ? inForce(account, now()) : null;
-        const offer = (id: PaidPlanId) => {
-            const price = quote(account, id, now());
-            return { plan: id, price: PLAN_PRICES[id], quotas: quotasFor(null, id, now()),
+        const offer = (id: PaidPlanId, period: BillingPeriod) => {
+            const price = quote(account, id, period, now());
+            return { plan: id, period, price: PLAN_PRICES[id][period], quotas: quotasFor(null, id, now()),
                 ...(price.ok ? { kind: price.kind, amount: price.amount } : { unavailable: price.code }) };
         };
         const pending = orders.find((order) => order.status === 'created' && now() < order.expiresAt);
@@ -201,10 +202,11 @@ export function createBillingApp(deps: BillingDeps): Hono {
             paidUntil: plan && account?.periodEnd ? account.periodEnd : null,
             next: plan && account?.next && now() < account.next.at ? account.next : null,
             quotas: quotasFor(account, deps.floor, now()),
-            offers: [offer('starter'), offer('pro')],
-            pending: pending ? { url: pending.url, plan: pending.plan, amount: pending.amount } : null,
+            period: plan && account?.source === 'prepaid' ? periodNow(account, now()) : null,
+            offers: (['month', 'year'] as const).flatMap((period) => [offer('starter', period), offer('pro', period)]),
+            pending: pending ? { url: pending.url, plan: pending.plan, period: pending.period, amount: pending.amount } : null,
             payments: orders.filter((order) => order.status !== 'created').map((order) =>
-                ({ at: order.paidAt, plan: order.plan, amount: order.amount, paymentId: order.paymentId, needsReview: order.status === 'review' }))
+                ({ at: order.paidAt, plan: order.plan, period: order.period, amount: order.amount, paymentId: order.paymentId, needsReview: order.status === 'review' }))
         });
     });
 

@@ -16,7 +16,7 @@ servers need no plan and are not limited by one.
 
 ABDM is part of the paid plans, not sold on its own: the government wants
 citizens on ABDM, but for a clinic capturing and sharing the details is extra
-work, so few would buy it separately. Starter is ₹2,999 a year and Pro ₹7,999; neither
+work, so few would buy it separately. Starter is ₹299 a month or ₹2,999 a year, and Pro ₹799 or ₹7,999; neither
 the prices nor the quotas are published yet. They are written once, in
 `cloud/shared/src/plans.ts`.
 
@@ -51,7 +51,7 @@ A subscription ends like this:
 | Payment failed | The end of the grace period |
 | Trial, or set by staff with an end date | That date |
 | Paid and active | It is changed; a late renewal notice never cuts a clinic off |
-| Paid a year ahead (prepaid) | 15 days after the year ends |
+| Paid ahead (prepaid) | 7 days after a paid month ends, 15 after a year |
 
 A downgrade waits for its date. Services read an account at most 30 seconds
 after it changes. If the table cannot be read, a clinic gets the `legacy` quotas
@@ -59,7 +59,7 @@ rather than an error.
 
 ## Paying
 
-One yearly Razorpay payment, in [`cloud/billing`](../../cloud/billing/README.md)
+One Razorpay payment for a month or a year, in [`cloud/billing`](../../cloud/billing/README.md)
 (sandbox, test keys). It writes the same accounts as the staff commands below.
 
 ## Staff

@@ -1,6 +1,6 @@
 import * as crypto from 'node:crypto';
 import { DynamoDBClient, GetItemCommand, TransactWriteItemsCommand, type AttributeValue, type TransactWriteItem } from '@aws-sdk/client-dynamodb';
-import { isPlanId, quotasFor, type AccountStatus, type PlanId, type Quotas, type Subscription } from './plans.js';
+import { isBillingPeriod, isPlanId, quotasFor, type AccountStatus, type PlanId, type Quotas, type Subscription } from './plans.js';
 
 // The Core accounts table (#403), keyed by `pk`:
 //   account#<accountId>          the subscription and the members it covers
@@ -39,6 +39,8 @@ function toAccount(item: Item | undefined): Account | null {
     if (!item || !accountId || !isPlanId(plan) || !status || !STATUSES.includes(status)) return null;
     const next = item['next']?.M;
     const nextPlan = next?.['plan']?.S;
+    const period = item['period']?.S;
+    const nextPeriod = next?.['period']?.S;
     return {
         accountId, plan, status,
         source: item['source']?.S === 'payment' || item['source']?.S === 'prepaid' ? item['source'].S : 'manual',
@@ -51,14 +53,15 @@ function toAccount(item: Item | undefined): Account | null {
         updatedAt: Number(item['updatedAt']?.N ?? 0),
         ...(item['periodEnd']?.N ? { periodEnd: Number(item['periodEnd'].N) } : {}),
         ...(item['graceUntil']?.N ? { graceUntil: Number(item['graceUntil'].N) } : {}),
+        ...(isBillingPeriod(period) ? { period } : {}),
         ...(isPlanId(nextPlan) && next?.['at']?.N
-            ? { next: { plan: nextPlan, at: Number(next['at'].N) } }
+            ? { next: { plan: nextPlan, at: Number(next['at'].N), ...(isBillingPeriod(nextPeriod) ? { period: nextPeriod } : {}) } }
             : {})
     };
 }
 
 function accountItem(account: Account): Item {
-    const { next, periodEnd, graceUntil } = account;
+    const { next, periodEnd, graceUntil, period } = account;
     return {
         pk: S(`account#${account.accountId}`),
         accountId: S(account.accountId),
@@ -70,7 +73,8 @@ function accountItem(account: Account): Item {
         updatedAt: N(account.updatedAt),
         ...(periodEnd !== undefined ? { periodEnd: N(periodEnd) } : {}),
         ...(graceUntil !== undefined ? { graceUntil: N(graceUntil) } : {}),
-        ...(next ? { next: { M: { plan: S(next.plan), at: N(next.at) } } } : {})
+        ...(period ? { period: S(period) } : {}),
+        ...(next ? { next: { M: { plan: S(next.plan), at: N(next.at), ...(next.period ? { period: S(next.period) } : {}) } } } : {})
     };
 }
 
@@ -105,7 +109,7 @@ export class PlanStore {
         const subscription = typeof change === 'function' ? change(before) : change;
         const account: Account = {
             plan: subscription.plan, status: subscription.status, source: subscription.source,
-            periodEnd: subscription.periodEnd, graceUntil: subscription.graceUntil, next: subscription.next,
+            periodEnd: subscription.periodEnd, graceUntil: subscription.graceUntil, period: subscription.period, next: subscription.next,
             accountId: before?.accountId ?? `acc_${crypto.randomBytes(10).toString('hex')}`,
             members: before?.members ?? [member],
             version: (before?.version ?? 0) + 1,
@@ -137,7 +141,7 @@ export class PlanStore {
     private async write(account: Account, before: Account | null, actor: string, action: string, extra: TransactWriteItem[]): Promise<void> {
         const describe = (value: Account) => JSON.stringify({
             plan: value.plan, status: value.status, source: value.source,
-            periodEnd: value.periodEnd, graceUntil: value.graceUntil, next: value.next
+            periodEnd: value.periodEnd, graceUntil: value.graceUntil, period: value.period, next: value.next
         });
         await this.client.send(new TransactWriteItemsCommand({ TransactItems: [
             { Put: {

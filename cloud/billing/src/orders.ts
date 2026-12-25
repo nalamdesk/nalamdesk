@@ -1,5 +1,5 @@
 import { GetItemCommand, PutItemCommand, type AttributeValue, type DynamoDBClient, type TransactWriteItem } from '@aws-sdk/client-dynamodb';
-import { isPaidPlanId, type Member, type PaidPlanId } from '@nalamdesk/cloud-shared';
+import { isBillingPeriod, isPaidPlanId, type BillingPeriod, type Member, type PaidPlanId } from '@nalamdesk/cloud-shared';
 import type { PurchaseKind } from './purchase.js';
 
 // Orders live in Core's accounts table, beside the plans they buy:
@@ -13,6 +13,7 @@ export interface Order {
     /** Another identity of the same clinic, to share the plan with. */
     also?: Member;
     plan: PaidPlanId;
+    period: BillingPeriod;
     kind: PurchaseKind;
     /** Paise. */
     amount: number;
@@ -55,8 +56,9 @@ function toOrder(item: Item | undefined): Order | null {
     const status = item?.['status']?.S;
     if (!item || !member || !isPaidPlanId(plan) || (status !== 'created' && status !== 'paid' && status !== 'review')) return null;
     const also = memberOf(item['also']);
+    const period = item['period']?.S;
     return {
-        orderId: item['orderId']!.S!, member, plan, status,
+        orderId: item['orderId']!.S!, member, plan, status, period: isBillingPeriod(period) ? period : 'year',
         kind: item['kind']!.S as PurchaseKind,
         amount: Number(item['amount']!.N), linkId: item['linkId']!.S!, url: item['url']!.S!,
         createdAt: Number(item['createdAt']!.N), expiresAt: Number(item['expiresAt']!.N), testMode: !!item['testMode']?.BOOL,
@@ -69,7 +71,7 @@ function toOrder(item: Item | undefined): Order | null {
 function orderItem(order: Order): Item {
     const ref = (member: Member) => S(`${member.kind}:${member.id}`);
     return {
-        pk: S(`order#${order.orderId}`), orderId: S(order.orderId), member: ref(order.member), plan: S(order.plan), kind: S(order.kind),
+        pk: S(`order#${order.orderId}`), orderId: S(order.orderId), member: ref(order.member), plan: S(order.plan), period: S(order.period), kind: S(order.kind),
         amount: N(order.amount), status: S(order.status), linkId: S(order.linkId), url: S(order.url),
         createdAt: N(order.createdAt), expiresAt: N(order.expiresAt), testMode: { BOOL: order.testMode },
         ...(order.also ? { also: ref(order.also) } : {}),

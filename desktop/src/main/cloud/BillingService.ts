@@ -23,7 +23,9 @@ const PROVIDER_DOWN = 'The payment company did not answer. Try again in a minute
 const MESSAGES: Record<string, string> = {
     not_linked: NOT_LINKED,
     billing_not_configured: 'Payments are not set up yet.',
-    too_early: 'Your plan can be renewed in the last 60 days before it ends.',
+    too_early: 'It is too early to pay for the next one.',
+    change_scheduled: 'A plan change is already waiting. Buy again once it has started.',
+    credit_exceeds: 'You have paid for more than this costs. Choose a yearly plan, or contact NalamDesk.',
     already_covered: 'Your current plan already covers this.',
     daily_limit: 'Too many payment links were made today. Try again tomorrow.',
     busy: 'A payment link is already being made. Try again in a moment.',
@@ -93,9 +95,9 @@ export class BillingService {
         return first ? { ...first, available: true, linked: true } : { available: true, linked: false };
     }
 
-    /** Makes (or returns) the payment link for a year of `plan`. */
-    async checkout(plan: unknown): Promise<Checkout> {
-        if (plan !== 'starter' && plan !== 'pro') throw new BillingError('bad_request');
+    /** Makes (or returns) the payment link for a month or a year of `plan`. */
+    async checkout(plan: unknown, period: unknown = 'year'): Promise<Checkout> {
+        if ((plan !== 'starter' && plan !== 'pro') || (period !== 'month' && period !== 'year')) throw new BillingError('bad_request');
         const keys = this.keys();
         for (const primary of keys) {
             const other = keys.find((key) => key !== primary);
@@ -103,6 +105,7 @@ export class BillingService {
                 const timestamp = String(Math.round(this.client.now()));
                 return this.client.withIdentity(primary).signed('billing', 'POST', '/billing/checkout', {
                     plan,
+                    period,
                     ...(also ? { also: {
                         deviceId: also.deviceId, timestamp,
                         signature: signMessage(also.privateKey, linkMessage(primary.deviceId, also.deviceId, timestamp))

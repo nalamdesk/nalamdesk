@@ -260,7 +260,8 @@ export function createBillingMethods(billing: BillingService, db: Pick<DatabaseS
             access: 'admin',
             selfFenced: true,
             async run(args, user) {
-                const checkout = await billing.checkout(input(args)['plan']);
+                const body = input(args);
+                const checkout = await billing.checkout(body['plan'], body['period']);
                 db.logAudit('BILLING_CHECKOUT', 'vault', 0, user.id, `Started a payment of ${checkout.amount / 100} INR`);
                 return checkout;
             }

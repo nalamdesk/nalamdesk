@@ -22,7 +22,7 @@ contextBridge.exposeInMainWorld('electron', {
     billing: {
         available: () => ipcRenderer.invoke('billing:available'),
         status: () => ipcRenderer.invoke('billing:status'),
-        checkout: (data: { plan: 'starter' | 'pro' }) => ipcRenderer.invoke('billing:checkout', data)
+        checkout: (data: { plan: 'starter' | 'pro', period: 'month' | 'year' }) => ipcRenderer.invoke('billing:checkout', data)
     },
     cloudBackup: {
         status: () => ipcRenderer.invoke('cloudBackup:status'),

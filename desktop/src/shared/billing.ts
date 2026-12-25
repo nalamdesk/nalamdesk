@@ -1,6 +1,7 @@
 // What the Plan screen is told (#404): BillingService makes it, from cloud/billing's answer.
 
 export type PaidPlan = 'starter' | 'pro';
+export type BillingPeriod = 'month' | 'year';
 
 export interface PlanQuotas {
     abdmCallsPerDay: number;
@@ -10,13 +11,14 @@ export interface PlanQuotas {
 
 export interface PlanOffer {
     plan: PaidPlan;
-    /** Paise a year. */
+    period: BillingPeriod;
+    /** Paise for one month or year. */
     price: number;
     quotas: PlanQuotas;
     /** What buying it now is and costs, with any credit; absent when it cannot be bought. */
     kind?: 'new' | 'renewal' | 'upgrade' | 'downgrade';
     amount?: number;
-    unavailable?: 'too_early' | 'already_covered';
+    unavailable?: 'too_early' | 'already_covered' | 'change_scheduled' | 'credit_exceeds';
 }
 
 export interface BillingDetails {
@@ -26,11 +28,13 @@ export interface BillingDetails {
     enforced: boolean;
     plan: 'free' | 'starter' | 'pro' | 'legacy' | null;
     paidUntil: number | null;
+    /** How the plan in force was bought, when it was bought. */
+    period: BillingPeriod | null;
     next: { plan: string; at: number } | null;
     quotas: PlanQuotas;
     offers: PlanOffer[];
-    pending: { url: string; plan: PaidPlan; amount: number } | null;
-    payments: { at: number; plan: PaidPlan; amount: number; paymentId: string; needsReview: boolean }[];
+    pending: { url: string; plan: PaidPlan; period: BillingPeriod; amount: number } | null;
+    payments: { at: number; plan: PaidPlan; period: BillingPeriod; amount: number; paymentId: string; needsReview: boolean }[];
 }
 
 export type BillingView =

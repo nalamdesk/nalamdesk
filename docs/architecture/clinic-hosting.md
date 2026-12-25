@@ -271,6 +271,9 @@ clinics and the public demo are not restarted. Nothing it starts is backed up or
 survives the run, and it stops early if the public demo slows down or memory
 runs short.
 
+The test image is built with the repository variable `NALAMDESK_RELAY_URL`, so
+a test clinic can pair with that relay for ABDM. Online booking stays off.
+
 ## Public demo
 
 `-c publicDemo=demo` (`publicDemo` in `test-run.json`) adds a clinic anyone may

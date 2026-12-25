@@ -83,6 +83,7 @@ jobs:
           tags: ghcr.io/nalamdesk/nalamdesk-server:commit-${{ github.sha }}
           build-args: |
             NALAMDESK_BUILD_COMMIT=${{ github.sha }}
+            NALAMDESK_RELAY_URL=${{ vars.NALAMDESK_RELAY_URL }}
           cache-from: type=gha,scope=server-arm64
 
       - name: Publish Caddy, once per version

@@ -228,13 +228,10 @@ describe('DemoEdgeStack with sign-up', () => {
         }
     });
 
-    it('limits one address on sign-up more tightly, within the plan\'s five rules', () => {
+    it('keeps the web ACL to the rules the Free plan took for the demo', () => {
         const rules = (Object.values(template.findResources('AWS::WAFv2::WebACL'))[0] as any).Properties.Rules;
-        expect(rules.length).toBeLessThanOrEqual(5);
-        const rule = rules.find((r: any) => r.Name === 'signup-rate-per-address');
-        expect(rule.Statement.RateBasedStatement.ScopeDownStatement.ByteMatchStatement).toMatchObject({
-            FieldToMatch: { SingleHeader: { Name: 'host' } }, SearchString: 'signup.clinics-sandbox.example.in'
-        });
+        expect(rules.map((r: any) => r.Name)).toEqual(['rate-per-address', 'known-bad-addresses']);
+        expect(JSON.stringify(rules)).not.toContain('ScopeDownStatement');
     });
 
     it('runs the function on every behaviour', () => {

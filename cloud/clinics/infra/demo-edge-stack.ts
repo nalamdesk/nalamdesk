@@ -36,8 +36,6 @@ export interface DemoEdgeStackProps extends StackProps {
 
 /** Requests one address may make in any five minutes. */
 const RATE_PER_IP = 1000;
-/** The same for sign-up, whose pages load nothing and refresh now and then. */
-const SIGNUP_RATE_PER_IP = 300;
 
 /**
  * Runs on every request before it goes on. Both headers are set whatever the
@@ -69,7 +67,8 @@ export class DemoEdgeStack extends Stack {
         });
 
         const visible = (metricName: string) => ({ metricName, cloudWatchMetricsEnabled: true, sampledRequestsEnabled: false });
-        // The Free plan needs a web ACL and allows five rules in it.
+        // The Free plan needs a web ACL, allows five rules in it and refuses some
+        // kinds of rule outright: one scoped to the sign-up name failed to deploy.
         const webAcl = new CfnWebACL(this, 'WebAcl', {
             scope: 'CLOUDFRONT',
             defaultAction: { allow: {} },
@@ -88,27 +87,7 @@ export class DemoEdgeStack extends Stack {
                     overrideAction: { none: {} },
                     statement: { managedRuleGroupStatement: { vendorName: 'AWS', name: 'AWSManagedRulesAmazonIpReputationList' } },
                     visibilityConfig: visible('demo-reputation')
-                },
-                ...(signupDomain ? [{
-                    name: 'signup-rate-per-address',
-                    priority: 2,
-                    action: { block: {} },
-                    statement: {
-                        rateBasedStatement: {
-                            limit: SIGNUP_RATE_PER_IP,
-                            aggregateKeyType: 'IP',
-                            scopeDownStatement: {
-                                byteMatchStatement: {
-                                    fieldToMatch: { singleHeader: { Name: 'host' } },
-                                    positionalConstraint: 'EXACTLY',
-                                    searchString: signupDomain,
-                                    textTransformations: [{ priority: 0, type: 'LOWERCASE' }]
-                                }
-                            }
-                        }
-                    },
-                    visibilityConfig: visible('signup-rate')
-                }] : [])
+                }
             ]
         });
 

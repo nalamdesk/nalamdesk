@@ -2,7 +2,9 @@ import type { DatabaseService } from '../../main/services/DatabaseService';
 import { BookingError } from '../../main/booking/BookingInboxService';
 import { serverUnit, type Unit } from '../../main/services/unit';
 import { BackupService } from '../../main/services/BackupService';
+import { BillingService } from '../../main/cloud/BillingService';
 import { CloudBackupService, type CloudBackupVault } from '../../main/cloud/CloudBackupService';
+import type { SigningIdentity } from '../../main/cloud/SignedCloudClient';
 import type { DeviceKeyStore } from '../../main/services/DeviceKeyStore';
 import type { ClinicServices } from './clinicServices';
 
@@ -235,6 +237,36 @@ export const CLOUD_BACKUP_IPC_CHANNELS: ReadonlyArray<readonly [channel: string,
     ['cloudBackup:enable', 'cloudBackupEnable'],
     ['cloudBackup:disable', 'cloudBackupDisable']
 ];
+
+/** Desktop IPC channel for each billing method. */
+export const BILLING_IPC_CHANNELS: ReadonlyArray<readonly [channel: string, method: string]> = [
+    ['billing:available', 'billingAvailable'],
+    ['billing:status', 'billingStatus'],
+    ['billing:checkout', 'billingCheckout']
+];
+
+/** Paying for a cloud plan (#404), as the backup folder or the paired computer. */
+export function createBilling(
+    cloudBackup: Pick<CloudBackupService, 'signingIdentity'>, paired: () => SigningIdentity | null, baseUrl: () => string | null
+): BillingService {
+    return new BillingService({ baseUrl, identities: () => [cloudBackup.signingIdentity(), paired()] });
+}
+
+export function createBillingMethods(billing: BillingService, db: Pick<DatabaseService, 'logAudit'>): Record<string, ClinicMethod> {
+    return {
+        billingAvailable: { access: 'admin', run: () => billing.available() },
+        billingStatus: { access: 'admin', selfFenced: true, run: () => billing.status() },
+        billingCheckout: {
+            access: 'admin',
+            selfFenced: true,
+            async run(args, user) {
+                const checkout = await billing.checkout(input(args)['plan']);
+                db.logAudit('BILLING_CHECKOUT', 'vault', 0, user.id, `Started a payment of ${checkout.amount / 100} INR`);
+                return checkout;
+            }
+        }
+    };
+}
 
 /** Desktop IPC channel for each shared cloud method. */
 export const CLOUD_IPC_CHANNELS: ReadonlyArray<readonly [channel: string, method: string]> = [

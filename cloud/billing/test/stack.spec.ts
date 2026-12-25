@@ -32,6 +32,13 @@ describe('billing stack', () => {
         expect(Object.keys(env).sort()).toEqual(['ACCOUNTS_TABLE', 'BACKUP_TABLE', 'DEVICES_TABLE', 'NODE_ENV', 'NONCES_TABLE', 'PLAN_DEFAULT', 'STAGE']);
     });
 
+    it('asks for a request rate Lambda accepts', () => {
+        const endpoint = Object.values(template().findResources('AWS::Lambda::WebFunctionEndpoint'))[0]!;
+        const rate = endpoint.Properties.ThrottleConfig.RateLimit;
+        expect(rate % 100).toBe(0);
+        expect(rate).toBeLessThanOrEqual(1000);
+    });
+
     it('alarms when a payment needs a person', () => {
         template().hasResourceProperties('AWS::CloudWatch::Alarm', { AlarmName: 'nalamdesk-sandbox-billing-review' });
     });

@@ -78,5 +78,6 @@ Backup IDs come from `npm run clinics -- list`; clinic IDs from the ops console.
 
 ## Not built yet
 
-A Plan & usage screen and the plan choice after setup (#403), plan controls in
+Usage on the Plan screen (Settings shows the plan, its limits and payment) and
+the plan choice after setup (#403), plan controls in
 the ops console, SMS and email (#405), and live payments (#404).

@@ -130,6 +130,12 @@ export class CloudBackupService {
         };
     }
 
+    /** The upload key, for billing (#404), which knows a clinic by its backup folder. */
+    signingIdentity(): SigningIdentity | null {
+        const state = this.load();
+        return state && state.status !== 'revoked' && !state.replaced ? this.identity(state) : null;
+    }
+
     /** True once an admin turned it on, so scheduled backups try to upload. */
     active(): boolean {
         return !!this.deps.baseUrl() && !!this.load();

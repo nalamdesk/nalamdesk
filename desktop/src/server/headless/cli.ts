@@ -233,7 +233,8 @@ Environment:
   NALAMDESK_TLS=proxy (TLS ends at a reverse proxy), NALAMDESK_PUBLIC_HOSTNAMES,
   NALAMDESK_ADMIN_PASSWORD_FILE or NALAMDESK_ADMIN_PASSWORD (init only),
   NALAMDESK_RECOVERY_CODE_FILE or NALAMDESK_RECOVERY_CODE (import, restore and cloud-backup),
-  NALAMDESK_BACKUP_API_URL (where cloud backup is, if this build does not say).`;
+  NALAMDESK_BACKUP_API_URL (where cloud backup is, if this build does not say).
+  NALAMDESK_BILLING_API_URL (where plans are paid for, likewise).`;
 
 async function askTwice(io: CliIO, label: string): Promise<string> {
     const first = await io.prompt(`${label}: `, { secret: true });

@@ -125,7 +125,8 @@ export class BillingStack extends cdk.Stack {
             authType: 'IamAuth',
             revisionWeights: [{ revisionId: revision.attrRevisionId, weight: 100 }],
             scalingConfig: { maxEnvironments: 2 },
-            throttleConfig: { rateLimit: 20 }
+            // Lambda takes only steps of 100 here.
+            throttleConfig: { rateLimit: 100 }
         });
         endpoint.node.addDependency(fn);
 

@@ -26,7 +26,9 @@ const identity = {
     relayUrl: stampedAddress(process.env, 'NALAMDESK_RELAY_URL'),
     bookingApiUrl: stampedAddress(process.env, 'NALAMDESK_BOOKING_API_URL'),
     // Private cloud backup; a build without it does not offer it.
-    backupApiUrl: stampedAddress(process.env, 'NALAMDESK_BACKUP_API_URL')
+    backupApiUrl: stampedAddress(process.env, 'NALAMDESK_BACKUP_API_URL'),
+    // Paying for a cloud plan; a build without it has no Plan screen.
+    billingApiUrl: stampedAddress(process.env, 'NALAMDESK_BILLING_API_URL')
 };
 
 const dest = path.join(__dirname, '..', 'build-identity.json');

@@ -13,7 +13,7 @@ import { getCloudServiceUrl } from '../../shared/runtime-config';
 import { ApiServer } from '../app';
 import { CLINIC_EVENT_TOPICS, createClinicServices } from '../runtime/clinicServices';
 import {
-    backupScheduleFollower, createBackupMethods, createCloudBackup, createCloudBackupMethods, createCloudMethods
+    backupScheduleFollower, createBackupMethods, createBilling, createBillingMethods, createCloudBackup, createCloudBackupMethods, createCloudMethods
 } from '../runtime/clinicMethods';
 import { CloudBackupService } from '../../main/cloud/CloudBackupService';
 import { createVersionMethods, ServerVersionService } from '../runtime/serverVersion';
@@ -177,7 +177,9 @@ export const deps: CliDeps = {
             server.registerServiceMethods(
                 {
                     ...createCloudMethods(db, services), ...createBackupMethods(backups), ...createVersionMethods(version),
-                    ...createCloudBackupMethods(cloudBackup, backups, db)
+                    ...createCloudBackupMethods(cloudBackup, backups, db),
+                    ...createBillingMethods(createBilling(cloudBackup, () => services.cloudLink.pairing.signingIdentity(),
+                        () => getCloudServiceUrl('billing', buildIdentity)), db)
                 },
                 backupScheduleFollower(backups)
             );

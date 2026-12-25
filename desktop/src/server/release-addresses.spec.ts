@@ -11,7 +11,7 @@ const PRODUCTION = 'https://abdm.cloud.example.com';
 describe('the release address check', () => {
     const { stampedAddress } = require(script);
 
-    it.each(['NALAMDESK_RELAY_URL', 'NALAMDESK_BOOKING_API_URL', 'NALAMDESK_BACKUP_API_URL'])(
+    it.each(['NALAMDESK_RELAY_URL', 'NALAMDESK_BOOKING_API_URL', 'NALAMDESK_BACKUP_API_URL', 'NALAMDESK_BILLING_API_URL'])(
         'leaves a sandbox %s out of a public release', (name) => {
             expect(stampedAddress({ [name]: SANDBOX, NALAMDESK_PUBLIC_RELEASE: 'true' }, name)).toBeNull();
             const result = run({ [name]: SANDBOX });

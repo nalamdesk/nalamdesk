@@ -73,7 +73,7 @@ export function greetingForLocalHour(hour: number): string {
               Take a 2-minute guided tour of the queue, patients, visits, and settings — or load a demo clinic to click through with realistic data.
             </p>
             <p class="text-sm text-gray-600 mt-1" *ngIf="demoSeeded">
-              5 demo patients with queue entries, vitals, and an appointment. Your own records stay untouched, and everything demo removes in one click.
+              160 made-up patients with six months of visits, bills, lab results, appointments and pharmacy stock. All of it was generated with AI and is not about any real person or clinic. Remove it in one click.
             </p>
           </div>
           <div class="flex flex-wrap items-center gap-2 shrink-0">
@@ -543,7 +543,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
     await this.runDemoMutation({
       method: 'seedDemoData',
       confirmTitle: 'Load demo clinic data?',
-      confirmMessage: 'Adds 5 demo patients, queue entries, vitals, and an appointment so you can explore every page. Only available while the clinic is empty, and removable in one click.',
+      confirmMessage: 'Adds 160 made-up patients with visits, bills, lab results, appointments and pharmacy stock, so you can explore every page. This data was generated with AI and is not about any real person or clinic. Only available while the clinic is empty, and removable in one click.',
       confirmText: 'Load demo data',
       cancelText: 'Cancel',
       successMessage: 'Demo clinic loaded.',
@@ -557,7 +557,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
     await this.runDemoMutation({
       method: 'clearDemoData',
       confirmTitle: 'Remove demo data?',
-      confirmMessage: 'Deletes exactly the demo patients, queue entries, vitals, and appointment created by the seed. Anything you added yourself stays.',
+      confirmMessage: 'Deletes the demo patients, everything recorded for them (including anything you added to their charts), and the demo stock. Patients you added yourself stay.',
       confirmText: 'Remove',
       cancelText: 'Keep',
       successMessage: 'Demo data removed.',

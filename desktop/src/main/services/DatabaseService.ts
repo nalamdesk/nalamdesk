@@ -1115,14 +1115,15 @@ export class DatabaseService {
             return this.db.prepare(`SELECT ${columns} FROM patients WHERE merged_into IS NULL ${includeArchived ? '' : 'AND active != 0'}
                 ORDER BY created_at DESC, id DESC LIMIT ?`).all(page);
         }
-        const search = `%${query.trim()}%`;
+        const search = `%${query.trim().replace(/[\\%_]/g, '\\$&')}%`;
         // Identifier-aware search (#55): chart columns plus the
         // extensible registry, so an ABHA number or insurance id finds
         // the chart without knowing which system holds it.
         return this.db.prepare(`
         SELECT ${columns} FROM patients
-      WHERE (name LIKE ? OR mobile LIKE ? OR mrn LIKE ? OR abha_number LIKE ? OR abha_address LIKE ?
-        OR EXISTS (SELECT 1 FROM patient_identifiers WHERE patient_id = patients.id AND value LIKE ?))
+      WHERE (name LIKE ? ESCAPE '\\' OR mobile LIKE ? ESCAPE '\\' OR mrn LIKE ? ESCAPE '\\'
+        OR abha_number LIKE ? ESCAPE '\\' OR abha_address LIKE ? ESCAPE '\\'
+        OR EXISTS (SELECT 1 FROM patient_identifiers WHERE patient_id = patients.id AND value LIKE ? ESCAPE '\\'))
         AND merged_into IS NULL ${includeArchived ? '' : 'AND active != 0'}
             ORDER BY created_at DESC, id DESC LIMIT ?
                 `).all(search, search, search, search, search, search, page);

@@ -31,6 +31,13 @@ describe('list paging', () => {
         expect((service.getPatients('Patient 1', false, 10) as any[])[0].total_count).toBe(72);
     });
 
+    it('searches for %, _ and backslash as typed', () => {
+        db.prepare("UPDATE patients SET name = 'Under_score' WHERE id = 1").run();
+        expect(service.getPatients('_').map((p: any) => p.id)).toEqual([1]);
+        expect(service.getPatients('%')).toEqual([]);
+        expect(service.getPatients('\\')).toEqual([]);
+    });
+
     it('counts all visits and searches past the page', () => {
         const visit = db.prepare(`INSERT INTO visits (patient_id, status, date, diagnosis, facility_id)
             VALUES (?, 'finished', ?, ?, 1)`);

@@ -202,6 +202,7 @@ export class VisitListComponent implements OnInit {
   /** Adds what was billed and paid to the rows on screen; the list works without it. */
   private async loadBilling(): Promise<void> {
     if (!this.canSeeBilling || !this.visits.length) return;
+    const request = this.loadRequest;
     try {
       // getBillingVisits takes at most 500 visits at a time.
       const ids = this.visits.map((v) => v.id);
@@ -209,6 +210,8 @@ export class VisitListComponent implements OnInit {
       for (let i = 0; i < ids.length; i += 500) {
         billing.push(...(await this.dataService.invoke<any[]>('getBillingVisits', { visitIds: ids.slice(i, i + 500) }) || []));
       }
+      // A newer load fetches its own figures.
+      if (request !== this.loadRequest) return;
       const byVisit = new Map(billing.map((row) => [row.visit_id, billingSummary(row)]));
       this.ngZone.run(() => {
         this.visits = this.visits.map((v) => {

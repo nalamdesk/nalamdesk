@@ -1,6 +1,6 @@
 version: 1
 # Floor for the action release; the workflow `uses:` ref selects it.
-requires_action: ">=0.27.0"
+requires_action: ">=0.27.1"
 
 defaults:
   command: "/review"

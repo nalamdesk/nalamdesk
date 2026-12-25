@@ -1404,12 +1404,18 @@ refresh_turnstile() {
     else
         # A wrong secret would turn every clinic away, so it is tried first.
         answer=$(printf '%s' "$secret" | "$CURL" -sS --max-time 10 --data-urlencode secret@- --data response=check "$TURNSTILE_VERIFY") || return 0
-        if [[ "$answer" == *invalid-input-secret* ]]; then
-            echo "nalamdesk-host: Cloudflare does not know the secret key in $TURNSTILE_PARAM" >&2
-            rm -f "$file"
-        else
-            put_outbox turnstile "$(SITE=$site SECRET=$secret jq -nc '{siteKey: env.SITE, secretKey: env.SECRET}')"
-        fi
+        # Refusing the made-up response, rather than the secret, shows the secret is
+        # known. Any other answer says nothing, so it is asked again next time.
+        case "$(jq -r '(."error-codes" // []) as $errors
+                | if ($errors | index("invalid-input-secret")) then "unknown"
+                  elif .success == true or ($errors | index("invalid-input-response")) then "known"
+                  else "" end' 2>/dev/null <<< "$answer")" in
+            known) put_outbox turnstile "$(SITE=$site SECRET=$secret jq -nc '{siteKey: env.SITE, secretKey: env.SECRET}')" ;;
+            unknown)
+                echo "nalamdesk-host: Cloudflare does not know the secret key in $TURNSTILE_PARAM" >&2
+                rm -f "$file" ;;
+            *) return 0 ;;
+        esac
     fi
     touch "$checked"
 }

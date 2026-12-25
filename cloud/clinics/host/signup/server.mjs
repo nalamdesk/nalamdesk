@@ -299,7 +299,8 @@ export function createSignupServer({ inbox, outbox, domain, assets = fileURLToPa
                 signal: AbortSignal.timeout(8000)
             });
             const answer = await response.json();
-            return answer.success === true && (!answer.action || answer.action === 'signup');
+            // Solved on this page: a widget may list other hostnames too.
+            return answer.success === true && answer.hostname === `signup.${domain}` && (!answer.action || answer.action === 'signup');
         } catch {
             console.error('signup: the CAPTCHA could not be checked');
             return false;

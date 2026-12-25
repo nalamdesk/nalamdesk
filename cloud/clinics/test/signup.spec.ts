@@ -64,6 +64,7 @@ beforeEach(async () => {
 secret=$(cat)
 echo "curl $*" >> "$STUB_LOG"
 [ -f "$STUB_DIR/curl-down" ] && exit 6
+[ -f "$STUB_DIR/curl-answer" ] && exec /bin/cat "$STUB_DIR/curl-answer"
 case "$secret" in wrong*) code=invalid-input-secret ;; *) code=invalid-input-response ;; esac
 printf '{"success":false,"error-codes":["%s"]}' "$code"
 `, { mode: 0o755 });
@@ -82,7 +83,9 @@ printf '{"success":false,"error-codes":["%s"]}' "$code"
         request.on('end', () => {
             const form = new URLSearchParams(body);
             checks.push(form);
-            response.end(JSON.stringify({ success: form.get('response') === 'human', action: 'signup' }));
+            const token = form.get('response');
+            const hostname = token === 'elsewhere' ? 'other.example.in' : `signup.${DOMAIN}`;
+            response.end(JSON.stringify({ success: token !== 'robot', hostname, action: 'signup' }));
         });
     });
     await new Promise<void>((resolve) => verify.listen(0, '127.0.0.1', resolve));
@@ -412,6 +415,8 @@ describe('the CAPTCHA', () => {
         expect(without.status).toBe(400);
         expect(await without.text()).toContain('not a robot');
         expect((await post('/', { ...FORM, 'cf-turnstile-response': 'robot' })).status).toBe(400);
+        // Solved, but on another of the widget's hostnames.
+        expect((await post('/', { ...FORM, 'cf-turnstile-response': 'elsewhere' })).status).toBe(400);
         expect(fs.readdirSync(inbox())).toEqual([]);
         expect((await post('/', { ...FORM, 'cf-turnstile-response': 'human' })).status).toBe(303);
         expect(Object.fromEntries(checks.at(-1)!)).toMatchObject({ secret: 'secret-key-0123456789', response: 'human' });
@@ -436,6 +441,18 @@ describe('the CAPTCHA', () => {
         expect(await page('/')).not.toContain('data-sitekey');
         turnOn('site-key-0123456789');
         expect(await page('/')).not.toContain('data-sitekey');
+    });
+
+    it('waits for an answer that shows the secret is known', async () => {
+        for (const answer of ['<html>502 Bad Gateway</html>', '{"success":false,"error-codes":["internal-error"]}', '']) {
+            fs.writeFileSync(at('stubs', 'curl-answer'), answer);
+            turnOn();
+            expect(await page('/')).not.toContain('data-sitekey');
+        }
+        // Not marked as looked at, so the next run asks again.
+        fs.rmSync(at('stubs', 'curl-answer'));
+        signups();
+        expect(await page('/')).toContain('data-sitekey');
     });
 
     it('stays as it was while the keys cannot be read, and goes when they are removed', async () => {

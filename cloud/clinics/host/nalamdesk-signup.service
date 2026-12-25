@@ -1,0 +1,28 @@
+[Unit]
+Description=NalamDesk sign-up page
+After=docker.service nalamdesk-imds-block.service
+Requires=docker.service
+Wants=nalamdesk-imds-block.service
+
+[Service]
+EnvironmentFile=/etc/nalamdesk/host.env
+ExecStartPre=/opt/nalamdesk-host/nalamdesk-host signup-prepare
+# Anyone on the internet uses it, so it holds nothing of any clinic, has no way
+# out and can write only to its inbox (nalamdesk-host `signups`). It borrows the
+# server image for its Node.
+ExecStart=/usr/bin/docker run --rm --name nd-signup --network nd-signup \
+    --memory 128m --memory-swap 128m --cpus 0.2 --pids-limit 64 --user 10001:10001 \
+    --cap-drop ALL --security-opt no-new-privileges --read-only --no-healthcheck \
+    --log-opt max-size=10m --log-opt max-file=3 \
+    -v /opt/nalamdesk-host/signup:/signup/app:ro \
+    -v /run/nalamdesk/signup/inbox:/signup/inbox \
+    -v /run/nalamdesk/signup/outbox:/signup/outbox:ro \
+    -e SIGNUP_DOMAIN=${CLINIC_DOMAIN} \
+    --entrypoint node ${SERVER_IMAGE} /signup/app/server.mjs
+ExecStop=/usr/bin/docker stop -t 10 nd-signup
+TimeoutStopSec=30
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

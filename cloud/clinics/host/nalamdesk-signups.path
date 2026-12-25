@@ -1,0 +1,9 @@
+[Unit]
+Description=The sign-up page left something to answer
+
+[Path]
+PathChanged=/run/nalamdesk/signup/inbox
+Unit=nalamdesk-signups.service
+
+[Install]
+WantedBy=multi-user.target

@@ -63,6 +63,11 @@ export interface ClinicsStackProps extends StackProps {
     };
     /** A clinic anyone may try, served only through DemoEdgeStack's CloudFront distribution. */
     publicDemo?: string;
+    /**
+     * The sign-up page at signup.<domain>: `manual` waits for staff to approve
+     * each request, `auto` sets a clinic up at once. First host only.
+     */
+    signup?: { approval: 'manual' | 'auto'; maxClinics?: number };
     /** Run the server image built from this commit, instead of serverVersion. */
     sourceRef?: string;
     /** Pin an AMI; defaults to the latest Amazon Linux 2023 arm64, looked up once and kept in cdk.context.json. */
@@ -144,6 +149,11 @@ export class ClinicsStack extends Stack {
         const serverImage = props.sourceRef
             ? `ghcr.io/nalamdesk/nalamdesk-server:commit-${props.sourceRef}`
             : `ghcr.io/nalamdesk/nalamdesk-server:${props.serverVersion ?? 'latest'}`;
+        const { signup } = props;
+        // signup.<domain> is under the wildcard record, which points at the first host.
+        if (signup && host !== 'a') throw new Error('The sign-up page is on the first host.');
+        const maxClinics = signup?.maxClinics ?? 10;
+        if (!Number.isInteger(maxClinics) || maxClinics < 1) throw new Error(`maxClinics must be a whole number: "${maxClinics}"`);
         const testClinics = props.testClinics ?? [];
         if (testClinics.some((id) => !/^[a-z0-9][a-z0-9-]{1,40}$/.test(id))) throw new Error('testClinics are clinic ids.');
         const hostEnv = [
@@ -157,6 +167,9 @@ export class ClinicsStack extends Stack {
             `STOP_AT="${test ? new Date(test.stopAt).toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' UTC') : ''}"`,
             `DEMO_CLINICS="${(test?.demoClinics ?? []).join(' ')}"`,
             `PUBLIC_DEMO=${props.publicDemo ?? ''}`,
+            `SIGNUP=${signup ? '1' : ''}`,
+            `SIGNUP_APPROVAL=${signup?.approval ?? 'manual'}`,
+            `SIGNUP_MAX_CLINICS=${maxClinics}`,
             `TEST_CLINICS="${testClinics.join(' ')}"`,
             `SERVER_IMAGE=${serverImage}`,
             // From host/caddy.Dockerfile; deploy-clinics.yml publishes it under this tag.
@@ -242,6 +255,7 @@ export class ClinicsStack extends Stack {
         new CfnOutput(this, 'AvailabilityZone', { value: this.zone });
         new CfnOutput(this, 'ClinicDomain', { value: domain, description: 'A clinic is https://<clinic>.<this>' });
         new CfnOutput(this, 'BackupBucket', { value: bucket.bucketName });
+        if (signup) new CfnOutput(this, 'SignupUrl', { value: `https://signup.${domain}` });
     }
 
     /**

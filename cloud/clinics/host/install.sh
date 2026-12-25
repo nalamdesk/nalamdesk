@@ -16,6 +16,10 @@ install -m 600 "$HERE/host.env" /etc/nalamdesk/host.env
 # shellcheck source=/dev/null
 . /etc/nalamdesk/host.env
 install -m 755 "$HERE/nalamdesk-host" /opt/nalamdesk-host/nalamdesk-host
+# The sign-up page's files, which its container mounts.
+rm -rf /opt/nalamdesk-host/signup
+install -d -m 755 /opt/nalamdesk-host/signup
+install -m 644 "$HERE"/signup/* /opt/nalamdesk-host/signup/
 
 dnf install -y -q docker xfsprogs jq >/dev/null
 systemctl enable --now docker >/dev/null 2>&1
@@ -54,6 +58,7 @@ install -m 644 "$HERE"/nalamdesk-clinic@.service "$HERE"/nalamdesk-caddy.service
     "$HERE"/nalamdesk-deadlines.service "$HERE"/nalamdesk-deadlines.timer \
     "$HERE"/nalamdesk-requests.service "$HERE"/nalamdesk-requests.timer \
     "$HERE"/nalamdesk-demo.service "$HERE"/nalamdesk-demo-reset.service "$HERE"/nalamdesk-demo-reset.timer \
+    "$HERE"/nalamdesk-signup.service "$HERE"/nalamdesk-signups.service "$HERE"/nalamdesk-signups.path "$HERE"/nalamdesk-signups.timer \
     /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now nalamdesk-imds-block.service nalamdesk-offsite.timer nalamdesk-recover.timer nalamdesk-deadlines.timer nalamdesk-requests.timer >/dev/null 2>&1
@@ -101,6 +106,12 @@ if [ -n "${PUBLIC_DEMO:-}" ]; then
     /opt/nalamdesk-host/nalamdesk-host demo-setup || echo "the public demo did not start" >&2
 else
     systemctl disable --now nalamdesk-demo-reset.timer nalamdesk-demo.service >/dev/null 2>&1 || true
+fi
+
+if [ -n "${SIGNUP:-}" ]; then
+    /opt/nalamdesk-host/nalamdesk-host signup-setup || echo "the sign-up page did not start" >&2
+else
+    systemctl disable --now nalamdesk-signups.path nalamdesk-signups.timer nalamdesk-signup.service >/dev/null 2>&1 || true
 fi
 
 # Bring back any clinic S3 holds, then make sure the demo clinic exists.

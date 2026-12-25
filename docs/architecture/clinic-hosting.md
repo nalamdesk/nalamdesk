@@ -232,6 +232,39 @@ the reason (the command comment); the clinic's audit log records the command.
 Nothing here reads patient data. Command output, including a join code, stays
 in Session Manager's command history, so keep join codes short-lived.
 
+## Sign-up
+
+With `-c signup=manual` (`signup` in `test-run.json`), a clinic asks for itself
+at `https://signup.clinics-sandbox.<zone>` (`signup.clinics.<zone>` in
+production), and approving the request creates it. First host only.
+
+1. The clinic fills the form and is sent to a private page. There is no email
+   or SMS service yet, so that page is where its sign-in details appear.
+2. The alert address (`NALAMDESK_ALERT_EMAIL`) is emailed the request and a
+   link with **Approve and set up** and **Reject**. Call the number first.
+   Without an alert address, use the CLI:
+
+   ```
+   npm run clinic -- signups --stage sandbox list
+   npm run clinic -- signups --stage sandbox approve <request>   # or reject
+   ```
+
+3. The host creates the clinic as `add` does. The private page then shows the
+   link, a join code, the admin password and the recovery code, until the
+   clinic says it has saved them or 7 days pass. The handoff parameter is kept,
+   as for any clinic, since a restore needs its recovery code.
+
+A request nobody answers lapses after 7 days. `-c signup=auto` skips the
+approval. `-c signupMaxClinics` (10) is the most clinics the host may have
+before sign-up stops creating them.
+
+| Piece | Where |
+| --- | --- |
+| The page | Container `nd-signup` (`host/signup/server.mjs`, on the server image's Node), 128 MB, read-only, on a network with no way out. It holds no AWS access and nothing of any clinic. |
+| What it may ask for | It writes requests and button presses into a 4 MB in-memory inbox. `nalamdesk-host signups`, started by each change and every 30 seconds, checks them again and writes what the page may show into an outbox it can only read. |
+| Approval | The link's token is an HMAC with a key only the host has, so a taken-over page cannot approve anything it was not given the link to. |
+| Floods | 5 requests an hour from one address and 40 from everyone, 50 waiting at most, 10 alert emails an hour, and Caddy answers 429 past 60 requests a minute. |
+
 ## Short-lived test host
 
 `.github/workflows/deploy-clinics.yml` creates or removes one, as

@@ -16,8 +16,9 @@ servers need no plan and are not limited by one.
 
 ABDM is part of the paid plans, not sold on its own: the government wants
 citizens on ABDM, but for a clinic capturing and sharing the details is extra
-work, so few would buy it separately. Starter is ₹299 a month or ₹2,999 a year, and Pro ₹799 or ₹7,999; neither
-the prices nor the quotas are published yet. They are written once, in
+work, so few would buy it separately. Starter is ₹299 a month or ₹2,999 a year, and Pro ₹799 or ₹7,999; the
+website shows each plan's ABDM and backup limits, and keeps the prices off
+until the production launch. They are written once, in
 `cloud/shared/src/plans.ts`.
 
 A fourth plan, `legacy`, is what every clinic had before plans: 2,000 ABDM calls

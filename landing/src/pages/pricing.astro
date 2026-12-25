@@ -1,0 +1,43 @@
+---
+import Detail from '../layouts/Detail.astro';
+
+// Amounts are left out of the page, and its source, until the production launch.
+const plans = [
+  { name: 'Starter', features: ['2,000 ABDM calls a day', '10 GB of cloud backup', '2 backup uploads a day'] },
+  { name: 'Pro', features: ['10,000 ABDM calls a day', '40 GB of cloud backup', '6 backup uploads a day'] },
+];
+const own = ['Queue, consultation and billing', 'Works without internet', 'Records on your own hardware'];
+
+const card = 'flex flex-col rounded-2xl border border-line bg-white p-6';
+const h2 = 'font-display text-[20px] font-bold leading-tight';
+const price = 'mt-4 font-display text-[36px] font-extrabold leading-none text-ink';
+---
+<Detail
+  title="NalamDesk pricing"
+  description="NalamDesk on your own computers is free. Cloud plan prices will be revealed at production launch."
+  heading="Pricing"
+  intro="NalamDesk on your own computers is free. A Cloud plan pays for what our cloud does for your clinic."
+>
+  <div class="grid gap-6 md:grid-cols-3">
+    <div class={card}>
+      <h2 class={h2}>Your own computers</h2>
+      <p class={price}>Free</p>
+      <p class="mt-3 text-[15px] text-slate2">Desktop app and NalamDesk Server.</p>
+      <ul class="mt-5 space-y-2 border-t border-line pt-5">
+        {own.map((feature) => <li>{feature}</li>)}
+      </ul>
+      <div class="mt-auto pt-6"><a href="/download/" class="btn btn-outline w-full">Download</a></div>
+    </div>
+    {plans.map(({ name, features }) => (
+      <div class={card}>
+        <h2 class={h2}>{name}</h2>
+        <p class={price}><span aria-hidden="true">₹ •••</span><span class="sr-only">Price not yet announced</span></p>
+        <p class="mt-3"><span class="rounded-full bg-cobalt-soft px-3 py-1 text-[15px] font-medium text-cobalt-dark">Revealed at production launch</span></p>
+        <ul class="mt-5 space-y-2 border-t border-line pt-5">
+          {features.map((feature) => <li>{feature}</li>)}
+        </ul>
+      </div>
+    ))}
+  </div>
+  <p class="mt-6 max-w-[65ch] text-slate2">Cloud plans are not yet on sale. NalamDesk is not yet live on production ABDM.</p>
+</Detail>

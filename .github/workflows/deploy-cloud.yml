@@ -19,6 +19,7 @@ on:
       - 'cloud/shared/**'
       - 'cloud/booking/**'
       - 'cloud/backup/**'
+      - 'cloud/billing/**'
       - 'cloud/app.ts'
       - 'cloud/services.json'
       - 'cloud/cdk.json'
@@ -90,7 +91,7 @@ jobs:
         run: |
           node -e '
             const services = require("./cloud/services.json")[process.env.STAGE];
-            for (const name of ["relay", "booking", "backup"]) console.log(`DEPLOY_${name.toUpperCase()}=${services.includes(name)}`);
+            for (const name of ["relay", "booking", "backup", "billing"]) console.log(`DEPLOY_${name.toUpperCase()}=${services.includes(name)}`);
           ' >> "$GITHUB_ENV"
 
       - name: Setup Node.js
@@ -102,6 +103,7 @@ jobs:
           cache-dependency-path: |
             cloud/package-lock.json
             cloud/backup/package-lock.json
+            cloud/billing/package-lock.json
             cloud/core/package-lock.json
             cloud/relay/package-lock.json
             cloud/shared/package-lock.json
@@ -112,7 +114,7 @@ jobs:
       - name: Install dependencies
         if: steps.config.outputs.ready == 'true'
         run: |
-          for dir in cloud cloud/backup cloud/core cloud/relay cloud/booking/api cloud/booking/web cloud/booking/infra; do
+          for dir in cloud cloud/backup cloud/billing cloud/core cloud/relay cloud/booking/api cloud/booking/web cloud/booking/infra; do
             (cd "$dir" && npm ci --ignore-scripts --prefer-offline --no-audit --no-fund)
           done
 
@@ -121,9 +123,10 @@ jobs:
       - name: Test
         if: steps.config.outputs.ready == 'true'
         run: |
-          # Backup before shared: once cloud/shared has its own copy of the
-          # AWS SDK, backup's typecheck sees two sets of types and fails.
+          # Backup and billing before shared: once cloud/shared has its own copy
+          # of the AWS SDK, their typecheck sees two sets of types and fails.
           (cd cloud/backup && npm run typecheck && npm test)
+          (cd cloud/billing && npm run typecheck && npm test)
           (cd cloud/shared && npm ci --ignore-scripts --prefer-offline --no-audit --no-fund && npm run typecheck && npm test)
           (cd cloud/core && npm run typecheck && npm test)
           (cd cloud/relay && npm run typecheck && npm test)
@@ -183,7 +186,7 @@ jobs:
           node -e '
             const stacks = Object.values(require(process.argv[1]));
             const find = (key) => stacks.map((s) => s[key]).find(Boolean) ?? "";
-            console.log(`bridge_url=${find("BridgeUrl")}\nsite_url=${find("SiteUrl")}\nbackup_url=${find("BackupUrl")}`);
+            console.log(`bridge_url=${find("BridgeUrl")}\nsite_url=${find("SiteUrl")}\nbackup_url=${find("BackupUrl")}\nbilling_url=${find("BillingUrl")}`);
           ' "$RUNNER_TEMP/outputs.json" >> "$GITHUB_OUTPUT"
 
       # A revision can show Active while the app fails to start, and a relay
@@ -235,12 +238,27 @@ jobs:
           echo "::error::$BACKUP_URL/health did not answer 200"
           exit 1
 
+      - name: Smoke test billing
+        if: steps.config.outputs.ready == 'true' && env.DEPLOY_BILLING == 'true'
+        env:
+          BILLING_URL: ${{ steps.deploy.outputs.billing_url }}
+        run: |
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            code=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "$BILLING_URL/health" || true)
+            echo "Attempt $attempt: HTTP $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 30
+          done
+          echo "::error::$BILLING_URL/health did not answer 200"
+          exit 1
+
       - name: Summary
         if: steps.config.outputs.ready == 'true'
         env:
           BRIDGE_URL: ${{ steps.deploy.outputs.bridge_url }}
           SITE_URL: ${{ steps.deploy.outputs.site_url }}
           BACKUP_URL: ${{ steps.deploy.outputs.backup_url }}
+          BILLING_URL: ${{ steps.deploy.outputs.billing_url }}
         run: |
           {
             echo "### NalamDesk Cloud ($STAGE) deployed from \`${GITHUB_SHA::7}\`"
@@ -256,5 +274,8 @@ jobs:
             fi
             if [ -n "$BACKUP_URL" ]; then
               echo "- Private backup: $BACKUP_URL. Apps offer it once a release is built with the repository variable \`NALAMDESK_BACKUP_API_URL\` set to that address."
+            fi
+            if [ -n "$BILLING_URL" ]; then
+              echo "- Billing: $BILLING_URL. Razorpay keys and the webhook are set up once by hand (cloud/billing/README.md); releases use the repository variable \`NALAMDESK_BILLING_API_URL\`."
             fi
           } >> "$GITHUB_STEP_SUMMARY"

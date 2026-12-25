@@ -1,0 +1,79 @@
+# NalamDesk billing
+
+Paying for a [cloud plan](../../docs/architecture/cloud-plans.md) (#404). One
+yearly payment on a Razorpay payment link; no autopay. Runs on the sandbox
+only (`cloud/services.json`), and takes only test keys there.
+
+## How it works
+
+1. A clinic's computer sends a signed `POST /billing/checkout {plan}`. It signs
+   with the key it already has: the backup folder's upload key, or the paired
+   device's. An `also` proof signed by the second key puts both on one plan.
+2. The API makes a payment link and records an order in Core's accounts table.
+   Card, UPI and bank details are only ever typed on Razorpay's page.
+3. Razorpay calls `POST /billing/webhook`. A signed `payment_link.paid` turns
+   the plan on. `GET /billing/plan` also asks Razorpay about unpaid links, so a
+   lost webhook only delays it until the clinic looks.
+
+The plan and the order's `paid` mark are written together, so a payment counts
+once. A paid plan runs a year and then 15 days' grace. It can be renewed in the
+last 60 days, and an upgrade takes the unused part of the year off the price.
+Prices are in [`plans.ts`](../shared/src/plans.ts).
+
+| Route | Signed by | Answers |
+| --- | --- | --- |
+| `GET /health` | | `{ok}` |
+| `GET /billing/plan` | clinic | Plan, paid-until, limits, prices, payments |
+| `POST /billing/checkout` | clinic | `{url, amount, currency, orderId, testMode}` |
+| `POST /billing/webhook` | Razorpay (HMAC) | `{ok}` |
+
+## Razorpay keys
+
+The account is named only here, so moving to another one (say a company's) is
+three new values. They are read again within five minutes; no redeploy.
+
+In the Razorpay dashboard, switch to **Test Mode** and create an API key. Then,
+with AWS credentials:
+
+```sh
+STAGE=sandbox
+read -r  KEY_ID      # rzp_test_...
+read -rs KEY_SECRET  # typed or pasted, not shown
+aws ssm put-parameter --region ap-south-1 --type SecureString --overwrite \
+  --name /nalamdesk/$STAGE/billing/razorpay-key-id --value "$KEY_ID"
+aws ssm put-parameter --region ap-south-1 --type SecureString --overwrite \
+  --name /nalamdesk/$STAGE/billing/razorpay-key-secret --value "$KEY_SECRET"
+```
+
+For the webhook, still in Test Mode, add `<billing URL>/billing/webhook` with
+the events `payment_link.paid` and `refund.processed`, and a secret you make up
+(`openssl rand -hex 32`). Store the same secret as
+`/nalamdesk/$STAGE/billing/razorpay-webhook-secret`. The billing URL is the
+deploy's `BillingUrl` output.
+
+Without the first two values the API answers `503 billing_not_configured`.
+Outside production a `rzp_live_` key counts as not set, so the sandbox cannot
+take real money.
+
+The name a payer sees on Razorpay's page and receipt comes from the Razorpay
+account, not from this code.
+
+## When a payment needs a person
+
+The `nalamdesk-<stage>-billing-review` alarm emails the budget contact when the
+log has `"code":"needs_review"`:
+
+- **A payment that does not fit**, such as too little, or a second full payment
+  for a plan that cannot take another year. The order is marked `review`.
+  Refund it in Razorpay, or give the plan with `npm run plans` in
+  `cloud/backup`.
+- **A refund.** The plan is not changed automatically; change it with
+  `npm run plans`.
+
+## Develop
+
+```sh
+npm ci
+npm run typecheck && npm test
+npm run synth
+```

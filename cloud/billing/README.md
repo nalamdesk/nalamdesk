@@ -66,8 +66,10 @@ Without the first two values the API answers `503 billing_not_configured`.
 Outside production a `rzp_live_` key counts as not set, so the sandbox cannot
 take real money.
 
-The name a payer sees on Razorpay's page and receipt comes from the Razorpay
-account, not from this code.
+Each payment link sets `options.checkout.name` to `NalamDesk`
+([Razorpay: change business name](https://razorpay.com/docs/api/payments/payment-links/change-business-name)),
+so the payment page does not show the account's name. Receipts and bank
+statements may still carry the account's name.
 
 ## When a payment needs a person
 

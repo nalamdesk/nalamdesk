@@ -66,7 +66,9 @@ export function razorpay(fetchFn: typeof fetch = fetch, base = 'https://api.razo
                 expire_by: Math.floor(link.expiresAt / 1000),
                 ...(link.customer ? { customer: link.customer } : {}),
                 notify: { sms: false, email: false },
-                reminder_enable: false
+                reminder_enable: false,
+                // The Razorpay account may carry another business's name; the clinic is paying NalamDesk.
+                options: { checkout: { name: 'NalamDesk' } }
             });
             if (typeof made?.id !== 'string' || !/^https:\/\//.test(made?.short_url)) throw new Error('razorpay_reply');
             return { id: made.id, url: made.short_url };

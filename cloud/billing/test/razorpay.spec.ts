@@ -16,7 +16,7 @@ describe('Razorpay', () => {
         expect(link).toEqual({ id: 'plink_1', url: 'https://rzp.io/i/x' });
         expect(seen!.url).toBe('https://api.razorpay.com/v1/payment_links');
         expect((seen!.init.headers as any).authorization).toBe(`Basic ${Buffer.from('rzp_test_abc:secret').toString('base64')}`);
-        expect(JSON.parse(String(seen!.init.body))).toMatchObject({ amount: 299_900, currency: 'INR', reference_id: 'ord_1', expire_by: 1_800_000_000, notify: { sms: false, email: false } });
+        expect(JSON.parse(String(seen!.init.body))).toMatchObject({ amount: 299_900, currency: 'INR', reference_id: 'ord_1', expire_by: 1_800_000_000, notify: { sms: false, email: false }, options: { checkout: { name: 'NalamDesk' } } });
     });
 
     it('reads the captured payment off a link, and keeps error text out', async () => {

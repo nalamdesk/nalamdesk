@@ -52,6 +52,9 @@ doctors and admins merge charts.
 - **Deactivate**: batch-disable selected users. Removing a user who
   owns clinical history is blocked; history is deactivated, never
   silently deleted.
+- You cannot disable, deactivate or purge your own account or the
+  `admin` account, and the last active administrator always stays, so a
+  clinic cannot lock itself out.
 
 ## Facilities Tab
 

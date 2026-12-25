@@ -888,9 +888,13 @@
                     <label class="flex items-center gap-2 text-sm font-medium text-gray-700 mt-6 cursor-pointer">
                         <input type="checkbox" [ngModel]="editingUser.active === 0"
                             (ngModelChange)="editingUser.active = $event ? 0 : 1" [ngModelOptions]="{standalone: true}"
-                            class="rounded border-gray-300 text-red-600 focus:ring-red-500 h-4 w-4">
+                            [disabled]="cannotDisable(editingUser)" data-testid="disable-user"
+                            class="rounded border-gray-300 text-red-600 focus:ring-red-500 h-4 w-4 disabled:opacity-40">
                         <span [class.text-red-600]="editingUser.active === 0">Disable User</span>
                     </label>
+                    <p *ngIf="cannotDisable(editingUser)" class="text-xs text-gray-500 mt-1">
+                        {{ isOwnAccount(editingUser) ? 'You cannot disable your own account.' : 'The admin account cannot be disabled.' }}
+                    </p>
                 </div>
             </div>
         </div>

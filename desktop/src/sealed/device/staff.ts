@@ -395,10 +395,8 @@ export class StaffSession {
             const cleared = await this.cleared(records, method, args);
             const input = cleared[0] as any;
             if (method === 'saveUser' && !input?.id) assertPassword(String(input?.role).toLowerCase(), input?.password);
-            // These take who is acting from the session, never from the page.
-            const given = method === 'saveUser' || method === 'deleteUser' ? [input, userId] : cleared;
             // ABDM's own names for two writes, as a server takes them.
-            const payload = (given[0] || {}) as Record<string, any>;
+            const payload = (cleared[0] || {}) as Record<string, any>;
             if (method === 'abdmSaveConfig') return records.saveSettings(abdmSettingsPatch(payload, parseKey));
             if (method === 'abdmLinkAbha') {
                 return records.linkAbhaAddress(payload['patientId'], {
@@ -420,7 +418,7 @@ export class StaffSession {
             }
             if (method === 'abdmGetInbox') return records.getPendingInbox();
             if (method === 'abdmAckInbox') return records.ackInbox(payload['id'], userId);
-            return invokeDbMethod(records, method, given, this.who!);
+            return invokeDbMethod(records, method, cleared, this.who!);
         });
         const result = answered.catch(async (error) => {
             // Noted on its own, so that being offline does not hide the refusal.

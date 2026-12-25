@@ -187,6 +187,23 @@ describe('account changes on NalamDesk Server', () => {
         expect((await signIn('desk', 'desk-pass')).status).toBe(200);
     });
 
+    it('never lets an admin lock themselves out, whoever the request says is acting', async () => {
+        const admin = await signIn();
+        await post('/api/ipc/saveUser', [{ username: 'second', password: 'second-admin-password', role: 'admin', name: 'Second Admin', adminPassword: PASSWORD }], admin.token);
+        const second = await signIn('second', 'second-admin-password');
+        const id = userId('second');
+        const call = (method: string, args: unknown[]) => post(`/api/ipc/${method}`, args, second.token);
+        const own = { error: 'You cannot deactivate your own account.' };
+
+        const button = await call('deleteUser', [id, userId('admin')]);
+        expect(button.statusCode).toBe(400);
+        expect(button.json()).toEqual(own);
+        const edit = await call('saveUser', [{ id, role: 'admin', name: 'Second Admin', active: 0 }, userId('admin')]);
+        expect(edit.json()).toEqual(own);
+        expect((await call('purgeUser', [id])).json()).toEqual({ error: 'You cannot purge your own account.' });
+        expect(await stillSignedIn(second.token)).toBe(true);
+    });
+
     it('counts wrong passwords for new admins with the others', async () => {
         const admin = await signIn();
         const second = { username: 'second', password: 'second-admin-password', role: 'admin', name: 'Second Admin' };

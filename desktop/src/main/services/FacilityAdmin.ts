@@ -327,6 +327,22 @@ export function grantNewUserRole(db: any, userId: number, role: unknown, facilit
 }
 
 /**
+ * Deactivating or purging an account takes its sign-in away, so nobody does
+ * that to their own, to the `admin` account, or to the last active
+ * organisation admin: the clinic would have no way back in.
+ */
+export function assertAccountRemovalAllowed(db: any, target: any, actingUserId: number | undefined,
+    action: 'deactivate' | 'purge'): void {
+    if (target.username === 'admin') fail(`Cannot ${action} the admin user.`);
+    if (actingUserId != null && Number(actingUserId) === Number(target.id)) {
+        fail(`You cannot ${action} your own account.`);
+    }
+    if (Number(target.active) !== 1 || Number(target.org_admin) !== 1) return;
+    const admins = Number((db.prepare('SELECT COUNT(*) AS n FROM users WHERE org_admin = 1 AND active = 1').get() as any).n);
+    if (admins <= 1) fail('At least one organisation admin must remain.');
+}
+
+/**
  * Editing an admin's role in Users to something else also ends their
  * organisation admin access, so the role shown there matches what they can
  * do. Same guards as setOrgAdmin. Returns true when org_admin must be cleared.

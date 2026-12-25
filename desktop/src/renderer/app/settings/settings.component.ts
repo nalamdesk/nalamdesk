@@ -17,7 +17,7 @@ import { CatalogSettingsComponent } from './catalog-settings.component';
 import { JoinedComputersComponent } from './joined-computers.component';
 import { ServerVersionComponent } from './server-version.component';
 import { AiAddonComponent } from './ai-addon.component';
-import { FacilitiesAdminComponent } from './facilities-admin.component';
+import { FacilitiesAdminComponent, adminErrorMessage } from './facilities-admin.component';
 import { DialogService } from '../shared/services/dialog.service';
 import { ToastService } from '../shared/services/toast.service';
 import { METHOD_CATALOG, ROLE_TEMPLATES, HANDLER_GATED_ACTIONS } from '../../../shared/access';
@@ -369,11 +369,11 @@ export class SettingsComponent implements OnInit, OnDestroy {
       cellRendererParams: {
         onEdit: (data: any) => this.editUser(data),
         onDelete: (data: any) => this.deleteUser(data.id),
-        canDelete: (data: any) => data.username !== 'admin',
+        canDelete: (data: any) => this.canRemoveAccount(data),
         deleteTitle: 'Deactivate',
         deleteDisabledTitle: 'Cannot deactivate this user',
         onPurge: (data: any) => this.purgeUser(data.id),
-        canPurge: (data: any) => data.username !== 'admin',
+        canPurge: (data: any) => this.canRemoveAccount(data),
         onPermissions: (data: any) => this.openPermissions(data)
       }
     }
@@ -889,6 +889,29 @@ export class SettingsComponent implements OnInit, OnDestroy {
     }
   }
 
+  /** Nobody deactivates or purges their own account or `admin`; the records refuse it too. */
+  canRemoveAccount(user: any): boolean {
+    return user?.username !== 'admin' && !this.isOwnAccount(user);
+  }
+
+  /** An account already disabled can always be switched back on. */
+  cannotDisable(user: any): boolean {
+    return !!user?.id && user.active !== 0 && !this.canRemoveAccount(user);
+  }
+
+  isOwnAccount(user: any): boolean {
+    return user?.id != null && user.id === this.currentUser?.id;
+  }
+
+  private async showDeactivateRefused(error: unknown) {
+    console.error(error);
+    await this.dialogService?.open({
+      title: 'Deactivate failed',
+      message: adminErrorMessage(error),
+      type: 'error'
+    });
+  }
+
   async deleteUser(id: number) {
     const confirmed = await this.dialogService?.open({
       title: 'Deactivate user?',
@@ -901,7 +924,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
     try {
       await this.dataService.invoke('deleteUser', id);
       this.ngZone.run(() => void this.loadUsers());
-    } catch (e) { console.error(e); }
+    } catch (e) { await this.showDeactivateRefused(e); }
   }
 
   async purgeUser(id: number) {
@@ -919,7 +942,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
     } catch (e) {
       await this.dialogService?.open({
         title: 'Cannot purge',
-        message: e instanceof Error ? e.message : 'This user cannot be purged.',
+        message: e instanceof Error ? adminErrorMessage(e) : 'This user cannot be purged.',
         type: 'error'
       });
     }
@@ -1162,8 +1185,14 @@ export class SettingsComponent implements OnInit, OnDestroy {
 
   async deleteSelectedUsers() {
     if (this.selectedUsers.length === 0) return;
+    // Selecting everyone must not stop half way at your own account.
+    const users = this.selectedUsers.filter(user => this.canRemoveAccount(user));
+    if (users.length === 0) {
+      await this.showDeactivateRefused(new Error('Your own account and the admin account cannot be deactivated.'));
+      return;
+    }
     const confirmed = await this.dialogService?.open({
-      title: `Deactivate ${this.selectedUsers.length} users?`,
+      title: `Deactivate ${users.length} user${users.length === 1 ? '' : 's'}?`,
       message: 'Their login is disabled but history is kept. This can be reversed by reactivating.',
       type: 'confirm',
       confirmText: 'Deactivate',
@@ -1171,12 +1200,12 @@ export class SettingsComponent implements OnInit, OnDestroy {
     });
     if (!confirmed) return;
 
-    const count = this.selectedUsers.length;
+    const count = users.length;
     try {
       // Execute in parallel or sequential?
       // SQLite handles concurrency poorly if not managed, but dataService.invoke should handle it.
       // Better to do sequential to avoid locking if the main process handles one by one.
-      for (const user of this.selectedUsers) {
+      for (const user of users) {
         await this.dataService.invoke('deleteUser', user.id);
       }
       this.ngZone.run(() => {
@@ -1185,12 +1214,9 @@ export class SettingsComponent implements OnInit, OnDestroy {
         this.toastService?.success(`${count} user${count === 1 ? '' : 's'} deactivated.`, 'Users deactivated');
       });
     } catch (e) {
-      console.error(e);
-      await this.dialogService?.open({
-        title: 'Deactivate failed',
-        message: 'Users could not be deactivated.',
-        type: 'error'
-      });
+      // Some may already be deactivated, so show the list as it is now.
+      this.ngZone.run(() => void this.loadUsers());
+      await this.showDeactivateRefused(e);
     }
   }
 

@@ -31,6 +31,10 @@ on:
         description: Release tag to check out and publish (vX.Y.Z).
         type: string
         required: true
+      test_build:
+        description: A test build, which does not become the image's latest.
+        type: boolean
+        default: false
     secrets:
       RELEASE_APP_PRIVATE_KEY:
         required: true
@@ -288,9 +292,11 @@ jobs:
       - name: Publish the multi-arch tags
         env:
           RELEASE_TAG: ${{ inputs.tag }}
+          TEST_BUILD: ${{ inputs.test_build }}
         run: |
-          docker buildx imagetools create \
-            -t "$IMAGE:$RELEASE_TAG" -t "$IMAGE:latest" \
+          tags=(-t "$IMAGE:$RELEASE_TAG")
+          [ "$TEST_BUILD" = "true" ] || tags+=(-t "$IMAGE:latest")
+          docker buildx imagetools create "${tags[@]}" \
             "$IMAGE:$RELEASE_TAG-amd64" "$IMAGE:$RELEASE_TAG-arm64"
           docker buildx imagetools inspect "$IMAGE:$RELEASE_TAG"
 

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       test_build:
-        description: Test build, not for real clinics (allows a sandbox address)
+        description: Test build (allows a sandbox address, and the release stays a draft)
         type: boolean
         default: false
 
@@ -210,12 +210,14 @@ jobs:
     uses: ./.github/workflows/server-package.yml
     with:
       tag: ${{ needs.bump-version.outputs.new_tag }}
+      test_build: ${{ inputs.test_build }}
     secrets:
       RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 
   publish-release:
     needs: [bump-version, build-and-release, server-packages]
-    if: ${{ needs.build-and-release.result == 'success' && needs.server-packages.result == 'success' }}
+    # A test build stays a draft, so that no installed copy updates to it.
+    if: ${{ !inputs.test_build && needs.build-and-release.result == 'success' && needs.server-packages.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

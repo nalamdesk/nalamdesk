@@ -16,6 +16,17 @@ describe('the release address check', () => {
             expect(result.stderr).toContain(`${name}=${SANDBOX}`);
         });
 
+    it.each([
+        'abdm-sandbox.cloud.example.com',
+        'https://api.abdm-sandbox.cloud.example.com',
+        'https://sandbox-relay.cloud.example.com',
+        'https://abc.execute-api.example.com/sandbox/relay',
+        'http://abdm.cloud.example.com',
+        'localhost:3900'
+    ])('stops a release with %s', (address) => {
+        expect(run({ NALAMDESK_RELAY_URL: address }).status).toBe(1);
+    });
+
     it('lets a ticked test build through, and says what it is', () => {
         const result = run({ NALAMDESK_RELAY_URL: SANDBOX, NALAMDESK_TEST_BUILD: 'true' });
         expect(result.status).toBe(0);
@@ -27,10 +38,19 @@ describe('the release address check', () => {
         expect(run({ NALAMDESK_RELAY_URL: '' }).status).toBe(0);
     });
 
+    const workflowFile = (name: string) => fs.readFileSync(path.join(root, '.github', 'workflows', name), 'utf8');
+
     it('runs before a release is tagged', () => {
-        const workflow = fs.readFileSync(path.join(root, '.github', 'workflows', 'build.yml'), 'utf8');
+        const workflow = workflowFile('build.yml');
         const check = workflow.indexOf('check-release-addresses.js');
         expect(check).toBeGreaterThan(-1);
         expect(check).toBeLessThan(workflow.indexOf('git tag $NEW_TAG'));
+    });
+
+    it('keeps a test build from reaching installed copies', () => {
+        const workflow = workflowFile('build.yml');
+        expect(workflow).toContain('if: ${{ !inputs.test_build && needs.build-and-release.result');
+        expect(workflow).toContain('test_build: ${{ inputs.test_build }}');
+        expect(workflowFile('server-package.yml')).toContain('[ "$TEST_BUILD" = "true" ] || tags+=(-t "$IMAGE:latest")');
     });
 });

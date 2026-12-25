@@ -211,9 +211,10 @@ warning, but cannot pair. For development, `NALAMDESK_RELAY_URL` in the
 environment overrides the stamped value.
 
 An Automated Release stops before it tags anything if a stamped address is a
-sandbox one (`desktop/scripts/check-release-addresses.js`). For a release that
-is meant for testing, tick **Test build** when running it. A test build is
-published like any other release.
+sandbox one or not an https address (`desktop/scripts/check-release-addresses.js`).
+For a release that is meant for testing, tick **Test build** when running it.
+A test build stays a draft in `nalamdesk/releases`, so that no installed copy
+updates to it, and its server image is not tagged `latest`.
 
 ## One-time setup
 

@@ -34,7 +34,7 @@ interface DayRow {
     standalone: true,
     imports: [CommonModule, FormsModule, ReasonDialogComponent, DialogDirective, TranslatePipe],
     template: `
-    <div class="h-full bg-gray-100 p-4 md:p-6 flex flex-col overflow-hidden">
+    <div class="h-full bg-gray-100 p-4 md:p-6 flex flex-col overflow-y-auto">
       <div class="flex flex-wrap items-end justify-between gap-2 mb-4">
         <div>
           <h1 class="text-2xl font-bold text-gray-800">Appointments</h1>

@@ -16,7 +16,7 @@ import { ToastService } from '../shared/services/toast.service';
   standalone: true,
   imports: [CommonModule, FormsModule, RouterModule],
   template: `
-    <div class="h-full bg-gray-100 p-4 md:p-8 flex flex-col overflow-hidden">
+    <div class="h-full bg-gray-100 p-4 md:p-8 flex flex-col overflow-y-auto">
       <div class="w-full max-w-xl">
         <h1 class="text-2xl font-bold text-gray-800">My Profile</h1>
         <p class="text-sm text-gray-600 mb-4">Signed in as {{ userName }}</p>

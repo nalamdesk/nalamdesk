@@ -18,7 +18,7 @@ import { TranslatePipe } from '../../i18n/t.pipe';
   standalone: true,
   imports: [TranslatePipe, CommonModule, FormsModule, RouterModule, SharedTableComponent, ViewToggleComponent, ReasonDialogComponent],
   template: `
-    <div class="h-full bg-gray-100 p-4 md:p-6 flex flex-col overflow-x-auto overflow-y-hidden">
+    <div class="h-full bg-gray-100 p-4 md:p-6 flex flex-col overflow-auto">
       <div class="w-full">
         <div class="flex flex-wrap items-center gap-2 mb-4">
             <h1 class="mr-auto text-2xl font-bold text-gray-800">{{ 'Recent Visits' | t }}</h1>

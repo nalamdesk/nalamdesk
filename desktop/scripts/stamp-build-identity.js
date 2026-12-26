@@ -5,6 +5,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execSync } = require('node:child_process');
 const { abdmInBuild, stampedAddress } = require('./check-release-addresses');
+const { loadLocalBuildEnv } = require('./development-env');
+
+loadLocalBuildEnv();
 
 const pkg = require('../package.json');
 

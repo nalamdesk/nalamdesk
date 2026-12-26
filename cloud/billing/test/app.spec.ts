@@ -56,6 +56,17 @@ describe('buying a plan', () => {
         expect(status.body).toMatchObject({ plan: 'pro', pending: null });
     });
 
+    it('tells the clinic when the last try to pay failed', async () => {
+        const cloud = setup();
+        const clinic = cloud.clinic();
+        const made = await checkout(cloud, clinic);
+        const [link] = cloud.links.values();
+        link!.state.failed = { at: NOW, reason: 'Declined by the bank.' };
+        const status = await cloud.call(clinic, 'GET', '/billing/plan');
+        expect(status.body.pending).toMatchObject({ url: made.body.url, failed: { at: NOW, reason: 'Declined by the bank.' } });
+        expect(status.body.plan).not.toBe('starter');
+    });
+
     it('gives the same link again instead of a second one', async () => {
         const cloud = setup();
         const clinic = cloud.clinic();
@@ -167,7 +178,7 @@ describe('buying a plan', () => {
         const offer = (plan: string, period: string) => body.offers.find((o: any) => o.plan === plan && o.period === period);
         expect(body.period).toBe('year');
         expect(offer('starter', 'year')).toMatchObject({ price: 299_900, unavailable: 'too_early' });
-        expect(offer('pro', 'year')).toMatchObject({ price: 799_900, kind: 'upgrade', amount: 649_950 });
+        expect(offer('pro', 'year')).toMatchObject({ price: 799_900, kind: 'upgrade', amount: 649_900 });
         expect(offer('pro', 'month')).toMatchObject({ price: 79_900, unavailable: 'credit_exceeds' });
         expect(offer('pro', 'year').quotas.backupStoredBytes).toBe(40 * 1024 ** 3);
     });

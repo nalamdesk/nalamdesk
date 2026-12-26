@@ -1,4 +1,5 @@
 import { CronJob } from 'cron';
+import type { CloudOffered } from '../../shared/features';
 import type { DatabaseService } from '../../main/services/DatabaseService';
 import type { DeviceKeyStore } from '../../main/services/DeviceKeyStore';
 import { AbdmRelayService } from '../../main/services/AbdmRelayService';
@@ -36,6 +37,7 @@ export interface ClinicServicesDeps {
     warn?: (message: string) => void;
     /** False in a build without ABDM: nothing answers what ABDM sends. */
     abdm?: boolean;
+    offered?: CloudOffered;
 }
 
 /**
@@ -80,6 +82,8 @@ export type CloudStatusView = ReturnType<CloudLink['pairing']['status']> & {
     facilityId: number;
     listingEnabled: boolean;
     mailbox: ReturnType<CloudLink['mailboxStatus']>;
+    /** What this build offers (shared/features.ts); everything when not said. */
+    offered?: CloudOffered;
 };
 
 export interface FacilityCloudStatus {
@@ -213,7 +217,8 @@ export function createClinicServices(deps: ClinicServicesDeps): ClinicServices {
             ...link.pairing.status(),
             facilityId,
             listingEnabled: !!reader.getSettings(facilityId)?.cloud_enabled,
-            mailbox: link.mailboxStatus()
+            mailbox: link.mailboxStatus(),
+            offered: deps.offered
         };
     };
     const cloudFacilities = (): FacilityCloudStatus[] => db.listFacilitiesForCloud().map((facility) => {

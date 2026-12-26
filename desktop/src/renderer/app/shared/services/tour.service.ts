@@ -1,4 +1,5 @@
-import { Injectable, signal } from '@angular/core';
+import { Injectable, Optional, signal } from '@angular/core';
+import { CloudOfferService } from '../../services/cloud-offer.service';
 import { Router } from '@angular/router';
 
 export interface TourStep {
@@ -26,7 +27,7 @@ export class TourService {
     private readonly _role = signal<string>('');
     readonly index = this._index.asReadonly();
 
-    constructor(private readonly router: Router) { }
+    constructor(private readonly router: Router, @Optional() private readonly cloudOffer?: CloudOfferService) { }
 
     private static readonly BASE_STEPS: TourStep[] = [
         {
@@ -69,9 +70,13 @@ export class TourService {
     };
 
     stepsFor(role: string): TourStep[] {
-        return role === 'admin'
-            ? [...TourService.BASE_STEPS, TourService.ADMIN_STEP]
-            : [...TourService.BASE_STEPS];
+        // A build without online booking has no screen, or requests, to show.
+        const base = this.cloudOffer && !this.cloudOffer.booking()
+            ? TourService.BASE_STEPS
+                .filter((step) => step.route !== '/online-booking')
+                .map((step) => ({ ...step, body: step.body.replace(', today\u2019s visits, and online booking requests', ' and today\u2019s visits') }))
+            : TourService.BASE_STEPS;
+        return role === 'admin' ? [...base, TourService.ADMIN_STEP] : [...base];
     }
 
     get dismissed(): boolean {

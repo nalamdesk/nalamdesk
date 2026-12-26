@@ -89,10 +89,14 @@ export async function billingAvailable(data: DataService): Promise<boolean> {
         <p class="text-xs text-gray-500 mb-3">One payment for one {{ period }}. Nothing renews or is charged by itself.</p>
 
         <div *ngIf="payUrl || d.pending" class="rounded-lg border border-blue-200 bg-blue-50 p-3 mb-3 text-sm" data-testid="plan-pay">
-          <p class="mb-2">Finish the payment in your browser, then check again here.</p>
+          <div *ngIf="failed" class="mb-2" role="alert" data-testid="plan-pay-failed">
+            <p class="text-red-700">Your try to pay {{ rupees(d.pending!.amount) }} for {{ name(d.pending!.plan) }} on {{ failed.at | date:'short' }} did not go through. {{ failed.reason }}</p>
+            <p class="text-xs text-gray-600">If money left your account, check again later before you pay twice.</p>
+          </div>
+          <p class="mb-2">{{ failed ? 'Try again on the payment page' : 'Finish the payment in your browser' }}, then check again here.</p>
           <a class="link link-primary mr-3" [href]="payUrl || d.pending!.url" target="_blank" rel="noopener noreferrer"
              (click)="open($event, payUrl || d.pending!.url)">Open the payment page</a>
-          <button type="button" class="btn btn-outline btn-xs" [disabled]="busy" (click)="refresh()">I have paid, check again</button>
+          <button type="button" class="btn btn-outline btn-xs" [disabled]="busy" (click)="refresh()">Check the payment</button>
         </div>
 
         <div *ngIf="d.payments.length" class="text-sm">
@@ -134,6 +138,12 @@ export class PlanComponent implements OnInit {
   get current(): string {
     const plan = this.details?.plan;
     return plan ? `You are on the ${NAMES[plan]} plan.` : 'No plan yet.';
+  }
+
+  /** The last failed try, unless the screen has since moved to another link. */
+  get failed() {
+    const pending = this.details?.pending;
+    return pending?.failed && (!this.payUrl || this.payUrl === pending.url) ? pending.failed : null;
   }
 
   name(plan: string): string {

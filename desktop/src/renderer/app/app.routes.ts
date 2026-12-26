@@ -1,4 +1,5 @@
 import { Routes } from '@angular/router';
+import { onlineBookingGuard } from './services/online-booking.guard';
 import { LoginComponent } from './login/login.component';
 import { DashboardComponent } from './dashboard/dashboard.component';
 
@@ -26,7 +27,7 @@ export const routes: Routes = [
             { path: 'visits', loadComponent: () => import('./visits/visit-list/visit-list.component').then(m => m.VisitListComponent) },
             { path: 'visit/:id', loadComponent: () => import('./visits/visit/visit.component').then(m => m.VisitComponent), canDeactivate: [unsavedWorkGuard], runGuardsAndResolvers: 'paramsOrQueryParamsChange' },
             { path: 'payments', loadComponent: () => import('./payments/payments.component').then(m => m.PaymentsComponent), canActivate: [billingGuard] },
-            { path: 'online-booking', loadComponent: () => import('./online-booking/online-booking.component').then(m => m.OnlineBookingComponent) },
+            { path: 'online-booking', loadComponent: () => import('./online-booking/online-booking.component').then(m => m.OnlineBookingComponent), canActivate: [onlineBookingGuard] },
             { path: 'settings', loadComponent: () => import('./settings/settings.component').then(m => m.SettingsComponent), canActivate: [adminGuard] },
             { path: 'reports', loadComponent: () => import('./reports/reports.component').then(m => m.ReportsComponent), canActivate: [adminGuard] },
             { path: 'profile', loadComponent: () => import('./profile/profile.component').then(m => m.ProfileComponent) },

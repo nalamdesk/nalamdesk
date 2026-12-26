@@ -328,6 +328,28 @@ describe('a version for each clinic', () => {
         });
     });
 
+    describe('a test host\'s own image', () => {
+        const own = `${IMAGES}:commit-${'b'.repeat(40)}`;
+        beforeEach(() => {
+            hostSetting('SERVER_IMAGE', own);
+            fs.appendFileSync(path.join(dir, 'host.env'), 'SERVER_IMAGE_ARCHIVE=s3://assets/image.gz\n');
+        });
+
+        it('is loaded from the deploy\'s archive, not asked of a registry', () => {
+            fs.writeFileSync(path.join(dir, 'stubs', 'archive-image'), `${own}\n`);
+            expect(run('fetch-image', own).status).toBe(0);
+            expect(log()).toContain('aws s3 cp s3://assets/image.gz -');
+            expect(log()).toContain('docker load');
+            expect(log()).not.toContain('docker pull');
+        });
+
+        it('is asked of a registry when it is another image', () => {
+            expect(run('fetch-image', `${IMAGES}:v0.0.16`).status).toBe(0);
+            expect(log()).toContain(`docker pull -q ${IMAGES}:v0.0.16`);
+            expect(log()).not.toContain('aws s3 cp');
+        });
+    });
+
     it('takes up new settings without restarting Caddy', () => {
         run('add', 'sunrise', 'Sunrise Clinic');
         fs.writeFileSync(path.join(dir, 'log'), '');

@@ -18,3 +18,25 @@ export const ABDM_NOT_AVAILABLE = 'ABDM is not available in this version of Nala
 export function isAbdmMethod(method: string): boolean {
     return method !== 'abdmGetConfig' && (method.startsWith('abdm') || method === 'findPatientByAbha');
 }
+
+export interface CloudOffered {
+    /** Settings offers to pair with NalamDesk Cloud. */
+    pairing: boolean;
+    /** Online Booking is in the menu. */
+    booking: boolean;
+}
+
+/**
+ * A release offers pairing only with a relay it can reach, and online booking
+ * only with that and a booking address. Until those are set up for production
+ * a release has neither (a sandbox address is never stamped into one).
+ * Developer and test builds offer both.
+ */
+export function cloudOffered(
+    identity: { publicRelease?: boolean } | null | undefined,
+    url: (audience: 'relay' | 'booking') => string | null
+): CloudOffered {
+    if (identity?.publicRelease !== true) return { pairing: true, booking: true };
+    const pairing = !!url('relay');
+    return { pairing, booking: pairing && !!url('booking') };
+}

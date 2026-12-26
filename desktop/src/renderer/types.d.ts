@@ -3,6 +3,8 @@ export { };
 declare global {
     /** The current facility's NalamDesk Cloud pairing (#154, #215), as main reports it. */
     interface CloudStatus {
+        /** What this build offers; an older server does not say. */
+        offered?: { pairing: boolean; booking: boolean };
         state: 'unpaired' | 'requested' | 'paired' | 'revoked' | 'keys_unavailable';
         configured: boolean;
         listingEnabled: boolean;

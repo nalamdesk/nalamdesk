@@ -12,6 +12,7 @@ import { ToastService } from '../shared/services/toast.service';
 import { QueueCountService } from '../shared/services/queue-count.service';
 import { TourService } from '../shared/services/tour.service';
 import { ServerConnectionService } from '../services/server-connection.service';
+import { CloudOfferService } from '../services/cloud-offer.service';
 import { localDateISO } from '../../../shared/local-date';
 import { QueueBoardComponent } from './queue-board.component';
 import { TranslatePipe } from '../i18n/t.pipe';
@@ -109,8 +110,8 @@ export function greetingForLocalHour(hour: number): string {
             <div class="stat-desc text-gray-500">{{ 'Registered in system' | t }}</div>
           </div>
 
-          <!-- Online Booking Status; the public demo has no cloud. -->
-          <div *ngIf="!server?.demo()" class="stat bg-white shadow-sm border border-gray-200 rounded-2xl group hover:border-sky-500/20 transition-all duration-300 relative overflow-hidden">
+          <!-- Online Booking Status; the public demo has no cloud, and some releases no booking. -->
+          <div *ngIf="!server?.demo() && cloudOffer?.booking()" class="stat bg-white shadow-sm border border-gray-200 rounded-2xl group hover:border-sky-500/20 transition-all duration-300 relative overflow-hidden">
              <!-- Pulse effect if syncing -->
              <div *ngIf="isSyncing" class="absolute inset-0 bg-sky-50 opacity-20 animate-pulse"></div>
 
@@ -160,7 +161,7 @@ export function greetingForLocalHour(hour: number): string {
         </div>
 
         <!-- Appointment Requests -->
-        <div *ngIf="requests.length > 0" class="mb-8">
+        <div *ngIf="cloudOffer?.booking() && requests.length > 0" class="mb-8">
             <h2 class="text-xl font-bold mb-4 flex items-center gap-2">
                 <span class="relative flex h-3 w-3">
                   <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-sky-400 opacity-75"></span>
@@ -337,7 +338,8 @@ export class DashboardComponent implements OnInit, OnDestroy {
     private queueCountService?: QueueCountService,
     private tourService?: TourService,
     public server?: ServerConnectionService,
-    private i18n?: I18nService
+    private i18n?: I18nService,
+    public cloudOffer?: CloudOfferService
   ) { }
 
   async refresh() {
@@ -358,6 +360,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit() {
+    void this.cloudOffer?.load();
     this.currentUser = this.authService.getUser();
     void this.loadData();
 

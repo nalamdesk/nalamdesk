@@ -8,7 +8,7 @@ import { decodeJoinRequest, decodeTicket, encodeJoinRequest, encodeTicket } from
 import { loadSqlite } from '../engine/load-sqlite';
 import { importBoxKey, importSigningKey } from '../device/device-keys';
 import { forgetIdentity, loadIdentity, newIdentity, updateIdentity } from '../device/identity';
-import { assertRecoveryCodeOf, recover, restore, signUp } from '../device/sign-up';
+import { assertRecoveryCodeOf, recover, replaceRecoveryCode, restore, signUp } from '../device/sign-up';
 import { JournalClient, JournalError } from '../device/journal-client';
 import { deleteDatabase, IndexedDbStore } from '../device/local-store';
 import { SealedDevice } from '../device/sealed-device';
@@ -18,6 +18,10 @@ import type { DeviceList, OpenRequest, Operations, Reply, Request, Standing } fr
 import { verify } from './shims/argon2';
 import { cedarReady } from './shims/cedar';
 import { hashReady } from './shims/crypto';
+import { stopOnTrap, Trapped } from './traps';
+
+/** Set by the build: `NALAMDESK_SEALED_OFFLINE=1`. */
+declare const __SEALED_OFFLINE__: boolean;
 
 const scope = self as unknown as { postMessage(reply: Reply): void; onmessage: ((event: MessageEvent<Request>) => void) | null; location: Location; navigator: any };
 
@@ -72,6 +76,8 @@ async function openDevice({ origin, ticket: code, device: id, signingKey, boxKey
             keys: ticket.keys, boxKey,
             devices: ticket.devices, former: ticket.former,
             journal: new JournalClient({ origin, clinic: ticket.clinic, device: id, signingKey }),
+            offline: __SEALED_OFFLINE__,
+            onApart: (apart) => scope.postMessage({ event: 'apart', ...apart }),
             store: await IndexedDbStore.open(name),
             onChange: () => scope.postMessage({ event: 'changed', n: opening.at.n }),
             onAlarm: (message) => scope.postMessage({ event: 'alarm', message })
@@ -174,16 +180,30 @@ async function call({ method, args, actor }: Operations['call']['arg']) {
 
 async function forgotPassword({ origin, code, username, password }: Operations['forgotPassword']['arg']) {
     const me = await loadIdentity();
-    await assertRecoveryCodeOf(decodeTicket(me!.ticket!).clinic, origin, code);
+    await assertRecoveryCodeOf(decodeTicket(me!.ticket!).clinic, opened().devices.current, origin, code);
     await signedIn().replaceAdminPassword(username, password);
 }
 
-async function approve(text: string) {
+async function newRecovery(password: string) {
+    await signedIn().assertMayReplaceRecovery(password);
+    const me = (await loadIdentity())!;
+    const { clinic } = decodeTicket(me.ticket!);
+    await replaceRecoveryCode({
+        clinic, device: opened(),
+        journal: new JournalClient({ origin: scope.location.origin, clinic, device: me.device, signingKey: me.signingKey }),
+        keep: (recoveryCode) => updateIdentity({ recoveryCode })
+    });
+    await signedIn().noteRecoveryReplaced();
+}
+
+async function approve(text: string, name: string) {
     await signedIn().requireAdmin();
     const request = decodeJoinRequest(text.trim());
     const join = await opened().addDevice(request.device, request.publicKeys);
+    // The device is approved whether or not the name is taken.
+    const unnamed = name.trim() ? await signedIn().nameDevice(request.device, name).then(() => undefined, (error) => String(error.message)) : undefined;
     const { clinic } = decodeTicket((await loadIdentity())!.ticket!);
-    return { device: request.device, ticket: encodeTicket({ clinic, ...join }) };
+    return { device: request.device, ticket: encodeTicket({ clinic, ...join }), unnamed };
 }
 
 async function remove(id: string) {
@@ -195,7 +215,8 @@ async function devices(): Promise<DeviceList> {
     await signedIn().role();
     const { current, former } = opened().devices;
     const real = (map: object) => Object.keys(map).filter((id) => !isRecoveryDevice(id)).sort();
-    return { self: opened().id, current: real(current), removed: real(former) };
+    const { clinic } = decodeTicket((await loadIdentity())!.ticket!);
+    return { clinic, self: opened().id, current: real(current), removed: real(former), names: await signedIn().deviceNames() };
 }
 
 /** Only once the service has said this device is out: nothing else can bring its keys back. */
@@ -231,7 +252,9 @@ function run(request: Request): unknown {
         case 'resume': return resume(request.arg.origin);
         case 'forget': return forget();
         case 'wroteDown': return updateIdentity({ recoveryCode: undefined });
-        case 'approve': return approve(request.arg.request);
+        case 'approve': return approve(request.arg.request, request.arg.name);
+        case 'nameDevice': return signedIn().nameDevice(request.arg.device, request.arg.name);
+        case 'replaceRecovery': return newRecovery(request.arg.password);
         case 'signIn': return signedIn().signIn(request.arg.username, request.arg.password, request.arg.newPassword);
         case 'signOut': return signedIn().signOut();
         case 'http':
@@ -245,6 +268,9 @@ function run(request: Request): unknown {
         case 'removeConnector': return signedIn().removeConnector();
         case 'devices': return devices();
         case 'checkCode': return opened().checkCode();
+        case 'apart': return opened().apart;
+        case 'review': return signedIn().review();
+        case 'reviewDone': return signedIn().closeReview(request.arg.id);
         case 'call': return call(request.arg);
         case 'fingerprint': return opened().fingerprint();
         case 'close':
@@ -257,10 +283,12 @@ function run(request: Request): unknown {
     }
 }
 
+const guarded = stopOnTrap(run);
+
 scope.onmessage = async ({ data }) => {
     try {
-        scope.postMessage({ id: data.id, value: await run(data) });
+        scope.postMessage({ id: data.id, value: await guarded(data) });
     } catch (error: any) {
-        scope.postMessage({ id: data.id, error: String(error?.message ?? error) });
+        scope.postMessage({ id: data.id, error: String(error?.message ?? error), trapped: error instanceof Trapped });
     }
 };

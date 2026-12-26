@@ -10,6 +10,7 @@
     <h1>Sealed records</h1>
     <p class="warning">Still being built. Made-up records only: never enter a real patient here.</p>
     <p id="status" role="status">Loading…</p>
+    <p id="apart" class="warning" role="status" hidden></p>
     <p id="open-clinic" hidden><a href="/screens/index.html">Open the clinic</a></p>
 
     <section id="none" hidden>
@@ -91,6 +92,12 @@
         <p>Save <span id="save-number"></span>, check code <strong id="check-code" class="code"></strong></p>
         <p class="hint">Two devices at the same save number must show the same check code. If they differ, stop and ask for help.</p>
 
+        <div id="review" hidden>
+        <h2>Needs a look</h2>
+        <p>These were saved without internet, and someone else had changed the same thing. Theirs is in the records and these are not. Enter again what is still needed, then press Done.</p>
+        <ul id="review-list"></ul>
+        </div>
+
         <h2>Patients</h2>
         <p><span id="patients">0</span> patients. <button id="add-patient">Add a made-up patient</button></p>
 
@@ -108,6 +115,11 @@
         <p><label>New temporary password <input id="reset-password" type="password" autocomplete="new-password"></label></p>
         <p><button id="reset">Reset the password</button></p>
 
+        <h2>Recovery code</h2>
+        <p>If the paper is lost, or someone else has seen it, make a new one. The old one stops working. What someone already copied with it stays readable to them.</p>
+        <p><label>Your password <input id="recovery-password" type="password" autocomplete="current-password"></label></p>
+        <p><button id="replace-recovery">Replace the recovery code</button></p>
+
         <h2>Keep a copy</h2>
         <p>The clinic's own copy, for keeping away from the devices. Only you hold it: we cannot make one for you.</p>
         <p><label>Password for the file, 12 characters or more <input id="export-password" type="password" autocomplete="new-password"></label></p>
@@ -118,10 +130,12 @@
 
         <h2>Devices</h2>
         <ul id="devices"></ul>
+        <p class="hint">Clinic number: <span id="clinic-number"></span>. Quote it if you write to hello@nalamdesk.com.</p>
 
         <h2>Add a device</h2>
         <p><button id="scan-joining" class="scan" data-into="joining">Scan its request</button></p>
         <p><label>Or paste it<br><textarea id="joining" rows="3"></textarea></label></p>
+        <p><label>Name it, for example Front desk tablet <input id="joining-name" maxlength="40" autocomplete="off"></label></p>
         <p><button id="approve">Approve</button></p>
         <div id="approved" hidden>
             <p>Now scan this on <strong id="approved-device"></strong>. It opens the records, so show it to nothing else.</p>

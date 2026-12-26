@@ -9,6 +9,7 @@ import { RecordsClient } from '../worker/records-client';
 import type { DeviceKind } from '../device/identity';
 import { PRIVACY_URL, TERMS_URL } from '../../shared/terms';
 import { scan } from './scan';
+import { apartText, entered, workName } from '../offline/banner';
 
 const element = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const field = (id: string) => element<HTMLInputElement>(id).value.trim();
@@ -21,6 +22,10 @@ element<HTMLAnchorElement>('terms-link').href = TERMS_URL;
 element<HTMLAnchorElement>('privacy-link').href = PRIVACY_URL;
 
 const records = new RecordsClient('records.worker.js');
+declare const __SEALED_OFFLINE__: boolean;
+if (__SEALED_OFFLINE__) {
+    void navigator.serviceWorker?.register('/sw.js').catch((error) => console.warn('[sealed] the pages were not kept', error));
+}
 let open = false;
 /** The signed-in person's role, or null. */
 let role: string | null = null;
@@ -55,7 +60,8 @@ async function arrive(standing: Standing) {
         const { offline } = await records.request('resume', { origin });
         open = true;
         show('sign-in');
-        status(offline ? 'Open, without the service: saves will not work. Sign in.' : 'Open. Sign in.');
+        const without = __SEALED_OFFLINE__ ? 'saves stay on this device until it is back' : 'saves will not work';
+        status(offline ? `Open, without the service: ${without}. Sign in.` : 'Open. Sign in.');
     }
 }
 
@@ -163,6 +169,33 @@ async function addStaff() {
     status('Added.');
 }
 
+/** Saves made without internet that did not fit, with what was entered. */
+async function showReview() {
+    const rows = await records.request('review', undefined);
+    show('review', rows.length > 0);
+    element('review-list').replaceChildren(...rows.map((row) => {
+        const item = document.createElement('li');
+        const title = document.createElement('strong');
+        title.textContent = row.patient ? `${workName(row.method)} for ${row.patient}` : workName(row.method);
+        const when = document.createElement('span');
+        when.textContent = `, ${new Date(row.saved_at).toLocaleString()}${row.by ? `, by ${row.by}` : ''}`;
+        const lines = document.createElement('ul');
+        lines.replaceChildren(...entered(row.details).map((line) => {
+            const one = document.createElement('li');
+            one.textContent = line;
+            return one;
+        }));
+        const done = document.createElement('button');
+        done.textContent = 'Done';
+        done.addEventListener('click', () => act(async () => {
+            await records.request('reviewDone', { id: row.id });
+            await showReview();
+        }));
+        item.append(title, when, lines, done);
+        return item;
+    }));
+}
+
 async function refresh() {
     if (!role) return;
     const { n, code: digits } = await records.request('checkCode', undefined);
@@ -170,8 +203,10 @@ async function refresh() {
     element('check-code').textContent = digits;
     const found = await records.request('call', { method: 'getPatients', args: [''] }) as unknown[];
     element('patients').textContent = String(found.length);
-    const { self, current } = await records.request('devices', undefined);
-    element('self').textContent = self;
+    await showReview();
+    const { clinic, self, current, names } = await records.request('devices', undefined);
+    element('clinic-number').textContent = clinic;
+    element('self').textContent = names[self] ? `${names[self]} (${self})` : self;
     if (role !== 'admin') return;
     const users = await records.request('call', { method: 'getUsers', args: [] }) as Array<{ name: string; username: string; role: string }>;
     element('staff').replaceChildren(...users.map((user) => {
@@ -181,30 +216,57 @@ async function refresh() {
     }));
     element('devices').replaceChildren(...current.map((device) => {
         const item = document.createElement('li');
-        item.textContent = device === self ? `${device} (this one) ` : `${device} `;
+        const shown = names[device] ?? device;
+        item.textContent = [names[device] ? `${names[device]} (${device})` : device, device === self ? '(this one)' : ''].join(' ') + ' ';
+        const name = document.createElement('input');
+        name.value = names[device] ?? '';
+        name.maxLength = 40;
+        name.setAttribute('aria-label', `Name for ${device}`);
+        const keep = document.createElement('button');
+        keep.textContent = 'Save name';
+        keep.setAttribute('aria-label', `Save the name of ${device}`);
+        keep.addEventListener('click', () => act(() => nameDevice(device, name.value)));
+        item.append(name, ' ', keep);
         if (device !== self) {
             const remove = document.createElement('button');
             remove.textContent = 'Remove';
-            remove.setAttribute('aria-label', `Remove ${device}`);
-            remove.addEventListener('click', () => act(() => removeDevice(device, remove)));
-            item.append(remove);
+            remove.setAttribute('aria-label', `Remove ${shown}`);
+            remove.addEventListener('click', () => act(() => removeDevice(device, shown, remove)));
+            item.append(' ', remove);
         }
         return item;
     }));
 }
 
+async function nameDevice(device: string, name: string) {
+    await records.request('nameDevice', { device, name });
+    await refresh();
+    status('Name saved.');
+}
+
 /** Asks twice, on the button itself: a removal cannot be undone. */
-async function removeDevice(device: string, button: HTMLButtonElement) {
+async function removeDevice(device: string, shown: string, button: HTMLButtonElement) {
     if (!button.dataset['sure']) {
         button.dataset['sure'] = 'yes';
         button.textContent = 'Press again to remove for good';
-        status(`${device} will get nothing new. It keeps the records it already holds.`);
+        status(`${shown} will get nothing new. It keeps the records it already holds.`);
         return;
     }
-    status(`Removing ${device}…`);
+    status(`Removing ${shown}…`);
     await records.request('remove', { device });
     await refresh();
-    status(`${device} is removed.`);
+    status(`${shown} is removed.`);
+}
+
+async function replaceRecovery() {
+    status('Making a new code…');
+    try {
+        await records.request('replaceRecovery', { password: take('recovery-password') });
+    } finally {
+        // Shown even if the old one could not be ended: the new one already works.
+        await arrive(await records.request('standing', undefined));
+    }
+    status('Write down the new code. The old one no longer works.');
 }
 
 async function addPatient() {
@@ -218,14 +280,15 @@ async function addPatient() {
 
 async function approve() {
     status('Approving…');
-    const { device, ticket } = await records.request('approve', { request: field('joining') });
+    const { device, ticket, unnamed } = await records.request('approve', { request: field('joining'), name: field('joining-name') });
     element('approved-device').textContent = device;
+    element<HTMLInputElement>('joining-name').value = '';
     element<HTMLTextAreaElement>('join-code').value = ticket;
     element<HTMLTextAreaElement>('joining').value = '';
     await code('join-qr', ticket);
     show('approved');
     await refresh();
-    status(`${device} is approved.`);
+    status(unnamed ? `${device} is approved, but not named: ${unnamed}` : `${device} is approved.`);
 }
 
 function forgetJoinCode() {
@@ -304,6 +367,7 @@ on('wrote', async () => {
     show('recovery', false);
 });
 on('add-patient', addPatient);
+on('replace-recovery', replaceRecovery);
 on('approve', approve);
 on('done', async () => forgetJoinCode());
 
@@ -340,6 +404,16 @@ on('forget', async () => {
 });
 
 records.onChange = () => void queue(refresh);
+records.onApart = (apart) => {
+    const text = apartText(apart);
+    element('apart').textContent = text;
+    show('apart', !!text);
+};
 records.onAlarm = stopped;
 
-act(async () => arrive(await records.request('standing', undefined)));
+// Not tried on an iPhone yet, so nothing is offered there.
+if (/iPhone|iPod/.test(navigator.userAgent)) {
+    status('iPhone is not supported yet. Use an Android phone, a tablet or a computer.');
+} else {
+    act(async () => arrive(await records.request('standing', undefined)));
+}

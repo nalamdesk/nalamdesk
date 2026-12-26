@@ -9,6 +9,7 @@ name: Packaged Join
 on:
   pull_request:
     branches:
+      - develop
       - master
     paths:
       - 'desktop/**'

@@ -18,6 +18,14 @@ function abdmInBuild(env) {
     return env.NALAMDESK_PUBLIC_RELEASE !== 'true' || ABDM_APPROVED_FOR_PRODUCTION;
 }
 
+/**
+ * Sealed records go into an installer only when a test build asks for them.
+ * A public release never carries the switch, whatever it is asked.
+ */
+function sealedInBuild(env) {
+    return env.NALAMDESK_SEALED_INSTALLER === 'true' && env.NALAMDESK_PUBLIC_RELEASE !== 'true';
+}
+
 /** The test account's domain. Production has its own. */
 const TEST_DOMAIN = 'cloud.nalamdesk.com';
 
@@ -70,4 +78,4 @@ if (require.main === module) {
     }
 }
 
-module.exports = { abdmInBuild, refusedAddresses, stampedAddress };
+module.exports = { abdmInBuild, refusedAddresses, sealedInBuild, stampedAddress };

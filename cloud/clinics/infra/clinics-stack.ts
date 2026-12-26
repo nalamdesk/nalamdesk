@@ -76,6 +76,11 @@ export interface ClinicsStackProps extends StackProps {
      * registry: the host loads it from the account's private asset bucket.
      */
     serverImageArchive?: string;
+    /**
+     * The sealed records service's image as a `docker save` file: runs it at
+     * sealed.<domain>, for a trial with made-up data. A sandbox test host only.
+     */
+    sealedImageArchive?: string;
     /** Pin an AMI; defaults to the latest Amazon Linux 2023 arm64, looked up once and kept in cdk.context.json. */
     machineImage?: ec2.IMachineImage;
 }
@@ -165,6 +170,20 @@ export class ClinicsStack extends Stack {
         if (props.serverImageArchive && !props.sourceRef) throw new Error('serverImageArchive is the image of a sourceRef.');
         const archive = props.serverImageArchive ? new Asset(this, 'ServerImage', { path: props.serverImageArchive }) : undefined;
         archive?.grantRead(role);
+        // Not reviewed yet, so it can only be a trial (docs/architecture/clinic-hosting.md).
+        if (props.sealedImageArchive && !(stage === 'sandbox' && test && props.sourceRef && host === 'a')) {
+            throw new Error('Sealed records are a trial with made-up data: only on the first sandbox test host, from a commit.');
+        }
+        const sealed = props.sealedImageArchive ? new Asset(this, 'SealedImage', { path: props.sealedImageArchive }) : undefined;
+        if (sealed) {
+            sealed.grantRead(role);
+            bucket.grantPut(role, 'sealed/*');
+            bucket.grantRead(role, 'sealed/*');
+            // To remove a clinic that leaves. Versions stay 7 days, and the
+            // role cannot remove those: named in full, since `DeleteObject*`
+            // (what grantDelete gives) would take versions too.
+            role.addToPolicy(new iam.PolicyStatement({ actions: ['s3:DeleteObject'], resources: [bucket.arnForObjects('sealed/*')] }));
+        }
         const hostEnv = [
             `STAGE=${stage}`,
             `HOST_NAME=${host}`,
@@ -182,6 +201,9 @@ export class ClinicsStack extends Stack {
             `TEST_CLINICS="${testClinics.join(' ')}"`,
             `SERVER_IMAGE=${serverImage}`,
             `SERVER_IMAGE_ARCHIVE=${archive?.s3ObjectUrl ?? ''}`,
+            `SEALED=${sealed ? '1' : ''}`,
+            `SEALED_IMAGE=${sealed ? `nalamdesk-sealed:commit-${props.sourceRef}` : ''}`,
+            `SEALED_IMAGE_ARCHIVE=${sealed?.s3ObjectUrl ?? ''}`,
             // From host/caddy.Dockerfile; deploy-clinics.yml publishes it under this tag.
             'CADDY_IMAGE=ghcr.io/nalamdesk/nalamdesk-caddy:2.11-ratelimit-0.1.0',
             `CLINIC_DISK=${props.clinicDisk ?? '2G'}`,
@@ -266,6 +288,7 @@ export class ClinicsStack extends Stack {
         new CfnOutput(this, 'ClinicDomain', { value: domain, description: 'A clinic is https://<clinic>.<this>' });
         new CfnOutput(this, 'BackupBucket', { value: bucket.bucketName });
         if (signup) new CfnOutput(this, 'SignupUrl', { value: `https://signup.${domain}` });
+        if (sealed) new CfnOutput(this, 'SealedUrl', { value: `https://sealed.${domain}/app.html` });
     }
 
     /**

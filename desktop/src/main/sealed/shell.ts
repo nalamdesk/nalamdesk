@@ -35,11 +35,13 @@ const TYPES: Record<string, string> = {
     '.map': 'application/json; charset=utf-8'
 };
 
-/** The service this computer's sealed records are kept with, or null to start NalamDesk as usual. */
-export function sealedService(env: NodeJS.ProcessEnv, packaged: boolean): string | null {
+/**
+ * The service this computer's sealed records are kept with, or null to start NalamDesk as usual.
+ * `carried` is whether this installed app was built with the sealed pages.
+ */
+export function sealedService(env: NodeJS.ProcessEnv, packaged: boolean, carried = false): string | null {
     const service = env['NALAMDESK_SEALED_SERVICE'];
-    // Installers do not carry the sealed pages yet.
-    if (packaged || env['NALAMDESK_SEALED_RECORDS'] !== '1' || !service) return null;
+    if ((packaged && !carried) || env['NALAMDESK_SEALED_RECORDS'] !== '1' || !service) return null;
     let url: URL;
     try {
         url = new URL(service);

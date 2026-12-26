@@ -97,6 +97,14 @@ export class JournalClient {
         throw await refusal(response);
     }
 
+    /** Sends an entry the journal no longer holds. False when something else has its place. */
+    async giveBack(envelope: Uint8Array): Promise<boolean> {
+        const response = await this.send('PUT', 'entries', envelope);
+        if (response.status === 201) return true;
+        if (response.status === 409) return false;
+        throw await refusal(response);
+    }
+
     /** Waits for this device's turn and returns what it missed. */
     async turn(after: number): Promise<Uint8Array[]> {
         return readFrames(await read(await this.expect(this.send('POST', `turn?after=${after}`))));
@@ -111,6 +119,11 @@ export class JournalClient {
 
     async putSnapshot(envelope: Uint8Array): Promise<void> {
         await this.expect(this.send('PUT', 'snapshot', envelope, null));
+    }
+
+    /** Files the sealed recovery of a recovery device already on the clinic's list. */
+    async putRecovery(holder: string, locator: string, sealed: Uint8Array): Promise<void> {
+        await this.expect(this.send('PUT', `recovery/${locator}?device=${holder}`, sealed));
     }
 
     /** A response that stays open and carries each new entry. */

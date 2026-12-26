@@ -90,6 +90,12 @@ printf '{"success":false,"error-codes":["%s"]}' "$code"
     });
     await new Promise<void>((resolve) => verify.listen(0, '127.0.0.1', resolve));
     server = createSignupServer({ inbox: inbox(), outbox: outbox(), domain: DOMAIN, verifyUrl: `http://127.0.0.1:${(verify.address() as AddressInfo).port}/verify` });
+    // `signups` runs the host's script synchronously, which stops this process's
+    // timers. Once it ran past Node's 5 s idle timeout, a server would close a
+    // connection just as the next request reused it (ECONNRESET). So neither
+    // server here gives up on an idle one; both are closed after each test.
+    verify.keepAliveTimeout = 0;
+    server.keepAliveTimeout = 0;
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });

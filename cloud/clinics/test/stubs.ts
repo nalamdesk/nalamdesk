@@ -9,6 +9,7 @@ digest_of() { case "$1" in *@sha256:*) echo "\${1#*@sha256:}" ;; *) printf '%s' 
 mkdir -p "$STUB_DIR/images"
 case "$1" in
   tag) touch "$STUB_DIR/images/$(key "$3")" ;;
+  load) read -r ref || exit 1; touch "$STUB_DIR/images/$(key "$ref")" ;;
   pull)
     ref="\${@: -1}"
     [ -f "$STUB_DIR/no-pull" ] && exit 1
@@ -94,6 +95,8 @@ if [ "$1 $2" = "s3 cp" ]; then
     [ -f "$STUB_DIR/releases.json" ] || { echo "fatal error: An error occurred (404) when calling the HeadObject operation" >&2; exit 1; }
     cp "$STUB_DIR/releases.json" "$4"; exit 0
   fi
+  # A download to stdout is the server image's archive: it holds the image named in archive-image.
+  if [ "$4" = - ]; then cat "$STUB_DIR/archive-image" 2>/dev/null || exit 1; exit 0; fi
   echo bundle > "$4"; exit 0
 fi
 if [ "$1 $2" = "ssm put-parameter" ]; then

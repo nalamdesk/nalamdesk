@@ -1,3 +1,6 @@
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { App } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
@@ -7,8 +10,7 @@ import { ClinicBackupsStack } from '../infra/backups-stack.js';
 import { ClinicsStack } from '../infra/clinics-stack.js';
 import { DemoEdgeStack, siteFunctionCode } from '../infra/demo-edge-stack.js';
 
-function synth(host = 'a', extra: Partial<ConstructorParameters<typeof ClinicsStack>[2]> = {}) {
-    const app = new App();
+function synth(host = 'a', extra: Partial<ConstructorParameters<typeof ClinicsStack>[2]> = {}, app = new App()) {
     const env = { account: '111111111111', region: 'ap-south-1' };
     const backups: s3.IBucket = new ClinicBackupsStack(app, `Backups-${host}`, { env }).bucket;
     const stack = new ClinicsStack(app, `Test-${host}`, {
@@ -147,6 +149,19 @@ describe('ClinicsStack test host', () => {
         expect(commands).toContain('cloud-init status --wait');
         expect(commands).toContain('apply.sh');
         expect(commands).not.toContain('--prove');
+    });
+
+    it('leaves its server image in the private asset bucket, for the host alone', () => {
+        const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'nd-image-')), 'server-image.tar.gz');
+        fs.writeFileSync(file, 'image');
+        const app = new App();
+        const built = synth('a', { sourceRef: 'a'.repeat(40), serverImageArchive: file, test: { stopAt: '2026-12-30T18:00:00Z' } }, app);
+        const out = app.synth().directory;
+        const [hostEnv] = fs.readdirSync(out).map((entry) => path.join(out, entry, 'host.env')).filter((name) => fs.existsSync(name));
+        expect(fs.readFileSync(hostEnv!, 'utf8')).toMatch(/^SERVER_IMAGE_ARCHIVE=s3:\/\/cdk-hnb659fds-assets-111111111111-ap-south-1\/[0-9a-f]{64}\.gz$/m);
+        const policies = JSON.stringify(built.findResources('AWS::IAM::Policy'));
+        expect(policies).toContain('cdk-hnb659fds-assets-');
+        expect(() => synth('a', { serverImageArchive: file })).toThrow(/sourceRef/);
     });
 
     it('tries the upgrade cases only when asked to', () => {

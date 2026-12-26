@@ -5,6 +5,8 @@ export interface BuildIdentity {
     version?: string;
     commit?: string | null;
     buildId?: string | null;
+    /** True in a release for everyone, which offers only what it has an address for. */
+    publicRelease?: boolean;
     /** False in a release built without ABDM (shared/features.ts). */
     abdm?: boolean;
     /** NalamDesk Cloud addresses for this release (#154). */

@@ -202,20 +202,27 @@ A stage that runs NalamBook needs its site built first (`cloud/booking/web`,
 
 Release builds stamp the relay address into `build-identity.json`
 (`desktop/scripts/stamp-build-identity.js`), and the app reads it through
-`getCloudServiceUrl('relay', ...)`. The Automated Release workflow and the
-NalamDesk Server packages take it from the repository variable
-**`NALAMDESK_RELAY_URL`**. For development, `NALAMDESK_RELAY_URL` in the
-environment overrides the stamped value.
+`getCloudServiceUrl('relay', ...)`. For development, `NALAMDESK_RELAY_URL` in
+the environment overrides the stamped value.
 
-A public release leaves out any cloud address that is a sandbox one or not an
-https address (`desktop/scripts/check-release-addresses.js`). The variable can
-therefore stay on the sandbox URL while NHA sandbox registration is under way:
-the release still builds, with a warning, but cannot pair, and ABDM runs in
-demo mode, which the app says on screen. Set the variable to the production URL
-when that exists. For a release that is meant to reach the sandbox, tick
-**Test build** when running the Automated Release. A test build keeps the
-address, stays a draft in `nalamdesk/releases` so that no installed copy
-updates to it, and its server image is not tagged `latest`.
+The Automated Release workflow and the NalamDesk Server packages take the
+cloud addresses from repository variables:
+
+| Build | Variables |
+|---|---|
+| Public release | `NALAMDESK_RELAY_URL`, `NALAMDESK_BOOKING_API_URL`, `NALAMDESK_BACKUP_API_URL`, `NALAMDESK_BILLING_API_URL` |
+| Every other build: **Test build**, pull requests, `master`, the test server | `NALAMDESK_TEST_RELAY_URL` (the sandbox relay when unset), `NALAMDESK_TEST_BOOKING_API_URL`, `NALAMDESK_TEST_BACKUP_API_URL`, `NALAMDESK_TEST_BILLING_API_URL` |
+
+So setting a production address never points a test build at production. A
+public release also leaves out any address that is not https or is a test one:
+a sandbox, a `test`, `staging` or `dev` host, this computer, a bare IP address,
+or anything under the test account's `cloud.nalamdesk.com`
+(`desktop/scripts/check-release-addresses.js`). It still builds, with a warning,
+without that service.
+
+For a release that is meant to reach the sandbox, tick **Test build** when
+running the Automated Release. It stays a draft in `nalamdesk/releases`, so
+that no installed copy updates to it, and its server image is not pushed.
 
 ## One-time setup
 
@@ -269,7 +276,7 @@ per account, from a computer with admin credentials for it.
    | `ABDM_GATEWAY_ISSUER` | variable, optional | Callback JWT `iss`, once NHA confirms it |
 
    Give `production` a required reviewer and limit it to the `master` branch.
-6. **Repository variable** `NALAMDESK_RELAY_URL` for desktop releases.
+6. **Repository variables** for the addresses, under [Desktop releases](#desktop-releases).
 7. After the first deploy: confirm the SNS email subscription, add staff to
    the ops pool (relay README), and register the bridge URL for the Client ID.
    For NalamBook, subscribe its CloudFront distribution to the Free flat-rate

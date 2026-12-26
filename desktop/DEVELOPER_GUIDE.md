@@ -142,6 +142,8 @@ Migration v11 adds longitudinal records and triage tracking:
 
 Until NHA approves NalamDesk for production, a public release (`NALAMDESK_PUBLIC_RELEASE=true`) is stamped `abdm: false` in `build-identity.json`: the screens show no ABDM, and the desktop app and NalamDesk Server refuse its calls (`src/shared/features.ts`). Developer builds, test builds and the test server keep it, with the sandbox relay address. After approval, set `ABDM_APPROVED_FOR_PRODUCTION` in `scripts/check-release-addresses.js`.
 
+A public release also offers pairing with NalamDesk Cloud only when it has a relay address, and online booking only when it has that and a booking address (`cloudOffered` in `src/shared/features.ts`). A test or sandbox address is never stamped into one, so both appear on their own once the production addresses are set. Test builds read their own `NALAMDESK_TEST_*_URL` variables (docs/architecture/cloud-relay.md, "Desktop releases").
+
 ## ABDM callbacks through the relay (#60, #160)
 
 The desktop exposes no public ABDM routes. The ABDM relay (`cloud/relay`)

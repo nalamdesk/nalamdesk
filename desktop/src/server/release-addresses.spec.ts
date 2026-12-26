@@ -25,10 +25,24 @@ describe('the release address check', () => {
         'https://sandbox-relay.cloud.example.com',
         'https://abc.execute-api.example.com/sandbox/relay',
         'http://abdm.cloud.example.com',
-        'localhost:3900'
+        'localhost:3900',
+        'https://localhost:3900',
+        'https://127.0.0.1',
+        'https://[::1]:3900',
+        'https://relay.test.example.com',
+        'https://api-staging.example.com',
+        'https://dev.example.com',
+        'https://abdm.cloud.nalamdesk.com',
+        'https://backup.cloud.nalamdesk.com',
+        'https://CLOUD.nalamdesk.com.'
     ])('leaves %s out of a public release', (address) => {
         expect(stampedAddress({ NALAMDESK_RELAY_URL: address, NALAMDESK_PUBLIC_RELEASE: 'true' }, 'NALAMDESK_RELAY_URL')).toBeNull();
     });
+
+    it.each(['https://app.nalamdesk.com', 'https://relay.app.nalamdesk.com', 'https://latest.example.com', 'https://devices.example.com'])(
+        'keeps %s in a public release', (address) => {
+            expect(stampedAddress({ NALAMDESK_RELAY_URL: address, NALAMDESK_PUBLIC_RELEASE: 'true' }, 'NALAMDESK_RELAY_URL')).toBe(address);
+        });
 
     it('keeps the sandbox in a test build and a developer build', () => {
         for (const flag of ['false', undefined]) {
@@ -55,6 +69,17 @@ describe('the release address check', () => {
             .toContain('abdm: abdmInBuild(process.env)');
     });
 
+    it('says when a release will offer no pairing or booking', () => {
+        expect(run({ NALAMDESK_RELAY_URL: SANDBOX }).stdout).toContain('neither pairing nor online booking');
+        expect(run({ NALAMDESK_RELAY_URL: PRODUCTION }).stdout).toContain('no online booking');
+        expect(run({ NALAMDESK_RELAY_URL: PRODUCTION, NALAMDESK_BOOKING_API_URL: PRODUCTION }).stdout).not.toContain('booking');
+        expect(run({ NALAMDESK_RELAY_URL: SANDBOX, NALAMDESK_TEST_BUILD: 'true' }).stdout).not.toContain('booking');
+        expect(fs.readFileSync(path.join(root, 'desktop', 'scripts', 'stamp-build-identity.js'), 'utf8'))
+            .toContain("publicRelease: process.env.NALAMDESK_PUBLIC_RELEASE === 'true'");
+        // Without the booking address a release could never offer booking.
+        for (const file of ['build.yml', 'server-package.yml']) expect(workflowFile(file)).toContain('NALAMDESK_BOOKING_API_URL');
+    });
+
     const workflowFile = (name: string) => fs.readFileSync(path.join(root, '.github', 'workflows', name), 'utf8');
 
     it('is what every released build stamps with', () => {
@@ -79,6 +104,27 @@ describe('the release address check', () => {
         const workflow = workflowFile('build.yml');
         expect(workflow).toContain('if: ${{ !inputs.test_build && needs.build-and-release.result');
         expect(workflow).toContain('test_build: ${{ inputs.test_build }}');
-        expect(workflowFile('server-package.yml')).toContain('[ "$TEST_BUILD" = "true" ] || tags+=(-t "$IMAGE:latest")');
+    });
+
+    it('pushes no test image where clinics install from', () => {
+        const server = workflowFile('server-package.yml');
+        // The image's login, push and manifest.
+        expect(server.match(/if: inputs\.tag != '' && !inputs\.test_build/g)).toHaveLength(3);
+        const clinics = workflowFile('deploy-clinics.yml');
+        expect(clinics).toContain('outputs: type=docker,dest=');
+        expect(clinics).not.toContain('push: true');
+    });
+
+    it.each(['RELAY', 'BOOKING_API', 'BACKUP_API', 'BILLING_API'])('gives a test build its own %s address', (service) => {
+        for (const file of ['build.yml', 'server-package.yml']) {
+            const lines = workflowFile(file).split('\n').filter((line) => line.trim().startsWith(`NALAMDESK_${service}_URL: `));
+            expect(lines.length).toBeGreaterThan(0);
+            // The release variable is read only where the build is public, the test one everywhere else.
+            for (const line of lines) {
+                expect(line).toMatch(new RegExp(`!inputs\\.test_build && vars\\.NALAMDESK_${service}_URL\\)`));
+                expect(line).toContain(`vars.NALAMDESK_TEST_${service}_URL`);
+            }
+        }
+        expect(workflowFile('deploy-clinics.yml')).not.toContain(`vars.NALAMDESK_${service}_URL`);
     });
 });

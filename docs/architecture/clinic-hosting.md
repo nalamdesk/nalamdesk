@@ -302,10 +302,11 @@ it. Email addresses are not verified.
 `cloud/clinics/test-run.json` says: merging a change to that file deploys it.
 
 - **up:** one server with no Elastic IP, data volume or snapshots. The workflow
-  first publishes the server image for the deployed commit (no release is
-  needed) and the Caddy image to GHCR, and the server downloads them. Both
-  packages must be **public**, which an organisation owner sets once per package
-  under Package settings. A server that cannot download an image builds it
+  builds the server image for the deployed commit (no release is needed) and
+  leaves it in the account's private CDK asset bucket, where only the server
+  reads it: a test build is published to no registry. The Caddy image goes to
+  GHCR, and its package must be **public**, which an organisation owner sets
+  once under Package settings. A server that cannot get an image builds it
   itself, which takes about half an hour on a small machine. It then creates
   each of `demoClinics` or restores it from S3 (at its recorded version). The workflow then floods the first one and times the
   second (`scripts/load-test.mjs`). CPU credits are `standard`, so it never bills for extra CPU.
@@ -336,8 +337,9 @@ clinics and the public demo are not restarted. Nothing it starts is backed up or
 survives the run, and it stops early if the public demo slows down or memory
 runs short.
 
-The test image is built with the repository variable `NALAMDESK_RELAY_URL`, so
-a test clinic can pair with that relay for ABDM. Online booking stays off.
+The test image is built with the repository variable
+`NALAMDESK_TEST_RELAY_URL` (the sandbox relay when unset), so a test clinic can
+pair with that relay for ABDM. Online booking stays off.
 
 ## Public demo
 

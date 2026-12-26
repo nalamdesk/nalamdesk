@@ -86,6 +86,8 @@ If your clinic runs NalamDesk Server with a trusted certificate, you can add Nal
 *   For tomorrow's reminders, pick tomorrow's date on **Appointments** and send one for each patient. Send only to patients who agreed to receive messages.
 
 ### 4. Online Booking (Cloud Sync) ☁️
+Online booking and pairing with NalamDesk Cloud are not offered to the public yet, so released versions show neither. What follows applies to test builds.
+
 *   **Overview:** NalamDesk allows patients to book appointments online via a public link. These appointments automatically appear in your Desktop App.
 *   **How to Enable:**
     1.  Pair the facility with NalamDesk Cloud in **Settings → General → NalamDesk Cloud** (HFR facility ID, then the code sent to the HFR contact).

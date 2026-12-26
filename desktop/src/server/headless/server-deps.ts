@@ -10,7 +10,7 @@ import { BackupService } from '../../main/services/BackupService';
 import type { DeviceKeyStore } from '../../main/services/DeviceKeyStore';
 import { buildIdentityPath, readBuildIdentityFile } from '../../main/appVersionInfo';
 import { getCloudServiceUrl } from '../../shared/runtime-config';
-import { abdmInThisBuild } from '../../shared/features';
+import { abdmInThisBuild, cloudOffered } from '../../shared/features';
 import { ApiServer } from '../app';
 import { CLINIC_EVENT_TOPICS, createClinicServices } from '../runtime/clinicServices';
 import {
@@ -100,6 +100,7 @@ export const deps: CliDeps = {
             appVersion,
             baseUrl: (audience) => getCloudServiceUrl(audience, buildIdentity),
             abdm: abdmInThisBuild(buildIdentity),
+            offered: cloudOffered(buildIdentity, (audience) => getCloudServiceUrl(audience, buildIdentity)),
             // Clients refetch through the API when a topic changes.
             notify: (event) => api?.events.publish(CLINIC_EVENT_TOPICS[event])
         });

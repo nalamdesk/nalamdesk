@@ -73,9 +73,9 @@ if [ -n "$STOP_AT" ]; then
     echo "This host stops at $STOP_AT."
 fi
 
-# The deploy workflow publishes both images before it creates the host, so they
-# are normally just downloaded. SERVER_IMAGE is what a new clinic (and the public
-# demo) starts on. Without a commit it is a release, whose tag is downloaded again.
+# SERVER_IMAGE is what a new clinic (and the public demo) starts on. Without a
+# commit it is a release, whose tag is downloaded again. A commit's image is the
+# one the deploy left in the asset bucket (SERVER_IMAGE_ARCHIVE).
 if [ -z "$SOURCE_REF" ]; then
     docker pull -q "$SERVER_IMAGE" >/dev/null
 else

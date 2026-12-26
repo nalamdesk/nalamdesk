@@ -36,11 +36,12 @@ permissions:
   contents: read
 
 jobs:
-  # Builds the host's two images on an arm64 runner and publishes them to GHCR,
-  # so the host only downloads them. The host builds whatever it cannot
-  # download, so a failure here makes the deploy slow rather than stopping it.
+  # Publishes the host's web server image to GHCR, so the host only downloads
+  # it. The host builds it if it cannot, so a failure here makes the deploy slow
+  # rather than stopping it. NalamDesk's own test image is never published: the
+  # deploy job builds it and leaves it in the account's private asset bucket.
   images:
-    name: Clinic host images
+    name: Clinic host web server image
     if: github.event_name != 'schedule' && inputs.action != 'down'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
@@ -73,21 +74,6 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # The layer cache is the one Server Packages fills on master.
-      - name: Publish the server image
-        if: steps.request.outputs.action == 'up'
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
-        with:
-          context: desktop
-          file: desktop/packaging/server/Dockerfile
-          push: true
-          provenance: false
-          tags: ghcr.io/nalamdesk/nalamdesk-server:commit-${{ github.sha }}
-          build-args: |
-            NALAMDESK_BUILD_COMMIT=${{ github.sha }}
-            NALAMDESK_RELAY_URL=${{ vars.NALAMDESK_RELAY_URL }}
-          cache-from: type=gha,scope=server-arm64
-
       - name: Publish Caddy, once per version
         if: steps.request.outputs.action == 'up'
         run: |
@@ -98,10 +84,11 @@ jobs:
   deploy:
     name: Test clinic host
     needs: images
-    # Runs when the images were skipped or failed too: removing a server needs
-    # none, and a new one can build its own.
+    # Runs when the images job was skipped or failed too: removing a server
+    # needs no image, and a new one can build its own.
     if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
+    # arm64, as the host is: the server image is built here.
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 150
     environment:
       name: sandbox
@@ -137,6 +124,30 @@ jobs:
             echo "zones=$(jq -r '.availabilityZones | join(" ")' test-run.json)"
             echo "prove=$(jq -r '.proveUpgrades // false' test-run.json)"
           } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+        if: steps.request.outputs.action == 'up'
+
+      # A test build: the sandbox addresses, ABDM on, and saved to a file
+      # rather than pushed anywhere clinics could install it from. The layer
+      # cache is the one Server Packages fills on master.
+      - name: Build the test server image
+        if: steps.request.outputs.action == 'up'
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: desktop
+          file: desktop/packaging/server/Dockerfile
+          provenance: false
+          tags: ghcr.io/nalamdesk/nalamdesk-server:commit-${{ github.sha }}
+          outputs: type=docker,dest=${{ runner.temp }}/server-image.tar
+          build-args: |
+            NALAMDESK_BUILD_COMMIT=${{ github.sha }}
+            NALAMDESK_RELAY_URL=${{ vars.NALAMDESK_TEST_RELAY_URL || 'https://abdm-sandbox.cloud.nalamdesk.com' }}
+          cache-from: type=gha,scope=server-arm64
+
+      - name: Compress the test server image
+        if: steps.request.outputs.action == 'up'
+        run: gzip "$RUNNER_TEMP/server-image.tar"
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -184,6 +195,7 @@ jobs:
           args=(-c "stage=$STAGE" -c "zoneName=$ZONE_NAME" -c "stopAt=$STOP_AT" -c "instanceType=$INSTANCE_TYPE" \
             -c "demoClinics=$DEMO_CLINICS" -c "publicDemo=$PUBLIC_DEMO" -c "sourceRef=$GITHUB_SHA" -c "proveUpgrades=$PROVE" \
             -c "alertEmail=$ALERT_EMAIL" -c "signup=$SIGNUP")
+          [ "$ACTION" != up ] || args+=(-c "serverImageArchive=$RUNNER_TEMP/server-image.tar.gz")
           if [ "$ACTION" != up ]; then
             # The demo's front door goes first; without a server it has nothing to show.
             if [ -n "$PUBLIC_DEMO" ]; then
@@ -242,7 +254,7 @@ jobs:
           echo "::error::the host did not finish applying the scripts"
           exit 1
 
-      # First boot downloads the images. It builds any it cannot download,
+      # First boot loads and downloads the images. It builds any it cannot get,
       # which takes a while on a small machine.
       - name: Wait for the demo clinics
         id: wait

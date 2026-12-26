@@ -198,7 +198,7 @@
             </div>
 
             <app-clinic-computer *ngIf="sealed && currentUser?.role === 'admin'"></app-clinic-computer>
-            <app-cloud-link *ngIf="canManageBackups" [isAdmin]="currentUser?.role === 'admin'"></app-cloud-link>
+            <app-cloud-link *ngIf="canManageBackups && cloudOffer?.pairing()" [isAdmin]="currentUser?.role === 'admin'"></app-cloud-link>
         </div>
 
         <div *ngIf="activeTab === 'catalogs'" class="h-full overflow-hidden">

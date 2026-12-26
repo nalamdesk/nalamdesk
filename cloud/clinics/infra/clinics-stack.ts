@@ -8,6 +8,7 @@ import * as logs from 'aws-cdk-lib/aws-logs';
 import { ARecord, HostedZone, RecordTarget } from 'aws-cdk-lib/aws-route53';
 import type * as s3 from 'aws-cdk-lib/aws-s3';
 import { BucketDeployment, Source } from 'aws-cdk-lib/aws-s3-deployment';
+import { Asset } from 'aws-cdk-lib/aws-s3-assets';
 import * as sns from 'aws-cdk-lib/aws-sns';
 import { EmailSubscription } from 'aws-cdk-lib/aws-sns-subscriptions';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
@@ -70,6 +71,11 @@ export interface ClinicsStackProps extends StackProps {
     signup?: { approval: 'manual' | 'auto'; maxClinics?: number };
     /** Run the server image built from this commit, instead of serverVersion. */
     sourceRef?: string;
+    /**
+     * That image as a `docker save` file. A test build is published to no
+     * registry: the host loads it from the account's private asset bucket.
+     */
+    serverImageArchive?: string;
     /** Pin an AMI; defaults to the latest Amazon Linux 2023 arm64, looked up once and kept in cdk.context.json. */
     machineImage?: ec2.IMachineImage;
 }
@@ -156,6 +162,9 @@ export class ClinicsStack extends Stack {
         if (!Number.isInteger(maxClinics) || maxClinics < 1) throw new Error(`maxClinics must be a whole number: "${maxClinics}"`);
         const testClinics = props.testClinics ?? [];
         if (testClinics.some((id) => !/^[a-z0-9][a-z0-9-]{1,40}$/.test(id))) throw new Error('testClinics are clinic ids.');
+        if (props.serverImageArchive && !props.sourceRef) throw new Error('serverImageArchive is the image of a sourceRef.');
+        const archive = props.serverImageArchive ? new Asset(this, 'ServerImage', { path: props.serverImageArchive }) : undefined;
+        archive?.grantRead(role);
         const hostEnv = [
             `STAGE=${stage}`,
             `HOST_NAME=${host}`,
@@ -172,6 +181,7 @@ export class ClinicsStack extends Stack {
             `SIGNUP_MAX_CLINICS=${maxClinics}`,
             `TEST_CLINICS="${testClinics.join(' ')}"`,
             `SERVER_IMAGE=${serverImage}`,
+            `SERVER_IMAGE_ARCHIVE=${archive?.s3ObjectUrl ?? ''}`,
             // From host/caddy.Dockerfile; deploy-clinics.yml publishes it under this tag.
             'CADDY_IMAGE=ghcr.io/nalamdesk/nalamdesk-caddy:2.11-ratelimit-0.1.0',
             `CLINIC_DISK=${props.clinicDisk ?? '2G'}`,

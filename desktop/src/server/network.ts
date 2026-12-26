@@ -24,6 +24,8 @@ import { PUBLIC_DEMO_USERNAME } from './public-demo';
 export interface ApiServerOptions {
     /** Serve HTTPS with this certificate. */
     tls?: TlsMaterial | null;
+    /** False in a build without ABDM (shared/features.ts): its calls are refused. */
+    abdm?: boolean;
     /** TLS is terminated by a reverse proxy; trust its forwarded headers. */
     behindProxy?: boolean;
     /** Only joined computers may sign in (NalamDesk Server). */

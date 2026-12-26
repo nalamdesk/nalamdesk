@@ -34,6 +34,8 @@ export interface ClinicServicesDeps {
     baseUrl: (audience: Audience) => string | null;
     notify?: (event: ClinicServiceEvent, payload: unknown) => void;
     warn?: (message: string) => void;
+    /** False in a build without ABDM: nothing answers what ABDM sends. */
+    abdm?: boolean;
 }
 
 /**
@@ -202,6 +204,7 @@ export function createClinicServices(deps: ClinicServicesDeps): ClinicServices {
         inFacility
     });
     const drainAbdmMailbox = (): void => {
+        if (deps.abdm === false) return;
         mailbox.drain().catch((error) => warn(`[ABDM mailbox] Pass failed: ${(error as Error).message}`));
     };
     const cloudStatus = (facilityId: number = currentFacilityId()): CloudStatusView => {

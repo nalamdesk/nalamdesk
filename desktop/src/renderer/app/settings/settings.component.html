@@ -94,7 +94,7 @@
                     <span>Catalogs</span>
                 </button>
 
-                <button (click)="switchTab('abdm')"
+                <button *ngIf="hasAbdm" (click)="switchTab('abdm')"
                     [class]="activeTab === 'abdm' ? 'bg-blue-50 text-blue-700 border-blue-500' : 'text-gray-600 hover:bg-gray-50 border-transparent'"
                     class="w-full text-left px-3 py-2 rounded-md transition-colors font-medium flex items-center gap-3 border-l-4">
                     <span>ABDM</span>

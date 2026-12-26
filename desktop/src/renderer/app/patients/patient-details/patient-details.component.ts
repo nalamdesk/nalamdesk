@@ -11,6 +11,7 @@ import { DoctorPickService, SOLE_PRACTITIONER_REASON } from '../../shared/servic
 import { DatePickerComponent } from '../../shared/components/date-picker/date-picker.component';
 import { SharedTableComponent } from '../../shared/components/table/table.component';
 import { AbhaModalComponent } from '../abha-modal.component';
+import { abdmAvailable } from '../../services/abdm-availability';
 import { buildOpConsultRecord } from '../../../../shared/fhir/serializer';
 import { deriveAge } from '../../../../shared/patient-age';
 import { ColDef } from 'ag-grid-community';
@@ -128,7 +129,7 @@ import { isSealedRecords } from '../../services/sealed-mode';
                           <span class="text-xs text-gray-500 mr-1">{{ profileService?.mode() === 'international' ? 'MRN' : 'Health ID' }}</span>
                           {{ profileService?.mode() === 'international' ? (patient?.mrn || '—') : (patient?.abha_address || 'No health ID linked') }}
                         </span>
-                        <button *ngIf="profileService?.mode() !== 'international'" class="text-blue-600 hover:underline font-medium text-xs shrink-0" (click)="showAbhaModal = true">
+                        <button *ngIf="hasAbdm && profileService?.mode() !== 'international'" class="text-blue-600 hover:underline font-medium text-xs shrink-0" (click)="showAbhaModal = true">
                             {{ patient?.abha_address ? 'Manage' : 'Link Health ID' }}
                         </button>
                     </div>
@@ -329,7 +330,7 @@ import { isSealedRecords } from '../../services/sealed-mode';
                                 class="px-3 py-1.5 rounded-lg text-sm transition">
                             Lab results
                         </button>
-                        <button type="button" (click)="openExternalTab()"
+                        <button type="button" *ngIf="hasAbdm" (click)="openExternalTab()"
                                 [class.bg-white]="activeTab === 'external'"
                                 [class.shadow-sm]="activeTab === 'external'"
                                 [class.text-blue-600]="activeTab === 'external'"
@@ -1075,6 +1076,8 @@ export class PatientDetailsComponent implements OnInit {
     /** Why the clinic computer's records cannot be shown: a state, not a fault of this screen. */
     externalUnavailable = '';
     showConsentForm = false;
+    /** False in a release built without ABDM: no health ID, outside records or sharing. */
+    hasAbdm = false;
     consentBusy = false;
     consentError = '';
     consentForm = { abhaAddress: '', hiTypes: ['Prescription', 'DiagnosticReport'] as string[], dateFrom: '', dateTo: '' };
@@ -1609,6 +1612,7 @@ export class PatientDetailsComponent implements OnInit {
     }
 
     ngOnInit() {
+        void abdmAvailable(this.dataService).then((found) => this.ngZone.run(() => { this.hasAbdm = found; }));
         this.currentUser = this.authService.getUser();
         this.route.params.subscribe(params => {
             this.patientId = +params['id'];
@@ -1920,7 +1924,7 @@ export class PatientDetailsComponent implements OnInit {
     // Mirrors the doctor/admin gate on the transfer handler: roles that
     // would only ever see Forbidden never see the button.
     get canTransfer(): boolean {
-        return this.currentUser?.role === 'doctor' || this.currentUser?.role === 'admin';
+        return this.hasAbdm && (this.currentUser?.role === 'doctor' || this.currentUser?.role === 'admin');
     }
 
     linkBusy = false;

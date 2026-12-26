@@ -7,6 +7,16 @@
  */
 const ADDRESSES = ['NALAMDESK_RELAY_URL', 'NALAMDESK_BOOKING_API_URL', 'NALAMDESK_BACKUP_API_URL', 'NALAMDESK_BILLING_API_URL'];
 
+/**
+ * ABDM is in a developer or test build only, until NHA approves NalamDesk for
+ * production. Then this turns true, and a release carries it.
+ */
+const ABDM_APPROVED_FOR_PRODUCTION = false;
+
+function abdmInBuild(env) {
+    return env.NALAMDESK_PUBLIC_RELEASE !== 'true' || ABDM_APPROVED_FOR_PRODUCTION;
+}
+
 /** Anything that names a sandbox, and anything that is not an https address at all. */
 function refusedAddresses(env) {
     return ADDRESSES.filter((name) => {
@@ -36,8 +46,11 @@ if (require.main === module) {
             ? `::warning::Test build with ${list}. It stays a draft and is not for real clinics.`
             : `::warning::This release leaves out ${list}: a sandbox or unusable address. It ships without that cloud service.`);
     }
-    const relay = stampedAddress({ ...process.env, NALAMDESK_PUBLIC_RELEASE: String(!testBuild) }, 'NALAMDESK_RELAY_URL');
-    if (!relay) console.log('::warning::This release cannot pair with NalamDesk Cloud, so ABDM runs in demo mode.');
+    const release = { ...process.env, NALAMDESK_PUBLIC_RELEASE: String(!testBuild) };
+    const relay = stampedAddress(release, 'NALAMDESK_RELAY_URL');
+    const abdm = abdmInBuild(release);
+    if (!abdm) console.log('This release is built without ABDM: NalamDesk is not yet approved for production.');
+    if (!relay) console.log(`::warning::This release cannot pair with NalamDesk Cloud${abdm ? ', so ABDM runs in demo mode' : ''}.`);
 }
 
-module.exports = { refusedAddresses, stampedAddress };
+module.exports = { abdmInBuild, refusedAddresses, stampedAddress };

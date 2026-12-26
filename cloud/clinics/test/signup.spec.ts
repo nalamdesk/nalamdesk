@@ -202,7 +202,12 @@ describe('signing up', () => {
         setting('SIGNUP_APPROVAL', 'auto');
         const own = await ask();
         signups();
-        expect(await page(own)).toContain('Your clinic is ready');
+        const ready = await page(own);
+        expect(ready).toContain('Your clinic is ready');
+        // The sign-in details stay open: every link to the clinic opens a new tab.
+        const clinicLinks = ready.match(new RegExp(`<a [^>]*href="https://[a-z0-9-]+\\.${DOMAIN.replaceAll('.', '\\.')}"[^>]*>`, 'g')) ?? [];
+        expect(clinicLinks.length).toBeGreaterThan(0);
+        for (const link of clinicLinks) expect(link).toContain('target="_blank" rel="noopener noreferrer"');
         expect(log()).not.toContain('/a/');
     });
 

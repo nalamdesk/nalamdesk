@@ -20,6 +20,9 @@ import { assertAgrees, assertReaches, checkCode, follow, Position, link } from '
 import { applyChanges, packChanges } from '../../shared/sealed/pages';
 import { FrameReader } from '../../shared/sealed/wire';
 import { BrowserDatabase } from '../engine/database';
+import { Ids, USED_UP } from '../offline/ids';
+import { join, Refusal } from '../offline/join';
+import { Change, openWaiting, sealWaiting, Waiting } from '../offline/waiting';
 import type { Sqlite3 } from '../engine/load-sqlite';
 import type { PageChanges } from '../engine/page-file';
 import { CALLS_AT_ONCE } from '../../shared/sealed/calls';
@@ -34,6 +37,10 @@ const JUMP_AFTER = 1000;
 /** More kept entries than this and the device folds them into its own snapshot. */
 const KEPT_ENTRIES = 200;
 const ATTEMPTS = 20;
+/** How often a device with saves of its own tries to join them. */
+const REJOIN_MS = 15_000;
+/** How many of the latest entries' hashes a device remembers, to spot its own unanswered ones. */
+const SEEN_KEPT = 2000;
 /** How long a call waits for this device to catch up with the other end. */
 const REACH_MS = 10_000;
 /** The journal sends something at least every 25 seconds. */
@@ -62,6 +69,20 @@ export interface SealedDeviceOptions {
     cacheMb?: number;
     snapshotEvery?: number;
     jumpAfter?: number;
+    /** The device has been cut off, has more waiting, or has joined it all. */
+    onApart?: (apart: { cutOff: boolean; saves: number }) => void;
+    /** Go on saving while the service cannot be reached, and join the saves later. */
+    offline?: boolean;
+    rejoinEvery?: number;
+}
+
+/** What a save is, for a device that may have to keep it for later. */
+export interface SaveAs {
+    /** Whether it may be made without the service. */
+    apart?: boolean;
+    userId?: number;
+    method?: string;
+    args?: unknown[];
 }
 
 export interface OpenReport {
@@ -73,6 +94,16 @@ export interface OpenReport {
 }
 
 const NOT_CONFIRMED = 'The save could not be confirmed. Check whether it is there before entering it again.';
+
+const NEEDS_SERVICE = 'This needs the internet. Try again once the connection is back.';
+const NOT_SENT = 'NOT SAVED: no connection to the service. Nothing was changed.';
+
+/** A save that was sent and never answered: it may be in the history. */
+class Unconfirmed extends Error {
+    constructor(readonly envelope: Uint8Array) {
+        super(NOT_CONFIRMED);
+    }
+}
 
 const REMOVED = 'This device was removed from the clinic';
 /** Said when the records are ahead of this page's code, which reloading replaces. */
@@ -116,12 +147,33 @@ export class SealedDevice {
     private answering: AbortController | null = null;
     private closed = false;
 
+    /** Ids for a device that may save apart, on the database now open. */
+    private ids: Ids | null = null;
+    /** True from the moment the service stops answering until what was saved since is joined. */
+    private cutOff = false;
+    private waiting: Waiting[] = [];
+    /** The pages the waiting saves changed here, to take out before applying others'. */
+    private applied: PageChanges[] = [];
+    private readonly seenEntries = new Set<string>();
+    private retry: ReturnType<typeof setTimeout> | null = null;
+
     constructor(private readonly options: SealedDeviceOptions) {
         this.known = { ...options.seen, current: options.devices, former: options.former ?? {}, wraps: {} };
         this.keys = [...options.keys];
     }
 
     get id(): string { return this.options.device; }
+
+    private get mayPart(): boolean { return !!this.options.offline && !!this.options.store.putWaiting; }
+
+    /** How many saves are only on this device, and whether it is cut off from the service. */
+    get apart(): { cutOff: boolean; saves: number } {
+        return { cutOff: this.cutOff, saves: this.waiting.filter((one) => !one.quiet).length };
+    }
+
+    private tellApart() {
+        this.options.onApart?.(this.apart);
+    }
 
     /** The number and hash of the last save this device holds. */
     get at(): Position { return { ...this.position }; }
@@ -199,6 +251,7 @@ export class SealedDevice {
                 for (const entry of stored.entries) {
                     if (readHeader(entry).n === this.position.n + 1) await this.apply(entry, false);
                 }
+                if (this.mayPart) this.waiting = stored.waiting ?? [];
                 lap('replay');
                 let offline = false;
                 try {
@@ -218,6 +271,16 @@ export class SealedDevice {
                 }
                 const since = stored.snapshot ? readHeader(stored.snapshot).n : 0;
                 if (stored.entries.filter((entry) => readHeader(entry).n > since).length > KEPT_ENTRIES) await this.keepSnapshot();
+                // Only now, so that what is kept holds nothing of the waiting saves.
+                if (this.mayPart) {
+                    this.cutOff = offline || this.waiting.length > 0;
+                    await this.layOn();
+                    if (!offline) {
+                        if (this.cutOff) await this.rejoinNow();
+                        await this.replenish();
+                    } else this.tryLater();
+                    this.tellApart();
+                }
                 return { offline, timings, databaseBytes: this.db!.file.size };
             } catch (error) {
                 this.db?.close();
@@ -233,8 +296,12 @@ export class SealedDevice {
     }
 
     /** Runs `work` on the records, and saves whatever it wrote. */
-    run<T>(work: (records: DatabaseService) => T | Promise<T>): Promise<T> {
-        return this.exclusively(() => this.save(work));
+    run<T>(work: (records: DatabaseService) => T | Promise<T>, as: SaveAs = {}): Promise<T> {
+        return this.exclusively(async () => {
+            const value = await this.save(work, as);
+            await this.replenish();
+            return value;
+        });
     }
 
     /**
@@ -247,28 +314,203 @@ export class SealedDevice {
             const from = schemaOf(this.database);
             if (from >= DatabaseService.latestSchemaVersion()) return;
             await records.migrate({ skipBackup: true });
+            // New tables need counting too.
+            this.countIds();
             records.logAudit('RECORDS_UPGRADED', 'clinic', null, null, `From version ${from} to ${DatabaseService.latestSchemaVersion()}`);
         });
     }
 
-    private async save<T>(work: (records: DatabaseService) => T | Promise<T>): Promise<T> {
+    private async save<T>(work: (records: DatabaseService) => T | Promise<T>, as: SaveAs = {}): Promise<T> {
+        if (this.cutOff) return this.saveApart(work, as);
         for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
             const db = this.database;
             db.record();
             let value: T | undefined;
             let failure: { error: unknown } | null = null;
             try {
-                value = await auditContext.run({ deviceId: this.options.device }, () => work(this.records));
+                value = await this.numbered(false, () => auditContext.run({ deviceId: this.options.device }, () => work(this.records)));
             } catch (error) {
                 failure = { error };
             }
             const changes = db.takeChanges();
             // A method that wrote and then threw keeps what it wrote, as on a server.
-            if (changes && !await this.commit(changes)) continue;
+            try {
+                if (changes && !await this.commit(changes)) continue;
+            } catch (error) {
+                const lost = error instanceof Unconfirmed || (error as Error).message === NOT_SENT;
+                if (!lost || !this.canPart(as)) throw error;
+                this.part();
+                return this.saveApart(work, as, error instanceof Unconfirmed ? [await sha256Hex(error.envelope)] : []);
+            }
             if (failure) throw failure.error;
             return value as T;
         }
         throw new Error('NOT SAVED: other devices kept saving first. Try again.');
+    }
+
+    private canPart(as: SaveAs): boolean {
+        return this.mayPart && !!as.apart && !!this.ids?.number();
+    }
+
+    private part() {
+        this.cutOff = true;
+        this.tellApart();
+        // A live stream that still looks open would not say when the service is back.
+        this.live?.abort();
+        this.tryLater();
+    }
+
+    /** Runs `work` with its new rows numbered so that no other device can give the same. */
+    private numbered<T>(apart: boolean, work: () => T | Promise<T>): T | Promise<T> {
+        const number = this.ids?.number();
+        this.records.series = number ? { device: number, apart } : null;
+        return this.ids ? this.ids.run(apart, work) : work();
+    }
+
+    /** A save the service is not there for: kept on this device, to be joined. */
+    private async saveApart<T>(work: (records: DatabaseService) => T | Promise<T>, as: SaveAs, instead: string[] = []): Promise<T> {
+        const db = this.database;
+        const ids = this.ids;
+        if (!ids?.number()) throw new Error(USED_UP);
+        let failure: { error: unknown } | null = null;
+        db.record();
+        const { value, changeset } = await db.changedRows(async () => {
+            try {
+                return await this.numbered(true, () => auditContext.run({ deviceId: this.options.device }, () => work(this.records)));
+            } catch (error) {
+                failure = { error };
+                return undefined;
+            }
+        });
+        const pages = db.takeChanges();
+        if (pages) {
+            try {
+                if (!as.apart) throw new Error(NEEDS_SERVICE);
+                const epoch = epochOf(this.known);
+                const change: Change = {
+                    changeset, at: new Date().toISOString(), userId: as.userId ?? null,
+                    method: as.method ?? null, details: as.args ? JSON.stringify(as.args) : null
+                };
+                const sealed = await sealWaiting(await this.cipher(epoch), epoch, change, instead);
+                const waiting = [...this.waiting, { ...sealed, quiet: !as.method }];
+                // On the device before the screen hears that it is saved.
+                await this.options.store.putWaiting!(waiting);
+                this.waiting = waiting;
+                this.applied.push(pages);
+                this.tellApart();
+            } catch (error) {
+                db.undo(pages);
+                throw error;
+            }
+        }
+        if (failure) throw (failure as { error: unknown }).error;
+        return value as T;
+    }
+
+    /** Takes the waiting saves out, leaving the records as the history has them. */
+    private lift() {
+        for (const pages of this.applied.reverse()) this.database.undo(pages);
+        this.applied = [];
+    }
+
+    /** Puts the waiting saves back on top of the history. */
+    private async layOn() {
+        for (const waiting of this.waiting) {
+            const { changeset } = await openWaiting(await this.cipher(waiting.epoch), waiting);
+            const db = this.database;
+            db.record();
+            join(db, changeset);
+            const pages = db.takeChanges();
+            if (pages) this.applied.push(pages);
+        }
+    }
+
+    /** Tries to join the waiting saves. Does nothing on a device that is not cut off. */
+    rejoin(): Promise<void> {
+        return this.exclusively(async () => {
+            if (!this.cutOff) return;
+            await this.rejoinNow();
+            await this.replenish();
+        });
+    }
+
+    private async rejoinNow() {
+        this.lift();
+        try {
+            await this.catchUp();
+            await this.assertJournalHoldsOurs();
+            await this.sendWaiting();
+        } catch (error) {
+            await this.layOn();
+            this.tryLater();
+            if (error instanceof Unreachable || error instanceof Unconfirmed || (error as Error).message === NOT_SENT) return;
+            throw error;
+        }
+    }
+
+    /** One save that holds every waiting one that still fits, and a note of each that does not. */
+    private async sendWaiting() {
+        // Those sent before without an answer, and since found in the history.
+        const waiting = this.waiting.filter((one) => !one.instead.some((hash) => this.seenEntries.has(hash)));
+        const changes: Change[] = [];
+        for (const one of waiting) changes.push(await openWaiting(await this.cipher(one.epoch), one));
+        let joined = !changes.length;
+        for (let attempt = 0; attempt < ATTEMPTS && !joined; attempt++) {
+            const db = this.database;
+            db.record();
+            let pages: PageChanges | null;
+            try {
+                for (const change of changes) {
+                    const refused = join(db, change.changeset);
+                    if (refused) this.noteRefused(change, refused);
+                }
+            } finally {
+                pages = db.takeChanges();
+            }
+            try {
+                if (pages && !await this.commit(pages)) continue;
+            } catch (error) {
+                if (error instanceof Unconfirmed) {
+                    const hash = await sha256Hex(error.envelope);
+                    this.waiting = waiting.map((one) => ({ ...one, instead: [...one.instead, hash] }));
+                    await this.options.store.putWaiting!(this.waiting);
+                }
+                throw error;
+            }
+            joined = true;
+        }
+        // Others kept saving first: they stay here, and are tried again.
+        if (!joined) throw new Error(NOT_SENT);
+        this.waiting = [];
+        await this.options.store.putWaiting!([]);
+        this.cutOff = false;
+        this.tellApart();
+        this.options.onChange?.();
+    }
+
+    private noteRefused(change: Change, refused: Refusal) {
+        this.database.prepare(`INSERT INTO sealed_review (saved_at, device, user_id, method, details, table_name, reason)
+            VALUES (?, ?, ?, ?, ?, ?, ?)`)
+            .run(change.at, this.options.device, change.userId, change.method, change.details, refused.table, refused.reason);
+    }
+
+    private tryLater() {
+        if (this.retry || this.closed) return;
+        this.retry = setTimeout(() => {
+            this.retry = null;
+            void this.rejoin().catch((error) => console.warn('[sealed] could not join what was saved apart', error))
+                .finally(() => { if (this.cutOff) this.tryLater(); });
+        }, this.options.rejoinEvery ?? REJOIN_MS);
+    }
+
+    /** Keeps ids aside for later, while the service is there. */
+    private async replenish() {
+        if (this.cutOff || !this.mayPart || !this.ids?.due()) return;
+        await this.save(() => this.ids!.reserve()).catch((error) => console.warn('[sealed] no numbers were reserved', error));
+    }
+
+    private countIds() {
+        if (this.mayPart) this.ids = new Ids(this.database, this.options.device);
     }
 
     /** The whole database as this device holds it, for an export. */
@@ -306,6 +548,7 @@ export class SealedDevice {
     private change(change: DeviceChange): Promise<void> {
         return this.exclusively(async () => {
             const { clinic, device } = this.options;
+            if (this.cutOff) throw new Error(NEEDS_SERVICE);
             for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
                 const size = this.database.file.size;
                 let devices: Devices;
@@ -372,7 +615,7 @@ export class SealedDevice {
             if (this.position.n === before) await this.assertJournalHoldsOurs();
         } catch (error) {
             if (!(error instanceof Unreachable)) throw error;
-            throw new Error('NOT SAVED: no connection to the service. Nothing was changed.');
+            throw new Error(NOT_SENT);
         }
         return false;
     }
@@ -384,7 +627,7 @@ export class SealedDevice {
                 return await this.options.journal.append(envelope, this.position.n);
             } catch (error) {
                 if (!(error instanceof Unreachable)) throw error;
-                if (attempt === 3) throw new Error(NOT_CONFIRMED);
+                if (attempt === 3) throw new Unconfirmed(envelope);
                 await pause(attempt * 1000);
             }
         }
@@ -424,6 +667,8 @@ export class SealedDevice {
         // An older copy is fine: the saves after it, or `upgrade`, bring it on.
         assertUnderstood(this.db);
         this.records.setDb(this.db);
+        this.applied = [];
+        this.countIds();
         this.position = snapshot;
     }
 
@@ -530,7 +775,13 @@ export class SealedDevice {
         }
         this.position = next;
         if (fresh) this.known = { ...reached, ...next };
+        if (this.mayPart) await this.remember(envelope);
         if (store) await this.keep(envelope);
+    }
+
+    private async remember(envelope: Uint8Array) {
+        this.seenEntries.add(await sha256Hex(envelope));
+        if (this.seenEntries.size > SEEN_KEPT) this.seenEntries.delete(this.seenEntries.values().next().value!);
     }
 
     /** Keeps the entry just reached, and what this device has now seen. */
@@ -578,6 +829,7 @@ export class SealedDevice {
     /** Gives the journal a fresh copy, so that new devices have less to replay. */
     publishSnapshot(): Promise<void> {
         return this.exclusively(async () => {
+            if (this.cutOff) return;
             const envelope = await this.packSnapshot();
             await this.options.journal.putSnapshot(envelope);
             await this.options.store.putSnapshot(envelope, this.known);
@@ -593,7 +845,10 @@ export class SealedDevice {
             try {
                 const response = await this.options.journal.live(this.position.n, stop.signal);
                 // Connected again, perhaps to a journal restored from an older copy.
-                await this.exclusively(() => this.assertJournalHoldsOurs());
+                await this.exclusively(async () => {
+                    if (this.cutOff) await this.rejoinNow();
+                    else await this.assertJournalHoldsOurs();
+                });
                 const reader = response.body!.getReader();
                 const frames = new FrameReader();
                 for (;;) {
@@ -617,7 +872,9 @@ export class SealedDevice {
     private accept(envelope: Uint8Array) {
         return this.exclusively(async () => {
             const before = this.position.n;
-            await this.receive(envelope);
+            // Others' saves go under this device's waiting ones, not over them.
+            if (this.cutOff) await this.rejoinNow();
+            else await this.receive(envelope);
             if (this.position.n !== before) this.options.onChange?.();
         });
     }
@@ -655,7 +912,8 @@ export class SealedDevice {
         const caughtUp = this.exclusively(async () => {
             const before = this.position.n;
             if (before >= n) return;
-            await this.catchUp();
+            if (this.cutOff) await this.rejoinNow();
+            else await this.catchUp();
             if (this.position.n !== before) this.options.onChange?.();
         }).catch((error) => console.warn('[sealed] could not catch up', error));
         await Promise.race([caughtUp, new Promise<void>((resolve) => { timer = setTimeout(resolve, ms); })]);
@@ -679,6 +937,7 @@ export class SealedDevice {
 
     close() {
         this.closed = true;
+        if (this.retry) clearTimeout(this.retry);
         this.live?.abort();
         this.answering?.abort();
         this.db?.close();

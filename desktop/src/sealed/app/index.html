@@ -10,6 +10,7 @@
     <h1>Sealed records</h1>
     <p class="warning">Still being built. Made-up records only: never enter a real patient here.</p>
     <p id="status" role="status">Loading…</p>
+    <p id="apart" class="warning" role="status" hidden></p>
     <p id="open-clinic" hidden><a href="/screens/index.html">Open the clinic</a></p>
 
     <section id="none" hidden>
@@ -90,6 +91,12 @@
         <p>This device is <strong id="self"></strong>.</p>
         <p>Save <span id="save-number"></span>, check code <strong id="check-code" class="code"></strong></p>
         <p class="hint">Two devices at the same save number must show the same check code. If they differ, stop and ask for help.</p>
+
+        <div id="review" hidden>
+        <h2>Needs a look</h2>
+        <p>These were saved without internet, and someone else had changed the same thing. Theirs is in the records and these are not. Enter again what is still needed, then press Done.</p>
+        <ul id="review-list"></ul>
+        </div>
 
         <h2>Patients</h2>
         <p><span id="patients">0</span> patients. <button id="add-patient">Add a made-up patient</button></p>

@@ -10,6 +10,20 @@ export { DEFAULT_FACILITY_ID };
  */
 /** Billing documents that draw numbers from facility_sequences (#213). */
 type DocumentKind = 'invoice' | 'receipt' | 'refund';
+
+/**
+ * A sealed device that saves without internet gives out its own series of
+ * numbers meanwhile, so that no two devices can give out the same one.
+ */
+export interface NumberSeries {
+    /** This device's number among the clinic's devices. */
+    device: number;
+    /** True while it cannot reach the service. */
+    apart: boolean;
+}
+
+/** Queue tokens below this belong to the shared series; each device has the thousand from its number up. */
+export const TOKEN_BAND = 1000;
 /** The main facility's original series starts at INV-100001 / RCP-100001. */
 const LEGACY_NUMBER_BASE = 100000;
 /** Highest number already issued under a prefix: `:prefix` followed only by digits. */
@@ -49,6 +63,9 @@ export class DatabaseService {
     setDb(db: any) {
         this.db = db;
     }
+
+    /** Set only on a sealed device that saves without internet. */
+    series: NumberSeries | null = null;
 
     // Organisation admin (#214): facilities, departments, per-facility roles.
     private readonly facilityAdmin = new FacilityAdmin(() => this.db,
@@ -1040,6 +1057,22 @@ export class DatabaseService {
         this.db.prepare('DELETE FROM sealed_connector').run();
     }
 
+    /**
+     * Saves a sealed device made without internet that did not fit when they
+     * came to be joined, and nobody has dealt with yet. The table exists only
+     * in a clinic whose devices save apart.
+     */
+    getSealedReview(): Array<{ id: number; saved_at: string; device: string; user_id: number | null; method: string | null; details: string | null; table_name: string; reason: string }> {
+        if (!this.db.prepare(`SELECT 1 FROM sqlite_master WHERE name = 'sealed_review'`).get()) return [];
+        return this.db.prepare(`SELECT id, saved_at, device, user_id, method, details, table_name, reason
+            FROM sealed_review WHERE done_by IS NULL ORDER BY id`).all() as any[];
+    }
+
+    closeSealedReview(id: number, actingUserId: number) {
+        const closed = this.db.prepare('UPDATE sealed_review SET done_by = ? WHERE id = ? AND done_by IS NULL').run(actingUserId, id);
+        if (closed.changes) this.logAudit('UPDATE', 'sealed_review', id, actingUserId, 'Marked a save that did not fit as dealt with');
+    }
+
     /** What staff call the devices of a clinic with sealed records, by device id. */
     getSealedDeviceNames(): Record<string, string> {
         const rows = this.db.prepare('SELECT device_id, label FROM sealed_device_name').all() as any[];
@@ -1622,6 +1655,14 @@ export class DatabaseService {
     // encounter transactions, so concurrent begins cannot share a number.
     private nextCareContextRef(): string {
         const year = new Date().getFullYear();
+        if (this.series?.apart) {
+            // Its own counter: the shared one is another device's to move.
+            const period = `${year}-D${this.series.device}`;
+            const row = this.db.prepare(`INSERT INTO facility_sequences (facility_id, kind, period, last_no) VALUES (?, 'care', ?, 1)
+                ON CONFLICT(facility_id, kind, period) DO UPDATE SET last_no = last_no + 1 RETURNING last_no`)
+                .get(DEFAULT_FACILITY_ID, period) as any;
+            return `OP-${year}-D${this.series.device}-${String(Number(row.last_no)).padStart(4, '0')}`;
+        }
         this.db.prepare(
             `INSERT INTO care_context_seq (year, last_no) VALUES (?, 0)
              ON CONFLICT(year) DO NOTHING`
@@ -2503,6 +2544,20 @@ export class DatabaseService {
         invoice: 'INV', receipt: 'RCP', refund: 'RFD'
     };
 
+    private nextToken(facilityId: number, tokenDate: string): number {
+        const highest = 'SELECT COALESCE(MAX(token_no), ?) AS n FROM patient_queue WHERE facility_id = ? AND token_date = ?';
+        if (!this.series) {
+            return Number((this.db.prepare(highest).get(0, facilityId, tokenDate) as any)?.n || 0) + 1;
+        }
+        const from = this.series.apart ? this.series.device * TOKEN_BAND : 0;
+        const row = this.db.prepare(`${highest} AND token_no > ? AND token_no < ?`)
+            .get(from, facilityId, tokenDate, from, from + TOKEN_BAND) as any;
+        const next = Number(row.n) + 1;
+        // Beyond its thousand it would run into the next device's numbers.
+        if (next >= from + TOKEN_BAND) throw new Error('This device has no queue numbers left for today. Use another device.');
+        return next;
+    }
+
     /**
      * Next invoice, receipt or refund number for a facility (#213), from the
      * facility_sequences counter. Call it inside the transaction that inserts
@@ -2514,6 +2569,7 @@ export class DatabaseService {
      * Every other facility numbers per year: `{code}-INV-{year}-000001`.
      */
     private nextDocumentNumber(facilityId: number, kind: DocumentKind): string {
+        if (this.series?.apart) return this.nextDeviceNumber(facilityId, kind, this.series.device);
         if (facilityId === DEFAULT_FACILITY_ID) {
             const legacyKind = kind === 'refund' ? 'receipt' : kind;
             const prefix = `${DatabaseService.DOCUMENT_PREFIXES[legacyKind]}-`;
@@ -2525,6 +2581,22 @@ export class DatabaseService {
         const year = String(new Date().getFullYear());
         const prefix = `${String(facility.code).toUpperCase()}-${DatabaseService.DOCUMENT_PREFIXES[kind]}-${year}-`;
         const next = this.bumpSequence(facilityId, kind, year, prefix, 0);
+        return `${prefix}${String(next).padStart(6, '0')}`;
+    }
+
+    /** `INV-D2-000001`, or with the facility's code and the year. */
+    private nextDeviceNumber(facilityId: number, kind: DocumentKind, device: number): string {
+        const word = DatabaseService.DOCUMENT_PREFIXES[kind];
+        let prefix = `${word}-D${device}-`;
+        let period = `D${device}`;
+        if (facilityId !== DEFAULT_FACILITY_ID) {
+            const facility = this.db.prepare('SELECT code FROM facilities WHERE id = ?').get(facilityId) as any;
+            if (!facility?.code) throw new Error(`Facility #${facilityId} not found.`);
+            const year = String(new Date().getFullYear());
+            prefix = `${String(facility.code).toUpperCase()}-${word}-${year}-D${device}-`;
+            period = `${year}-D${device}`;
+        }
+        const next = this.bumpSequence(facilityId, kind, period, prefix, 0);
         return `${prefix}${String(next).padStart(6, '0')}`;
     }
 
@@ -4833,9 +4905,7 @@ export class DatabaseService {
         // facility. better-sqlite3 is synchronous, so read-then-insert cannot
         // interleave; the unique index backs that up.
         const tokenDate = localDateISO();
-        const tokenNo = Number((this.db.prepare(
-            'SELECT COALESCE(MAX(token_no), 0) AS n FROM patient_queue WHERE facility_id = ? AND token_date = ?'
-        ).get(facilityId, tokenDate) as any)?.n || 0) + 1;
+        const tokenNo = this.nextToken(facilityId, tokenDate);
         const result = this.db.prepare('INSERT INTO patient_queue (patient_id, priority, facility_id, department_id, token_no, token_date) VALUES (?, ?, ?, ?, ?, ?)')
             .run(patientId, priority, facilityId, departmentId, tokenNo, tokenDate);
         const queueId = Number(result.lastInsertRowid);

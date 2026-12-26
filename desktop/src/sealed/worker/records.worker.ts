@@ -20,6 +20,9 @@ import { cedarReady } from './shims/cedar';
 import { hashReady } from './shims/crypto';
 import { stopOnTrap, Trapped } from './traps';
 
+/** Set by the build: `NALAMDESK_SEALED_OFFLINE=1`. */
+declare const __SEALED_OFFLINE__: boolean;
+
 const scope = self as unknown as { postMessage(reply: Reply): void; onmessage: ((event: MessageEvent<Request>) => void) | null; location: Location; navigator: any };
 
 let device: SealedDevice | null = null;
@@ -73,6 +76,8 @@ async function openDevice({ origin, ticket: code, device: id, signingKey, boxKey
             keys: ticket.keys, boxKey,
             devices: ticket.devices, former: ticket.former,
             journal: new JournalClient({ origin, clinic: ticket.clinic, device: id, signingKey }),
+            offline: __SEALED_OFFLINE__,
+            onApart: (apart) => scope.postMessage({ event: 'apart', ...apart }),
             store: await IndexedDbStore.open(name),
             onChange: () => scope.postMessage({ event: 'changed', n: opening.at.n }),
             onAlarm: (message) => scope.postMessage({ event: 'alarm', message })
@@ -263,6 +268,9 @@ function run(request: Request): unknown {
         case 'removeConnector': return signedIn().removeConnector();
         case 'devices': return devices();
         case 'checkCode': return opened().checkCode();
+        case 'apart': return opened().apart;
+        case 'review': return signedIn().review();
+        case 'reviewDone': return signedIn().closeReview(request.arg.id);
         case 'call': return call(request.arg);
         case 'fingerprint': return opened().fingerprint();
         case 'close':

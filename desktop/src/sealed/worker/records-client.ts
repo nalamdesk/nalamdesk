@@ -15,6 +15,7 @@ export class RecordsClient {
     private last = 0;
     onChange: (n: number) => void = () => undefined;
     onAlarm: (message: string) => void = () => undefined;
+    onApart: (apart: { cutOff: boolean; saves: number }) => void = () => undefined;
 
     constructor(private readonly workerUrl: string) {
         this.worker = this.spawn();
@@ -45,6 +46,7 @@ export class RecordsClient {
         worker.onmessage = ({ data }: MessageEvent<Reply>) => {
             if ('event' in data) {
                 if (data.event === 'changed') this.onChange(data.n);
+                else if (data.event === 'apart') this.onApart(data);
                 else this.onAlarm(data.message);
                 return;
             }

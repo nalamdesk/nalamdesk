@@ -13,6 +13,20 @@ import { EXPORT_PASSWORD_MIN, sealExport } from './export-file';
 import type { SealedDevice } from './sealed-device';
 import { CONNECTOR_METHODS, connectorAllows, isConnector, NO_CLINIC_COMPUTER } from '../../shared/sealed/connector';
 
+/**
+ * What staff may still do without the internet: the day's work at the desk and
+ * in the consulting room. Accounts, settings, stock, refunds, merging patients
+ * and anything outside the clinic wait for the service.
+ */
+const SAVES_APART: ReadonlySet<string> = new Set([
+    'addToQueue', 'reassessQueueTriage', 'updateQueueStatus', 'updateQueueStatusByPatientId', 'removeFromQueue',
+    'saveAppointment', 'transitionAppointment', 'checkInAppointment', 'fulfillAppointment',
+    'savePatient', 'saveIdentifier', 'saveVisit', 'beginConsultation', 'saveConsultationProgress', 'completeConsultation',
+    'postponeConsultation', 'resumeConsultation', 'beginNextConsultation', 'saveVitals', 'saveAllergy', 'saveCondition',
+    'saveMedication', 'createCondition', 'createMedicine', 'cancelPrescription', 'recordPrescriptionPrint',
+    'createInvoice', 'recordPayment', 'closeFollowUp', 'saveLabResults'
+]);
+
 /** As the server asks: longer for the people who manage everything. */
 export const MIN_PASSWORD = { admin: 12, staff: 6 };
 
@@ -46,6 +60,17 @@ function csvCell(value: unknown): string {
     return `"${(/^[=+\-@\t\r]/.test(text) ? `'${text}` : text).replace(/"/g, '""')}"`;
 }
 
+/** Whose record a save was for, when it says by number. */
+function patientOf(records: DatabaseService, details: string | null): string | null {
+    try {
+        const [first] = JSON.parse(details || '[]');
+        const id = Number(first?.patientId ?? first?.patient_id);
+        return id ? (records.getPatientById(id) as any)?.name ?? null : null;
+    } catch {
+        return null;
+    }
+}
+
 export class StaffSession {
     private who: { userId: number; facilityId: number } | null = null;
     private policy: AccessPolicy | null = null;
@@ -77,7 +102,7 @@ export class StaffSession {
             const { userId, facilityId } = result.staff;
             this.who = { userId, facilityId };
             // Signing in reads only, so it works without the service; the note of it may not.
-            await this.device.run((records) => records.logAudit('LOGIN', 'users', userId, userId, 'Signed in'))
+            await this.device.run((records) => records.logAudit('LOGIN', 'users', userId, userId, 'Signed in'), { apart: true, userId })
                 .catch((error) => console.warn('[sealed] the sign-in was not recorded', error));
         }
         return result;
@@ -110,7 +135,7 @@ export class StaffSession {
         await this.device.run((records) => {
             const user: any = records.getUserByUsername(username);
             if (user) records.logAudit('LOGIN_FAILED', 'users', user.id, user.id, 'Wrong password');
-        }).catch((error) => console.warn('[sealed] the failed sign-in was not recorded', error));
+        }, { apart: true }).catch((error) => console.warn('[sealed] the failed sign-in was not recorded', error));
     }
 
     async switchFacility(facilityId: number): Promise<{ facilityId: number; role: string }> {
@@ -241,6 +266,25 @@ export class StaffSession {
             await records.setOwnPassword(user.id, password);
             records.logAudit('PASSWORD_RESET', 'users', user.id, user.id, 'Replaced with the recovery code');
         });
+    }
+
+    /** Saves that did not fit: an administrator sees them all, others their own. */
+    async review() {
+        return this.device.run((records) => {
+            const role = this.roleIn(records);
+            const users = new Map(records.getUsers().map((user: any) => [Number(user.id), String(user.name)]));
+            return records.getSealedReview()
+                .filter((row) => role === 'admin' || row.user_id === this.who!.userId)
+                .map((row) => ({ ...row, by: users.get(Number(row.user_id)) ?? null, patient: patientOf(records, row.details) }));
+        });
+    }
+
+    /** Once it has been entered again, or is not wanted. */
+    async closeReview(id: number): Promise<void> {
+        const mine = (await this.review()).some((row) => row.id === id);
+        if (!mine) throw new Error('FORBIDDEN');
+        const userId = this.who!.userId;
+        await this.device.run((records) => records.closeSealedReview(id, userId), { apart: true, userId });
     }
 
     /** What staff call each device. Kept in the records, so only the clinic reads it. */
@@ -462,7 +506,7 @@ export class StaffSession {
             if (method === 'abdmGetInbox') return records.getPendingInbox();
             if (method === 'abdmAckInbox') return records.ackInbox(payload['id'], userId);
             return invokeDbMethod(records, method, cleared, this.who!);
-        });
+        }, SAVES_APART.has(method) ? { apart: true, userId: this.who?.userId, method, args } : {});
         const result = answered.catch(async (error) => {
             // Noted on its own, so that being offline does not hide the refusal.
             const user = denied as { id: number; role: string } | null;

@@ -10,6 +10,7 @@ Nothing in the desktop app, the server or the web app uses this yet.
 | `../shared/sealed/` | The sealed save format: envelopes, packed pages, history rules, join codes |
 | `../server/sealed-journal/` | The service that orders saves. Does not start unless `NALAMDESK_SEALED_RECORDS=1` |
 | `device/` | One staff device: open, save, catch up, keep a sealed local copy |
+| `offline/` | Saving while the service cannot be reached, and joining those saves later |
 | `worker/` | Runs the device off the page's thread; stand-ins for the few Node modules the records code imports |
 | `app/` | The page to start, join or recover a clinic, and to add and remove devices |
 | `check/` | The page for the go or no-go check on real phones and browsers |
@@ -252,9 +253,28 @@ lost hour does not open anything; make another. For the outside review: a
 device removed in the lost hour can save again until another device gives the
 removal back.
 
+## Saving without internet (off)
+
+Built only with `NALAMDESK_SEALED_OFFLINE=1 npm run build:sealed`, and to stay
+off until the outside review has covered it. A device that cannot reach the
+service goes on with the day's work (`SAVES_APART` in `device/staff.ts`); staff
+accounts, devices, settings and the rest still need the service.
+
+- Each device reserves ids ahead, and apart from the service numbers tokens,
+  bills, receipts and care references in its own series (`offline/ids.ts`).
+- Each save made apart is sealed with the clinic key and kept on the device
+  before the screen hears that it is saved (`offline/waiting.ts`).
+- When the service answers, the device catches up and lays the waiting saves on
+  top (`offline/join.ts`). A save that no longer fits is not forced in: it is
+  listed under Needs a look on `/app.html`, for someone to enter again.
+- A service worker (`app/sw.ts`) keeps the built files, never the records, so
+  that the pages open without the service.
+
+The service and the saved format are the same as without it. The clinic computer
+of the desktop app does not save apart.
+
 ## Not built yet
 
-Saving without internet.
 `e2e-sealed/all-screens.spec.ts` walks the screens that do work.
 The check page acts as made-up staff and checks no role. The check page's join
 code and device keys are made by its tool, which real clinics must never use.

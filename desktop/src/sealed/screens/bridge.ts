@@ -6,6 +6,7 @@ import type { ServerTransport, TransportRequest, TransportResponse } from '../..
 import { topicsForMethod } from '../../server/events';
 import type { ClinicComputer, DesktopConnector } from '../../shared/sealed/connector';
 import { RecordsClient } from '../worker/records-client';
+import { apartText } from '../offline/banner';
 import { clinicComputer } from './clinic-computer';
 
 const records = new RecordsClient('/records.worker.js');
@@ -24,6 +25,29 @@ function publish(topic: string, data: unknown) {
 
 records.onChange = () => publish('resync', {});
 
+/** Across the top while this device is cut off. Styled by property: the page allows no inline styles. */
+let banner: HTMLAnchorElement | null = null;
+function tellApart(apart: { cutOff: boolean; saves: number }) {
+    const text = apartText(apart);
+    if (!text) {
+        banner?.remove();
+        banner = null;
+        return;
+    }
+    if (!banner) {
+        banner = document.createElement('a');
+        banner.href = '/app.html';
+        banner.setAttribute('role', 'status');
+        Object.assign(banner.style, {
+            position: 'fixed', left: '0', right: '0', bottom: '0', zIndex: '2147483647', padding: '8px 12px',
+            background: '#fff3cd', color: '#3d2f00', textAlign: 'center', font: '600 14px system-ui, sans-serif'
+        });
+        document.body.append(banner);
+    }
+    banner.textContent = text;
+}
+records.onApart = tellApart;
+
 async function open(origin: string): Promise<void> {
     const standing = await records.request('standing', undefined);
     if (standing.state !== 'member') {
@@ -32,6 +56,13 @@ async function open(origin: string): Promise<void> {
         return;
     }
     await records.request('resume', { origin });
+    tellApart(await records.request('apart', undefined));
+}
+
+declare const __SEALED_OFFLINE__: boolean;
+// Not in the desktop app, which carries its own pages.
+if (__SEALED_OFFLINE__ && !(globalThis as { nalamdeskConnector?: unknown }).nalamdeskConnector) {
+    void navigator.serviceWorker?.register('/sw.js').catch((error) => console.warn('[sealed] the pages were not kept', error));
 }
 
 const ready = open(location.origin);

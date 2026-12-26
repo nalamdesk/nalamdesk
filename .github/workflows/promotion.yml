@@ -1,0 +1,25 @@
+name: Promotion
+
+# master is production. It changes only by a pull request from develop, and the
+# repository's ruleset requires this check.
+on:
+  pull_request:
+    branches:
+      - master
+    types: [opened, reopened, synchronize, edited]
+
+permissions: {}
+
+jobs:
+  promotion:
+    name: promotion
+    runs-on: ubuntu-latest
+    steps:
+      - name: Only develop goes into master
+        env:
+          HEAD: ${{ github.head_ref }}
+          FROM: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          [ "$HEAD" = "develop" ] && [ "$FROM" = "$GITHUB_REPOSITORY" ] && exit 0
+          echo "::error::Open this pull request into develop. Only develop is merged into master."
+          exit 1

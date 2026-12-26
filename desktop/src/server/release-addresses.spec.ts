@@ -84,13 +84,26 @@ describe('the release address check', () => {
 
     it('is what every released build stamps with', () => {
         expect(fs.readFileSync(path.join(root, 'desktop', 'scripts', 'stamp-build-identity.js'), 'utf8'))
-            .toContain("stampedAddress(process.env, 'NALAMDESK_RELAY_URL')");
+            .toContain("stampedAddress(addresses, 'NALAMDESK_RELAY_URL')");
         expect(workflowFile('build.yml')).toContain('NALAMDESK_PUBLIC_RELEASE: ${{ !inputs.test_build }}');
         const server = workflowFile('server-package.yml');
         expect(server).toContain("NALAMDESK_PUBLIC_RELEASE: ${{ inputs.tag != '' && !inputs.test_build }}");
         expect(server.match(/NALAMDESK_PUBLIC_RELEASE=\$\{\{ env\.NALAMDESK_PUBLIC_RELEASE \}\}/g)).toHaveLength(2);
         expect(fs.readFileSync(path.join(root, 'desktop', 'packaging', 'server', 'Dockerfile'), 'utf8'))
             .toContain('ARG NALAMDESK_PUBLIC_RELEASE');
+    });
+
+    it('points a local build at the test services, and no other build', () => {
+        const { withTestAddresses } = require(script);
+        const local = withTestAddresses({}, true);
+        expect(local.NALAMDESK_RELAY_URL).toBe('https://abdm-sandbox.cloud.nalamdesk.com');
+        expect(local.NALAMDESK_BACKUP_API_URL).toBe('https://backup-sandbox.cloud.nalamdesk.com');
+        expect(local.NALAMDESK_BILLING_API_URL).toBe('https://billing-sandbox.cloud.nalamdesk.com');
+        // What is set wins, including an empty value.
+        expect(withTestAddresses({ NALAMDESK_RELAY_URL: PRODUCTION }, true).NALAMDESK_RELAY_URL).toBe(PRODUCTION);
+        expect(withTestAddresses({ NALAMDESK_BACKUP_API_URL: '' }, true).NALAMDESK_BACKUP_API_URL).toBe('');
+        for (const env of [{ CI: 'true' }, { NALAMDESK_PUBLIC_RELEASE: 'true' }]) expect(withTestAddresses(env, true)).toEqual(env);
+        expect(withTestAddresses({}, false)).toEqual({});
     });
 
     it('speaks up before a release is tagged', () => {

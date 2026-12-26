@@ -95,6 +95,7 @@ Configuration comes from an optional JSON file (`--config` or `NALAMDESK_CONFIG`
 ## Application version
 - Settings reads a single IPC, `app:getVersion`, backed by packaged `app.getVersion()` plus `build-identity.json` (commit / CI run id when stamped).
 - Development builds append `(development)` to the displayed version.
+- A build made from a checkout on your own computer (no `CI`, not a public release) is stamped with the test account's relay, backup and billing addresses. Set a `NALAMDESK_*_URL` variable to use another, or set it empty to leave that service out. `npm start` does not stamp.
 - `npm run build` stamps `desktop/build-identity.json`. Feature CI asserts artifact names, electron-builder `latest*.yml`, identity, and displayed version agree (`npm run assert:packaged-version`).
 
 ## In-app updates (#43)

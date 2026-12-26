@@ -4,7 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { execSync } = require('node:child_process');
-const { abdmInBuild, stampedAddress } = require('./check-release-addresses');
+const { abdmInBuild, stampedAddress, withTestAddresses } = require('./check-release-addresses');
 
 const pkg = require('../package.json');
 
@@ -18,6 +18,9 @@ function resolveCommit() {
     }
 }
 
+const fromCheckout = fs.existsSync(path.join(__dirname, '..', '..', '.git'));
+const addresses = withTestAddresses(process.env, fromCheckout);
+
 const identity = {
     version: pkg.version,
     commit: resolveCommit(),
@@ -27,12 +30,12 @@ const identity = {
     // False leaves ABDM out of the screens and refuses its calls.
     abdm: abdmInBuild(process.env),
     // NalamDesk Cloud addresses (#154); a build without them cannot pair.
-    relayUrl: stampedAddress(process.env, 'NALAMDESK_RELAY_URL'),
-    bookingApiUrl: stampedAddress(process.env, 'NALAMDESK_BOOKING_API_URL'),
+    relayUrl: stampedAddress(addresses, 'NALAMDESK_RELAY_URL'),
+    bookingApiUrl: stampedAddress(addresses, 'NALAMDESK_BOOKING_API_URL'),
     // Private cloud backup; a build without it does not offer it.
-    backupApiUrl: stampedAddress(process.env, 'NALAMDESK_BACKUP_API_URL'),
+    backupApiUrl: stampedAddress(addresses, 'NALAMDESK_BACKUP_API_URL'),
     // Paying for a cloud plan; a build without it has no Plan screen.
-    billingApiUrl: stampedAddress(process.env, 'NALAMDESK_BILLING_API_URL')
+    billingApiUrl: stampedAddress(addresses, 'NALAMDESK_BILLING_API_URL')
 };
 
 const dest = path.join(__dirname, '..', 'build-identity.json');

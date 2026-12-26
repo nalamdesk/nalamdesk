@@ -49,6 +49,22 @@ function stampedAddress(env, name) {
     return env[name] || null;
 }
 
+/** The test account's services, for a build made on a developer's computer. */
+const TEST_ADDRESSES = {
+    NALAMDESK_RELAY_URL: `https://abdm-sandbox.${TEST_DOMAIN}`,
+    NALAMDESK_BACKUP_API_URL: `https://backup-sandbox.${TEST_DOMAIN}`,
+    NALAMDESK_BILLING_API_URL: `https://billing-sandbox.${TEST_DOMAIN}`
+};
+
+/**
+ * A build from a checkout, outside CI and not a public release, uses the test
+ * services unless an address is set. Setting one to "" leaves it out.
+ */
+function withTestAddresses(env, fromCheckout) {
+    if (!fromCheckout || env.CI || env.NALAMDESK_PUBLIC_RELEASE === 'true') return env;
+    return { ...TEST_ADDRESSES, ...env };
+}
+
 if (require.main === module) {
     const testBuild = process.env.NALAMDESK_TEST_BUILD === 'true';
     const found = refusedAddresses(process.env);
@@ -70,4 +86,4 @@ if (require.main === module) {
     }
 }
 
-module.exports = { abdmInBuild, refusedAddresses, stampedAddress };
+module.exports = { abdmInBuild, refusedAddresses, stampedAddress, withTestAddresses };

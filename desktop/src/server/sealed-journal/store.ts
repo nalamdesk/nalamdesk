@@ -118,16 +118,19 @@ export class JournalStore {
         const note = this.folder(clinic, 'recovery', safeId(device));
         this.recoveryFile(locator); // refuses a bad name before anything is written
         await fs.mkdir(path.dirname(note), { recursive: true });
+        const noted = await fs.readFile(note, 'utf8').catch((error) => {
+            if (isMissing(error)) return null;
+            throw error;
+        });
+        if (noted !== null) return noted === locator && this.addRecovery(locator, sealed);
+        // Only a name nobody has, looked at before the note is written: a note
+        // left by a crash must never name another's, which dropping would take.
+        if (await this.recovery(locator)) return false;
         // The note first: a sealed recovery that nothing names could never be dropped.
-        if (!await this.writeNew(note, Buffer.from(locator))) {
-            return await fs.readFile(note, 'utf8') === locator && this.addRecovery(locator, sealed);
-        }
-        // Only a name nobody has: dropping this device must never drop another's.
-        if (await this.recovery(locator) || !await this.addRecovery(locator, sealed)) {
-            await fs.rm(note, { force: true });
-            return false;
-        }
-        return true;
+        if (!await this.writeNew(note, Buffer.from(locator))) return false;
+        if (await this.addRecovery(locator, sealed)) return true;
+        await fs.rm(note, { force: true });
+        return false;
     }
 
     /** Forgets the recovery of a device that was removed. */

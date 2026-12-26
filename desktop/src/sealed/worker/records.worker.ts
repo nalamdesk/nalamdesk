@@ -18,7 +18,7 @@ import type { DeviceList, OpenRequest, Operations, Reply, Request, Standing } fr
 import { verify } from './shims/argon2';
 import { cedarReady } from './shims/cedar';
 import { hashReady } from './shims/crypto';
-import { stopOnTrap } from './traps';
+import { stopOnTrap, Trapped } from './traps';
 
 const scope = self as unknown as { postMessage(reply: Reply): void; onmessage: ((event: MessageEvent<Request>) => void) | null; location: Location; navigator: any };
 
@@ -281,6 +281,6 @@ scope.onmessage = async ({ data }) => {
     try {
         scope.postMessage({ id: data.id, value: await guarded(data) });
     } catch (error: any) {
-        scope.postMessage({ id: data.id, error: String(error?.message ?? error) });
+        scope.postMessage({ id: data.id, error: String(error?.message ?? error), trapped: error instanceof Trapped });
     }
 };

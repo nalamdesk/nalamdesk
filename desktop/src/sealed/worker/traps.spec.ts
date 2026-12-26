@@ -1,40 +1,67 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Operations } from './protocol';
-import { STOPPED, stopOnTrap } from './traps';
+import { RecordsClient } from './records-client';
+import { STOPPED, stopOnTrap, Trapped } from './traps';
 
 const trap = () => new WebAssembly.RuntimeError('Unreachable code should not be executed');
-const request = (op: keyof Operations) => ({ op });
+
+vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
 describe('stopOnTrap', () => {
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
-
-    it('runs making a clinic again after one trap', async () => {
-        const run = vi.fn().mockRejectedValueOnce(trap()).mockResolvedValue('made');
+    it('takes nothing more after a trap', async () => {
+        const run = vi.fn().mockRejectedValueOnce(trap()).mockResolvedValue('done');
         const guarded = stopOnTrap(run);
-        await expect(guarded(request('start'))).resolves.toBe('made');
-        expect(run).toHaveBeenCalledTimes(2);
-        await expect(guarded(request('standing'))).resolves.toBe('made');
-    });
-
-    it('asks for a reload, and runs nothing more, after a trap anywhere else', async () => {
-        const run = vi.fn().mockRejectedValue(trap());
-        const guarded = stopOnTrap(run);
-        await expect(guarded(request('call'))).rejects.toThrow(STOPPED);
-        await expect(guarded(request('start'))).rejects.toThrow(STOPPED);
+        await expect(guarded('start')).rejects.toBeInstanceOf(Trapped);
+        await expect(guarded('standing')).rejects.toThrow(STOPPED);
         expect(run).toHaveBeenCalledTimes(1);
-    });
-
-    it('gives up on a second trap', async () => {
-        const run = vi.fn().mockRejectedValue(trap());
-        await expect(stopOnTrap(run)(request('restore'))).rejects.toThrow(STOPPED);
-        expect(run).toHaveBeenCalledTimes(2);
     });
 
     it('leaves an ordinary refusal as it is', async () => {
         const run = vi.fn().mockRejectedValue(new Error('Signing up needs an invitation'));
         const guarded = stopOnTrap(run);
-        await expect(guarded(request('start'))).rejects.toThrow('needs an invitation');
-        await expect(guarded(request('start'))).rejects.toThrow('needs an invitation');
+        await expect(guarded('start')).rejects.toThrow('needs an invitation');
+        await expect(guarded('start')).rejects.toThrow('needs an invitation');
         expect(run).toHaveBeenCalledTimes(2);
+    });
+});
+
+/** A worker that answers each request with what `answer` says for it. */
+function workers(answer: (worker: number, op: keyof Operations) => object) {
+    const made: { terminated: boolean; ops: string[] }[] = [];
+    vi.stubGlobal('Worker', class {
+        onmessage?: (event: { data: object }) => void;
+        private readonly self = { terminated: false, ops: [] as string[] };
+        private readonly number: number;
+        constructor() { this.number = made.push(this.self); }
+        postMessage({ id, op }: { id: number; op: keyof Operations }) {
+            this.self.ops.push(op);
+            queueMicrotask(() => this.onmessage?.({ data: { id, ...answer(this.number, op) } }));
+        }
+        terminate() { this.self.terminated = true; }
+    });
+    return made;
+}
+
+describe('RecordsClient after a trap', () => {
+    afterEach(() => vi.unstubAllGlobals());
+    const trapped = { error: STOPPED, trapped: true };
+    const arg = {} as Operations['start']['arg'];
+
+    it('makes the clinic again in a new worker', async () => {
+        const made = workers((worker) => worker === 1 ? trapped : { value: 'made' });
+        await expect(new RecordsClient('w.js').request('start', arg)).resolves.toBe('made');
+        expect(made).toEqual([{ terminated: true, ops: ['start'] }, { terminated: false, ops: ['start'] }]);
+    });
+
+    it('gives up on a second trap', async () => {
+        const made = workers(() => trapped);
+        await expect(new RecordsClient('w.js').request('restore', arg as never)).rejects.toThrow(STOPPED);
+        expect(made).toHaveLength(2);
+    });
+
+    it('runs nothing else again', async () => {
+        const made = workers(() => trapped);
+        await expect(new RecordsClient('w.js').request('signOut', undefined)).rejects.toThrow(STOPPED);
+        expect(made).toHaveLength(1);
     });
 });

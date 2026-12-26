@@ -25,6 +25,18 @@ const STATEMENT_CACHE = 400;
 
 type Row = Record<string, any>;
 
+/** Why one change of a set would not go in, as `apply` asks what to do about it. */
+export interface ChangeConflict {
+    kind: 'data' | 'missing' | 'taken' | 'constraint' | 'reference';
+    table: string;
+    op: 'insert' | 'update' | 'delete' | 'other';
+    /** Column by column, where the change names one: before it, after it, and what is there now. */
+    columns: { index: number; old?: unknown; new?: unknown; current?: unknown }[];
+}
+
+/** Keep what is there, write the change over it, or take back the whole set. */
+export type Resolution = 'omit' | 'replace' | 'abort';
+
 const plain = (value: any) => typeof value === 'bigint' ? Number(value) : value;
 
 function isNamedValues(value: unknown): value is Record<string, unknown> {
@@ -185,6 +197,117 @@ export class BrowserDatabase {
         this.files.delete(this.path);
     }
 
+    /** Lets SQL call `run`, which takes no arguments from JavaScript's side but those the SQL gives. */
+    define(name: string, run: (...args: any[]) => number | string | null) {
+        this.connection.createFunction(name, (_context: number, ...args: any[]) => run(...args), { arity: -1 });
+    }
+
+    private rewriting: ((sql: string) => string) | null = null;
+
+    /** Changes each statement's text on its way in. */
+    set rewrite(rewrite: (sql: string) => string) {
+        this.rewriting = rewrite;
+        // Those already compiled were not changed.
+        for (const list of this.statements.values()) for (const statement of list) finalize(statement);
+        this.statements.clear();
+    }
+
+    /** Runs `work`, and returns the rows it changed as a changeset. */
+    changedRows<T>(work: () => T): { value: T; changeset: Uint8Array } {
+        const { capi, wasm } = this.sqlite3;
+        const stack = wasm.pstack.pointer;
+        let session = 0;
+        try {
+            const out = wasm.pstack.allocPtr();
+            this.check(capi.sqlite3session_create(this.connection.pointer, 'main', out));
+            session = wasm.peekPtr(out);
+            this.check(capi.sqlite3session_attach(session, null));
+            const value = work();
+            const size = wasm.pstack.alloc(4);
+            const data = wasm.pstack.allocPtr();
+            this.check(capi.sqlite3session_changeset(session, size, data));
+            const from = Number(wasm.peekPtr(data));
+            const changeset = wasm.heap8u().slice(from, from + wasm.peek32(size));
+            capi.sqlite3_free(wasm.peekPtr(data));
+            return { value, changeset };
+        } finally {
+            if (session) capi.sqlite3session_delete(session);
+            wasm.pstack.restore(stack);
+        }
+    }
+
+    /**
+     * Puts a changeset in, all of it or none. `decide` is asked about each row
+     * that does not fit. False when the set was taken back.
+     */
+    apply(changeset: Uint8Array, decide: (conflict: ChangeConflict) => Resolution): boolean {
+        if (!changeset.length) return true;
+        const { capi, wasm } = this.sqlite3;
+        const kinds: Record<number, ChangeConflict['kind']> = {
+            [capi.SQLITE_CHANGESET_DATA]: 'data', [capi.SQLITE_CHANGESET_NOTFOUND]: 'missing',
+            [capi.SQLITE_CHANGESET_CONFLICT]: 'taken', [capi.SQLITE_CHANGESET_CONSTRAINT]: 'constraint',
+            [capi.SQLITE_CHANGESET_FOREIGN_KEY]: 'reference'
+        };
+        const actions: Record<Resolution, number> = {
+            omit: capi.SQLITE_CHANGESET_OMIT, replace: capi.SQLITE_CHANGESET_REPLACE, abort: capi.SQLITE_CHANGESET_ABORT
+        };
+        const data = wasm.allocFromTypedArray(changeset);
+        try {
+            const code = capi.sqlite3changeset_apply(this.connection.pointer, changeset.length, data, 0,
+                (_context: number, conflict: number, iterator: number) => {
+                    try {
+                        return actions[decide(this.describe(kinds[conflict], iterator))];
+                    } catch {
+                        return capi.SQLITE_CHANGESET_ABORT;
+                    }
+                }, 0);
+            if (code === capi.SQLITE_ABORT) return false;
+            this.check(code);
+            return true;
+        } finally {
+            wasm.dealloc(data);
+        }
+    }
+
+    private describe(kind: ChangeConflict['kind'], iterator: number): ChangeConflict {
+        const { capi, wasm } = this.sqlite3;
+        // At the foreign key check there is no one row to look at.
+        if (kind === 'reference') return { kind, table: '', op: 'other', columns: [] };
+        const stack = wasm.pstack.pointer;
+        try {
+            const table = wasm.pstack.allocPtr();
+            const count = wasm.pstack.alloc(4);
+            const code = wasm.pstack.alloc(4);
+            const indirect = wasm.pstack.alloc(4);
+            this.check(capi.sqlite3changeset_op(iterator, table, count, code, indirect));
+            const op = wasm.peek32(code) === capi.SQLITE_INSERT ? 'insert'
+                : wasm.peek32(code) === capi.SQLITE_UPDATE ? 'update' : 'delete';
+            const value = (read: (i: number, index: number, out: number) => number, index: number) => {
+                const out = wasm.pstack.allocPtr();
+                wasm.pokePtr(out, 0);
+                if (read(iterator, index, out)) return undefined;
+                const pointer = wasm.peekPtr(out);
+                return pointer ? plain(capi.sqlite3_value_to_js(pointer)) : undefined;
+            };
+            const columns = [];
+            for (let index = 0; index < wasm.peek32(count); index++) {
+                columns.push({
+                    index,
+                    old: op === 'insert' ? undefined : value(capi.sqlite3changeset_old, index),
+                    new: op === 'delete' ? undefined : value(capi.sqlite3changeset_new, index),
+                    current: kind === 'data' || kind === 'taken' ? value(capi.sqlite3changeset_conflict, index) : undefined
+                });
+            }
+            return { kind, table: wasm.cstrToJs(wasm.peekPtr(table)), op, columns };
+        } finally {
+            wasm.pstack.restore(stack);
+        }
+    }
+
+    private check(code: number) {
+        if (code) throw new SqliteError(this.sqlite3.capi.sqlite3_errmsg(this.connection.pointer), this.sqlite3.capi.sqlite3_js_rc_str(code) ?? 'SQLITE_ERROR');
+    }
+
     /** Runs one statement. Used by `Statement`. */
     execute<T>(sql: string, params: unknown[], use: (statement: any, sqlite3: Sqlite3, pointer: number) => T): T {
         const statement = this.take(sql);
@@ -234,7 +357,7 @@ export class BrowserDatabase {
 
     private take(sql: string): any {
         const spare = this.statements.get(sql)?.pop();
-        return spare ?? this.translating(() => this.connection.prepare(sql));
+        return spare ?? this.translating(() => this.connection.prepare(this.rewriting ? this.rewriting(sql) : sql));
     }
 
     private release(sql: string, statement: any) {

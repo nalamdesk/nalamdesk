@@ -61,7 +61,8 @@ The hosted trial for made-up data is described in
 `docs/architecture/clinic-hosting.md` (its image is `packaging/sealed/Dockerfile`).
 The service limits each clinic's space (`NALAMDESK_SEALED_CLINIC_BYTES`, 1 GB)
 and requests a minute (`NALAMDESK_SEALED_CLINIC_REQUESTS`, 3000), and answers
-`/healthz` while it can write.
+`/healthz` while it can write. The space limit is on saves: the two snapshots
+kept for a clinic come on top, at most 256 MiB each.
 
 ## Adding and removing devices
 

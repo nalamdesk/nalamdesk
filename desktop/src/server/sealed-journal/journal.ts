@@ -22,7 +22,12 @@ export const TURN_MS = 5000;
 const PAGE_BYTES = 8 * 1024 * 1024;
 /** And at most this many entries' steps in the history. */
 const CHAIN_PAGE = 100_000;
-/** What one clinic's saves may take on disk unless told otherwise. */
+/**
+ * What one clinic's saves may take on disk unless told otherwise. Its
+ * snapshots are bounded apart from this: the store keeps two, each of at most
+ * the largest the server accepts, so that a full clinic can still be handed a
+ * fresh one after a device is removed.
+ */
 export const CLINIC_BYTES = 1024 * 1024 * 1024;
 
 export interface Listener {

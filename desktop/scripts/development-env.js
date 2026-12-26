@@ -22,4 +22,13 @@ function getDesktopAngularPort() {
     return port;
 }
 
-module.exports = { getDesktopAngularPort };
+/**
+ * A build made on a developer's computer takes its cloud addresses from
+ * `.env.local`, as `npm start` does. CI and release builds set their own.
+ */
+function loadLocalBuildEnv(env = process.env) {
+    if (env.CI || env.NALAMDESK_PUBLIC_RELEASE !== undefined || env.NALAMDESK_NO_DOTENV === '1') return;
+    loadDevelopmentEnv();
+}
+
+module.exports = { getDesktopAngularPort, loadLocalBuildEnv };

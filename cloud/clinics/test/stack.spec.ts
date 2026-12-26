@@ -118,9 +118,11 @@ describe('ClinicsStack', () => {
         expect(stack.findOutputs('SealedUrl').SealedUrl!.Value).toBe('https://sealed.clinics-sandbox.example.in/app.html');
         const statements = Object.values(stack.findResources('AWS::IAM::Policy')).flatMap((p: any) => p.Properties.PolicyDocument.Statement);
         expect(JSON.stringify(statements)).toContain('/sealed/*');
-        // It can remove what is there, and not the versions kept of it.
-        expect(JSON.stringify(statements)).toContain('s3:DeleteObject*');
-        expect(JSON.stringify(statements)).not.toContain('s3:DeleteObjectVersion');
+        // The server can remove what is there, and not the versions kept of it.
+        const hostStatements = Object.entries(stack.findResources('AWS::IAM::Policy')).filter(([name]) => name.startsWith('HostRole'))
+            .flatMap(([, p]: [string, any]) => p.Properties.PolicyDocument.Statement) as Array<{ Action: string | string[] }>;
+        const deletes = hostStatements.flatMap((statement) => [statement.Action].flat()).filter((action) => action.startsWith('s3:Delete'));
+        expect(deletes).toEqual(['s3:DeleteObject']);
         expect(synth('a', { test: trial.test }).findOutputs('SealedUrl')).toEqual({});
         expect(() => synth('a', { ...trial, test: undefined })).toThrow(/trial/);
         expect(() => synth('a', { ...trial, stage: 'production' })).toThrow(/trial/);

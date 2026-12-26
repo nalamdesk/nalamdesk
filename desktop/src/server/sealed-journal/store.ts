@@ -89,19 +89,21 @@ export class JournalStore {
     }
 
     /**
-     * Removes everything kept for a clinic, for good, and says what it removed
-     * (as names under the journal) so that the copies can go too. Null when
-     * there is no such clinic. Safe to run again after a crash.
+     * Removes everything kept for a clinic, for good, and says what to remove
+     * from the copies (as names under the journal). `found` is false when the
+     * disk held nothing: the names still stand, so that a removal cut short can
+     * be run again.
      */
-    async eraseClinic(clinic: string): Promise<string[] | null> {
-        if (clinic.startsWith('.')) throw new Error('Not a clinic id');
+    async eraseClinic(clinic: string): Promise<{ found: boolean; gone: string[] }> {
+        // One clinic's folder and nothing else: no path, and no name of the journal's own.
+        if (!/^clinic-[A-Za-z0-9_-]+$/.test(clinic)) throw new Error('Not a clinic id');
         const folder = this.folder(clinic);
-        if (!await fs.access(folder).then(() => true, () => false)) return null;
+        const found = await fs.access(folder).then(() => true, () => false);
         const gone: string[] = [];
-        const notes = await fs.readdir(this.folder(clinic, 'recovery')).catch((error) => {
+        const notes = found ? await fs.readdir(this.folder(clinic, 'recovery')).catch((error) => {
             if (isMissing(error)) return [] as string[];
             throw error;
-        });
+        }) : [];
         for (const note of notes) {
             const locator = await fs.readFile(this.folder(clinic, 'recovery', note), 'utf8');
             if (!LOCATOR_PATTERN.test(locator)) continue; // a half-written file
@@ -109,7 +111,7 @@ export class JournalStore {
             gone.push(`.recovery/${locator}`);
         }
         await fs.rm(folder, { recursive: true, force: true });
-        return [...gone, `${clinic}/`];
+        return { found, gone: [...gone, `${clinic}/`] };
     }
 
     writable(): Promise<boolean> {

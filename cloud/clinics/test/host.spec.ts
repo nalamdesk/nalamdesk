@@ -265,6 +265,11 @@ describe('nalamdesk-host', () => {
             fs.writeFileSync(path.join(clinic, 'clinic.json'), '{}');
             expect(run('offsite').status).toBe(0);
             expect(log()).toContain('s3://backups/sealed/ --delete --exclude * --include */snapshots/* --include */recovery/* --include .recovery/* --exclude *.tmp');
+            // Not while an earlier server's copy is only partly back.
+            fs.rmSync(path.join(dir, 'srv', 'sealed', 'restored'));
+            fs.writeFileSync(path.join(dir, 'log'), '');
+            expect(run('offsite').status).toBe(0);
+            expect(log()).not.toContain('--delete');
         });
 
         it('removes a clinic that left, from the service and from the copy', () => {
@@ -279,9 +284,11 @@ describe('nalamdesk-host', () => {
             expect(log()).toContain(`aws s3 rm --recursive s3://backups/sealed/${clinic}/ --only-show-errors`);
             fs.writeFileSync(path.join(dir, 'log'), '');
             for (const wrong of ['', '..', 'clinic-1', `${clinic}/..`]) expect(run('sealed-delete', wrong).status).not.toBe(0);
-            // One the service does not know touches nothing.
-            expect(run('sealed-delete', 'clinic-0000000000000000').status).not.toBe(0);
             expect(log()).not.toContain('s3 rm');
+            // Run again after being cut short, it still clears the copy, and says the disk held nothing.
+            const again = run('sealed-delete', 'clinic-0000000000000000');
+            expect(again.stdout).toContain('The disk held no clinic-0000000000000000');
+            expect(log()).toContain('aws s3 rm --recursive s3://backups/sealed/clinic-0000000000000000/');
         });
 
         it('makes and takes back invitations', () => {

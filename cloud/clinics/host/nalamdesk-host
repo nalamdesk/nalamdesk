@@ -1308,13 +1308,15 @@ offsite_sealed() {
     # Snapshots and recoveries the service has dropped go from the copy too, and
     # for good 7 days later. Saves are never dropped. Not from a disk that holds
     # no clinic: it may be one that failed to mount.
-    compgen -G "$SEALED_DIR/data/*/clinic.json" >/dev/null || return 0
+    # Nor before an earlier server's copy has been brought back whole.
+    [ -f "$SEALED_DIR/restored" ] && compgen -G "$SEALED_DIR/data/*/clinic.json" >/dev/null || return 0
     "$AWS" s3 sync "$SEALED_DIR/data/" "s3://$BACKUP_BUCKET/sealed/" --delete \
         --exclude '*' --include '*/snapshots/*' --include '*/recovery/*' --include '.recovery/*' \
         --exclude '*.tmp' --only-show-errors
 }
 
-# A clinic that has asked to leave: from the disk now, and from the copies.
+# A clinic that has asked to leave: from the disk now, and from the copies. Run
+# again, it finishes a removal that was cut short.
 cmd_sealed_delete() {
     sealed_on
     local clinic=${1:-} gone name
@@ -1328,7 +1330,11 @@ cmd_sealed_delete() {
             .recovery/*) "$AWS" s3 rm "s3://$BACKUP_BUCKET/sealed/$name" --only-show-errors ;;
         esac
     done <<< "$gone"
-    echo "Deleted $clinic. Its old copies in S3 are gone for good in 7 days."
+    if grep -qx not-on-disk <<< "$gone"; then
+        echo "The disk held no $clinic: check the number. Any copy of it in S3 is removed."
+    else
+        echo "Deleted $clinic. Its old copies in S3 are gone for good in 7 days."
+    fi
 }
 
 sealed_answers() {

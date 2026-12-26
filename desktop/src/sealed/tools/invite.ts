@@ -18,9 +18,9 @@ async function main() {
     if (!data) throw new Error('Give --data');
     const store = new JournalStore(data);
     if (process.argv.includes('--erase')) {
-        const gone = await store.eraseClinic(option('--erase') ?? '');
-        if (!gone) throw new Error('No clinic with that number');
+        const { found, gone } = await store.eraseClinic(option('--erase') ?? '');
         // One name a line: the host removes the same from the copies.
+        if (!found) console.log('not-on-disk');
         console.log(gone.join('\n'));
         return;
     }

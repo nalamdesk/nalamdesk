@@ -237,6 +237,8 @@ test('walks every screen on a sealed device with made-up details', async ({ page
         await expect.soft(page.locator('#status')).toHaveText('Open. Sign in.', { timeout: MEDIUM });
         await expect.soft(page.locator('#recovery-code')).toHaveText(/^(\w{4}-){6}\w{4}$/, { timeout: SHORT });
         await page.getByRole('link', { name: 'Open the clinic', exact: true }).click();
+        // This page has sign-in fields of the same names, so wait to be on the screens.
+        await page.waitForURL(/\/screens\//);
         await visible(page.locator('#username'), MEDIUM);
     });
 

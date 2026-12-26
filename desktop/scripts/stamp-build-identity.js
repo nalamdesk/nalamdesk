@@ -4,7 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { execSync } = require('node:child_process');
-const { abdmInBuild, stampedAddress } = require('./check-release-addresses');
+const { abdmInBuild, sealedInBuild, stampedAddress } = require('./check-release-addresses');
 const { loadLocalBuildEnv } = require('./development-env');
 
 loadLocalBuildEnv();
@@ -29,6 +29,8 @@ const identity = {
     publicRelease: process.env.NALAMDESK_PUBLIC_RELEASE === 'true',
     // False leaves ABDM out of the screens and refuses its calls.
     abdm: abdmInBuild(process.env),
+    // True lets this installed app be switched to sealed records (test builds only).
+    sealed: sealedInBuild(process.env),
     // NalamDesk Cloud addresses (#154); a build without them cannot pair.
     relayUrl: stampedAddress(process.env, 'NALAMDESK_RELAY_URL'),
     bookingApiUrl: stampedAddress(process.env, 'NALAMDESK_BOOKING_API_URL'),

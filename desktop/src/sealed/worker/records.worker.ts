@@ -190,12 +190,14 @@ async function newRecovery(password: string) {
     await signedIn().noteRecoveryReplaced();
 }
 
-async function approve(text: string) {
+async function approve(text: string, name: string) {
     await signedIn().requireAdmin();
     const request = decodeJoinRequest(text.trim());
     const join = await opened().addDevice(request.device, request.publicKeys);
+    // The device is approved whether or not the name is taken.
+    const unnamed = name.trim() ? await signedIn().nameDevice(request.device, name).then(() => undefined, (error) => String(error.message)) : undefined;
     const { clinic } = decodeTicket((await loadIdentity())!.ticket!);
-    return { device: request.device, ticket: encodeTicket({ clinic, ...join }) };
+    return { device: request.device, ticket: encodeTicket({ clinic, ...join }), unnamed };
 }
 
 async function remove(id: string) {
@@ -207,7 +209,7 @@ async function devices(): Promise<DeviceList> {
     await signedIn().role();
     const { current, former } = opened().devices;
     const real = (map: object) => Object.keys(map).filter((id) => !isRecoveryDevice(id)).sort();
-    return { self: opened().id, current: real(current), removed: real(former) };
+    return { self: opened().id, current: real(current), removed: real(former), names: await signedIn().deviceNames() };
 }
 
 /** Only once the service has said this device is out: nothing else can bring its keys back. */
@@ -243,7 +245,8 @@ function run(request: Request): unknown {
         case 'resume': return resume(request.arg.origin);
         case 'forget': return forget();
         case 'wroteDown': return updateIdentity({ recoveryCode: undefined });
-        case 'approve': return approve(request.arg.request);
+        case 'approve': return approve(request.arg.request, request.arg.name);
+        case 'nameDevice': return signedIn().nameDevice(request.arg.device, request.arg.name);
         case 'replaceRecovery': return newRecovery(request.arg.password);
         case 'signIn': return signedIn().signIn(request.arg.username, request.arg.password, request.arg.newPassword);
         case 'signOut': return signedIn().signOut();

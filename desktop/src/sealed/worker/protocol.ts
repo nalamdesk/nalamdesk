@@ -28,6 +28,8 @@ export interface DeviceList {
     /** Approved devices other than the recovery code. */
     current: string[];
     removed: string[];
+    /** What staff call them, where they have been given a name. */
+    names: Record<string, string>;
 }
 
 export interface Operations {
@@ -60,7 +62,8 @@ export interface Operations {
     /** By an administrator: a new recovery code, which `standing` then shows. */
     replaceRecovery: { arg: { password: string }; result: void };
     /** Approves the device behind a join request. */
-    approve: { arg: { request: string }; result: { device: string; ticket: string } };
+    approve: { arg: { request: string; name: string }; result: { device: string; ticket: string; unnamed?: string } };
+    nameDevice: { arg: { device: string; name: string }; result: void };
     remove: { arg: { device: string }; result: void };
     /** The clinic computer: see `StaffSession`. */
     connector: { arg: undefined; result: { device: string; label: string; removed: boolean } | null };

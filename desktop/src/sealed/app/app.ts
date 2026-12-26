@@ -170,8 +170,8 @@ async function refresh() {
     element('check-code').textContent = digits;
     const found = await records.request('call', { method: 'getPatients', args: [''] }) as unknown[];
     element('patients').textContent = String(found.length);
-    const { self, current } = await records.request('devices', undefined);
-    element('self').textContent = self;
+    const { self, current, names } = await records.request('devices', undefined);
+    element('self').textContent = names[self] ? `${names[self]} (${self})` : self;
     if (role !== 'admin') return;
     const users = await records.request('call', { method: 'getUsers', args: [] }) as Array<{ name: string; username: string; role: string }>;
     element('staff').replaceChildren(...users.map((user) => {
@@ -181,30 +181,46 @@ async function refresh() {
     }));
     element('devices').replaceChildren(...current.map((device) => {
         const item = document.createElement('li');
-        item.textContent = device === self ? `${device} (this one) ` : `${device} `;
+        const shown = names[device] ?? device;
+        item.textContent = [names[device] ? `${names[device]} (${device})` : device, device === self ? '(this one)' : ''].join(' ') + ' ';
+        const name = document.createElement('input');
+        name.value = names[device] ?? '';
+        name.maxLength = 40;
+        name.setAttribute('aria-label', `Name for ${device}`);
+        const keep = document.createElement('button');
+        keep.textContent = 'Save name';
+        keep.setAttribute('aria-label', `Save the name of ${device}`);
+        keep.addEventListener('click', () => act(() => nameDevice(device, name.value)));
+        item.append(name, ' ', keep);
         if (device !== self) {
             const remove = document.createElement('button');
             remove.textContent = 'Remove';
-            remove.setAttribute('aria-label', `Remove ${device}`);
-            remove.addEventListener('click', () => act(() => removeDevice(device, remove)));
-            item.append(remove);
+            remove.setAttribute('aria-label', `Remove ${shown}`);
+            remove.addEventListener('click', () => act(() => removeDevice(device, shown, remove)));
+            item.append(' ', remove);
         }
         return item;
     }));
 }
 
+async function nameDevice(device: string, name: string) {
+    await records.request('nameDevice', { device, name });
+    await refresh();
+    status('Name saved.');
+}
+
 /** Asks twice, on the button itself: a removal cannot be undone. */
-async function removeDevice(device: string, button: HTMLButtonElement) {
+async function removeDevice(device: string, shown: string, button: HTMLButtonElement) {
     if (!button.dataset['sure']) {
         button.dataset['sure'] = 'yes';
         button.textContent = 'Press again to remove for good';
-        status(`${device} will get nothing new. It keeps the records it already holds.`);
+        status(`${shown} will get nothing new. It keeps the records it already holds.`);
         return;
     }
-    status(`Removing ${device}…`);
+    status(`Removing ${shown}…`);
     await records.request('remove', { device });
     await refresh();
-    status(`${device} is removed.`);
+    status(`${shown} is removed.`);
 }
 
 async function replaceRecovery() {
@@ -229,14 +245,15 @@ async function addPatient() {
 
 async function approve() {
     status('Approving…');
-    const { device, ticket } = await records.request('approve', { request: field('joining') });
+    const { device, ticket, unnamed } = await records.request('approve', { request: field('joining'), name: field('joining-name') });
     element('approved-device').textContent = device;
+    element<HTMLInputElement>('joining-name').value = '';
     element<HTMLTextAreaElement>('join-code').value = ticket;
     element<HTMLTextAreaElement>('joining').value = '';
     await code('join-qr', ticket);
     show('approved');
     await refresh();
-    status(`${device} is approved.`);
+    status(unnamed ? `${device} is approved, but not named: ${unnamed}` : `${device} is approved.`);
 }
 
 function forgetJoinCode() {

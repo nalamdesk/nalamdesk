@@ -29,6 +29,9 @@ approved one reads them and shows a join code, and the new device reads that.
 The join code holds the clinic's keys and is never sent to the service. Each
 code can be copied and pasted instead.
 
+An administrator can give each device a name. Names are kept in the records, so
+the service does not see them.
+
 What a browser keeps is encrypted under a key it will not hand out, but that
 does not protect it from whoever can use that browser.
 
@@ -91,7 +94,11 @@ device.
 Two things for the outside review. A recovering device has seen none of the
 history, so the service could show it an older one and it would not know. And a
 service working with a removed device could show it the history from before the
-removal. The code cannot yet be replaced with a new one.
+removal.
+
+An administrator can replace the code, with their password. The old recovery
+device is removed like any other, so the clinic moves to a new key and the old
+code stops opening anything.
 
 ## Export and restore
 
@@ -231,7 +238,7 @@ cryptography, which the outside security review must weigh.
 
 ## Not built yet
 
-Device names, replacing the recovery code, and saving without internet.
+Saving without internet.
 `e2e-sealed/all-screens.spec.ts` walks the screens that do work.
 The check page acts as made-up staff and checks no role. The check page's join
 code and device keys are made by its tool, which real clinics must never use.

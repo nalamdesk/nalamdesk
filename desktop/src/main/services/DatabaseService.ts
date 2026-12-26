@@ -1040,6 +1040,17 @@ export class DatabaseService {
         this.db.prepare('DELETE FROM sealed_connector').run();
     }
 
+    /** What staff call the devices of a clinic with sealed records, by device id. */
+    getSealedDeviceNames(): Record<string, string> {
+        const rows = this.db.prepare('SELECT device_id, label FROM sealed_device_name').all() as any[];
+        return Object.fromEntries(rows.map((row) => [String(row.device_id), String(row.label)]));
+    }
+
+    saveSealedDeviceName(device: string, label: string, actingUserId: number) {
+        this.db.prepare('INSERT OR REPLACE INTO sealed_device_name(device_id, label, named_by) VALUES(?, ?, ?)')
+            .run(device, label, actingUserId);
+    }
+
     /** Facilities with a cloud identity: the ones whose cloud work starts at launch. */
     listCloudDeviceFacilities(): number[] {
         try {

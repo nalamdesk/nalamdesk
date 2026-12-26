@@ -1,6 +1,6 @@
 import * as crypto from 'node:crypto';
 
-// The two Razorpay calls billing makes, and the check on its webhook. Payment
+// The Razorpay calls billing makes, and the check on its webhook. Payment
 // links are Razorpay's own hosted page: card and UPI details never come here.
 
 export interface RazorpayKeys {
@@ -22,6 +22,15 @@ export interface LinkState {
     referenceId: string;
     /** The captured payment, once there is one. */
     paymentId?: string;
+    /** Set while the latest try to pay did not go through. */
+    failed?: FailedAttempt;
+}
+
+export interface FailedAttempt {
+    /** Epoch ms. */
+    at: number;
+    /** Razorpay's words for the payer. */
+    reason: string;
 }
 
 export interface NewLink {
@@ -56,6 +65,14 @@ export function razorpay(fetchFn: typeof fetch = fetch, base = 'https://api.razo
         if (!response.ok) throw new Error(`razorpay_${response.status}`);
         return response.json();
     }
+    /** The link only counts what was paid; a try that failed is on its order. */
+    async function lastFailure(keys: RazorpayKeys, orderId: string): Promise<FailedAttempt | undefined> {
+        const tries = await call(keys, 'GET', `/orders/${encodeURIComponent(orderId)}/payments`);
+        const latest = (Array.isArray(tries?.items) ? [...tries.items] : [])
+            .sort((a: any, b: any) => Number(b?.created_at ?? 0) - Number(a?.created_at ?? 0))[0];
+        if (latest?.status !== 'failed') return undefined;
+        return { at: Number(latest.created_at ?? 0) * 1000, reason: String(latest.error_description ?? '') };
+    }
     return {
         async createLink(keys, link) {
             const made = await call(keys, 'POST', '/payment_links', {
@@ -76,12 +93,14 @@ export function razorpay(fetchFn: typeof fetch = fetch, base = 'https://api.razo
         async fetchLink(keys, id) {
             const link = await call(keys, 'GET', `/payment_links/${encodeURIComponent(id)}`);
             const paid = (Array.isArray(link?.payments) ? link.payments : []).find((p: any) => p?.status === 'captured');
+            const failed = link?.status === 'created' && typeof link?.order_id === 'string' ? await lastFailure(keys, link.order_id) : undefined;
             return {
                 status: String(link?.status ?? ''),
                 amountPaid: Number(link?.amount_paid ?? 0),
                 currency: String(link?.currency ?? ''),
                 referenceId: String(link?.reference_id ?? ''),
-                ...(typeof paid?.payment_id === 'string' ? { paymentId: paid.payment_id } : {})
+                ...(typeof paid?.payment_id === 'string' ? { paymentId: paid.payment_id } : {}),
+                ...(failed ? { failed } : {})
             };
         }
     };

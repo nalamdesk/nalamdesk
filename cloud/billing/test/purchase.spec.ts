@@ -29,8 +29,14 @@ describe('what a payment costs and buys', () => {
 
     it('takes the unused part of the year off an upgrade', () => {
         const q = bought(quote(prepaid('starter', NOW + YEAR_MS / 2), 'pro', NOW));
-        expect(q).toMatchObject({ kind: 'upgrade', amount: PLAN_PRICES.pro.year - PLAN_PRICES.starter.year / 2 });
+        expect(q).toMatchObject({ kind: 'upgrade', amount: 649_900 });
         expect(q.subscription).toEqual(prepaid('pro', NOW + YEAR_MS));
+    });
+
+    it('asks for an upgrade in whole rupees, rounded down', () => {
+        const q = bought(quote(prepaid('starter', NOW + YEAR_MS / 3), 'pro', NOW));
+        // 7,999 less a third of 2,999 is 6,999.34.
+        expect(q.amount).toBe(699_900);
     });
 
     it('gives no credit for a plan staff gave, or for one in its grace days', () => {

@@ -44,6 +44,16 @@ describe('PlanComponent', () => {
         expect(component.current).toBe('You are on the Starter plan.');
     });
 
+    it('says when the last try to pay failed, for the link on screen', async () => {
+        const failed = { at: 1, reason: 'Declined by the bank.' };
+        const pending = { url: 'https://rzp.io/i/x', plan: 'starter', period: 'year', amount: 299_900, failed };
+        const component = create({ invoke: vi.fn(async () => view({ pending })) });
+        await component.ngOnInit();
+        expect(component.failed).toEqual(failed);
+        component.payUrl = 'https://rzp.io/i/another';
+        expect(component.failed).toBeNull();
+    });
+
     it('shows monthly or yearly prices, and buys the one shown', async () => {
         const offers = [offer({ period: 'month', price: 29_900, amount: 29_900 }), offer()];
         const invoke = vi.fn(async (method: string) => method === 'billingCheckout' ? { url: 'https://rzp.io/i/m' } : view({ offers }));

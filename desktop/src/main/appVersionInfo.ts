@@ -9,6 +9,8 @@ export interface BuildIdentity {
     publicRelease?: boolean;
     /** False in a release built without ABDM (shared/features.ts). */
     abdm?: boolean;
+    /** True in a test build that carries sealed records (shared/features.ts). */
+    sealed?: boolean;
     /** NalamDesk Cloud addresses for this release (#154). */
     relayUrl?: string | null;
     bookingApiUrl?: string | null;

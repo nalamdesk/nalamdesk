@@ -137,6 +137,9 @@ jobs:
       NALAMDESK_BILLING_API_URL: ${{ (!inputs.test_build && vars.NALAMDESK_BILLING_API_URL) || (inputs.test_build && vars.NALAMDESK_TEST_BILLING_API_URL) || '' }}
       # A public release leaves a sandbox address out (check-release-addresses.js).
       NALAMDESK_PUBLIC_RELEASE: ${{ !inputs.test_build }}
+      # Sealed records are still being tried: a test build carries them, switched
+      # off until asked for (desktop/src/sealed/README.md). A release never does.
+      NALAMDESK_SEALED_INSTALLER: ${{ inputs.test_build }}
     strategy:
       # One OS failing must not cancel the others mid-upload.
       fail-fast: false
@@ -163,6 +166,12 @@ jobs:
         env:
           NALAMDESK_BUILD_COMMIT: ${{ github.sha }}
         run: npm run build
+
+      - name: Build the sealed records pages
+        if: ${{ inputs.test_build }}
+        env:
+          NALAMDESK_BUILD_COMMIT: ${{ github.sha }}
+        run: npm run build:sealed
 
       - name: Release bot token
         id: bot

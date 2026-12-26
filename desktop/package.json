@@ -90,6 +90,7 @@
     "afterAllArtifactBuild": "./scripts/after-all-artifact-build.js",
     "files": [
       "dist/**/*",
+      "!dist/sealed-tools/**",
       "package.json",
       "build-identity.json"
     ]

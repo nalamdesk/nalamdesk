@@ -123,8 +123,16 @@ other.
 
 The app then opens only the sealed records, as one more device. It serves the
 pages it was built with from its own address and passes their requests to the
-service, so the service cannot change the code on that computer. Installers do
-not carry the pages yet, and the switch does nothing in an installed app.
+service, so the service cannot change the code on that computer.
+
+A test build (the release workflow's "Test build", which stays a draft) carries
+the pages too. The app installed from it starts as usual, and is switched by the
+same two variables, for example on a Mac:
+
+    NALAMDESK_SEALED_RECORDS=1 NALAMDESK_SEALED_SERVICE=https://... \
+        /Applications/NalamDesk.app/Contents/MacOS/NalamDesk
+
+A public release does not carry the pages, and the switch does nothing in it.
 
 ## Updates
 

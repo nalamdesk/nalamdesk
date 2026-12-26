@@ -139,6 +139,13 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
         return reply.type(OCTETS).header('cache-control', 'no-store').send(sealed);
     });
 
+    app.put('/v1/clinics/:clinic/recovery/:locator', { onRequest, bodyLimit: MAX_RECOVERY_BYTES }, async (request, reply) => {
+        const { clinic } = caller(request);
+        const holder = String((request.query as Record<string, string | undefined>)['device'] ?? '');
+        await journal.addRecovery(clinic, holder, (request.params as { locator: string }).locator, body(request));
+        return reply.status(201).send();
+    });
+
     app.get('/v1/clinics/:clinic/entries', { onRequest }, async (request, reply) => {
         const { clinic } = caller(request);
         const limit = entryNumber(request, 'limit') || undefined;
@@ -155,6 +162,12 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
         const from = after(request);
         if (await journal.append(clinic, body(request), device) === 'stored') return reply.status(201).send();
         return reply.status(409).type(OCTETS).send(framed(await journal.entriesAfter(clinic, from)));
+    });
+
+    // An entry the journal lost when it was restored from an older copy.
+    app.put('/v1/clinics/:clinic/entries', { onRequest, bodyLimit: MAX_ENTRY_BYTES }, async (request, reply) => {
+        const { clinic } = caller(request);
+        return reply.status(await journal.giveBack(clinic, body(request)) === 'stored' ? 201 : 409).send();
     });
 
     app.post('/v1/clinics/:clinic/turn', { onRequest }, async (request, reply) => {

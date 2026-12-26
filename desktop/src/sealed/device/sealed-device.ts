@@ -216,7 +216,8 @@ export class SealedDevice {
                     await this.upgrade();
                     lap('upgrade');
                 }
-                if (stored.entries.length > KEPT_ENTRIES) await this.keepSnapshot();
+                const since = stored.snapshot ? readHeader(stored.snapshot).n : 0;
+                if (stored.entries.filter((entry) => readHeader(entry).n > since).length > KEPT_ENTRIES) await this.keepSnapshot();
                 return { offline, timings, databaseBytes: this.db!.file.size };
             } catch (error) {
                 this.db?.close();
@@ -293,6 +294,14 @@ export class SealedDevice {
         await this.publishSnapshot();
     }
 
+    /** Ends an old recovery code, once another one is in place. */
+    async removeRecovery(id: string): Promise<void> {
+        const others = Object.keys(this.devices.current).filter((one) => isRecoveryDevice(one) && one !== id);
+        if (!isRecoveryDevice(id) || !others.length) throw new Error('A clinic keeps one recovery code');
+        await this.change({ remove: id });
+        await this.publishSnapshot();
+    }
+
     /** A save that changes the list of devices and nothing in the records. */
     private change(change: DeviceChange): Promise<void> {
         return this.exclusively(async () => {
@@ -356,8 +365,11 @@ export class SealedDevice {
         }
         db.undo(changes);
         try {
+            const before = this.position.n;
             for (const entry of outcome.missed) await this.receive(entry);
             for (const entry of await journal.turn(this.position.n)) await this.receive(entry);
+            // Refused with nothing to catch up on: the journal may have been wound back.
+            if (this.position.n === before) await this.assertJournalHoldsOurs();
         } catch (error) {
             if (!(error instanceof Unreachable)) throw error;
             throw new Error('NOT SAVED: no connection to the service. Nothing was changed.');
@@ -469,15 +481,33 @@ export class SealedDevice {
 
     /**
      * Catching up finds nothing both when the journal is level with this
-     * device and when it has been wound back, so ask for our last entry.
+     * device and when it has been wound back, so ask for our last entry. A
+     * journal restored from an older copy is given back what it lost.
      */
     private async assertJournalHoldsOurs() {
         if (!this.position.n) return;
-        const [last] = await this.options.journal.entriesAfter(this.position.n - 1);
+        let [last] = await this.options.journal.entriesAfter(this.position.n - 1);
+        if (!last) {
+            await this.giveBack();
+            [last] = await this.options.journal.entriesAfter(this.position.n - 1);
+        }
         if (!last) throw new SealedError(`An old copy was offered: the service no longer holds entry ${this.position.n}`);
         const held = await follow({ n: this.position.n - 1, head: readHeader(last).p }, last);
         if (held.head !== this.position.head) {
             throw new SealedError('This is a different history from the one this device knows');
+        }
+    }
+
+    /**
+     * Sends the entries this device kept, oldest first. Those the journal
+     * holds are taken as they are; it may stop short, when this device's own
+     * copy no longer reaches back far enough or others have saved since.
+     */
+    private async giveBack() {
+        const { entries } = await this.options.store.load();
+        for (const envelope of entries) {
+            if (readHeader(envelope).n > this.position.n) break;
+            if (!await this.options.journal.giveBack(envelope)) break;
         }
     }
 
@@ -562,6 +592,8 @@ export class SealedDevice {
             let quiet = setTimeout(() => stop.abort(), QUIET_MS);
             try {
                 const response = await this.options.journal.live(this.position.n, stop.signal);
+                // Connected again, perhaps to a journal restored from an older copy.
+                await this.exclusively(() => this.assertJournalHoldsOurs());
                 const reader = response.body!.getReader();
                 const frames = new FrameReader();
                 for (;;) {

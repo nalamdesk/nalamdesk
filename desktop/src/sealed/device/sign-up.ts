@@ -7,18 +7,28 @@ import { DatabaseService } from '../../main/services/DatabaseService';
 import { compress, hex, toBase64Url } from '../../shared/sealed/bytes';
 import { NO_ENTRY, seal } from '../../shared/sealed/envelope';
 import { CLINIC_KEY_BYTES } from '../../shared/sealed/keys';
-import { newRecoveryCode, openRecovery, RECOVERY_DEVICE_PREFIX, recoveryLocator, sealRecovery } from '../../shared/sealed/recovery';
+import { isRecoveryDevice, newRecoveryCode, openRecovery, RECOVERY_DEVICE_PREFIX, recoveryLocator, sealRecovery } from '../../shared/sealed/recovery';
 import { decodeTicket, encodeTicket, importClinicKey } from '../../shared/sealed/ticket';
 import { BrowserDatabase } from '../engine/database';
 import type { Sqlite3 } from '../engine/load-sqlite';
 import { importBoxKey, importSigningKey, newDeviceKeys } from './device-keys';
 import { openExport } from './export-file';
-import { fetchRecovery, JournalClient, sendSignUp, Unreachable } from './journal-client';
+import { fetchRecovery, JournalClient, JournalError, sendSignUp, Unreachable } from './journal-client';
 import { MemoryStore } from './local-store';
 import { SealedDevice } from './sealed-device';
 import { assertPassword } from './staff';
 
 const randomId = (prefix: string) => prefix + hex(globalThis.crypto.getRandomValues(new Uint8Array(8)));
+
+const REPLACED = 'That recovery code was replaced. Use the newest one.';
+
+/** A recovery code for the recovery device `device`, and what to file under it. */
+async function sealFor(device: string, keys: Awaited<ReturnType<typeof newDeviceKeys>>, ticket: string) {
+    const code = await newRecoveryCode();
+    const exported = async (privateKey: CryptoKey) => new Uint8Array(await globalThis.crypto.subtle.exportKey('pkcs8', privateKey));
+    const sealed = await sealRecovery(code, { ticket, device, signingKey: await exported(keys.signingKey), boxKey: await exported(keys.boxKey) });
+    return { code, locator: await recoveryLocator(code), sealed };
+}
 
 /** The first account: the one that can then add the rest. */
 export interface FirstAdmin {
@@ -120,25 +130,59 @@ async function startClinic(options: NewClinic, bytes: Uint8Array): Promise<Signe
     const header = { v: 1 as const, c: clinic, k: 'snapshot' as const, n: 0, p: NO_ENTRY, d: device.id, e: 0, size: bytes.length };
     const snapshot = await seal(await importClinicKey(key), device.signingKey, header, await compress(bytes));
 
-    const recoveryCode = await newRecoveryCode();
-    const exported = async (privateKey: CryptoKey) => new Uint8Array(await globalThis.crypto.subtle.exportKey('pkcs8', privateKey));
-    const sealed = await sealRecovery(recoveryCode, {
-        ticket, device: recoveryDevice, signingKey: await exported(recovery.signingKey), boxKey: await exported(recovery.boxKey)
-    });
+    const { code: recoveryCode, locator, sealed } = await sealFor(recoveryDevice, recovery, ticket);
 
     await sendSignUp(origin, invite, {
         clinic,
         devices: Object.fromEntries(Object.entries(devices).map(([id, publicKeys]) => [id, toBase64Url(publicKeys)])),
         snapshot: toBase64Url(snapshot),
-        recovery: { locator: await recoveryLocator(recoveryCode), sealed: toBase64Url(sealed) }
+        recovery: { locator, sealed: toBase64Url(sealed) }
     }, options.fetch);
     return { ticket, recoveryCode };
 }
 
-/** Refuses a code that is not this clinic's. */
-export async function assertRecoveryCodeOf(clinic: string, origin: string, code: string, send?: typeof fetch): Promise<void> {
+/** Refuses a code that is not this clinic's, or that has been replaced. */
+export async function assertRecoveryCodeOf(clinic: string, current: Record<string, unknown>, origin: string, code: string,
+    send?: typeof fetch): Promise<void> {
     const held = await openRecovery(code, await fetchRecovery(origin, await recoveryLocator(code), send));
     if (decodeTicket(held.ticket).clinic !== clinic) throw new Error('That recovery code is for another clinic');
+    // The service drops a replaced one, and this holds if it brought it back.
+    if (!Object.prototype.hasOwnProperty.call(current, held.device)) throw new Error(REPLACED);
+}
+
+export interface ReplaceRecoveryOptions {
+    clinic: string;
+    device: SealedDevice;
+    journal: JournalClient;
+    /** Keeps the new code to be shown, before the old one is ended. */
+    keep: (code: string) => Promise<void>;
+}
+
+/**
+ * A new recovery code, for when the paper is lost or has been seen. The old one
+ * is ended only once the new one is filed, so there is always one that works.
+ * What someone already copied with the old code stays readable to them; nothing
+ * saved afterwards is.
+ */
+export async function replaceRecoveryCode({ clinic, device, journal, keep }: ReplaceRecoveryOptions): Promise<void> {
+    const keys = await newDeviceKeys(true);
+    const holder = randomId(RECOVERY_DEVICE_PREFIX);
+    const join = await device.addDevice(holder, keys.publicKeys);
+    const others = () => Object.keys(device.devices.current).filter((id) => isRecoveryDevice(id) && id !== holder);
+    try {
+        const { code, locator, sealed } = await sealFor(holder, keys, encodeTicket({ clinic, ...join }));
+        await journal.putRecovery(holder, locator, sealed);
+        await keep(code);
+    } catch (error) {
+        // A recovery device that no code opens is taken off again, if possible.
+        await device.removeRecovery(holder).catch(() => undefined);
+        throw error;
+    }
+    try {
+        for (const old of others()) await device.removeRecovery(old);
+    } catch {
+        throw new Error('The new code is ready, but the old one still works. Press Replace again when the connection is back.');
+    }
 }
 
 export interface RecoverOptions {
@@ -166,7 +210,10 @@ export async function recover(options: RecoverOptions): Promise<string> {
         store: new MemoryStore()
     });
     try {
-        if ((await acting.open()).offline) throw new Unreachable();
+        const report = await acting.open().catch((error) => {
+            throw error instanceof JournalError && error.status === 403 ? new Error(REPLACED) : error;
+        });
+        if (report.offline) throw new Unreachable();
         const join = await acting.addDevice(device.id, device.publicKeys);
         return encodeTicket({ clinic: ticket.clinic, ...join });
     } finally {

@@ -12,16 +12,22 @@ export type Anchor = Position & Devices & {
     wraps: Record<number, Uint8Array>;
 };
 
+/**
+ * How many entries a device keeps from before its snapshot, to give back to a
+ * journal restored from an older copy.
+ */
+export const KEPT_BEHIND = 200;
+
 export interface Stored {
     snapshot: Uint8Array | null;
-    /** Entries after the snapshot, oldest first. */
+    /** Entries kept, oldest first: those after the snapshot, and some before it. */
     entries: Uint8Array[];
     known: Anchor | null;
 }
 
 export interface DeviceStore {
     load(): Promise<Stored>;
-    /** Replaces the snapshot and drops the entries it already holds. */
+    /** Replaces the snapshot and drops the entries long before it. */
     putSnapshot(envelope: Uint8Array, known: Anchor): Promise<void>;
     /** `known` is saved with what it covers, so the one never outruns the other. */
     putEntry(n: number, envelope: Uint8Array, known: Anchor): Promise<void>;
@@ -42,7 +48,7 @@ export class MemoryStore implements DeviceStore {
         this.snapshot = envelope;
         this.known = known;
         const { n } = readHeader(envelope);
-        for (const number of this.entries.keys()) if (number <= n) this.entries.delete(number);
+        for (const number of this.entries.keys()) if (number <= n - KEPT_BEHIND) this.entries.delete(number);
     }
 
     async putEntry(n: number, envelope: Uint8Array, known: Anchor) {
@@ -93,7 +99,7 @@ export class IndexedDbStore implements DeviceStore {
         const transaction = this.db.transaction(['meta', 'entries'], 'readwrite');
         transaction.objectStore('meta').put(envelope, 'snapshot');
         transaction.objectStore('meta').put(known, 'known');
-        transaction.objectStore('entries').delete(IDBKeyRange.upperBound(readHeader(envelope).n));
+        transaction.objectStore('entries').delete(IDBKeyRange.upperBound(readHeader(envelope).n - KEPT_BEHIND));
         await done(transaction);
     }
 

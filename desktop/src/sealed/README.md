@@ -29,6 +29,9 @@ approved one reads them and shows a join code, and the new device reads that.
 The join code holds the clinic's keys and is never sent to the service. Each
 code can be copied and pasted instead.
 
+An administrator can give each device a name. Names are kept in the records, so
+the service does not see them.
+
 What a browser keeps is encrypted under a key it will not hand out, but that
 does not protect it from whoever can use that browser.
 
@@ -58,7 +61,8 @@ The hosted trial for made-up data is described in
 `docs/architecture/clinic-hosting.md` (its image is `packaging/sealed/Dockerfile`).
 The service limits each clinic's space (`NALAMDESK_SEALED_CLINIC_BYTES`, 1 GB)
 and requests a minute (`NALAMDESK_SEALED_CLINIC_REQUESTS`, 3000), and answers
-`/healthz` while it can write.
+`/healthz` while it can write. The space limit is on saves: the two snapshots
+kept for a clinic come on top, at most 256 MiB each.
 
 ## Adding and removing devices
 
@@ -91,7 +95,11 @@ device.
 Two things for the outside review. A recovering device has seen none of the
 history, so the service could show it an older one and it would not know. And a
 service working with a removed device could show it the history from before the
-removal. The code cannot yet be replaced with a new one.
+removal.
+
+An administrator can replace the code, with their password. The old recovery
+device is removed like any other, so the clinic moves to a new key and the old
+code stops opening anything.
 
 ## Export and restore
 
@@ -229,9 +237,24 @@ for it: every approved device holds the clinic key and can already write any
 record, roles included. Roles are kept by the app on each device, not by
 cryptography, which the outside security review must weigh.
 
+## A service restored from an older copy
+
+The service's disk is copied every hour, so a restore can lose the last saves.
+A device that has them gives them back when it next connects, and the service
+checks each one as it did the first time: who signed it, and that it follows
+the one before. A device keeps the last 200 saves for this, even after folding
+them into its own snapshot.
+
+It cannot be given back once another device has saved on the older copy. The
+device that had seen further then stops, and says why. So after a restore, open
+the clinic first on the device that was used last. A recovery code made in the
+lost hour does not open anything; make another. For the outside review: a
+device removed in the lost hour can save again until another device gives the
+removal back.
+
 ## Not built yet
 
-Device names, replacing the recovery code, and saving without internet.
+Saving without internet.
 `e2e-sealed/all-screens.spec.ts` walks the screens that do work.
 The check page acts as made-up staff and checks no role. The check page's join
 code and device keys are made by its tool, which real clinics must never use.

@@ -4,6 +4,7 @@
  *     clinic.json        the approved devices' public keys
  *     entries/<n>        sealed saves, numbered from 1, never rewritten
  *     snapshots/<n>      sealed copies of the database as of entry n
+ *     recovery/<device>  where the recovery of that recovery device is filed
  *
  * Beside the clinics, under names no clinic can take:
  *
@@ -27,6 +28,10 @@ const SNAPSHOTS_KEPT = 2;
 const nameOf = (n: number) => String(n).padStart(12, '0');
 const numberOf = (name: string) => /^\d{12}$/.test(name) ? Number(name) : null;
 const isMissing = (error: any) => error?.code === 'ENOENT';
+const safeId = (device: string) => {
+    if (!ID_PATTERN.test(device) || device.startsWith('.')) throw new Error('Not a device id');
+    return device;
+};
 
 export class JournalStore {
     constructor(private readonly root: string) { }
@@ -103,6 +108,43 @@ export class JournalStore {
         const file = this.recoveryFile(locator);
         await fs.mkdir(path.dirname(file), { recursive: true });
         return await this.writeNew(file, sealed) || (await fs.readFile(file)).equals(sealed);
+    }
+
+    /**
+     * Files the recovery of one of a clinic's recovery devices, noting whose it
+     * is so that it can be dropped with the device. False when the name is taken.
+     */
+    async keepRecovery(clinic: string, device: string, locator: string, sealed: Uint8Array): Promise<boolean> {
+        const note = this.folder(clinic, 'recovery', safeId(device));
+        this.recoveryFile(locator); // refuses a bad name before anything is written
+        await fs.mkdir(path.dirname(note), { recursive: true });
+        const noted = await fs.readFile(note, 'utf8').catch((error) => {
+            if (isMissing(error)) return null;
+            throw error;
+        });
+        if (noted !== null) return noted === locator && this.addRecovery(locator, sealed);
+        // Only a name nobody has, looked at before the note is written: a note
+        // left by a crash must never name another's, which dropping would take.
+        if (await this.recovery(locator)) return false;
+        // The note first: a sealed recovery that nothing names could never be dropped.
+        if (!await this.writeNew(note, Buffer.from(locator))) return false;
+        if (await this.addRecovery(locator, sealed)) return true;
+        await fs.rm(note, { force: true });
+        return false;
+    }
+
+    /** Forgets the recovery of a device that was removed. */
+    async dropRecovery(clinic: string, device: string): Promise<void> {
+        const note = this.folder(clinic, 'recovery', safeId(device));
+        let locator: string;
+        try {
+            locator = await fs.readFile(note, 'utf8');
+        } catch (error) {
+            if (isMissing(error)) return;
+            throw error;
+        }
+        await fs.rm(this.recoveryFile(locator), { force: true });
+        await fs.rm(note, { force: true });
     }
 
     async recovery(locator: string): Promise<Buffer | null> {

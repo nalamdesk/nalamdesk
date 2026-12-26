@@ -8,7 +8,7 @@ import { CallHeader, readCallHeader, verifyCall } from '../../shared/sealed/call
 import { changeDevices, Devices, epochOf } from '../../shared/sealed/devices';
 import { EnvelopeHeader, EnvelopeKind, NO_ENTRY, readHeader, Roster, verifySignature } from '../../shared/sealed/envelope';
 import { link, packStep, Position, Step, stepOf } from '../../shared/sealed/history';
-import { LOCATOR_PATTERN } from '../../shared/sealed/recovery';
+import { isRecoveryDevice, LOCATOR_PATTERN } from '../../shared/sealed/recovery';
 import { importRoster } from '../../shared/sealed/ticket';
 import { Calls } from './calls';
 import { Refused } from './refused';
@@ -22,7 +22,12 @@ export const TURN_MS = 5000;
 const PAGE_BYTES = 8 * 1024 * 1024;
 /** And at most this many entries' steps in the history. */
 const CHAIN_PAGE = 100_000;
-/** What one clinic's saves may take on disk unless told otherwise. */
+/**
+ * What one clinic's saves may take on disk unless told otherwise. Its
+ * snapshots are bounded apart from this: the store keeps two, each of at most
+ * the largest the server accepts, so that a full clinic can still be handed a
+ * fresh one after a device is removed.
+ */
 export const CLINIC_BYTES = 1024 * 1024 * 1024;
 
 export interface Listener {
@@ -100,11 +105,16 @@ export class Journal {
             !Object.prototype.hasOwnProperty.call(roster, header.d) || !await verifySignature(snapshot, roster[header.d])) {
             throw new Refused('The first copy of the records does not match the clinic', 400);
         }
+        const recoveryDevice = Object.keys(devices).filter(isRecoveryDevice);
+        if (recoveryDevice.length !== 1) throw new Refused('A clinic starts with one recovery', 400);
         // Checked before the invitation is spent on them.
         const existing = await this.store.devices(clinic);
         if (existing && !sameDevices(existing, devices)) throw new Refused('That clinic id is taken', 409);
         if (!await this.store.claimInvite(invite, clinic)) throw new Refused('That invitation has been used', 403);
-        if (!await this.store.addRecovery(recovery.locator, recovery.sealed)) throw new Refused('Make a new recovery code', 409);
+        // Sent again, the same recovery is already noted for the same device.
+        if (!await this.store.keepRecovery(clinic, recoveryDevice[0], recovery.locator, recovery.sealed)) {
+            throw new Refused('Make a new recovery code', 409);
+        }
         // The clinic exists once its devices are on disk, so they go last.
         await this.store.addClinic(clinic, devices, snapshot);
     }
@@ -130,6 +140,10 @@ export class Journal {
             tail: Promise.resolve(), listeners: new Set(), waiting: [], holder: null, calls: new Calls(this.callWaitMs)
         };
         for (let n = 1; n <= last; n++) await this.extend(clinic, await this.store.entry(id, n));
+        // In case the service stopped between a removal and this, or a copy brought one back.
+        for (const device of Object.keys(clinic.devices.former).filter(isRecoveryDevice)) {
+            await this.store.dropRecovery(id, device);
+        }
         return clinic;
     }
 
@@ -205,28 +219,67 @@ export class Journal {
      */
     async append(clinic: Clinic, envelope: Uint8Array, device: string): Promise<'stored' | 'taken'> {
         const header = await this.check(clinic, envelope, 'entry', device);
-        const work = clinic.tail.then(async () => {
-            const last = clinic.steps.length;
+        return this.inLine(clinic, async () => {
             // A retry of an entry whose reply was lost.
-            if (header.n <= last) {
-                return (await this.store.entry(clinic.id, header.n)).equals(envelope) ? 'stored' : 'taken';
-            }
+            if (header.n <= clinic.steps.length) return this.held(clinic, header.n, envelope);
             if (clinic.holder && clinic.holder.device !== device) return 'taken';
-            if (header.n !== last + 1 || header.p !== clinic.heads[last]) return 'taken';
-            if (header.e !== clinic.epochs[last]) throw new Refused('That is not the clinic key now in use', 400);
-            await this.assertAllowed(clinic, header);
-            if (clinic.bytes + envelope.length > this.clinicBytes) {
-                throw new Refused('This clinic has used all its space on the service. Contact support.', 507);
-            }
-            if (!await this.store.addEntry(clinic.id, header.n, envelope)) return 'taken';
-            await this.extend(clinic, envelope);
-            this.endTurn(clinic);
-            if (header.r) this.cutOff(clinic);
-            for (const listener of clinic.listeners) listener.send(envelope);
-            return 'stored';
+            const outcome = await this.take(clinic, header, envelope);
+            if (outcome === 'stored') this.endTurn(clinic);
+            return outcome;
         });
-        clinic.tail = work.catch(() => undefined);
-        return work;
+    }
+
+    /**
+     * Takes an entry again, from any approved device, after the journal was
+     * restored from an older copy. Its author's signature and its place in the
+     * chain are checked as they were the first time. It waits for no turn:
+     * what was saved before comes ahead of a save still being made.
+     */
+    giveBack(clinic: Clinic, envelope: Uint8Array): Promise<'stored' | 'taken'> {
+        return this.inLine(clinic, async () => {
+            let claimed: EnvelopeHeader;
+            try {
+                claimed = readHeader(envelope);
+            } catch {
+                throw new Refused('Not a sealed envelope', 400);
+            }
+            // Already here, the same to the byte: its author may be gone since.
+            if (claimed.n >= 1 && claimed.n <= clinic.steps.length) return this.held(clinic, claimed.n, envelope);
+            // Read in line: the entry before this one may have changed the devices.
+            if (!Object.prototype.hasOwnProperty.call(clinic.roster, claimed.d)) return 'taken';
+            return this.take(clinic, await this.check(clinic, envelope, 'entry', claimed.d), envelope);
+        });
+    }
+
+    private inLine<T>(clinic: Clinic, work: () => Promise<T>): Promise<T> {
+        const result = clinic.tail.then(work);
+        clinic.tail = result.catch(() => undefined);
+        return result;
+    }
+
+    private async held(clinic: Clinic, n: number, envelope: Uint8Array): Promise<'stored' | 'taken'> {
+        return (await this.store.entry(clinic.id, n)).equals(envelope) ? 'stored' : 'taken';
+    }
+
+    /** Stores a signed entry if it is the next one. To be run in line. */
+    private async take(clinic: Clinic, header: EnvelopeHeader, envelope: Uint8Array): Promise<'stored' | 'taken'> {
+        const last = clinic.steps.length;
+        if (header.n !== last + 1 || header.p !== clinic.heads[last]) return 'taken';
+        if (header.e !== clinic.epochs[last]) throw new Refused('That is not the clinic key now in use', 400);
+        await this.assertAllowed(clinic, header);
+        if (clinic.bytes + envelope.length > this.clinicBytes) {
+            throw new Refused('This clinic has used all its space on the service. Contact support.', 507);
+        }
+        if (!await this.store.addEntry(clinic.id, header.n, envelope)) return 'taken';
+        await this.extend(clinic, envelope);
+        if (header.r) this.cutOff(clinic);
+        if (header.r && 'remove' in header.r && isRecoveryDevice(header.r.remove)) {
+            // The entry is stored either way; loading the clinic tries again.
+            await this.store.dropRecovery(clinic.id, header.r.remove)
+                .catch((error) => console.error('[journal] a replaced recovery was not dropped', error));
+        }
+        for (const listener of clinic.listeners) listener.send(envelope);
+        return 'stored';
     }
 
     /** Checked in turn with the writes: the sender may have just been removed. */
@@ -294,6 +347,22 @@ export class Journal {
 
     hasInvite(invite: string) {
         return this.store.hasInvite(invite);
+    }
+
+    /** The sealed recovery of a new recovery device, sent by a device of the clinic. */
+    async addRecovery(clinic: Clinic, holder: string, locator: string, sealed: Uint8Array): Promise<void> {
+        if (!LOCATOR_PATTERN.test(locator)) throw new Refused('Not a recovery', 400);
+        // In turn with the writes, so that the device is not removed meanwhile.
+        const work = clinic.tail.then(async () => {
+            if (!isRecoveryDevice(holder) || !Object.prototype.hasOwnProperty.call(clinic.devices.current, holder)) {
+                throw new Refused('That is not a recovery device of this clinic', 400);
+            }
+            if (!await this.store.keepRecovery(clinic.id, holder, locator, sealed)) {
+                throw new Refused('Make a new recovery code', 409);
+            }
+        });
+        clinic.tail = work.catch(() => undefined);
+        return work;
     }
 
     /** A clinic's sealed recovery, or null. */

@@ -148,9 +148,13 @@ export class StaffSession {
     }
 
     private async assertOwnPassword(records: DatabaseService, password: string): Promise<void> {
+        if (!await this.ownPasswordIs(records, password)) throw new Error('INVALID_CREDENTIALS');
+    }
+
+    private async ownPasswordIs(records: DatabaseService, password: string): Promise<boolean> {
         const user: any = records.getUsers().find((one: any) => Number(one.id) === this.who!.userId);
         const own: any = user && records.getUserByUsername(user.username);
-        if (!own || !await this.verify(own.password, password)) throw new Error('INVALID_CREDENTIALS');
+        return !!own && await this.verify(own.password, password);
     }
 
     /**
@@ -237,6 +241,45 @@ export class StaffSession {
             await records.setOwnPassword(user.id, password);
             records.logAudit('PASSWORD_RESET', 'users', user.id, user.id, 'Replaced with the recovery code');
         });
+    }
+
+    /** What staff call each device. Kept in the records, so only the clinic reads it. */
+    async deviceNames(): Promise<Record<string, string>> {
+        return this.device.run((records) => {
+            this.roleIn(records);
+            return records.getSealedDeviceNames();
+        });
+    }
+
+    async nameDevice(device: string, label: string): Promise<void> {
+        const name = String(label).trim().slice(0, 40);
+        if (!name) throw new Error('Give the device a name');
+        await this.device.run((records) => {
+            if (this.roleIn(records) !== 'admin') throw new Error('Only an administrator can do that');
+            if (!this.approved(device)) throw new Error('That device is not one of the clinic\u2019s');
+            const { userId } = this.who!;
+            // So that the right one can be told apart when removing a device.
+            const taken = Object.entries(records.getSealedDeviceNames())
+                .some(([id, other]) => id !== device && this.approved(id) && other.toLowerCase() === name.toLowerCase());
+            if (taken) throw new Error('Another device already has that name');
+            records.saveSealedDeviceName(device, name, userId);
+            records.logAudit('DEVICE_NAMED', 'users', userId, userId, `Named ${device} ${name}`);
+        });
+    }
+
+    /**
+     * A new recovery code opens everything from then on, so it takes the
+     * administrator's own password, not only a session left open.
+     */
+    async assertMayReplaceRecovery(password: string): Promise<void> {
+        await this.device.run(async (records) => {
+            if (this.roleIn(records) !== 'admin') throw new Error('Only an administrator can do that');
+            if (!await this.ownPasswordIs(records, password)) throw new Error('That is not your password');
+        });
+    }
+
+    async noteRecoveryReplaced(): Promise<void> {
+        await this.device.run((records) => this.logAsAdmin(records, 'RECOVERY_CODE_REPLACED', 'Replaced the recovery code'));
     }
 
     /** The clinic computer chosen for ABDM and online booking, and whether it has since been removed. */

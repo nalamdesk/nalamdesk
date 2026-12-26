@@ -10,6 +10,7 @@ import { BackupService } from '../../main/services/BackupService';
 import type { DeviceKeyStore } from '../../main/services/DeviceKeyStore';
 import { buildIdentityPath, readBuildIdentityFile } from '../../main/appVersionInfo';
 import { getCloudServiceUrl } from '../../shared/runtime-config';
+import { abdmInThisBuild } from '../../shared/features';
 import { ApiServer } from '../app';
 import { CLINIC_EVENT_TOPICS, createClinicServices } from '../runtime/clinicServices';
 import {
@@ -98,6 +99,7 @@ export const deps: CliDeps = {
             keyStore: store,
             appVersion,
             baseUrl: (audience) => getCloudServiceUrl(audience, buildIdentity),
+            abdm: abdmInThisBuild(buildIdentity),
             // Clients refetch through the API when a topic changes.
             notify: (event) => api?.events.publish(CLINIC_EVENT_TOPICS[event])
         });
@@ -154,7 +156,7 @@ export const deps: CliDeps = {
             })
         };
         const server = new ApiServer(db, config.staticPath, undefined, services,
-            { ...network, ...(lock ? { lock } : {}), ...(accounts ? { accounts } : {}) });
+            { ...network, abdm: abdmInThisBuild(buildIdentity), ...(lock ? { lock } : {}), ...(accounts ? { accounts } : {}) });
         api = server;
         if (!network.publicDemo) server.remoteEndpoint = () => remoteEndpoint(config.dataDir, secrets);
         // Off until `remote-access on`; the demo keeps to itself.

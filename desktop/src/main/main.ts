@@ -16,6 +16,7 @@ import { CrashService } from './services/CrashService';
 import { SecurityService } from './services/SecurityService';
 import { ElectronSafeStorageDeviceKeyStore, isDeviceCryptoFailure } from './services/DeviceKeyStore';
 import { abdmConfigView } from './services/AbdmRelayService';
+import { ABDM_NOT_AVAILABLE, abdmInThisBuild, isAbdmMethod } from '../shared/features';
 import { FideliusService, parseKeyMaterial } from './services/FideliusService';
 import { DatabaseService } from './services/DatabaseService';
 import { assertBackupFolder, backupCopyTarget as copyTargetFor } from './services/BackupFolder';
@@ -170,6 +171,7 @@ const provisioningService = new ProvisioningService(securityService, databaseSer
 // NalamDesk Cloud (#154, #155) and ABDM through the relay (#160): the same
 // wiring NalamDesk Server uses, run in-process for single-PC mode.
 const stampedIdentity = readBuildIdentityFile(buildIdentityPath(app.getAppPath()));
+const abdmIncluded = abdmInThisBuild(stampedIdentity);
 // Renderer pushes that clients of the API server also need (#193).
 const notifyRenderer = (channel: string, payload: unknown) => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
@@ -184,7 +186,8 @@ const clinicServices = createClinicServices({
     appVersion: app.getVersion(),
     baseUrl: (audience) => getCloudServiceUrl(audience, stampedIdentity),
     notify: notifyRenderer,
-    warn: (message) => log.warn(message)
+    warn: (message) => log.warn(message),
+    abdm: abdmIncluded
 });
 const {
     relay: abdmRelayService,
@@ -210,7 +213,8 @@ const apiServer = new ApiServer(
     staticPath,
     isDev ? getDevUiProxyUrl() : undefined,
     // LAN browsers share the desktop's relay connection and HIU identity.
-    { relay: abdmRelayService, abha: abdmAbhaService, hiu: hiuService, hip: hipService }
+    { relay: abdmRelayService, abha: abdmAbhaService, hiu: hiuService, hip: hipService },
+    { abdm: abdmIncluded }
 );
 // The clinic computer's own window follows the same live events as joined computers.
 apiServer.events.onPublish((event) => {
@@ -746,6 +750,7 @@ function handleGuardedDb(channel: string, handler: (...args: any[]) => any) {
             if (!DB_PUBLIC_METHODS.has(method) && !DB_SPLIT_METHODS.has(method)) {
                 requirePermission(sessionService.getUser(), method);
             }
+            if (!abdmIncluded && isAbdmMethod(method)) throw new Error(ABDM_NOT_AVAILABLE);
             // Awaited: async handlers reject inside this try, so their
             // Forbidden/Unauthorized denials are audited, not just sync ones.
             const result = await handler(...args);
@@ -1379,7 +1384,7 @@ handleGuardedDb('db:saveSettings', async (_, settings) => {
 handleGuardedDb('db:abdmGetConfig', () => {
     const user = sessionService.getUser();
     if (!user) throw new Error('Unauthorized');
-    return abdmConfigView(databaseService.getSettings(), abdmRelayService);
+    return { ...abdmConfigView(databaseService.getSettings(), abdmRelayService), available: abdmIncluded };
 });
 handleGuardedDb('db:abdmSaveConfig', (_, config) => {
     const user = sessionService.getUser();

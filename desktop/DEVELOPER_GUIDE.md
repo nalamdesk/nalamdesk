@@ -138,6 +138,10 @@ Migration v11 adds longitudinal records and triage tracking:
   - Evaluates LOINC/UCUM ranges with unit conversions (°F / °C, kg / lbs).
   - Flags abnormal vitals (hypothermia, fever, hypoxia, tachycardia/bradycardia, hypertension/hypotension) directly in queue queries.
 
+## ABDM is left out of releases
+
+Until NHA approves NalamDesk for production, a public release (`NALAMDESK_PUBLIC_RELEASE=true`) is stamped `abdm: false` in `build-identity.json`: the screens show no ABDM, and the desktop app and NalamDesk Server refuse its calls (`src/shared/features.ts`). Developer builds, test builds and the test server keep it, with the sandbox relay address. After approval, set `ABDM_APPROVED_FOR_PRODUCTION` in `scripts/check-release-addresses.js`.
+
 ## ABDM callbacks through the relay (#60, #160)
 
 The desktop exposes no public ABDM routes. The ABDM relay (`cloud/relay`)

@@ -4,7 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { execSync } = require('node:child_process');
-const { stampedAddress } = require('./check-release-addresses');
+const { abdmInBuild, stampedAddress } = require('./check-release-addresses');
 
 const pkg = require('../package.json');
 
@@ -22,6 +22,8 @@ const identity = {
     version: pkg.version,
     commit: resolveCommit(),
     buildId: process.env.GITHUB_RUN_ID || process.env.NALAMDESK_BUILD_ID || null,
+    // False leaves ABDM out of the screens and refuses its calls.
+    abdm: abdmInBuild(process.env),
     // NalamDesk Cloud addresses (#154); a build without them cannot pair.
     relayUrl: stampedAddress(process.env, 'NALAMDESK_RELAY_URL'),
     bookingApiUrl: stampedAddress(process.env, 'NALAMDESK_BOOKING_API_URL'),

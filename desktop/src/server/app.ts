@@ -17,6 +17,7 @@ import { hashUrlForPathname } from '../shared/hash-app-path';
 import { AbdmRelayService, abdmConfigView } from '../main/services/AbdmRelayService';
 import { AbdmAbhaService } from '../main/services/AbdmAbhaService';
 import { abdmSettingsPatch } from '../shared/abdm-config';
+import { ABDM_NOT_AVAILABLE, isAbdmMethod } from '../shared/features';
 import { ABDM_IDENTITY_METHODS, abdmIdentityMethod } from './runtime/abdmIdentityMethods';
 import { HiuService } from '../main/services/HiuService';
 import { HipService } from '../main/services/HipService';
@@ -184,7 +185,7 @@ export class ApiServer {
         if (ABDM_IDENTITY_METHODS.includes(method)) return abdmIdentityMethod(method, payload, user, { db, relay, abha });
         switch (method) {
             case 'abdmGetConfig':
-                return abdmConfigView(db.getSettings(), relay);
+                return { ...abdmConfigView(db.getSettings(), relay), available: this.options.abdm !== false };
             case 'abdmSaveConfig':
                 return db.saveSettings(abdmSettingsPatch(payload, parseKeyMaterial));
             case 'abdmHiuGetPublicKey':
@@ -1120,6 +1121,10 @@ export class ApiServer {
         if (this.options.publicDemo && (OFF_IN_PUBLIC_DEMO.has(method)
             || (ABDM_SERVICE_METHODS.has(method) && method !== 'abdmGetConfig'))) {
             return reply.code(403).send({ error: 'Not available in the demo' });
+        }
+
+        if (this.options.abdm === false && isAbdmMethod(method)) {
+            return reply.code(403).send({ error: ABDM_NOT_AVAILABLE });
         }
 
         const serviceMethod = this.serviceMethods.get(method);

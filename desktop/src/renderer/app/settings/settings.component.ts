@@ -2,6 +2,7 @@ import { Component, inject, NgZone, OnDestroy, OnInit } from '@angular/core';
 import { Subscription } from 'rxjs';
 import { CommonModule, DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { abdmAvailable } from '../services/abdm-availability';
 import { DataService } from '../services/api.service';
 import { AuthService } from '../services/auth.service';
 import { Router } from '@angular/router';
@@ -426,6 +427,8 @@ export class SettingsComponent implements OnInit, OnDestroy {
 
   /** Set for an admin in a build with a billing service: Settings then has a Plan tab. */
   hasBilling = false;
+  /** False in a release built without ABDM: Settings then has no ABDM tab. */
+  hasAbdm = false;
 
   ngOnInit() {
     this.currentUser = this.authService.getUser();
@@ -436,6 +439,9 @@ export class SettingsComponent implements OnInit, OnDestroy {
     if (this.canManageBackups && this.router.url?.includes('tab=backup')) this.switchTab('backup');
     if (this.currentUser?.role === 'admin' && !this.sealed) {
       void billingAvailable(this.dataService).then((found) => this.ngZone.run(() => { this.hasBilling = found; }));
+    }
+    if (this.currentUser?.role === 'admin') {
+      void abdmAvailable(this.dataService).then((found) => this.ngZone.run(() => { this.hasAbdm = found; }));
     }
     if (this.isElectron) void this.loadDefaultBackupPath();
     if (this.canManageBackups && !this.sealed) void this.loadBackupHealth();

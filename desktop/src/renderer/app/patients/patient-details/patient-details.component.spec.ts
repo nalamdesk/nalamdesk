@@ -643,6 +643,7 @@ describe('PatientDetailsComponent', () => {
     });
 
     it('hides Secure Share from roles that cannot invoke it', () => {
+        component.hasAbdm = true;
         component.currentUser = { id: 5, role: 'receptionist', name: 'Front Desk' };
         expect(component.canTransfer).toBe(false);
         component.currentUser = { id: 7, role: 'nurse', name: 'Nurse' };
@@ -692,7 +693,16 @@ describe('PatientDetailsComponent', () => {
         expect(component.transferBusy).toBe(false);
     });
 
+    it('offers no sharing in a build without ABDM', () => {
+        component.currentUser = { id: 10, role: 'doctor' };
+        component.patient = { id: 1, name: 'Asha', abha_address: 'asha@sbx' };
+        component.selectedVisit = { id: 9, care_context_ref: 'OP-2026-0001' };
+        expect(component.canTransfer).toBe(false);
+        expect(component.canLinkVisit).toBe(false);
+    });
+
     it('links a finished visit to the patient\'s health ID and says when it cannot', async () => {
+        component.hasAbdm = true;
         component.patient = { id: 1, name: 'Asha', abha_address: 'asha@sbx' };
         component.currentUser = { id: 10, role: 'doctor' };
         component.selectedVisit = { id: 9, care_context_ref: 'OP-2026-0001' };

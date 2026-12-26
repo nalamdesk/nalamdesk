@@ -99,6 +99,8 @@ If your clinic runs NalamDesk Server with a trusted certificate, you can add Nal
         *   **Queue:** Once validated, the patient is added to the **Live Queue** and status updates to "Checked In".
 
 ### 5. ABDM Integration (India)
+NalamDesk is not yet approved for production ABDM, so released versions are built without it: there is no ABDM tab, health ID linking, outside records or sharing. What follows applies to test builds. You can still record a patient's ABHA number on their chart.
+
 *   **One-time setup (Settings → ABDM):** Enter the facility IDs issued to the clinic — HIP ID, counter ID, HFR (facility) ID and the doctors' HPR (practitioner) IDs. Each doctor keeps their own HPR ID even when other profile fields are edited. ABDM is reached through NalamDesk Cloud, so no ABDM password is entered here: until this computer is paired (Settings → General) the gateway stays in mock mode and everything keeps working offline.
 *   **ABHA creation:** New ABHA numbers are created from an **Aadhaar number** only (ABDM v3), with an OTP to the Aadhaar-linked mobile. Existing ABHA numbers and addresses can be linked to a chart.
 *   **Per facility:** Each facility pairs with NalamDesk Cloud on its own HFR ID and acts with its own HIP ID, so ABDM requests go out as the facility you are working in.

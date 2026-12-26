@@ -41,8 +41,18 @@ describe('the release address check', () => {
 
     it('keeps a production address, and says when a release cannot pair', () => {
         expect(stampedAddress({ NALAMDESK_RELAY_URL: PRODUCTION, NALAMDESK_PUBLIC_RELEASE: 'true' }, 'NALAMDESK_RELAY_URL')).toBe(PRODUCTION);
-        expect(run({ NALAMDESK_RELAY_URL: PRODUCTION }).stdout).toBe('');
-        for (const address of ['', SANDBOX]) expect(run({ NALAMDESK_RELAY_URL: address }).stdout).toContain('ABDM runs in demo mode');
+        expect(run({ NALAMDESK_RELAY_URL: PRODUCTION }).stdout).not.toContain('::warning::');
+        for (const address of ['', SANDBOX]) expect(run({ NALAMDESK_RELAY_URL: address }).stdout).toContain('cannot pair with NalamDesk Cloud');
+    });
+
+    it('leaves ABDM out of a public release, and keeps it in test and developer builds', () => {
+        const { abdmInBuild } = require(script);
+        expect(abdmInBuild({ NALAMDESK_PUBLIC_RELEASE: 'true', NALAMDESK_RELAY_URL: PRODUCTION })).toBe(false);
+        for (const flag of ['false', undefined]) expect(abdmInBuild({ NALAMDESK_PUBLIC_RELEASE: flag })).toBe(true);
+        expect(run({ NALAMDESK_RELAY_URL: SANDBOX }).stdout).toContain('built without ABDM');
+        expect(run({ NALAMDESK_RELAY_URL: SANDBOX, NALAMDESK_TEST_BUILD: 'true' }).stdout).not.toContain('without ABDM');
+        expect(fs.readFileSync(path.join(root, 'desktop', 'scripts', 'stamp-build-identity.js'), 'utf8'))
+            .toContain('abdm: abdmInBuild(process.env)');
     });
 
     const workflowFile = (name: string) => fs.readFileSync(path.join(root, '.github', 'workflows', name), 'utf8');

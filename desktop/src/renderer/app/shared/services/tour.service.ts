@@ -65,7 +65,7 @@ export class TourService {
         route: '/settings',
         selector: 'app-settings',
         title: 'Clinic settings',
-        body: 'As admin you manage users, custom roles, ABDM gateway keys, backups, and demo data from Settings.'
+        body: 'As admin you manage users, custom roles, backups, and demo data from Settings.'
     };
 
     stepsFor(role: string): TourStep[] {

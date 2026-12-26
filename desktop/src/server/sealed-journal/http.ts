@@ -164,6 +164,12 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
         return reply.status(409).type(OCTETS).send(framed(await journal.entriesAfter(clinic, from)));
     });
 
+    // An entry the journal lost when it was restored from an older copy.
+    app.put('/v1/clinics/:clinic/entries', { onRequest, bodyLimit: MAX_ENTRY_BYTES }, async (request, reply) => {
+        const { clinic } = caller(request);
+        return reply.status(await journal.giveBack(clinic, body(request)) === 'stored' ? 201 : 409).send();
+    });
+
     app.post('/v1/clinics/:clinic/turn', { onRequest }, async (request, reply) => {
         const { clinic, device } = caller(request);
         const from = after(request);

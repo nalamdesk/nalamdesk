@@ -236,6 +236,21 @@ for it: every approved device holds the clinic key and can already write any
 record, roles included. Roles are kept by the app on each device, not by
 cryptography, which the outside security review must weigh.
 
+## A service restored from an older copy
+
+The service's disk is copied every hour, so a restore can lose the last saves.
+A device that has them gives them back when it next connects, and the service
+checks each one as it did the first time: who signed it, and that it follows
+the one before. A device keeps the last 200 saves for this, even after folding
+them into its own snapshot.
+
+It cannot be given back once another device has saved on the older copy. The
+device that had seen further then stops, and says why. So after a restore, open
+the clinic first on the device that was used last. A recovery code made in the
+lost hour does not open anything; make another. For the outside review: a
+device removed in the lost hour can save again until another device gives the
+removal back.
+
 ## Not built yet
 
 Saving without internet.

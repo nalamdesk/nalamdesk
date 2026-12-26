@@ -137,14 +137,30 @@ Details (rate limits, retries, revocation, key rotation):
 
 | Stage | Bridge URL | NalamBook | Deployed by |
 | --- | --- | --- | --- |
-| `sandbox` | `https://abdm-sandbox.<zone>` | `https://book-sandbox.<zone>` | Every merge to master that touches `cloud/core`, `cloud/relay`, `cloud/shared` or `cloud/booking`, or a manual run |
-| `production` | `https://abdm.<zone>` | `https://book.<zone>` | Manual run only, behind the `production` environment's reviewers |
+| `sandbox` | `https://abdm-sandbox.<zone>` | `https://book-sandbox.<zone>` | Every merge to `develop` that touches the cloud code, or a manual run |
+| `production` | `https://abdm.<zone>` | `https://book.<zone>` | Every merge to `master` that touches the cloud code, or a manual run from `master` |
 
 Each stage has its own stacks (`NalamdeskCoreEdge-<stage>`,
 `NalamdeskCore-<stage>`, `NalamdeskRelay-<stage>`, `NalamdeskBooking-<stage>`;
 production's are named as under [Production names](#production-names)),
 its own parameters under
 `/nalamdesk/<stage>/` and its own GitHub environment and AWS role.
+
+## Branches
+
+```
+feature branch ──PR──▶ develop ──PR──▶ master
+                       deploys         deploys
+                       sandbox         production
+```
+
+Work goes into `develop` by pull request. `master` changes only by a pull
+request from `develop` (its ruleset refuses direct pushes, and the
+`promotion` check refuses any other branch), and merging that pull request is
+the approval to deploy production. Merge it with a merge commit, not a squash,
+so `develop` and `master` keep one history. Releases are built from `master`
+and push only their tag. The test clinic server and release buckets deploy
+from `develop`.
 
 ## Deployment pipeline
 
@@ -156,8 +172,8 @@ key is stored in GitHub.
 
 ```mermaid
 flowchart TD
-    A["Merge to master<br/>(cloud/* changed)"] --> C
-    B["Run workflow<br/>stage = production"] --> C
+    A["Merge to develop or master<br/>(cloud/* changed)"] --> C
+    B["Run workflow"] --> C
     C["Check environment settings<br/>(skip with a warning on a merge<br/>if not set up yet)"] --> T["Install, typecheck and test;<br/>build the NalamBook site if the stage runs it"]
     T --> O["configure-aws-credentials<br/>OIDC token → 1-hour STS session<br/>on nalamdesk-github-deploy-&lt;stage&gt;"]
     O --> P["Check the hand-made parameters of<br/>the services the stage runs"]
@@ -290,7 +306,8 @@ per account, from a computer with admin credentials for it.
    | `NALAMDESK_HOSTED_ZONE_ID` | variable, optional | Existing Route 53 zone ID |
    | `ABDM_GATEWAY_ISSUER` | variable, optional | Callback JWT `iss`, once NHA confirms it |
 
-   Give `production` a required reviewer and limit it to the `master` branch.
+   Limit `production` to the `master` branch, and `sandbox` to `develop` and
+   `master`.
 6. **Repository variables** for the addresses, under [Desktop releases](#desktop-releases).
 7. After the first deploy: confirm the SNS email subscription, add staff to
    the ops pool (relay README), and register the bridge URL for the Client ID.

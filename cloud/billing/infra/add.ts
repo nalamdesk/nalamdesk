@@ -2,7 +2,7 @@ import { Tags, type App, type Stack } from 'aws-cdk-lib';
 import { BillingStack } from './billing-stack.js';
 import { bundleBilling } from './bundle.js';
 import { BillingCertificateStack } from './certificate-stack.js';
-import { billingDomain, parseStage } from './contract.js';
+import { billingDomain, parseStage, physicalName, stackTags } from './contract.js';
 
 /**
  * Adds billing's stacks to an app, from its context (cloud/app.ts and
@@ -16,13 +16,13 @@ export function addBilling(app: App, coreZoneId?: string): Stack[] {
     const account = process.env.CDK_DEFAULT_ACCOUNT;
 
     const edge = zoneName && hostedZoneId
-        ? new BillingCertificateStack(app, `NalamdeskBillingEdge-${stage}`, {
+        ? new BillingCertificateStack(app, physicalName(stage, 'billing-edge', `NalamdeskBillingEdge-${stage}`), {
             env: { account, region: 'us-east-1' }, crossRegionReferences: true,
             zoneName, hostedZoneId, domainName: billingDomain(stage, zoneName)
         })
         : undefined;
 
-    const billing = new BillingStack(app, `NalamdeskBilling-${stage}`, {
+    const billing = new BillingStack(app, physicalName(stage, 'billing', `NalamdeskBilling-${stage}`), {
         env: { account, region: 'ap-south-1' },
         crossRegionReferences: true,
         stage,
@@ -34,8 +34,7 @@ export function addBilling(app: App, coreZoneId?: string): Stack[] {
 
     const stacks = edge ? [edge, billing] : [billing];
     for (const stack of stacks) {
-        Tags.of(stack).add('project', 'nalamdesk');
-        Tags.of(stack).add('stage', stage);
+        for (const [key, value] of Object.entries(stackTags(stage, 'billing'))) Tags.of(stack).add(key, value);
         Tags.of(stack).add('component', 'billing');
     }
     return stacks;

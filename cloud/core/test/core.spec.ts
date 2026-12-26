@@ -1,3 +1,4 @@
+import { physicalName } from '../lib/contract.js';
 import { App } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
@@ -184,5 +185,14 @@ describe('Core stacks', () => {
             'mailbox-table-name', 'mailbox-bucket-name', 'iot-data-endpoint', 'iot-policy-name', 'doorbell-topic-prefix', 'device-presence-table-name']) {
             core.hasResourceProperties('AWS::SSM::Parameter', { Name: `/nalamdesk/sandbox/core/${name}` });
         }
+    });
+});
+
+describe('physical names', () => {
+    it('names production by convention and leaves the sandbox as it was built', () => {
+        expect(physicalName('production', 'core-devices')).toBe('nalamdesk-prod-core-devices');
+        expect(physicalName('production', 'backup-api', 'nalamdesk-backup-api-production')).toBe('nalamdesk-prod-backup-api');
+        expect(physicalName('sandbox', 'core-devices')).toBeUndefined();
+        expect(physicalName('sandbox', 'backup-api', 'nalamdesk-backup-api-sandbox')).toBe('nalamdesk-backup-api-sandbox');
     });
 });

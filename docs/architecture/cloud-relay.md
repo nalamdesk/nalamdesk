@@ -141,7 +141,8 @@ Details (rate limits, retries, revocation, key rotation):
 | `production` | `https://abdm.<zone>` | `https://book.<zone>` | Manual run only, behind the `production` environment's reviewers |
 
 Each stage has its own stacks (`NalamdeskCoreEdge-<stage>`,
-`NalamdeskCore-<stage>`, `NalamdeskRelay-<stage>`, `NalamdeskBooking-<stage>`),
+`NalamdeskCore-<stage>`, `NalamdeskRelay-<stage>`, `NalamdeskBooking-<stage>`;
+production's are named as under [Production names](#production-names)),
 its own parameters under
 `/nalamdesk/<stage>/` and its own GitHub environment and AWS role.
 
@@ -198,6 +199,20 @@ npm run deploy -- -c zoneName=<zone> -c budgetEmail=<email> -c hostedZoneId=<id>
 A stage that runs NalamBook needs its site built first (`cloud/booking/web`,
 `npm run build`).
 
+## Production names
+
+| What | Production | Sandbox |
+| --- | --- | --- |
+| Stacks | `nalamdesk-prod-<service>` | `Nalamdesk<Service>-sandbox` |
+| Resources | `nalamdesk-prod-<service>-<resource>` | As first built |
+| Tags | `Project`, `Environment`, `Service`, `ManagedBy` | `project`, `stage` |
+
+Bucket names end in the account ID, because they are unique worldwide. The
+sandbox keeps its names: renaming a resource replaces it, and its data with it.
+Parameter Store paths (`/nalamdesk/<stage>/...`) and MQTT topics are the same
+shape on both. New resources use `physicalName` from their package's
+`contract.ts`.
+
 ## Desktop releases
 
 Release builds stamp the relay address into `build-identity.json`
@@ -234,7 +249,7 @@ per account, from a computer with admin credentials for it.
      --parameter-overrides GitHubRepo=nalamdesk/nalamdesk Stages=<stage>
    ```
    `<stage>` is `sandbox` or `production`, so the account only gets that stage's
-   role.
+   role (`nalamdesk-github-deploy-sandbox` or `nalamdesk-prod-github-deploy`).
    Add `CreateOidcProvider=false` if the account already has the GitHub
    OIDC provider. The output is the role ARN.
 3. **Create the relay parameters** for the account's stage (see

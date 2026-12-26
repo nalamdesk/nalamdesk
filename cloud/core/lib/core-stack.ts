@@ -14,7 +14,7 @@ import { EmailSubscription } from 'aws-cdk-lib/aws-sns-subscriptions';
 import { StringParameter } from 'aws-cdk-lib/aws-ssm';
 import { AwsCustomResource, AwsCustomResourcePolicy, PhysicalResourceId } from 'aws-cdk-lib/custom-resources';
 import type { Construct } from 'constructs';
-import { coreParam, type CoreParamName, type Stage } from './contract.js';
+import { coreParam, physicalName, type CoreParamName, type Stage } from './contract.js';
 
 export interface CoreStackProps extends StackProps {
     stage: Stage;
@@ -61,6 +61,7 @@ export class CoreStack extends Stack {
         // One row per paired device. Revoked devices keep their row with
         // status=revoked, so the relay must check status on every lookup.
         this.devices = new TableV2(this, 'Devices', {
+            tableName: physicalName(stage, 'core-devices'),
             partitionKey: { name: 'deviceId', type: AttributeType.STRING },
             billing: Billing.onDemand(),
             pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
@@ -74,6 +75,7 @@ export class CoreStack extends Stack {
 
         // At most one pending request per HFR ID; expires after 24 hours.
         this.pairingRequests = new TableV2(this, 'PairingRequests', {
+            tableName: physicalName(stage, 'core-pairing-requests'),
             partitionKey: { name: 'hfrId', type: AttributeType.STRING },
             billing: Billing.onDemand(),
             timeToLiveAttribute: 'expiresAt',
@@ -82,6 +84,7 @@ export class CoreStack extends Stack {
 
         // Request nonces, kept 5 minutes for replay checks.
         this.nonces = new TableV2(this, 'Nonces', {
+            tableName: physicalName(stage, 'core-nonces'),
             partitionKey: { name: 'nonceKey', type: AttributeType.STRING },
             billing: Billing.onDemand(),
             timeToLiveAttribute: 'expiresAt',
@@ -91,6 +94,7 @@ export class CoreStack extends Stack {
         // One clinic ID per HFR ID, kept when a replacement install pairs, so
         // the booking listing and slots survive it (#154).
         this.clinicIds = new TableV2(this, 'ClinicIds', {
+            tableName: physicalName(stage, 'core-clinic-ids'),
             partitionKey: { name: 'hipId', type: AttributeType.STRING },
             billing: Billing.onDemand(),
             pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
@@ -101,6 +105,7 @@ export class CoreStack extends Stack {
         // Cloud plans (#403): each account's subscription, the clinics and
         // backup folders it covers, and who changed it (cloud/shared).
         this.accounts = new TableV2(this, 'Accounts', {
+            tableName: physicalName(stage, 'core-accounts'),
             partitionKey: { name: 'pk', type: AttributeType.STRING },
             billing: Billing.onDemand(),
             pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
@@ -110,7 +115,7 @@ export class CoreStack extends Stack {
 
         // NalamDesk staff only: no self sign-up, TOTP MFA required.
         this.opsUserPool = new UserPool(this, 'OpsUserPool', {
-            userPoolName: `nalamdesk-ops-${stage}`,
+            userPoolName: physicalName(stage, 'core-ops', `nalamdesk-ops-${stage}`),
             selfSignUpEnabled: false,
             signInAliases: { email: true },
             mfa: Mfa.REQUIRED,
@@ -132,7 +137,7 @@ export class CoreStack extends Stack {
         // managed login, authorization code with PKCE, no client secret.
         const opsConsoleUrl = `https://${props.bridgeDomain}/ops/`;
         const opsClient = this.opsUserPool.addClient('OpsConsoleClient', {
-            userPoolClientName: `nalamdesk-ops-console-${stage}`,
+            userPoolClientName: physicalName(stage, 'core-ops-console', `nalamdesk-ops-console-${stage}`),
             generateSecret: false,
             authFlows: { userSrp: true },
             oAuth: {
@@ -148,10 +153,11 @@ export class CoreStack extends Stack {
             refreshTokenValidity: Duration.hours(8)
         });
         const opsDomain = this.opsUserPool.addDomain('OpsDomain', {
-            cognitoDomain: { domainPrefix: props.opsDomainPrefix ?? `nalamdesk-ops-${stage}` }
+            cognitoDomain: { domainPrefix: props.opsDomainPrefix ?? physicalName(stage, 'core-ops', `nalamdesk-ops-${stage}`) }
         });
 
         this.codeBucket = new Bucket(this, 'CodeBucket', {
+            bucketName: physicalName(stage, `core-code-${this.account}`),
             versioned: true,
             encryption: BucketEncryption.S3_MANAGED,
             blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
@@ -183,7 +189,7 @@ export class CoreStack extends Stack {
                 // Renamed when it started counting before credits: changing
                 // the cost types replaces the budget, and a replacement cannot
                 // reuse the old name while the old budget still exists.
-                budgetName: `nalamdesk-${stage}-monthly-gross`,
+                budgetName: physicalName(stage, 'core-monthly', `nalamdesk-${stage}-monthly-gross`),
                 budgetType: 'COST',
                 timeUnit: 'MONTHLY',
                 budgetLimit: { amount: props.budgetUsd ?? 10, unit: 'USD' },
@@ -196,7 +202,7 @@ export class CoreStack extends Stack {
         // data lags several hours, so this is an early warning, not a cap.
         new CfnBudget(this, 'DailyBudget', {
             budget: {
-                budgetName: `nalamdesk-${stage}-daily`,
+                budgetName: physicalName(stage, 'core-daily', `nalamdesk-${stage}-daily`),
                 budgetType: 'COST',
                 timeUnit: 'DAILY',
                 budgetLimit: { amount: props.dailyBudgetUsd ?? 2, unit: 'USD' },
@@ -209,7 +215,7 @@ export class CoreStack extends Stack {
         // refuses, so it is the cost a request flood would run up first.
         new CfnBudget(this, 'DailyCloudFrontBudget', {
             budget: {
-                budgetName: `nalamdesk-${stage}-daily-cloudfront`,
+                budgetName: physicalName(stage, 'core-daily-cloudfront', `nalamdesk-${stage}-daily-cloudfront`),
                 budgetType: 'COST',
                 timeUnit: 'DAILY',
                 budgetLimit: { amount: props.dailyCloudFrontBudgetUsd ?? 0.5, unit: 'USD' },
@@ -223,6 +229,7 @@ export class CoreStack extends Stack {
         // acknowledged by its paired desktop. Items over 300 KB go to the
         // bucket. TTL and the lifecycle rule drop anything left behind.
         this.mailbox = new TableV2(this, 'Mailbox', {
+            tableName: physicalName(stage, 'core-mailbox'),
             partitionKey: { name: 'clinicId', type: AttributeType.STRING },
             sortKey: { name: 'itemId', type: AttributeType.STRING },
             billing: Billing.onDemand(),
@@ -230,6 +237,7 @@ export class CoreStack extends Stack {
             removalPolicy: RemovalPolicy.DESTROY
         });
         this.mailboxBucket = new Bucket(this, 'MailboxBucket', {
+            bucketName: physicalName(stage, `core-mailbox-${this.account}`),
             encryption: BucketEncryption.S3_MANAGED,
             blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
             enforceSSL: true,
@@ -242,7 +250,7 @@ export class CoreStack extends Stack {
         // It may connect only as itself and receive only its clinic's
         // empty pings; it can publish nothing.
         const topicPrefix = `nalamdesk/${stage}/clinic`;
-        const iotPolicyName = `nalamdesk-${stage}-device`;
+        const iotPolicyName = physicalName(stage, 'core-device', `nalamdesk-${stage}-device`);
         const clinicTopic = `${topicPrefix}/\${iot:Connection.Thing.Attributes[clinicId]}/mail`;
         new CfnIotPolicy(this, 'DevicePolicy', {
             policyName: iotPolicyName,
@@ -275,12 +283,16 @@ export class CoreStack extends Stack {
         // clinic's desktop is online; a row that stops changing expires after
         // 30 days.
         this.devicePresence = new TableV2(this, 'DevicePresence', {
+            tableName: physicalName(stage, 'core-device-presence'),
             partitionKey: { name: 'clientId', type: AttributeType.STRING },
             billing: Billing.onDemand(),
             timeToLiveAttribute: 'expiresAt',
             removalPolicy: RemovalPolicy.DESTROY
         });
-        const presenceRole = new Role(this, 'PresenceRuleRole', { assumedBy: new ServicePrincipal('iot.amazonaws.com') });
+        const presenceRole = new Role(this, 'PresenceRuleRole', {
+            roleName: physicalName(stage, 'core-presence-rule'),
+            assumedBy: new ServicePrincipal('iot.amazonaws.com')
+        });
         this.devicePresence.grant(presenceRole, 'dynamodb:PutItem');
         new CfnTopicRule(this, 'PresenceRule', {
             topicRulePayload: {
@@ -292,13 +304,13 @@ export class CoreStack extends Stack {
         });
 
         // A burst of refused device logins alerts the budget contact.
-        const alerts = new Topic(this, 'OpsAlerts', { topicName: `nalamdesk-${stage}-alerts` });
+        const alerts = new Topic(this, 'OpsAlerts', { topicName: physicalName(stage, 'core-alerts', `nalamdesk-${stage}-alerts`) });
         alerts.addSubscription(new EmailSubscription(props.budgetEmail));
         const iotMetric = (metricName: string) => new Metric({
             namespace: 'AWS/IoT', metricName, dimensionsMap: { Protocol: 'MQTT' }, statistic: 'Sum', period: Duration.hours(1)
         });
         new Alarm(this, 'IotAuthFailures', {
-            alarmName: `nalamdesk-${stage}-iot-auth-failures`,
+            alarmName: physicalName(stage, 'core-iot-auth-failures', `nalamdesk-${stage}-iot-auth-failures`),
             alarmDescription: 'Many refused IoT connections: a revoked desktop retrying, or someone probing.',
             metric: iotMetric('Connection.AuthNError'),
             threshold: 50,

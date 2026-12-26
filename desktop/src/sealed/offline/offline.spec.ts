@@ -31,10 +31,9 @@ class Device {
     /** A save made without it: kept to be joined later. */
     async apart<T>(work: (records: DatabaseService) => T): Promise<T> {
         this.records.series = { device: this.ids.number()!, apart: true };
-        const { value, changeset } = this.db.changedRows(() => this.ids.run(true, () => work(this.records)));
-        const done = await value;
+        const { value, changeset } = await this.db.changedRows(() => this.ids.run(true, () => work(this.records)));
         this.waiting.push(changeset);
-        return done;
+        return value;
     }
 }
 

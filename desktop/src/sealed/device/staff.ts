@@ -13,6 +13,20 @@ import { EXPORT_PASSWORD_MIN, sealExport } from './export-file';
 import type { SealedDevice } from './sealed-device';
 import { CONNECTOR_METHODS, connectorAllows, isConnector, NO_CLINIC_COMPUTER } from '../../shared/sealed/connector';
 
+/**
+ * What staff may still do without the internet: the day's work at the desk and
+ * in the consulting room. Accounts, settings, stock, refunds, merging patients
+ * and anything outside the clinic wait for the service.
+ */
+const SAVES_APART: ReadonlySet<string> = new Set([
+    'addToQueue', 'reassessQueueTriage', 'updateQueueStatus', 'updateQueueStatusByPatientId', 'removeFromQueue',
+    'saveAppointment', 'transitionAppointment', 'checkInAppointment', 'fulfillAppointment',
+    'savePatient', 'saveIdentifier', 'saveVisit', 'beginConsultation', 'saveConsultationProgress', 'completeConsultation',
+    'postponeConsultation', 'resumeConsultation', 'beginNextConsultation', 'saveVitals', 'saveAllergy', 'saveCondition',
+    'saveMedication', 'createCondition', 'createMedicine', 'cancelPrescription', 'recordPrescriptionPrint',
+    'createInvoice', 'recordPayment', 'closeFollowUp', 'saveLabResults'
+]);
+
 /** As the server asks: longer for the people who manage everything. */
 export const MIN_PASSWORD = { admin: 12, staff: 6 };
 
@@ -77,7 +91,7 @@ export class StaffSession {
             const { userId, facilityId } = result.staff;
             this.who = { userId, facilityId };
             // Signing in reads only, so it works without the service; the note of it may not.
-            await this.device.run((records) => records.logAudit('LOGIN', 'users', userId, userId, 'Signed in'))
+            await this.device.run((records) => records.logAudit('LOGIN', 'users', userId, userId, 'Signed in'), { apart: true, userId })
                 .catch((error) => console.warn('[sealed] the sign-in was not recorded', error));
         }
         return result;
@@ -110,7 +124,7 @@ export class StaffSession {
         await this.device.run((records) => {
             const user: any = records.getUserByUsername(username);
             if (user) records.logAudit('LOGIN_FAILED', 'users', user.id, user.id, 'Wrong password');
-        }).catch((error) => console.warn('[sealed] the failed sign-in was not recorded', error));
+        }, { apart: true }).catch((error) => console.warn('[sealed] the failed sign-in was not recorded', error));
     }
 
     async switchFacility(facilityId: number): Promise<{ facilityId: number; role: string }> {
@@ -462,7 +476,7 @@ export class StaffSession {
             if (method === 'abdmGetInbox') return records.getPendingInbox();
             if (method === 'abdmAckInbox') return records.ackInbox(payload['id'], userId);
             return invokeDbMethod(records, method, cleared, this.who!);
-        });
+        }, SAVES_APART.has(method) ? { apart: true, userId: this.who?.userId, method, args } : {});
         const result = answered.catch(async (error) => {
             // Noted on its own, so that being offline does not hide the refusal.
             const user = denied as { id: number; role: string } | null;

@@ -213,25 +213,38 @@ export class BrowserDatabase {
     }
 
     /** Runs `work`, and returns the rows it changed as a changeset. */
-    changedRows<T>(work: () => T): { value: T; changeset: Uint8Array } {
+    async changedRows<T>(work: () => T | Promise<T>): Promise<{ value: T; changeset: Uint8Array }> {
         const { capi, wasm } = this.sqlite3;
-        const stack = wasm.pstack.pointer;
-        let session = 0;
-        try {
-            const out = wasm.pstack.allocPtr();
+        const session: number = this.withStack((pointer) => {
+            const out = pointer();
             this.check(capi.sqlite3session_create(this.connection.pointer, 'main', out));
-            session = wasm.peekPtr(out);
+            return wasm.peekPtr(out);
+        });
+        try {
             this.check(capi.sqlite3session_attach(session, null));
-            const value = work();
-            const size = wasm.pstack.alloc(4);
-            const data = wasm.pstack.allocPtr();
-            this.check(capi.sqlite3session_changeset(session, size, data));
-            const from = Number(wasm.peekPtr(data));
-            const changeset = wasm.heap8u().slice(from, from + wasm.peek32(size));
-            capi.sqlite3_free(wasm.peekPtr(data));
+            const value = await work();
+            const changeset: Uint8Array = this.withStack((pointer) => {
+                const size = wasm.pstack.alloc(4);
+                const data = pointer();
+                this.check(capi.sqlite3session_changeset(session, size, data));
+                const from = Number(wasm.peekPtr(data));
+                const bytes = wasm.heap8u().slice(from, from + wasm.peek32(size));
+                capi.sqlite3_free(wasm.peekPtr(data));
+                return bytes;
+            });
             return { value, changeset };
         } finally {
-            if (session) capi.sqlite3session_delete(session);
+            capi.sqlite3session_delete(session);
+        }
+    }
+
+    /** Room on the engine's stack for a call's out-parameters; never held across an await. */
+    private withStack<T>(work: (pointer: () => number) => T): T {
+        const { wasm } = this.sqlite3;
+        const stack = wasm.pstack.pointer;
+        try {
+            return work(() => wasm.pstack.allocPtr());
+        } finally {
             wasm.pstack.restore(stack);
         }
     }

@@ -18,6 +18,9 @@ const TABLES = `
     CREATE TABLE IF NOT EXISTS sealed_block (device TEXT NOT NULL, table_name TEXT NOT NULL,
         next INTEGER NOT NULL, last INTEGER NOT NULL, PRIMARY KEY (device, table_name));
     CREATE TABLE IF NOT EXISTS sealed_series (device TEXT PRIMARY KEY, number INTEGER NOT NULL UNIQUE);
+    -- Saves made without internet that did not fit when they came to be joined.
+    CREATE TABLE IF NOT EXISTS sealed_review (id INTEGER PRIMARY KEY, saved_at TEXT NOT NULL, device TEXT NOT NULL,
+        user_id INTEGER, method TEXT, details TEXT, table_name TEXT, reason TEXT NOT NULL, done_by INTEGER);
 `;
 
 const INSERT = /^(\s*INSERT(?:\s+OR\s+[A-Z]+)?\s+INTO\s+)(\w+)(\s*\()([^)]*)(\)\s*VALUES\s*\()/i;

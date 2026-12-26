@@ -74,6 +74,8 @@ async function build() {
         ...browser,
         entryPoints: [path.join(source, 'worker', 'records.worker.ts')],
         outfile: path.join(web, 'records.worker.js'),
+        // Saving without internet, off until the outside review has covered it.
+        define: { __SEALED_OFFLINE__: String(process.env.NALAMDESK_SEALED_OFFLINE === '1') },
         alias: {
             'node:async_hooks': shim('async-hooks'), 'node:crypto': shim('crypto'), argon2: shim('argon2'), 'node:fs': shim('fs'),
             '@cedar-policy/cedar-wasm/nodejs': shim('cedar')

@@ -155,6 +155,8 @@ export interface AddDeviceOptions {
     snapshotEvery?: number;
     jumpAfter?: number;
     onAlarm?: (message: string) => void;
+    offline?: boolean;
+    rejoinEvery?: number;
     /** From a join code made after the clinic's devices changed. */
     keys?: Uint8Array[];
     devices?: Record<string, Uint8Array>;
@@ -170,6 +172,7 @@ export async function addDevice(sqlite3: Sqlite3, clinic: MadeUpClinic, device: 
         keys: options.keys ?? [clinic.key], devices: options.devices ?? clinic.devices, former: options.former,
         journal: new JournalClient({ origin: options.origin, clinic: clinic.id, device, signingKey, fetch: options.fetch }),
         store: options.store, seen: options.seen,
-        snapshotEvery: options.snapshotEvery, jumpAfter: options.jumpAfter, onAlarm: options.onAlarm
+        snapshotEvery: options.snapshotEvery, jumpAfter: options.jumpAfter, onAlarm: options.onAlarm,
+        offline: options.offline, rejoinEvery: options.rejoinEvery
     });
 }

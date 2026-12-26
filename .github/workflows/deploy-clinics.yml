@@ -72,10 +72,14 @@ jobs:
           case "$OVERRIDE" in up | down) action=$OVERRIDE ;; esac
           # A merge after the test run has ended has nothing to deploy to.
           stop_at=$(jq -r .stopAt cloud/clinics/test-run.json)
-          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$action" = up ] && [ "$(date -u +%s)" -ge "$(date -u -d "$stop_at" +%s)" ]; then
-            echo "::notice::The test run ended at $stop_at, so nothing is deployed."
-            echo "expired=true" >> "$GITHUB_OUTPUT"
-            action=none
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$action" = up ]; then
+            # On its own line, so a date that cannot be read fails the step.
+            stop=$(date -u -d "$stop_at" +%s)
+            if [ "$(date -u +%s)" -ge "$stop" ]; then
+              echo "::notice::The test run ended at $stop_at, so nothing is deployed."
+              echo "expired=true" >> "$GITHUB_OUTPUT"
+              action=none
+            fi
           fi
           echo "action=$action" >> "$GITHUB_OUTPUT"
 
@@ -127,8 +131,12 @@ jobs:
           case "$OVERRIDE" in up | down) action=$OVERRIDE ;; esac
           stop_at=$(jq -r .stopAt test-run.json)
           case "$action" in up | down) ;; *) echo "::error::action must be up or down"; exit 1 ;; esac
-          if [ "$action" = up ] && [ "$(date -u +%s)" -ge "$(date -u -d "$stop_at" +%s)" ]; then
-            echo "::error::$stop_at has passed, so no server is created"; exit 1
+          if [ "$action" = up ]; then
+            # On its own line, so a date that cannot be read creates no server.
+            stop=$(date -u -d "$stop_at" +%s)
+            if [ "$(date -u +%s)" -ge "$stop" ]; then
+              echo "::error::$stop_at has passed, so no server is created"; exit 1
+            fi
           fi
           {
             echo "action=$action"

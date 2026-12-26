@@ -145,8 +145,17 @@ build_image() {
     rm -rf "$src"
 }
 
+# A test host's own image is published to no registry: the deploy leaves it in
+# the account's private asset bucket (infra/clinics-stack.ts).
+load_image() {
+    [ -n "${SERVER_IMAGE_ARCHIVE:-}" ] && [ "$1" = "$SERVER_IMAGE" ] || return 1
+    "$AWS" s3 cp "$SERVER_IMAGE_ARCHIVE" - | "$DOCKER" load -q >/dev/null || return 1
+    "$DOCKER" image inspect "$1" >/dev/null 2>&1
+}
+
 ensure_image() {
     "$DOCKER" image inspect "$1" >/dev/null 2>&1 && return 0
+    load_image "$1" && return 0
     "$DOCKER" pull -q "$1" >/dev/null && return 0
     [[ "$1" =~ :commit-[0-9a-f]{40}$ ]] || die "cannot download the image $1"
     build_image "$1"

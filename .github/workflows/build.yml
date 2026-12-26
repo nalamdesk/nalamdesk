@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       test_build:
-        description: Test build (keeps a sandbox address, and the release stays a draft)
+        description: Test build (test addresses and ABDM, the release stays a draft, no image is pushed)
         type: boolean
         default: false
 
@@ -35,10 +35,10 @@ jobs:
       # Says up front what the release will carry: the addresses are stamped into it.
       - name: Check the service addresses
         env:
-          NALAMDESK_RELAY_URL: ${{ vars.NALAMDESK_RELAY_URL }}
-          NALAMDESK_BOOKING_API_URL: ${{ vars.NALAMDESK_BOOKING_API_URL }}
-          NALAMDESK_BACKUP_API_URL: ${{ vars.NALAMDESK_BACKUP_API_URL }}
-          NALAMDESK_BILLING_API_URL: ${{ vars.NALAMDESK_BILLING_API_URL }}
+          NALAMDESK_RELAY_URL: ${{ (!inputs.test_build && vars.NALAMDESK_RELAY_URL) || (inputs.test_build && (vars.NALAMDESK_TEST_RELAY_URL || 'https://abdm-sandbox.cloud.nalamdesk.com')) || '' }}
+          NALAMDESK_BOOKING_API_URL: ${{ (!inputs.test_build && vars.NALAMDESK_BOOKING_API_URL) || (inputs.test_build && vars.NALAMDESK_TEST_BOOKING_API_URL) || '' }}
+          NALAMDESK_BACKUP_API_URL: ${{ (!inputs.test_build && vars.NALAMDESK_BACKUP_API_URL) || (inputs.test_build && vars.NALAMDESK_TEST_BACKUP_API_URL) || '' }}
+          NALAMDESK_BILLING_API_URL: ${{ (!inputs.test_build && vars.NALAMDESK_BILLING_API_URL) || (inputs.test_build && vars.NALAMDESK_TEST_BILLING_API_URL) || '' }}
           NALAMDESK_TEST_BUILD: ${{ inputs.test_build }}
         run: node desktop/scripts/check-release-addresses.js
 
@@ -125,13 +125,15 @@ jobs:
     defaults:
       run:
         working-directory: ./desktop
-    # The NalamDesk Cloud relay this release pairs with: the BridgeUrl of the
-    # stage clinics should use (docs/architecture/cloud-relay.md). Stamped
-    # into build-identity.json; a build without it cannot pair.
+    # The NalamDesk Cloud addresses this release is built with, stamped into
+    # build-identity.json; a build without the relay cannot pair
+    # (docs/architecture/cloud-relay.md). A test build reads the
+    # NALAMDESK_TEST_*_URL variables, so it never points at production.
     env:
-      NALAMDESK_RELAY_URL: ${{ vars.NALAMDESK_RELAY_URL }}
-      NALAMDESK_BACKUP_API_URL: ${{ vars.NALAMDESK_BACKUP_API_URL }}
-      NALAMDESK_BILLING_API_URL: ${{ vars.NALAMDESK_BILLING_API_URL }}
+      NALAMDESK_RELAY_URL: ${{ (!inputs.test_build && vars.NALAMDESK_RELAY_URL) || (inputs.test_build && (vars.NALAMDESK_TEST_RELAY_URL || 'https://abdm-sandbox.cloud.nalamdesk.com')) || '' }}
+      NALAMDESK_BOOKING_API_URL: ${{ (!inputs.test_build && vars.NALAMDESK_BOOKING_API_URL) || (inputs.test_build && vars.NALAMDESK_TEST_BOOKING_API_URL) || '' }}
+      NALAMDESK_BACKUP_API_URL: ${{ (!inputs.test_build && vars.NALAMDESK_BACKUP_API_URL) || (inputs.test_build && vars.NALAMDESK_TEST_BACKUP_API_URL) || '' }}
+      NALAMDESK_BILLING_API_URL: ${{ (!inputs.test_build && vars.NALAMDESK_BILLING_API_URL) || (inputs.test_build && vars.NALAMDESK_TEST_BILLING_API_URL) || '' }}
       # A public release leaves a sandbox address out (check-release-addresses.js).
       NALAMDESK_PUBLIC_RELEASE: ${{ !inputs.test_build }}
     strategy:

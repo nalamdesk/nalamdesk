@@ -17,6 +17,7 @@ import { DataService } from '../services/api.service';
 import { AuthService } from '../services/auth.service';
 import { Router } from '@angular/router';
 import { AppUpdateService } from '../services/update.service';
+import { CloudOfferService } from '../services/cloud-offer.service';
 
 // Mock Child Components
 vi.mock('../shared/components/table/table.component', () => ({ SharedTableComponent: class { } }));
@@ -41,6 +42,7 @@ describe('SettingsComponent Validation', () => {
         vi.mocked(inject).mockImplementation((token) => {
             if (token === AuthService) return mockAuth;
             if (token === DataService) return mockData;
+            if (token === CloudOfferService) return { load: vi.fn().mockResolvedValue(undefined), pairing: () => true, booking: () => true };
             return { navigate: vi.fn() };
         });
 

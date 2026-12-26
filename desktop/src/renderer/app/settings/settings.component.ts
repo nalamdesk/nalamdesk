@@ -4,6 +4,7 @@ import { CommonModule, DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { abdmAvailable } from '../services/abdm-availability';
 import { DataService } from '../services/api.service';
+import { CloudOfferService } from '../services/cloud-offer.service';
 import { AuthService } from '../services/auth.service';
 import { Router } from '@angular/router';
 import { SharedTableComponent } from '../shared/components/table/table.component';
@@ -423,6 +424,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
   /** Backup files on the server (browser and client mode, #211). */
   serverBackups: ServerBackup[] = [];
   readonly profileService = inject(PracticeProfileService);
+  readonly cloudOffer = inject(CloudOfferService, { optional: true });
   constructor(private ngZone: NgZone, private dialogService?: DialogService, private toastService?: ToastService) { }
 
   /** Set for an admin in a build with a billing service: Settings then has a Plan tab. */
@@ -434,6 +436,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
     this.currentUser = this.authService.getUser();
     this.loadSettings();
     void this.profileService.load();
+    void this.cloudOffer?.load();
     this.loadAppVersion();
     // The dashboard links straight to the backup tab.
     if (this.canManageBackups && this.router.url?.includes('tab=backup')) this.switchTab('backup');

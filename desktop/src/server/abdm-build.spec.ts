@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as os from 'node:os';
 import { DatabaseService } from '../main/services/DatabaseService';
 import { TestDatabase } from '../main/testing/TestDatabase';
-import { ABDM_NOT_AVAILABLE, abdmInThisBuild, isAbdmMethod } from '../shared/features';
+import { ABDM_NOT_AVAILABLE, abdmInThisBuild, cloudOffered, isAbdmMethod } from '../shared/features';
 import { ApiServer } from './app';
 
 delete process.env['JWT_SECRET'];
@@ -38,6 +38,18 @@ describe('a build without ABDM', () => {
     it('is what build-identity.json says, and keeps ABDM where nothing says', () => {
         expect(abdmInThisBuild({ abdm: false })).toBe(false);
         for (const identity of [null, {}, { abdm: true }]) expect(abdmInThisBuild(identity)).toBe(true);
+    });
+
+    it('offers pairing and booking in a release only where it has their addresses', () => {
+        const addresses = (...have: string[]) => (audience: string) => have.includes(audience) ? 'https://cloud.example.com' : null;
+        const release = { publicRelease: true };
+        expect(cloudOffered(release, addresses())).toEqual({ pairing: false, booking: false });
+        expect(cloudOffered(release, addresses('booking'))).toEqual({ pairing: false, booking: false });
+        expect(cloudOffered(release, addresses('relay'))).toEqual({ pairing: true, booking: false });
+        expect(cloudOffered(release, addresses('relay', 'booking'))).toEqual({ pairing: true, booking: true });
+        for (const identity of [null, {}, { publicRelease: false }]) {
+            expect(cloudOffered(identity, addresses())).toEqual({ pairing: true, booking: true });
+        }
     });
 
     it('covers every ABDM method but the one the screens ask', () => {

@@ -32,7 +32,7 @@ on:
         type: string
         required: true
       test_build:
-        description: A test build, which does not become the image's latest.
+        description: A test build. It reads the test addresses and its image is not pushed.
         type: boolean
         default: false
     secrets:
@@ -48,11 +48,14 @@ permissions:
 
 env:
   IMAGE: ghcr.io/nalamdesk/nalamdesk-server
-  # The NalamDesk Cloud relay the packages pair with (docs/architecture/cloud-relay.md).
-  # build:web stamps it into build-identity.json; empty means pairing is off.
-  NALAMDESK_RELAY_URL: ${{ vars.NALAMDESK_RELAY_URL }}
-  NALAMDESK_BACKUP_API_URL: ${{ vars.NALAMDESK_BACKUP_API_URL }}
-  NALAMDESK_BILLING_API_URL: ${{ vars.NALAMDESK_BILLING_API_URL }}
+  # The NalamDesk Cloud addresses the packages are built with (docs/architecture/cloud-relay.md);
+  # build:web stamps them into build-identity.json, and empty means that service is off.
+  # Only a public release reads the NALAMDESK_*_URL variables. Every other build, a test
+  # build included, reads NALAMDESK_TEST_*_URL, so it never points at production.
+  NALAMDESK_RELAY_URL: ${{ (inputs.tag != '' && !inputs.test_build && vars.NALAMDESK_RELAY_URL) || (!(inputs.tag != '' && !inputs.test_build) && (vars.NALAMDESK_TEST_RELAY_URL || 'https://abdm-sandbox.cloud.nalamdesk.com')) || '' }}
+  NALAMDESK_BOOKING_API_URL: ${{ (inputs.tag != '' && !inputs.test_build && vars.NALAMDESK_BOOKING_API_URL) || (!(inputs.tag != '' && !inputs.test_build) && vars.NALAMDESK_TEST_BOOKING_API_URL) || '' }}
+  NALAMDESK_BACKUP_API_URL: ${{ (inputs.tag != '' && !inputs.test_build && vars.NALAMDESK_BACKUP_API_URL) || (!(inputs.tag != '' && !inputs.test_build) && vars.NALAMDESK_TEST_BACKUP_API_URL) || '' }}
+  NALAMDESK_BILLING_API_URL: ${{ (inputs.tag != '' && !inputs.test_build && vars.NALAMDESK_BILLING_API_URL) || (!(inputs.tag != '' && !inputs.test_build) && vars.NALAMDESK_TEST_BILLING_API_URL) || '' }}
   # A public release leaves a sandbox address out (check-release-addresses.js).
   NALAMDESK_PUBLIC_RELEASE: ${{ inputs.tag != '' && !inputs.test_build }}
   # WinSW 2.12.0 (https://github.com/winsw/winsw), pinned by checksum.
@@ -168,9 +171,10 @@ jobs:
           build-args: |
             VERSION=${{ inputs.tag || github.sha }}
             NALAMDESK_BUILD_COMMIT=${{ github.sha }}
-            NALAMDESK_RELAY_URL=${{ vars.NALAMDESK_RELAY_URL }}
-            NALAMDESK_BACKUP_API_URL=${{ vars.NALAMDESK_BACKUP_API_URL }}
-            NALAMDESK_BILLING_API_URL=${{ vars.NALAMDESK_BILLING_API_URL }}
+            NALAMDESK_RELAY_URL=${{ env.NALAMDESK_RELAY_URL }}
+            NALAMDESK_BOOKING_API_URL=${{ env.NALAMDESK_BOOKING_API_URL }}
+            NALAMDESK_BACKUP_API_URL=${{ env.NALAMDESK_BACKUP_API_URL }}
+            NALAMDESK_BILLING_API_URL=${{ env.NALAMDESK_BILLING_API_URL }}
             NALAMDESK_PUBLIC_RELEASE=${{ env.NALAMDESK_PUBLIC_RELEASE }}
           cache-from: type=gha,scope=server-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=server-${{ matrix.arch }}
@@ -260,9 +264,10 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # One tag per architecture here; docker-manifest joins them.
+      # One tag per architecture here; docker-manifest joins them. A test build's
+      # image is never pushed: clinics install from this package.
       - name: Push image
-        if: inputs.tag != ''
+        if: inputs.tag != '' && !inputs.test_build
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: desktop
@@ -273,14 +278,15 @@ jobs:
           build-args: |
             VERSION=${{ inputs.tag }}
             NALAMDESK_BUILD_COMMIT=${{ github.sha }}
-            NALAMDESK_RELAY_URL=${{ vars.NALAMDESK_RELAY_URL }}
-            NALAMDESK_BACKUP_API_URL=${{ vars.NALAMDESK_BACKUP_API_URL }}
-            NALAMDESK_BILLING_API_URL=${{ vars.NALAMDESK_BILLING_API_URL }}
+            NALAMDESK_RELAY_URL=${{ env.NALAMDESK_RELAY_URL }}
+            NALAMDESK_BOOKING_API_URL=${{ env.NALAMDESK_BOOKING_API_URL }}
+            NALAMDESK_BACKUP_API_URL=${{ env.NALAMDESK_BACKUP_API_URL }}
+            NALAMDESK_BILLING_API_URL=${{ env.NALAMDESK_BILLING_API_URL }}
             NALAMDESK_PUBLIC_RELEASE=${{ env.NALAMDESK_PUBLIC_RELEASE }}
           cache-from: type=gha,scope=server-${{ matrix.arch }}
 
   docker-manifest:
-    if: inputs.tag != ''
+    if: inputs.tag != '' && !inputs.test_build
     needs: [docker]
     runs-on: ubuntu-latest
     permissions:
@@ -299,11 +305,8 @@ jobs:
       - name: Publish the multi-arch tags
         env:
           RELEASE_TAG: ${{ inputs.tag }}
-          TEST_BUILD: ${{ inputs.test_build }}
         run: |
-          tags=(-t "$IMAGE:$RELEASE_TAG")
-          [ "$TEST_BUILD" = "true" ] || tags+=(-t "$IMAGE:latest")
-          docker buildx imagetools create "${tags[@]}" \
+          docker buildx imagetools create -t "$IMAGE:$RELEASE_TAG" -t "$IMAGE:latest" \
             "$IMAGE:$RELEASE_TAG-amd64" "$IMAGE:$RELEASE_TAG-arm64"
           docker buildx imagetools inspect "$IMAGE:$RELEASE_TAG"
 

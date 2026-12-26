@@ -1,4 +1,5 @@
 import { Component, ViewChild, ElementRef, NgZone, OnInit, OnDestroy, HostListener } from '@angular/core';
+import { CloudOfferService } from '../../services/cloud-offer.service';
 import { CommonModule } from '@angular/common';
 import { NavigationEnd, NavigationStart, RouterOutlet, RouterModule, Router } from '@angular/router';
 import { Subscription } from 'rxjs';
@@ -143,7 +144,7 @@ import { DialogDirective } from '../../shared/directives/dialog.directive';
               Queue History
             </a>
           </li>
-          <li *ngIf="!server?.demo()">
+          <li *ngIf="!server?.demo() && cloudOffer?.booking()">
             <a routerLink="/online-booking" routerLinkActive="active" class="group" (click)="closeDrawer()">
                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
               {{ 'Online Booking' | t }}
@@ -296,7 +297,8 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
     private queueCountService?: QueueCountService,
     public server?: ServerConnectionService,
     private unsavedWork?: UnsavedWorkService,
-    public install?: InstallService
+    public install?: InstallService,
+    public cloudOffer?: CloudOfferService
   ) {
     this.currentUser = this.authService.getUser();
   }
@@ -370,6 +372,7 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
       void this.runtime.init();
     }
     void this.queueCountService?.refresh();
+    void this.cloudOffer?.load();
     // Backup cadence for mutations that don't navigate (same 30s as the queue page).
     this.badgeRefreshId = setInterval(() => void this.queueCountService?.refresh(), 30000);
     // Server clients (#194): follow live changes instead of waiting for the poll.

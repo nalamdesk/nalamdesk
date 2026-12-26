@@ -16,7 +16,7 @@ import { CrashService } from './services/CrashService';
 import { SecurityService } from './services/SecurityService';
 import { ElectronSafeStorageDeviceKeyStore, isDeviceCryptoFailure } from './services/DeviceKeyStore';
 import { abdmConfigView } from './services/AbdmRelayService';
-import { ABDM_NOT_AVAILABLE, abdmInThisBuild, isAbdmMethod } from '../shared/features';
+import { ABDM_NOT_AVAILABLE, abdmInThisBuild, cloudOffered, isAbdmMethod } from '../shared/features';
 import { FideliusService, parseKeyMaterial } from './services/FideliusService';
 import { DatabaseService } from './services/DatabaseService';
 import { assertBackupFolder, backupCopyTarget as copyTargetFor } from './services/BackupFolder';
@@ -187,7 +187,8 @@ const clinicServices = createClinicServices({
     baseUrl: (audience) => getCloudServiceUrl(audience, stampedIdentity),
     notify: notifyRenderer,
     warn: (message) => log.warn(message),
-    abdm: abdmIncluded
+    abdm: abdmIncluded,
+    offered: cloudOffered(stampedIdentity, (audience) => getCloudServiceUrl(audience, stampedIdentity))
 });
 const {
     relay: abdmRelayService,

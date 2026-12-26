@@ -2,7 +2,7 @@
   "name": "@nalamdesk/cloud",
   "version": "0.1.0",
   "private": true,
-  "description": "One CDK app for everything NalamDesk Cloud runs on a stage (services.json).",
+  "description": "One CDK app for everything NalamDesk Cloud runs on a stage (config/).",
   "type": "module",
   "engines": {
     "node": ">=22"

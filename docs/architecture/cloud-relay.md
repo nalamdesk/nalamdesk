@@ -162,6 +162,20 @@ so `develop` and `master` keep one history. Releases are built from `master`
 and push only their tag. The test clinic server and release buckets deploy
 from `develop`.
 
+## Test and prod settings
+
+`cloud/config/test.json` (the `sandbox` stage) and `cloud/config/prod.json`
+hold the zone name, the services, ABDM (its environment and whether it is on),
+the gateway issuer, backup auto-approval and the plan default. A `-c` value on
+the command line wins. Secrets, the deploy role and the Route 53 zone ID stay in
+the GitHub environment.
+
+Test connects to the ABDM sandbox. Production points at ABDM's production
+environment (the URLs are in `cloud/relay/src/environments.ts`) with
+`enabled: false`, and the app refuses to deploy the relay while it is off. Turn
+it on, and add `relay`, only after NHA approves. Clinic hosting (`cloud/clinics`)
+has its own settings.
+
 ## Deployment pipeline
 
 [`.github/workflows/deploy-cloud.yml`](../../.github/workflows/deploy-cloud.yml)
@@ -194,7 +208,7 @@ Why this shape:
   bootstrap execution role, which the account admin controls.
 - **One app.** `cloud/app.ts` holds Core, the relay, NalamBook and private
   backup, so one `cdk deploy --all` deploys a stage and an unchanged stack is
-  a no-op. [`cloud/services.json`](../../cloud/services.json) lists what each
+  a no-op. [`cloud/config/`](../../cloud/config) says what each
   stage runs; Core is always part of it, and the others deploy after it
   because they read its names from Parameter Store. Taking a service off the
   list leaves its stacks as they are. Hosted clinics (`cloud/clinics`) are a
@@ -209,7 +223,7 @@ By hand, with admin credentials:
 ```sh
 cd cloud
 npm run install-all && npm ci
-npm run deploy -- -c zoneName=<zone> -c budgetEmail=<email> -c hostedZoneId=<id> [-c stage=production]
+npm run deploy -- -c budgetEmail=<email> -c hostedZoneId=<id> [-c stage=production]
 ```
 
 A stage that runs NalamBook needs its site built first (`cloud/booking/web`,
@@ -302,9 +316,7 @@ per account, from a computer with admin credentials for it.
    | --- | --- | --- |
    | `AWS_DEPLOY_ROLE_ARN` | secret | That stage's role ARN from step 2 |
    | `NALAMDESK_BUDGET_EMAIL` | secret | Where budget and IoT alarm emails go |
-   | `NALAMDESK_ZONE_NAME` | variable | The DNS zone, such as `nalamdesk.com` |
    | `NALAMDESK_HOSTED_ZONE_ID` | variable, optional | Existing Route 53 zone ID |
-   | `ABDM_GATEWAY_ISSUER` | variable, optional | Callback JWT `iss`, once NHA confirms it |
 
    Limit `production` to the `master` branch, and `sandbox` to `develop` and
    `master`.

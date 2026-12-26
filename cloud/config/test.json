@@ -1,0 +1,9 @@
+{
+  "stage": "sandbox",
+  "zoneName": "cloud.nalamdesk.com",
+  "services": ["relay", "backup", "billing"],
+  "abdm": { "environment": "sandbox", "enabled": true },
+  "gatewayIssuer": "",
+  "autoApprove": false,
+  "planDefault": "legacy"
+}

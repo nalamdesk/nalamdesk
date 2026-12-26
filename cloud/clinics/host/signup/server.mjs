@@ -177,7 +177,9 @@ ${siteKey ? `<div class="cf-turnstile" data-sitekey="${escape(siteKey)}" data-ac
 </section>${siteKey ? `\n<script src="${TURNSTILE}/turnstile/v0/api.js" async defer></script>` : ''}`);
 }
 
-const link = (url) => `<a href="${escape(url)}" rel="noreferrer">${escape(url)}</a>`;
+// A clinic opens beside this page: its sign-in details are still needed here.
+const NEW_TAB = 'target="_blank" rel="noopener noreferrer"';
+const link = (url) => `<a href="${escape(url)}" ${NEW_TAB}>${escape(url)}</a>`;
 const action = (path, label, className = '') => `<form method="post" action="${escape(path)}"><button type="submit"${className ? ` class="${className}"` : ''}>${label}</button></form>`;
 const when = (iso) => {
     const time = Date.parse(iso);
@@ -209,7 +211,7 @@ ${beta ? BETA : ''}
 <dt>Password</dt><dd><code>${escape(details.adminPassword)}</code></dd>
 <dt>Recovery code. Write it down and keep it apart from the password. It opens your clinic's backups.</dt><dd><code>${escape(details.recoveryCode)}</code></dd>
 </dl>
-<a class="button" href="${escape(state.link)}" rel="noreferrer">Open your clinic</a>
+<a class="button" href="${escape(state.link)}" ${NEW_TAB}>Open your clinic</a>
 ${working === 'join' ? '<p class="muted small" role="status">Getting a new join code…</p>' : action(`/s/${rid}/join`, 'Get a new join code', 'plain')}
 ${working === 'saved' ? '<p class="muted small" role="status">Removing…</p>' : action(`/s/${rid}/saved`, "I've saved these, remove them", 'plain')}
 </section>`, working ? 3 : 0);

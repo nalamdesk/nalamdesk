@@ -110,6 +110,19 @@ describe('ClinicsStack', () => {
         expect(() => synth('a', { signup: { approval: 'auto', maxClinics: 0 } })).toThrow(/maxClinics/);
     });
 
+    it('runs the sealed records trial only on a sandbox test host', () => {
+        const image = path.join(os.tmpdir(), 'nd-sealed-image.tar.gz');
+        fs.writeFileSync(image, 'image');
+        const trial = { sealedImageArchive: image, sourceRef: 'a'.repeat(40), test: { stopAt: '2027-01-31T18:00:00Z' } };
+        const stack = synth('a', trial);
+        expect(stack.findOutputs('SealedUrl').SealedUrl!.Value).toBe('https://sealed.clinics-sandbox.example.in/app.html');
+        const statements = Object.values(stack.findResources('AWS::IAM::Policy')).flatMap((p: any) => p.Properties.PolicyDocument.Statement);
+        expect(JSON.stringify(statements)).toContain('/sealed/*');
+        expect(synth('a', { test: trial.test }).findOutputs('SealedUrl')).toEqual({});
+        expect(() => synth('a', { ...trial, test: undefined })).toThrow(/trial/);
+        expect(() => synth('a', { ...trial, stage: 'production' })).toThrow(/trial/);
+    });
+
     it('rejects a host name that would not make a safe tag or stack name', () => {
         expect(() => synth('B-1')).toThrow(/host must be/);
     });

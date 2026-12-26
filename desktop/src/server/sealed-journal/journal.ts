@@ -22,6 +22,8 @@ export const TURN_MS = 5000;
 const PAGE_BYTES = 8 * 1024 * 1024;
 /** And at most this many entries' steps in the history. */
 const CHAIN_PAGE = 100_000;
+/** What one clinic's saves may take on disk unless told otherwise. */
+export const CLINIC_BYTES = 1024 * 1024 * 1024;
 
 export interface Listener {
     device: string;
@@ -56,6 +58,8 @@ interface Clinic {
     heads: string[];
     /** Which clinic key was in use after each number of entries, from none. */
     epochs: number[];
+    /** What the entries take on disk. */
+    bytes: number;
     /** Writes run one at a time. */
     tail: Promise<unknown>;
     listeners: Set<Listener>;
@@ -71,7 +75,13 @@ const sameDevices = (a: Record<string, Uint8Array>, b: Record<string, Uint8Array
 export class Journal {
     private readonly clinics = new Map<string, Promise<Clinic | null>>();
 
-    constructor(private readonly store: JournalStore, private readonly turnMs = TURN_MS, private readonly callWaitMs?: number) { }
+    constructor(private readonly store: JournalStore, private readonly turnMs = TURN_MS, private readonly callWaitMs?: number,
+        private readonly clinicBytes = CLINIC_BYTES) { }
+
+    /** Whether the folder the journal lives in can be written. */
+    healthy(): Promise<boolean> {
+        return this.store.writable();
+    }
 
     /**
      * Creates a clinic for the holder of an invitation. Sent again after a lost
@@ -116,7 +126,7 @@ export class Journal {
         if (!devices) return null;
         const last = await this.store.lastEntry(id);
         const clinic: Clinic = {
-            id, devices: { current: devices, former: {} }, roster: await importRoster(devices), steps: [], heads: [NO_ENTRY], epochs: [0],
+            id, devices: { current: devices, former: {} }, roster: await importRoster(devices), steps: [], heads: [NO_ENTRY], epochs: [0], bytes: 0,
             tail: Promise.resolve(), listeners: new Set(), waiting: [], holder: null, calls: new Calls(this.callWaitMs)
         };
         for (let n = 1; n <= last; n++) await this.extend(clinic, await this.store.entry(id, n));
@@ -135,6 +145,7 @@ export class Journal {
         clinic.heads.push(after.head);
         clinic.epochs.push(epochOf(clinic.devices));
         clinic.steps.push(packStep(step));
+        clinic.bytes += envelope.length;
     }
 
     /** Cuts off a device that may no longer save. */
@@ -204,6 +215,9 @@ export class Journal {
             if (header.n !== last + 1 || header.p !== clinic.heads[last]) return 'taken';
             if (header.e !== clinic.epochs[last]) throw new Refused('That is not the clinic key now in use', 400);
             await this.assertAllowed(clinic, header);
+            if (clinic.bytes + envelope.length > this.clinicBytes) {
+                throw new Refused('This clinic has used all its space on the service. Contact support.', 507);
+            }
             if (!await this.store.addEntry(clinic.id, header.n, envelope)) return 'taken';
             await this.extend(clinic, envelope);
             this.endTurn(clinic);

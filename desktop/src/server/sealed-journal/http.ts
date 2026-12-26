@@ -25,6 +25,8 @@ const MAX_RECOVERY_BYTES = 16 * 1024;
 const MAX_FIRST_DEVICES = 4;
 const HEARTBEAT_MS = 25_000;
 const MAX_LISTENERS = 100;
+/** A busy clinic saves a few times a second at most; this stops a device that has run away. */
+export const CLINIC_REQUESTS_PER_MINUTE = 3000;
 /** A listener this far behind is dropped; it catches up when it returns. */
 const MAX_BUFFERED = 16 * 1024 * 1024;
 const OCTETS = 'application/octet-stream';
@@ -32,6 +34,8 @@ export interface JournalServerOptions {
     now?: () => number;
     /** A built web folder to serve beside the journal. */
     webRoot?: string;
+    /** Signed requests one clinic may make in a minute. */
+    perMinute?: number;
 }
 
 export function createJournalServer(journal: Journal, options: JournalServerOptions = {}): FastifyInstance {
@@ -55,6 +59,21 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
         const fault = status >= 500 && !(error instanceof Refused);
         if (fault) console.error('[journal]', error);
         reply.status(status).send({ error: fault ? 'Something went wrong' : error.message });
+    });
+
+    /** Each clinic's signed requests in the minute now running. */
+    const counts = new Map<string, { minute: number; requests: number }>();
+    const perMinute = options.perMinute ?? CLINIC_REQUESTS_PER_MINUTE;
+    const count = (clinic: string) => {
+        const minute = Math.floor(now() / 60_000);
+        const seen = counts.get(clinic);
+        if (seen?.minute !== minute) counts.set(clinic, { minute, requests: 1 });
+        else if (++seen.requests > perMinute) throw new Refused('Too many requests from this clinic. Try again in a minute.', 429);
+    };
+
+    app.get('/healthz', async (_request, reply) => {
+        const ok = await journal.healthy();
+        return reply.status(ok ? 200 : 503).header('cache-control', 'no-store').send({ ok });
     });
 
     /** The clinic and the approved device that signed the request. */
@@ -81,7 +100,12 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
     // Checked before the body is read, so that a stranger cannot make the
     // service take in a large one.
     const callers = new WeakMap<FastifyRequest, Awaited<ReturnType<typeof signedIn>>>();
-    const onRequest = async (request: FastifyRequest) => { callers.set(request, await signedIn(request)); };
+    const onRequest = async (request: FastifyRequest) => {
+        const found = await signedIn(request);
+        // Counted after the signature, so that a stranger cannot use up a clinic's share.
+        count(found.clinic.id);
+        callers.set(request, found);
+    };
     const caller = (request: FastifyRequest) => callers.get(request)!;
 
     const entryNumber = (request: FastifyRequest, name: 'after' | 'newer' | 'limit'): number => {

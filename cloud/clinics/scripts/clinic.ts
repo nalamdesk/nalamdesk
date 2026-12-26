@@ -10,6 +10,7 @@
 //   npm run clinic -- signups    --stage sandbox list | approve <request> | reject <request>
 //   npm run clinic -- upgrade    --stage sandbox --clinic sunrise --version v0.0.16 --reason "Ticket 42"
 //   npm run clinic -- go-back    --stage sandbox --clinic sunrise --reason "Ticket 42" [--lose-changes]
+//   npm run clinic -- sealed-invite --stage sandbox --reason "Trial" [--cancel <invitation>]
 //   npm run clinic -- update-host --stage sandbox
 import { CloudFormationClient, DescribeStacksCommand } from '@aws-sdk/client-cloudformation';
 import { ChangeResourceRecordSetsCommand, Route53Client } from '@aws-sdk/client-route-53';

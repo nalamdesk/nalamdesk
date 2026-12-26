@@ -509,7 +509,7 @@ cmd_restore() {
     [ -f "$data/clinic.env" ] && die "clinic '$id' is already on this host"
     local key
     key=$(latest_backup "$id")
-    [ -n "$key" ] && [ "$key" != "None" ] || die "no backup for '$id' in s3://$BACKUP_BUCKET"
+    if [ -z "$key" ] || [ "$key" = "None" ]; then die "no backup for '$id' in s3://$BACKUP_BUCKET"; fi
     # The version that wrote the backup, or newer: the record changes before a
     # version can write one. A clinic from before records takes the host's.
     local image recorded=""
@@ -1436,7 +1436,7 @@ take_decision() {
     for rid in $(record_ids); do
         [ "$(field "$rid" status)" = pending ] || continue
         expected=$(approve_token "$rid")
-        [ "$expected" = "$token" ] && [ "$(sha_of "$expected")" = "$hash" ] || continue
+        if [ "$expected" != "$token" ] || [ "$(sha_of "$expected")" != "$hash" ]; then continue; fi
         if [ "$verb" = approve ]; then set_status "$rid" approved; else set_status "$rid" rejected; fi
         publish "$rid"
         return 0

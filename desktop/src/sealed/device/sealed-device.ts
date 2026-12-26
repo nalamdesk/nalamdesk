@@ -69,6 +69,8 @@ export interface SealedDeviceOptions {
     cacheMb?: number;
     snapshotEvery?: number;
     jumpAfter?: number;
+    /** The device has been cut off, has more waiting, or has joined it all. */
+    onApart?: (apart: { cutOff: boolean; saves: number }) => void;
     /** Go on saving while the service cannot be reached, and join the saves later. */
     offline?: boolean;
     rejoinEvery?: number;
@@ -165,7 +167,13 @@ export class SealedDevice {
     private get mayPart(): boolean { return !!this.options.offline && !!this.options.store.putWaiting; }
 
     /** How many saves are only on this device, and whether it is cut off from the service. */
-    get apart(): { cutOff: boolean; saves: number } { return { cutOff: this.cutOff, saves: this.waiting.length }; }
+    get apart(): { cutOff: boolean; saves: number } {
+        return { cutOff: this.cutOff, saves: this.waiting.filter((one) => !one.quiet).length };
+    }
+
+    private tellApart() {
+        this.options.onApart?.(this.apart);
+    }
 
     /** The number and hash of the last save this device holds. */
     get at(): Position { return { ...this.position }; }
@@ -271,6 +279,7 @@ export class SealedDevice {
                         if (this.cutOff) await this.rejoinNow();
                         await this.replenish();
                     } else this.tryLater();
+                    this.tellApart();
                 }
                 return { offline, timings, databaseBytes: this.db!.file.size };
             } catch (error) {
@@ -345,6 +354,7 @@ export class SealedDevice {
 
     private part() {
         this.cutOff = true;
+        this.tellApart();
         // A live stream that still looks open would not say when the service is back.
         this.live?.abort();
         this.tryLater();
@@ -381,11 +391,13 @@ export class SealedDevice {
                     changeset, at: new Date().toISOString(), userId: as.userId ?? null,
                     method: as.method ?? null, details: as.args ? JSON.stringify(as.args) : null
                 };
-                const waiting = [...this.waiting, await sealWaiting(await this.cipher(epoch), epoch, change, instead)];
+                const sealed = await sealWaiting(await this.cipher(epoch), epoch, change, instead);
+                const waiting = [...this.waiting, { ...sealed, quiet: !as.method }];
                 // On the device before the screen hears that it is saved.
                 await this.options.store.putWaiting!(waiting);
                 this.waiting = waiting;
                 this.applied.push(pages);
+                this.tellApart();
             } catch (error) {
                 db.undo(pages);
                 throw error;
@@ -469,6 +481,7 @@ export class SealedDevice {
         this.waiting = [];
         await this.options.store.putWaiting!([]);
         this.cutOff = false;
+        this.tellApart();
         this.options.onChange?.();
     }
 

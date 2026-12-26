@@ -34,6 +34,18 @@ export interface DeviceList {
     names: Record<string, string>;
 }
 
+/** A save made without internet that did not fit, for someone to enter again. */
+export interface ReviewRow {
+    id: number;
+    saved_at: string;
+    by: string | null;
+    /** Whose record it was for, when the save says by number. */
+    patient: string | null;
+    method: string | null;
+    /** What was asked for, as JSON. */
+    details: string | null;
+}
+
 export interface Operations {
     standing: { arg: undefined; result: Standing };
     /** Signs up a clinic with this browser as its first device. */
@@ -73,6 +85,9 @@ export interface Operations {
     removeConnector: { arg: undefined; result: void };
     devices: { arg: undefined; result: DeviceList };
     checkCode: { arg: undefined; result: { n: number; code: string } };
+    apart: { arg: undefined; result: { cutOff: boolean; saves: number } };
+    review: { arg: undefined; result: ReviewRow[] };
+    reviewDone: { arg: { id: number }; result: void };
     open: { arg: OpenRequest; result: OpenReport };
     /** `actor` is for the check page's made-up staff; elsewhere the person signed in acts. */
     call: { arg: { method: string; args: unknown[]; actor?: RequestContext }; result: unknown };
@@ -86,4 +101,5 @@ export type Reply =
     | { id: number; value: unknown }
     | { id: number; error: string; trapped?: boolean }
     | { event: 'changed'; n: number }
+    | { event: 'apart'; cutOff: boolean; saves: number }
     | { event: 'alarm'; message: string };

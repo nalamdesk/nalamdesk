@@ -57,6 +57,22 @@ function buildScreens() {
     fs.writeFileSync(index, html);
 }
 
+/** Lists every built file for the service worker, under a name that changes with any of them. */
+async function buildServiceWorker(browser) {
+    const hash = require('node:crypto').createHash('sha256');
+    const files = fs.readdirSync(web, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile() && entry.name !== 'sw.js')
+        .map((entry) => path.join(entry.parentPath, entry.name)).sort();
+    for (const file of files) hash.update(path.relative(web, file)).update(fs.readFileSync(file));
+    await esbuild.build({
+        ...browser, format: 'iife', entryPoints: [path.join(source, 'app', 'sw.ts')], outfile: path.join(web, 'sw.js'),
+        define: {
+            __FILES__: JSON.stringify(files.map((file) => `/${path.relative(web, file).split(path.sep).join('/')}`)),
+            __BUILD__: JSON.stringify(hash.digest('hex').slice(0, 16))
+        }
+    });
+}
+
 async function build() {
     fs.rmSync(web, { recursive: true, force: true });
     fs.mkdirSync(web, { recursive: true });
@@ -68,6 +84,7 @@ async function build() {
     await esbuild.build({
         ...browser, format: 'iife',
         entryPoints: [path.join(source, 'screens', 'bridge.ts')],
+        define: { __SEALED_OFFLINE__: String(process.env.NALAMDESK_SEALED_OFFLINE === '1') },
         outfile: path.join(web, 'screens', 'bridge.js')
     });
     await esbuild.build({
@@ -83,11 +100,14 @@ async function build() {
     });
     await esbuild.build({ ...browser, entryPoints: [path.join(source, 'check', 'check.ts')], outfile: path.join(web, 'check.js') });
     for (const file of ['index.html', 'check.css']) fs.copyFileSync(path.join(source, 'check', file), path.join(web, file));
-    await esbuild.build({ ...browser, entryPoints: [path.join(source, 'app', 'app.ts')], outfile: path.join(web, 'app.js') });
+    await esbuild.build({ ...browser, entryPoints: [path.join(source, 'app', 'app.ts')], outfile: path.join(web, 'app.js'),
+        define: { __SEALED_OFFLINE__: String(process.env.NALAMDESK_SEALED_OFFLINE === '1') } });
     fs.copyFileSync(path.join(source, 'app', 'index.html'), path.join(web, 'app.html'));
     fs.copyFileSync(path.join(source, 'app', 'app.css'), path.join(web, 'app.css'));
     fs.copyFileSync(require.resolve('@sqlite.org/sqlite-wasm/sqlite3.wasm'), path.join(web, 'sqlite3.wasm'));
     fs.copyFileSync(path.join(root, 'node_modules', '@cedar-policy', 'cedar-wasm', 'web', 'cedar_wasm_bg.wasm'), path.join(web, 'cedar.wasm'));
+    // Last, so that it lists every file of the pages.
+    if (process.env.NALAMDESK_SEALED_OFFLINE === '1') await buildServiceWorker(browser);
     fs.rmSync(connector, { recursive: true, force: true });
     await esbuild.build({
         entryPoints: [path.join(source, 'node', 'connector-device.ts')],

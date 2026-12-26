@@ -1057,6 +1057,21 @@ export class DatabaseService {
         this.db.prepare('DELETE FROM sealed_connector').run();
     }
 
+    /**
+     * Saves a sealed device made without internet that did not fit when they
+     * came to be joined, and nobody has dealt with yet. The table exists only
+     * in a clinic whose devices save apart.
+     */
+    getSealedReview(): Array<{ id: number; saved_at: string; device: string; user_id: number | null; method: string | null; details: string | null; table_name: string; reason: string }> {
+        if (!this.db.prepare(`SELECT 1 FROM sqlite_master WHERE name = 'sealed_review'`).get()) return [];
+        return this.db.prepare(`SELECT id, saved_at, device, user_id, method, details, table_name, reason
+            FROM sealed_review WHERE done_by IS NULL ORDER BY id`).all() as any[];
+    }
+
+    closeSealedReview(id: number, actingUserId: number) {
+        this.db.prepare('UPDATE sealed_review SET done_by = ? WHERE id = ? AND done_by IS NULL').run(actingUserId, id);
+    }
+
     /** What staff call the devices of a clinic with sealed records, by device id. */
     getSealedDeviceNames(): Record<string, string> {
         const rows = this.db.prepare('SELECT device_id, label FROM sealed_device_name').all() as any[];

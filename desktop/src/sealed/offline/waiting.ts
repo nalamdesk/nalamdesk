@@ -18,6 +18,8 @@ export interface Waiting {
     epoch: number;
     iv: Uint8Array;
     sealed: Uint8Array;
+    /** Holds nothing anyone entered, only a note of a sign-in, so staff are not told of it. */
+    quiet?: boolean;
     /**
      * Hashes of entries that were sent and never answered, and held this save.
      * If one turns up in the history, this save is in the records already.

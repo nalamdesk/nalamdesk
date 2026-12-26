@@ -9,6 +9,7 @@ import { RecordsClient } from '../worker/records-client';
 import type { DeviceKind } from '../device/identity';
 import { PRIVACY_URL, TERMS_URL } from '../../shared/terms';
 import { scan } from './scan';
+import { apartText, entered, workName } from '../offline/banner';
 
 const element = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const field = (id: string) => element<HTMLInputElement>(id).value.trim();
@@ -21,6 +22,10 @@ element<HTMLAnchorElement>('terms-link').href = TERMS_URL;
 element<HTMLAnchorElement>('privacy-link').href = PRIVACY_URL;
 
 const records = new RecordsClient('records.worker.js');
+declare const __SEALED_OFFLINE__: boolean;
+if (__SEALED_OFFLINE__) {
+    void navigator.serviceWorker?.register('/sw.js').catch((error) => console.warn('[sealed] the pages were not kept', error));
+}
 let open = false;
 /** The signed-in person's role, or null. */
 let role: string | null = null;
@@ -55,7 +60,8 @@ async function arrive(standing: Standing) {
         const { offline } = await records.request('resume', { origin });
         open = true;
         show('sign-in');
-        status(offline ? 'Open, without the service: saves will not work. Sign in.' : 'Open. Sign in.');
+        const without = __SEALED_OFFLINE__ ? 'saves stay on this device until it is back' : 'saves will not work';
+        status(offline ? `Open, without the service: ${without}. Sign in.` : 'Open. Sign in.');
     }
 }
 
@@ -163,6 +169,33 @@ async function addStaff() {
     status('Added.');
 }
 
+/** Saves made without internet that did not fit, with what was entered. */
+async function showReview() {
+    const rows = await records.request('review', undefined);
+    show('review', rows.length > 0);
+    element('review-list').replaceChildren(...rows.map((row) => {
+        const item = document.createElement('li');
+        const title = document.createElement('strong');
+        title.textContent = row.patient ? `${workName(row.method)} for ${row.patient}` : workName(row.method);
+        const when = document.createElement('span');
+        when.textContent = `, ${new Date(row.saved_at).toLocaleString()}${row.by ? `, by ${row.by}` : ''}`;
+        const lines = document.createElement('ul');
+        lines.replaceChildren(...entered(row.details).map((line) => {
+            const one = document.createElement('li');
+            one.textContent = line;
+            return one;
+        }));
+        const done = document.createElement('button');
+        done.textContent = 'Done';
+        done.addEventListener('click', () => act(async () => {
+            await records.request('reviewDone', { id: row.id });
+            await showReview();
+        }));
+        item.append(title, when, lines, done);
+        return item;
+    }));
+}
+
 async function refresh() {
     if (!role) return;
     const { n, code: digits } = await records.request('checkCode', undefined);
@@ -170,6 +203,7 @@ async function refresh() {
     element('check-code').textContent = digits;
     const found = await records.request('call', { method: 'getPatients', args: [''] }) as unknown[];
     element('patients').textContent = String(found.length);
+    await showReview();
     const { clinic, self, current, names } = await records.request('devices', undefined);
     element('clinic-number').textContent = clinic;
     element('self').textContent = names[self] ? `${names[self]} (${self})` : self;
@@ -370,6 +404,11 @@ on('forget', async () => {
 });
 
 records.onChange = () => void queue(refresh);
+records.onApart = (apart) => {
+    const text = apartText(apart);
+    element('apart').textContent = text;
+    show('apart', !!text);
+};
 records.onAlarm = stopped;
 
 // Not tried on an iPhone yet, so nothing is offered there.

@@ -60,6 +60,17 @@ function csvCell(value: unknown): string {
     return `"${(/^[=+\-@\t\r]/.test(text) ? `'${text}` : text).replace(/"/g, '""')}"`;
 }
 
+/** Whose record a save was for, when it says by number. */
+function patientOf(records: DatabaseService, details: string | null): string | null {
+    try {
+        const [first] = JSON.parse(details || '[]');
+        const id = Number(first?.patientId ?? first?.patient_id);
+        return id ? (records.getPatientById(id) as any)?.name ?? null : null;
+    } catch {
+        return null;
+    }
+}
+
 export class StaffSession {
     private who: { userId: number; facilityId: number } | null = null;
     private policy: AccessPolicy | null = null;
@@ -255,6 +266,25 @@ export class StaffSession {
             await records.setOwnPassword(user.id, password);
             records.logAudit('PASSWORD_RESET', 'users', user.id, user.id, 'Replaced with the recovery code');
         });
+    }
+
+    /** Saves that did not fit: an administrator sees them all, others their own. */
+    async review() {
+        return this.device.run((records) => {
+            const role = this.roleIn(records);
+            const users = new Map(records.getUsers().map((user: any) => [Number(user.id), String(user.name)]));
+            return records.getSealedReview()
+                .filter((row) => role === 'admin' || row.user_id === this.who!.userId)
+                .map((row) => ({ ...row, by: users.get(Number(row.user_id)) ?? null, patient: patientOf(records, row.details) }));
+        });
+    }
+
+    /** Once it has been entered again, or is not wanted. */
+    async closeReview(id: number): Promise<void> {
+        const mine = (await this.review()).some((row) => row.id === id);
+        if (!mine) throw new Error('FORBIDDEN');
+        const userId = this.who!.userId;
+        await this.device.run((records) => records.closeSealedReview(id, userId), { apart: true, userId });
     }
 
     /** What staff call each device. Kept in the records, so only the clinic reads it. */

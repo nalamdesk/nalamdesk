@@ -299,7 +299,11 @@ it. Email addresses are not verified.
 ## Short-lived test host
 
 `.github/workflows/deploy-clinics.yml` creates or removes one, as
-`cloud/clinics/test-run.json` says: merging a change to that file deploys it.
+`cloud/clinics/test-run.json` says. Merging a change to that file, to the server
+(`desktop/`) or to clinic hosting (`cloud/clinics/`) into `develop` deploys it,
+updating a running server in place. After `stopAt` such a merge does nothing. A
+server removed with the workflow's `down` option comes back on the next such
+merge unless `action` in `test-run.json` is `down` too.
 
 - **up:** one server with no Elastic IP, data volume or snapshots. The workflow
   builds the server image for the deployed commit (no release is needed) and

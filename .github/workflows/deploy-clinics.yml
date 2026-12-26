@@ -2,7 +2,8 @@ name: Deploy test clinic host
 
 # Creates or removes the short-lived test host for hosted clinics
 # (cloud/clinics, docs/architecture/clinic-hosting.md). What it does is read from
-# cloud/clinics/test-run.json: merging a change to that file deploys it.
+# cloud/clinics/test-run.json. Merging a change to that file, to the server or to
+# clinic hosting into develop deploys it; after stopAt such a merge does nothing.
 #   action "up"    one EC2 server that stops itself at stopAt
 #   action "down"  remove the server; the backups bucket and clinic keys stay
 #   signup         the sign-up page at signup.<clinic domain>: manual or auto approval
@@ -16,7 +17,13 @@ on:
     branches:
       - develop
     paths:
-      - 'cloud/clinics/test-run.json'
+      - 'cloud/clinics/**'
+      - 'desktop/**'
+      - '.github/workflows/deploy-clinics.yml'
+      - '!cloud/clinics/releases.json'
+      - '!cloud/clinics/test/**'
+      - '!desktop/**/*.spec.ts'
+      - '!**.md'
   schedule:
     - cron: '30 18 31 1 *'
     - cron: '0 6 1 2 *'
@@ -48,6 +55,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      expired: ${{ steps.request.outputs.expired }}
     env:
       CADDY_IMAGE: ghcr.io/nalamdesk/nalamdesk-caddy:2.11-ratelimit-0.1.0
     steps:
@@ -61,6 +70,13 @@ jobs:
         run: |
           action=$(jq -r .action cloud/clinics/test-run.json)
           case "$OVERRIDE" in up | down) action=$OVERRIDE ;; esac
+          # A merge after the test run has ended has nothing to deploy to.
+          stop_at=$(jq -r .stopAt cloud/clinics/test-run.json)
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$action" = up ] && [ "$(date -u +%s)" -ge "$(date -u -d "$stop_at" +%s)" ]; then
+            echo "::notice::The test run ended at $stop_at, so nothing is deployed."
+            echo "expired=true" >> "$GITHUB_OUTPUT"
+            action=none
+          fi
           echo "action=$action" >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
@@ -86,7 +102,7 @@ jobs:
     needs: images
     # Runs when the images job was skipped or failed too: removing a server
     # needs no image, and a new one can build its own.
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.images.outputs.expired != 'true' }}
     # arm64, as the host is: the server image is built here.
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 150

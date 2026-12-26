@@ -1,8 +1,8 @@
 name: Deploy Cloud
 
 # Deploys everything NalamDesk Cloud runs on a stage with one
-# `cdk deploy --all` (cloud/app.ts; cloud/services.json lists what each stage
-# runs; hosted clinics are not part of it) to AWS
+# `cdk deploy --all` (cloud/app.ts; cloud/config/ holds what differs between
+# test and prod; hosted clinics are not part of it) to AWS
 # with short-lived credentials from GitHub OIDC; no AWS key is stored here.
 # Design and one-time setup: docs/architecture/cloud-relay.md.
 #
@@ -23,7 +23,8 @@ on:
       - 'cloud/backup/**'
       - 'cloud/billing/**'
       - 'cloud/app.ts'
-      - 'cloud/services.json'
+      - 'cloud/config.ts'
+      - 'cloud/config/**'
       - 'cloud/cdk.json'
       - 'cloud/package*.json'
       - '.github/workflows/deploy-cloud.yml'
@@ -59,14 +60,8 @@ jobs:
       id-token: write
     env:
       STAGE: ${{ inputs.stage || (github.ref == 'refs/heads/master' && 'production') || 'sandbox' }}
-      ZONE_NAME: ${{ vars.NALAMDESK_ZONE_NAME }}
       HOSTED_ZONE_ID: ${{ vars.NALAMDESK_HOSTED_ZONE_ID }}
-      GATEWAY_ISSUER: ${{ vars.ABDM_GATEWAY_ISSUER }}
       BUDGET_EMAIL: ${{ secrets.NALAMDESK_BUDGET_EMAIL }}
-      # "true" lets a clinic upload backups as soon as it signs up; otherwise staff approve each one.
-      AUTO_APPROVE: ${{ vars.NALAMDESK_BACKUP_AUTO_APPROVE || 'false' }}
-      # "free" enforces cloud plans (#403); otherwise clinics keep the limits from before plans.
-      PLAN_DEFAULT: ${{ vars.NALAMDESK_PLAN_DEFAULT || 'legacy' }}
       HAS_ROLE: ${{ secrets.AWS_DEPLOY_ROLE_ARN != '' }}
     steps:
       - name: Production deploys from master only
@@ -82,7 +77,6 @@ jobs:
         run: |
           missing=()
           [ "$HAS_ROLE" = "true" ] || missing+=("secret AWS_DEPLOY_ROLE_ARN")
-          [ -n "$ZONE_NAME" ] || missing+=("variable NALAMDESK_ZONE_NAME")
           if [ -z "$BUDGET_EMAIL" ]; then missing+=("secret NALAMDESK_BUDGET_EMAIL"); fi
           if [ ${#missing[@]} -eq 0 ]; then echo "ready=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           msg="The $STAGE environment is missing: ${missing[*]}. See docs/architecture/cloud-relay.md."
@@ -98,7 +92,7 @@ jobs:
         if: steps.config.outputs.ready == 'true'
         run: |
           node -e '
-            const services = require("./cloud/services.json")[process.env.STAGE];
+            const { services } = require(`./cloud/config/${process.env.STAGE === "production" ? "prod" : "test"}.json`);
             for (const name of ["relay", "booking", "backup", "billing"]) console.log(`DEPLOY_${name.toUpperCase()}=${services.includes(name)}`);
           ' >> "$GITHUB_ENV"
 
@@ -186,9 +180,8 @@ jobs:
         if: steps.config.outputs.ready == 'true'
         working-directory: ./cloud
         run: |
-          args=(-c "stage=$STAGE" -c "zoneName=$ZONE_NAME" -c "budgetEmail=$BUDGET_EMAIL" -c "autoApprove=$AUTO_APPROVE" -c "planDefault=$PLAN_DEFAULT")
+          args=(-c "stage=$STAGE" -c "budgetEmail=$BUDGET_EMAIL")
           [ -n "$HOSTED_ZONE_ID" ] && args+=(-c "hostedZoneId=$HOSTED_ZONE_ID")
-          [ -n "$GATEWAY_ISSUER" ] && args+=(-c "gatewayIssuer=$GATEWAY_ISSUER")
           npx cdk deploy --all --require-approval never --progress events --outputs-file "$RUNNER_TEMP/outputs.json" "${args[@]}"
           # From the deploy's own outputs: the deploy role may not read the stacks' parameters.
           node -e '

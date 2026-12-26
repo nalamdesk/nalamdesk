@@ -62,7 +62,7 @@ const register = (on: Sealed, name: string, mobile: string) => on.run(
     (records) => Number((records.savePatient({ name, mobile, age: 30, gender: 'Female' }) as any).lastInsertRowid),
     { apart: true, userId: 1, method: 'savePatient', args: [{ name, mobile }] });
 const queue = (on: Sealed, patient: number) => on.run((records) => records.addToQueue(patient), { apart: true, method: 'addToQueue' });
-const read = <T>(on: Sealed, sql: string) => on.run((records) => (records as any).db.prepare(sql).all() as T[]);
+const read = <T>(on: Sealed, sql: string, ...args: unknown[]) => on.run((records) => (records as any).db.prepare(sql).all(...args) as T[]);
 const names = async (on: Sealed) => (await read<{ name: string }>(on, `SELECT name FROM patients WHERE mobile LIKE '955%' ORDER BY name`)).map((row) => row.name);
 
 describe('SealedDevice saving apart', () => {
@@ -126,6 +126,26 @@ describe('SealedDevice saving apart', () => {
         expect(await names(room)).toEqual(['Once Only']);
     }, 30_000);
 
+    it('keeps what is waiting when others save first every time', async () => {
+        const to = line();
+        const room = await device('doctor', to);
+        to.state.up = false;
+        await register(room, 'Still Waiting', '9550000009');
+        to.state.up = true;
+        const commit = (room as any).commit;
+        (room as any).commit = async (changes: unknown) => {
+            (room as any).database.undo(changes);
+            return false;
+        };
+        await room.rejoin();
+        expect(room.apart).toEqual({ cutOff: true, saves: 1 });
+        expect(await names(room)).toEqual(['Still Waiting']);
+        (room as any).commit = commit;
+        await room.rejoin();
+        expect(room.apart).toEqual({ cutOff: false, saves: 0 });
+        expect(await names(room)).toEqual(['Still Waiting']);
+    }, 30_000);
+
     it('keeps the other person’s change and notes the one that did not fit', async () => {
         const to = line();
         const desk = await device('desk');
@@ -141,7 +161,7 @@ describe('SealedDevice saving apart', () => {
         to.state.up = true;
         await room.rejoin();
 
-        expect(await read(room, `SELECT mobile FROM patients WHERE id = ${id}`)).toEqual([{ mobile: '9550000007' }]);
+        expect(await read(room, 'SELECT mobile FROM patients WHERE id = ?', id)).toEqual([{ mobile: '9550000007' }]);
         expect(await read(room, 'SELECT method, table_name, reason, device FROM sealed_review'))
             .toEqual([{ method: 'savePatient', table_name: 'patients', reason: 'data', device: 'doctor' }]);
     }, 30_000);

@@ -20,7 +20,7 @@ export function join(db: BrowserDatabase, changeset: Uint8Array): Refusal | null
     const names = new Map<string, string[]>();
     const column = (table: string, index: number) => {
         let found = names.get(table);
-        if (!found) names.set(table, found = (db.pragma(`table_info(${table})`) as { name: string }[]).map((row) => row.name));
+        if (!found) names.set(table, found = (db.pragma(`table_info("${table.replace(/"/g, '""')}")`) as { name: string }[]).map((row) => row.name));
         return found[index];
     };
 

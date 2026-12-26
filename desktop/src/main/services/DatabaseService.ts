@@ -1069,7 +1069,8 @@ export class DatabaseService {
     }
 
     closeSealedReview(id: number, actingUserId: number) {
-        this.db.prepare('UPDATE sealed_review SET done_by = ? WHERE id = ? AND done_by IS NULL').run(actingUserId, id);
+        const closed = this.db.prepare('UPDATE sealed_review SET done_by = ? WHERE id = ? AND done_by IS NULL').run(actingUserId, id);
+        if (closed.changes) this.logAudit('UPDATE', 'sealed_review', id, actingUserId, 'Marked a save that did not fit as dealt with');
     }
 
     /** What staff call the devices of a clinic with sealed records, by device id. */
@@ -2551,7 +2552,10 @@ export class DatabaseService {
         const from = this.series.apart ? this.series.device * TOKEN_BAND : 0;
         const row = this.db.prepare(`${highest} AND token_no > ? AND token_no < ?`)
             .get(from, facilityId, tokenDate, from, from + TOKEN_BAND) as any;
-        return Number(row.n) + 1;
+        const next = Number(row.n) + 1;
+        // Beyond its thousand it would run into the next device's numbers.
+        if (next >= from + TOKEN_BAND) throw new Error('This device has no queue numbers left for today. Use another device.');
+        return next;
     }
 
     /**

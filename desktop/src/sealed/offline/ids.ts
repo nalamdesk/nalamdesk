@@ -85,7 +85,7 @@ export class Ids {
                 const known = this.db.prepare('SELECT last FROM sealed_sequence WHERE table_name = ?').get(table) as any;
                 const issued = known ? Number(known.last) : Math.max(
                     Number((this.db.prepare('SELECT seq FROM sqlite_sequence WHERE name = ?').get(table) as any)?.seq ?? 0),
-                    Number((this.db.prepare(`SELECT COALESCE(MAX(id), 0) AS top FROM ${table}`).get() as any).top));
+                    Number((this.db.prepare(`SELECT COALESCE(MAX(id), 0) AS top FROM "${table.replace(/"/g, '""')}"`).get() as any).top));
                 let taken = issued;
                 if (this.running(table)) {
                     taken = issued + sizeOf(table);

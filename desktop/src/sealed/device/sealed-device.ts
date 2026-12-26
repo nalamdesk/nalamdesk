@@ -454,7 +454,8 @@ export class SealedDevice {
         const waiting = this.waiting.filter((one) => !one.instead.some((hash) => this.seenEntries.has(hash)));
         const changes: Change[] = [];
         for (const one of waiting) changes.push(await openWaiting(await this.cipher(one.epoch), one));
-        for (let attempt = 0; attempt < ATTEMPTS && changes.length; attempt++) {
+        let joined = !changes.length;
+        for (let attempt = 0; attempt < ATTEMPTS && !joined; attempt++) {
             const db = this.database;
             db.record();
             let pages: PageChanges | null;
@@ -476,8 +477,10 @@ export class SealedDevice {
                 }
                 throw error;
             }
-            break;
+            joined = true;
         }
+        // Others kept saving first: they stay here, and are tried again.
+        if (!joined) throw new Error(NOT_SENT);
         this.waiting = [];
         await this.options.store.putWaiting!([]);
         this.cutOff = false;

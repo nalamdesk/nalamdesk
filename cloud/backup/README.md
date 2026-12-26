@@ -12,6 +12,13 @@ so using it again replaces the same bytes. It becomes a stored copy only when th
 clinic asks the API to complete it, which the API does once. One granted upload
 is at most one copy, of the size that was signed.
 
+## CloudFront Free plan
+
+Production's distribution, its web ACL and the DNS zone are on CloudFront's Free
+flat-rate plan, which never charges for more traffic. The plan is part of the
+`nalamdesk-prod-backup-plan` stack, so nothing is chosen in the console. The
+sandbox account's three Free plans are used by other distributions.
+
 ## What NalamDesk holds
 
 - The encrypted files. The bundle's manifest, in front of the encrypted database,

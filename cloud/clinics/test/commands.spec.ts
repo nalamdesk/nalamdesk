@@ -60,6 +60,18 @@ describe('operator CLI', () => {
         expect(() => parseCli(['upgrade', '--clinic', 'sunrise', '--reason', 'r', '--version', 'latest'])).toThrow(/--version/);
     });
 
+    it('makes and takes back invitations to the sealed records trial, leaving them out of the comment', () => {
+        const run = (...argv: string[]) => buildHostCommand(parseCli(argv) as never, 'b');
+        expect(run('sealed-invite', '--reason', 'Trial')).toEqual({ script: '/opt/nalamdesk-host/nalamdesk-host sealed-invite', comment: 'sealed-invite: Trial' });
+        expect(run('sealed-invite', '--reason', 'Sent wrongly', '--cancel', 'B'.repeat(22))).toEqual({
+            script: `/opt/nalamdesk-host/nalamdesk-host sealed-invite --cancel '${'B'.repeat(22)}'`,
+            comment: 'sealed-invite cancel: Sent wrongly'
+        });
+        expect(() => parseCli(['sealed-invite'])).toThrow(/--reason/);
+        expect(() => parseCli(['sealed-invite', '--reason', 'r', '--cancel'])).toThrow(/--cancel/);
+        expect(() => parseCli(['sealed-invite', '--reason', 'r', '--cancel', 'x; reboot'])).toThrow(/--cancel/);
+    });
+
     it('defaults to the first host', () => {
         expect(parseCli(['list'])).toEqual({ command: 'list', stage: undefined, host: 'a' });
         expect(parseCli(['list', '--host', 'b']).host).toBe('b');

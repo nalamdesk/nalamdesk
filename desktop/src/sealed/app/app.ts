@@ -342,4 +342,9 @@ on('forget', async () => {
 records.onChange = () => void queue(refresh);
 records.onAlarm = stopped;
 
-act(async () => arrive(await records.request('standing', undefined)));
+// Not tried on an iPhone yet, so nothing is offered there.
+if (/iPhone|iPod/.test(navigator.userAgent)) {
+    status('iPhone is not supported yet. Use an Android phone, a tablet or a computer.');
+} else {
+    act(async () => arrive(await records.request('standing', undefined)));
+}

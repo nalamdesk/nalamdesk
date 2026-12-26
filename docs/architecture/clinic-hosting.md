@@ -341,6 +341,32 @@ The test image is built with the repository variable
 `NALAMDESK_TEST_RELAY_URL` (the sandbox relay when unset), so a test clinic can
 pair with that relay for ABDM. Online booking stays off.
 
+### Sealed records trial
+
+With `"sealed": true` in `test-run.json`, the test host also serves sealed
+records (`desktop/src/sealed/README.md`) at
+`https://sealed.clinics-sandbox.<zone>/app.html`. They are not reviewed yet, so
+this is for **made-up data only**, and the CDK stack refuses it anywhere but the
+first sandbox test host.
+
+- One service for every clinic in the trial, in its own container
+  (`host/nalamdesk-sealed.service`) with no way out, behind Caddy. It keeps what
+  devices send, sealed by them, on a 4 GB filesystem of its own.
+- Starting a clinic needs an invitation. The first is in Parameter Store at
+  `/nalamdesk/sandbox/clinics/sealed/invite`. More:
+  `npm run clinic -- sealed-invite --stage sandbox --reason "..."`, and
+  `--cancel <invitation>` takes an unused one back.
+- Limits: 1 GB of saves and 3000 requests a minute for each clinic, and 1200
+  requests a minute from one address.
+- The sealed saves go to `s3://<backups bucket>/sealed/` with the hourly clinic
+  backups. A new server brings them back once. Devices refuse a copy older than
+  what they have seen.
+- Every five minutes `sealed-check` restarts a service that does not answer and
+  sends one alert, also when its disk is 80% full.
+
+A deploy to a server that is already there keeps its machine image, and the
+workflow stops before changing anything if the server would be replaced.
+
 ## Public demo
 
 `-c publicDemo=demo` (`publicDemo` in `test-run.json`) adds a clinic anyone may

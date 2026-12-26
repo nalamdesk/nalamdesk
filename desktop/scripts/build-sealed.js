@@ -96,15 +96,19 @@ async function build() {
         banner: { js: "import { createRequire } from 'node:module';\nconst require = createRequire(import.meta.url);" }
     });
     fs.copyFileSync(require.resolve('@sqlite.org/sqlite-wasm/sqlite3.wasm'), path.join(connector, 'sqlite3.wasm'));
+    const tool = {
+        outdir: path.join(root, 'dist', 'sealed-tools'),
+        bundle: true, platform: 'node', format: 'cjs', target: 'node22', logLevel: 'warning', absWorkingDir: root
+    };
+    await esbuild.build({ ...tool, packages: 'external', entryPoints: { 'make-check-clinic': path.join(source, 'tools', 'make-check-clinic.ts') } });
+    // The journal and its invitations carry their packages with them, so that
+    // their image needs nothing but node (packaging/sealed/Dockerfile).
     await esbuild.build({
+        ...tool,
         entryPoints: {
-            'make-check-clinic': path.join(source, 'tools', 'make-check-clinic.ts'),
             invite: path.join(source, 'tools', 'invite.ts'),
             journal: path.join(root, 'src', 'server', 'sealed-journal', 'main.ts')
-        },
-        outdir: path.join(root, 'dist', 'sealed-tools'),
-        bundle: true, platform: 'node', format: 'cjs', target: 'node22', packages: 'external', logLevel: 'warning',
-        absWorkingDir: root
+        }
     });
 }
 

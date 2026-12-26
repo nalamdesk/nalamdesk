@@ -206,6 +206,88 @@ describe('nalamdesk-host', () => {
         expect(run('list').stdout).toBe('sunrise\thttps://sunrise.clinics-sandbox.example.in\tactive\t0.0.15\n');
     });
 
+    describe('the sealed records trial', () => {
+        const SEALED_REF = 'nalamdesk-sealed:commit-abc';
+        const invite = '/nalamdesk/sandbox/clinics/sealed/invite';
+        const on = () => {
+            fs.appendFileSync(path.join(dir, 'host.env'), ['SEALED=1', `SEALED_IMAGE=${SEALED_REF}`, 'SEALED_IMAGE_ARCHIVE=s3://assets/sealed.tar.gz', 'SEALED_DISK=', ''].join('\n'));
+            fs.writeFileSync(path.join(dir, 'stubs', 'archive-image'), `${SEALED_REF}\n`);
+        };
+        const caddyfile = () => fs.readFileSync(path.join(dir, 'caddy', 'Caddyfile'), 'utf8');
+
+        it('is not there unless the host has it on', () => {
+            expect(run('sealed-setup').stderr).toContain('not on for this host');
+            expect(run('caddy-refresh').status).toBe(0);
+            expect(caddyfile()).not.toContain('sealed.');
+            expect(run('offsite').status).toBe(0);
+            expect(log()).not.toContain('sealed');
+        });
+
+        it('starts from the deploy\'s image, behind Caddy, with a first invitation kept once', () => {
+            on();
+            const result = run('sealed-setup');
+            expect(result.stderr).toBe('');
+            expect(result.status).toBe(0);
+            expect(log()).toContain('aws s3 cp s3://assets/sealed.tar.gz -');
+            expect(log()).not.toContain('docker pull');
+            expect(log()).toContain('docker network create --internal nd-sealed');
+            expect(log()).toContain('systemctl restart nalamdesk-sealed.service');
+            expect(log()).toContain('docker network connect nd-sealed nd-caddy');
+            expect(caddyfile()).toContain('sealed.clinics-sandbox.example.in {\n\trate_limit {\n\t\tzone nd-sealed {\n\t\t\tkey {remote_host}');
+            expect(caddyfile()).toContain('reverse_proxy nd-sealed:3900 {\n\t\tflush_interval -1');
+            expect(fs.readFileSync(param(invite), 'utf8')).toBe('AAAAAAAAAAAAAAAAAAAAAA');
+            expect(result.stdout).toContain('https://sealed.clinics-sandbox.example.in/app.html');
+            expect(result.stdout).not.toContain('AAAAAAAA');
+
+            fs.writeFileSync(path.join(dir, 'log'), '');
+            expect(run('sealed-setup').status).toBe(0);
+            expect(log()).not.toContain('invite.js');
+            // What an earlier server kept is brought back once, not on every deploy.
+            expect(log()).not.toContain('s3 sync');
+        });
+
+        it('copies the sealed saves to S3, and no invitations', () => {
+            on();
+            run('sealed-setup');
+            fs.writeFileSync(path.join(dir, 'log'), '');
+            expect(run('offsite').status).toBe(0);
+            expect(log()).toContain(`aws s3 sync ${dir}/srv/sealed/data/ s3://backups/sealed/ --exclude *.tmp --exclude .invites/* --only-show-errors`);
+        });
+
+        it('makes and takes back invitations', () => {
+            on();
+            expect(run('sealed-invite').stdout).toContain('Invitation: AAAAAAAAAAAAAAAAAAAAAA');
+            expect(run('sealed-invite', '--cancel', 'BBBBBBBBBBBBBBBBBBBBBB').stdout).toContain('Cancelled.');
+            expect(log()).toContain('docker exec nd-sealed node /opt/sealed/invite.js --cancel BBBBBBBBBBBBBBBBBBBBBB');
+            expect(run('sealed-invite', '--cancel', 'x; rm -rf /').status).not.toBe(0);
+        });
+
+        it('restarts a service that stopped answering, and alerts once until it is back', () => {
+            on();
+            hostSetting('SEALED_DISK', '');
+            fs.appendFileSync(path.join(dir, 'host.env'), 'ALERT_TOPIC_ARN=arn:aws:sns:x:1:alerts\nSEALED_FULL_PERCENT=101\n');
+            fs.mkdirSync(path.join(dir, 'srv', 'sealed', 'data'), { recursive: true });
+            fs.writeFileSync(path.join(dir, 'stubs', 'sealed-down'), '');
+            expect(run('sealed-check').status).toBe(0);
+            expect(run('sealed-check').status).toBe(0);
+            expect(log().match(/sns publish/g)).toHaveLength(1);
+            expect(log()).toContain('systemctl restart nalamdesk-sealed.service');
+
+            fs.rmSync(path.join(dir, 'stubs', 'sealed-down'));
+            fs.writeFileSync(path.join(dir, 'log'), '');
+            expect(run('sealed-check').status).toBe(0);
+            expect(log()).not.toContain('sns publish');
+            expect(log()).not.toContain('restart');
+            fs.writeFileSync(path.join(dir, 'stubs', 'sealed-down'), '');
+            run('sealed-check');
+            expect(log()).toContain('sns publish');
+        });
+
+        it('keeps the name sealed for itself', () => {
+            expect(run('add', 'sealed', 'A Clinic').stderr).toContain('sealed records trial');
+        });
+    });
+
     it('passes shellcheck', () => {
         let available = true;
         try { execFileSync('shellcheck', ['--version']); } catch { available = false; }

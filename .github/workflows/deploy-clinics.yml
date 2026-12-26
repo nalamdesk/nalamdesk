@@ -6,6 +6,7 @@ name: Deploy test clinic host
 #   action "up"    one EC2 server that stops itself at stopAt
 #   action "down"  remove the server; the backups bucket and clinic keys stay
 #   signup         the sign-up page at signup.<clinic domain>: manual or auto approval
+#   sealed         the sealed records trial at sealed.<clinic domain>, for made-up data only
 #   publicDemo     a clinic anyone may try, at demo.<zone> behind CloudFront's
 #                  Free plan (no overage charges); removed with the server.
 #                  The sign-up page shares that distribution when there is one.
@@ -123,6 +124,7 @@ jobs:
             echo "signup=$(jq -r '.signup // ""' test-run.json)"
             echo "zones=$(jq -r '.availabilityZones | join(" ")' test-run.json)"
             echo "prove=$(jq -r '.proveUpgrades // false' test-run.json)"
+            echo "sealed=$(jq -r '.sealed // false' test-run.json)"
           } >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
@@ -148,6 +150,26 @@ jobs:
       - name: Compress the test server image
         if: steps.request.outputs.action == 'up'
         run: gzip "$RUNNER_TEMP/server-image.tar"
+
+      # Sealed records are still on trial, so their image too is saved to a file
+      # and published nowhere.
+      - name: Build the sealed records image
+        if: steps.request.outputs.action == 'up' && steps.request.outputs.sealed == 'true'
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: desktop
+          file: desktop/packaging/sealed/Dockerfile
+          provenance: false
+          tags: nalamdesk-sealed:commit-${{ github.sha }}
+          outputs: type=docker,dest=${{ runner.temp }}/sealed-image.tar
+          build-args: |
+            NALAMDESK_BUILD_COMMIT=${{ github.sha }}
+          # Its first layers are the server image's.
+          cache-from: type=gha,scope=server-arm64
+
+      - name: Compress the sealed records image
+        if: steps.request.outputs.action == 'up' && steps.request.outputs.sealed == 'true'
+        run: gzip "$RUNNER_TEMP/sealed-image.tar"
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -185,6 +207,7 @@ jobs:
           SIGNUP: ${{ steps.request.outputs.signup }}
           ZONES: ${{ steps.request.outputs.zones }}
           PROVE: ${{ steps.request.outputs.prove }}
+          SEALED: ${{ steps.request.outputs.sealed }}
           # A secret, so that the address is not printed in this public log.
           ALERT_EMAIL: ${{ secrets.NALAMDESK_ALERT_EMAIL }}
         run: |
@@ -196,6 +219,9 @@ jobs:
             -c "demoClinics=$DEMO_CLINICS" -c "publicDemo=$PUBLIC_DEMO" -c "sourceRef=$GITHUB_SHA" -c "proveUpgrades=$PROVE" \
             -c "alertEmail=$ALERT_EMAIL" -c "signup=$SIGNUP")
           [ "$ACTION" != up ] || args+=(-c "serverImageArchive=$RUNNER_TEMP/server-image.tar.gz")
+          if [ "$ACTION" = up ] && [ "$SEALED" = true ]; then
+            args+=(-c "sealedImageArchive=$RUNNER_TEMP/sealed-image.tar.gz")
+          fi
           if [ "$ACTION" != up ]; then
             # The demo's front door goes first; without a server it has nothing to show.
             if [ -n "$PUBLIC_DEMO" ]; then
@@ -205,11 +231,44 @@ jobs:
             npx cdk destroy "NalamdeskClinics-$STAGE" --exclusively --force --progress events "${args[@]}"
             exit 0
           fi
-          # A host that is already there stays in its zone: moving it replaces it.
-          have=$(../../.github/scripts/as-lookup-role.sh aws cloudformation describe-stacks --stack-name "NalamdeskClinics-$STAGE" \
-            --query "Stacks[0].[StackStatus, Outputs[?OutputKey=='AvailabilityZone'].OutputValue | [0]]" --output text 2>/dev/null || true)
-          read -r status zone <<< "$have"
-          case "$status" in CREATE_COMPLETE | UPDATE_COMPLETE | UPDATE_ROLLBACK_COMPLETE) ZONES=$zone ;; esac
+          # A host that is already there is updated in place and never replaced:
+          # it stays in its zone, on the machine image it was made from.
+          aws_read() { ../../.github/scripts/as-lookup-role.sh aws "$@"; }
+          stack="NalamdeskClinics-$STAGE"
+          if ! have=$(aws_read cloudformation describe-stacks --stack-name "$stack" \
+            --query "Stacks[0].[StackStatus, Outputs[?OutputKey=='AvailabilityZone'].OutputValue | [0], Outputs[?OutputKey=='InstanceId'].OutputValue | [0]]" \
+            --output text 2>"$RUNNER_TEMP/describe.err"); then
+            grep -q 'does not exist' "$RUNNER_TEMP/describe.err" || { echo "::error::cannot tell whether a server is there"; exit 1; }
+            have=""
+          fi
+          read -r status zone instance <<< "$have"
+          there=""
+          case "$status" in
+            CREATE_COMPLETE | UPDATE_COMPLETE | UPDATE_ROLLBACK_COMPLETE)
+              there=yes
+              ZONES=$zone
+              ami=$(aws_read ec2 describe-instances --instance-ids "$instance" --query 'Reservations[0].Instances[0].ImageId' --output text)
+              [[ "$ami" == ami-* ]] || { echo "::error::cannot read the server's machine image"; exit 1; }
+              args+=(-c "amiId=$ami")
+              ;;
+          esac
+          if [ -n "$there" ]; then
+            # What the deploy would change is read first, and nothing is run that
+            # would replace or remove the server.
+            npx cdk deploy "$stack" --exclusively --method=prepare-change-set --change-set-name nalamdesk-guard \
+              --require-approval never --progress events "${args[@]}" -c "availabilityZone=$ZONES"
+            if ! replaced=$(aws_read cloudformation describe-change-set --stack-name "$stack" --change-set-name nalamdesk-guard \
+              --query "Changes[?ResourceChange.ResourceType=='AWS::EC2::Instance' && ResourceChange.Replacement!='False'].ResourceChange.LogicalResourceId" \
+              --output text 2>"$RUNNER_TEMP/changes.err"); then
+              # CDK keeps no change set when there is nothing to change.
+              grep -q 'ChangeSetNotFound' "$RUNNER_TEMP/changes.err" || { echo "::error::cannot read what the deploy would change"; exit 1; }
+              replaced=""
+            fi
+            if [ -n "$replaced" ] && [ "$replaced" != None ]; then
+              echo "::error::This deploy would replace or remove the server ($replaced), so nothing was deployed."
+              exit 1
+            fi
+          fi
           # A zone can be out of a server size for a while, so try the next one.
           for az in $ZONES; do
             # With it, its backups stack. The demo's front door waits for the host.
@@ -350,6 +409,22 @@ jobs:
           direct=$(curl -s -o /dev/null --max-time 15 -w '%{http_code}' "https://$PUBLIC_DEMO.$DOMAIN/")
           [ "$direct" = 403 ] || { echo "::error::The server answered a direct visit with $direct"; exit 1; }
           echo "### Public demo: $url (CloudFront plan $tier, $status; direct visits refused)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check the sealed records trial
+        if: steps.wait.outcome == 'success' && steps.request.outputs.sealed == 'true'
+        shell: bash
+        env:
+          DOMAIN: ${{ steps.wait.outputs.domain }}
+        run: |
+          url="https://sealed.$DOMAIN"
+          # The first visit waits for its certificate.
+          curl -fsS --retry 30 --retry-delay 20 --retry-all-errors --max-time 15 "$url/healthz"
+          echo
+          page=$(curl -fsS --max-time 15 "$url/app.html")
+          grep -q 'Made-up records only' <<< "$page"
+          code=$(curl -s -o /dev/null --max-time 15 -w '%{http_code}' "$url/v1/clinics/none/entries")
+          [ "$code" = 401 ] || { echo "::error::an unsigned request got $code, not 401"; exit 1; }
+          echo "### Sealed records trial, for made-up data: $url/app.html" >> "$GITHUB_STEP_SUMMARY"
 
       # Behind CloudFront when there is a demo, whose step has put it there.
       - name: Check the sign-up page

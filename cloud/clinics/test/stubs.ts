@@ -60,6 +60,9 @@ case "$1" in
         else
           echo "Join code: JOIN-1234"
         fi ;;
+      *invite.js*--cancel*) echo "Cancelled." ;;
+      *invite.js*) echo "AAAAAAAAAAAAAAAAAAAAAA" ;;
+      *healthz*) [ -f "$STUB_DIR/sealed-down" ] && exit 1; exit 0 ;;
       *" backup") [ -f "$STUB_DIR/no-backup" ] || [ -f "$STUB_DIR/down" ] && exit 1 ;;
       *"/api/server/hello"*)
         # "down": the clinic as it is now serves nothing, until it has another image.

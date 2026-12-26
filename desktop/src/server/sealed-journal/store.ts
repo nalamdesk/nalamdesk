@@ -73,6 +73,23 @@ export class JournalStore {
         return invite;
     }
 
+    /** Takes an unused invitation back. False if there is none, or a clinic used it. */
+    async cancelInvite(invite: string): Promise<boolean> {
+        const file = this.inviteFile(invite);
+        if (await fs.access(`${file}.used`).then(() => true, () => false)) return false;
+        try {
+            await fs.rm(file);
+        } catch (error) {
+            if (isMissing(error)) return false;
+            throw error;
+        }
+        return true;
+    }
+
+    writable(): Promise<boolean> {
+        return fs.access(this.root, fs.constants.W_OK).then(() => true, () => false);
+    }
+
     hasInvite(invite: string): Promise<boolean> {
         return fs.access(this.inviteFile(invite)).then(() => true, () => false);
     }

@@ -54,6 +54,12 @@ or on `localhost`, so a phone needs the journal behind a TLS proxy. Making the
 two-year clinic takes a few minutes; `--patients` and `--visits` make it
 smaller. `npm run e2e:sealed` runs the page in Chromium, Firefox and WebKit.
 
+The hosted trial for made-up data is described in
+`docs/architecture/clinic-hosting.md` (its image is `packaging/sealed/Dockerfile`).
+The service limits each clinic's space (`NALAMDESK_SEALED_CLINIC_BYTES`, 1 GB)
+and requests a minute (`NALAMDESK_SEALED_CLINIC_REQUESTS`, 3000), and answers
+`/healthz` while it can write.
+
 ## Adding and removing devices
 
 The list of devices is part of the history: a save signed by an approved device

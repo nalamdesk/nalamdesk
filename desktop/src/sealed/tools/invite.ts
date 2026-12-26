@@ -1,7 +1,10 @@
 /**
- * Makes an invitation that lets one clinic sign up, or takes an unused one back:
+ * The operator's tool for a journal. Makes an invitation that lets one clinic
+ * sign up, takes an unused one back, or removes a clinic for good:
  *
- *     npm run sealed:invite -- --data <journal folder> [--cancel <invitation>]
+ *     npm run sealed:invite -- --data <journal folder> [--cancel <invitation> | --erase <clinic>]
+ *
+ * A running service holds its clinics in memory: restart it after --erase.
  */
 import { JournalStore } from '../../server/sealed-journal/store';
 
@@ -14,6 +17,13 @@ async function main() {
     const data = option('--data') ?? process.env['NALAMDESK_SEALED_DATA'];
     if (!data) throw new Error('Give --data');
     const store = new JournalStore(data);
+    if (process.argv.includes('--erase')) {
+        const gone = await store.eraseClinic(option('--erase') ?? '');
+        if (!gone) throw new Error('No clinic with that number');
+        // One name a line: the host removes the same from the copies.
+        console.log(gone.join('\n'));
+        return;
+    }
     if (!process.argv.includes('--cancel')) {
         console.log(await store.createInvite());
         return;

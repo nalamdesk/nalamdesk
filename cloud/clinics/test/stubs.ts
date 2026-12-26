@@ -61,6 +61,8 @@ case "$1" in
           echo "Join code: JOIN-1234"
         fi ;;
       *invite.js*--cancel*) echo "Cancelled." ;;
+      *"invite.js --erase clinic-0000000000000000") exit 1 ;;
+      *invite.js*--erase*) echo ".recovery/aaaa"; echo "\${@: -1}/" ;;
       *invite.js*) echo "AAAAAAAAAAAAAAAAAAAAAA" ;;
       *healthz*) [ -f "$STUB_DIR/sealed-down" ] && exit 1; exit 0 ;;
       *" backup") [ -f "$STUB_DIR/no-backup" ] || [ -f "$STUB_DIR/down" ] && exit 1 ;;

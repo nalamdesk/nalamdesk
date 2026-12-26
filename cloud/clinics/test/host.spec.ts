@@ -254,6 +254,36 @@ describe('nalamdesk-host', () => {
             expect(log()).toContain(`aws s3 sync ${dir}/srv/sealed/data/ s3://backups/sealed/ --exclude *.tmp --exclude .invites/* --only-show-errors`);
         });
 
+        it('takes what the service has dropped out of the copy, but never from a disk holding no clinic', () => {
+            on();
+            run('sealed-setup');
+            fs.writeFileSync(path.join(dir, 'log'), '');
+            expect(run('offsite').status).toBe(0);
+            expect(log()).not.toContain('--delete');
+            const clinic = path.join(dir, 'srv', 'sealed', 'data', 'clinic-0123456789abcdef');
+            fs.mkdirSync(clinic, { recursive: true });
+            fs.writeFileSync(path.join(clinic, 'clinic.json'), '{}');
+            expect(run('offsite').status).toBe(0);
+            expect(log()).toContain('s3://backups/sealed/ --delete --exclude * --include */snapshots/* --include */recovery/* --include .recovery/* --exclude *.tmp');
+        });
+
+        it('removes a clinic that left, from the service and from the copy', () => {
+            on();
+            run('sealed-setup');
+            fs.writeFileSync(path.join(dir, 'log'), '');
+            const clinic = 'clinic-0123456789abcdef';
+            expect(run('sealed-delete', clinic).stdout).toContain(`Deleted ${clinic}`);
+            expect(log()).toContain(`docker exec nd-sealed node /opt/sealed/invite.js --erase ${clinic}`);
+            expect(log()).toContain('systemctl restart nalamdesk-sealed.service');
+            expect(log()).toContain('aws s3 rm s3://backups/sealed/.recovery/aaaa --only-show-errors');
+            expect(log()).toContain(`aws s3 rm --recursive s3://backups/sealed/${clinic}/ --only-show-errors`);
+            fs.writeFileSync(path.join(dir, 'log'), '');
+            for (const wrong of ['', '..', 'clinic-1', `${clinic}/..`]) expect(run('sealed-delete', wrong).status).not.toBe(0);
+            // One the service does not know touches nothing.
+            expect(run('sealed-delete', 'clinic-0000000000000000').status).not.toBe(0);
+            expect(log()).not.toContain('s3 rm');
+        });
+
         it('makes and takes back invitations', () => {
             on();
             expect(run('sealed-invite').stdout).toContain('Invitation: AAAAAAAAAAAAAAAAAAAAAA');

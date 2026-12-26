@@ -209,7 +209,8 @@ async function devices(): Promise<DeviceList> {
     await signedIn().role();
     const { current, former } = opened().devices;
     const real = (map: object) => Object.keys(map).filter((id) => !isRecoveryDevice(id)).sort();
-    return { self: opened().id, current: real(current), removed: real(former), names: await signedIn().deviceNames() };
+    const { clinic } = decodeTicket((await loadIdentity())!.ticket!);
+    return { clinic, self: opened().id, current: real(current), removed: real(former), names: await signedIn().deviceNames() };
 }
 
 /** Only once the service has said this device is out: nothing else can bring its keys back. */

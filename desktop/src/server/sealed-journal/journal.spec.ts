@@ -297,4 +297,19 @@ describe('sealed journal', () => {
             expect(claimed || cancelled).toBe(true);
         }
     });
+
+    it('removes a clinic and its recovery for good, and no other', async () => {
+        await store.createClinic('clinic-gone', {});
+        await store.createClinic('clinic-stays', {});
+        const [gone, stays] = ['A'.repeat(22), 'B'.repeat(22)];
+        await store.keepRecovery('clinic-gone', 'recovery-1', gone, new Uint8Array([1]));
+        await store.keepRecovery('clinic-stays', 'recovery-2', stays, new Uint8Array([2]));
+        expect(await store.eraseClinic('clinic-gone')).toEqual([`.recovery/${gone}`, 'clinic-gone/']);
+        expect(await store.recovery(gone)).toBeNull();
+        expect(await store.recovery(stays)).not.toBeNull();
+        expect(await fs.readdir(root)).not.toContain('clinic-gone');
+        expect(await fs.readdir(root)).toContain('clinic-stays');
+        expect(await store.eraseClinic('clinic-gone')).toBeNull();
+        await expect(store.eraseClinic('.recovery')).rejects.toThrow('Not a clinic id');
+    });
 });

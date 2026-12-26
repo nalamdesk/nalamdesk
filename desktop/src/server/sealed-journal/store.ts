@@ -88,6 +88,30 @@ export class JournalStore {
         return true;
     }
 
+    /**
+     * Removes everything kept for a clinic, for good, and says what it removed
+     * (as names under the journal) so that the copies can go too. Null when
+     * there is no such clinic. Safe to run again after a crash.
+     */
+    async eraseClinic(clinic: string): Promise<string[] | null> {
+        if (clinic.startsWith('.')) throw new Error('Not a clinic id');
+        const folder = this.folder(clinic);
+        if (!await fs.access(folder).then(() => true, () => false)) return null;
+        const gone: string[] = [];
+        const notes = await fs.readdir(this.folder(clinic, 'recovery')).catch((error) => {
+            if (isMissing(error)) return [] as string[];
+            throw error;
+        });
+        for (const note of notes) {
+            const locator = await fs.readFile(this.folder(clinic, 'recovery', note), 'utf8');
+            if (!LOCATOR_PATTERN.test(locator)) continue; // a half-written file
+            await fs.rm(this.recoveryFile(locator), { force: true });
+            gone.push(`.recovery/${locator}`);
+        }
+        await fs.rm(folder, { recursive: true, force: true });
+        return [...gone, `${clinic}/`];
+    }
+
     writable(): Promise<boolean> {
         return fs.access(this.root, fs.constants.W_OK).then(() => true, () => false);
     }

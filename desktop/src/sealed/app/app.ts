@@ -170,7 +170,8 @@ async function refresh() {
     element('check-code').textContent = digits;
     const found = await records.request('call', { method: 'getPatients', args: [''] }) as unknown[];
     element('patients').textContent = String(found.length);
-    const { self, current, names } = await records.request('devices', undefined);
+    const { clinic, self, current, names } = await records.request('devices', undefined);
+    element('clinic-number').textContent = clinic;
     element('self').textContent = names[self] ? `${names[self]} (${self})` : self;
     if (role !== 'admin') return;
     const users = await records.request('call', { method: 'getUsers', args: [] }) as Array<{ name: string; username: string; role: string }>;

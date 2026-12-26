@@ -179,6 +179,9 @@ export class ClinicsStack extends Stack {
             sealed.grantRead(role);
             bucket.grantPut(role, 'sealed/*');
             bucket.grantRead(role, 'sealed/*');
+            // To remove a clinic that leaves. Versions stay 7 days, and the
+            // role cannot remove those.
+            bucket.grantDelete(role, 'sealed/*');
         }
         const hostEnv = [
             `STAGE=${stage}`,

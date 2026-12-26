@@ -18,7 +18,7 @@ import { BucketDeployment, Source } from 'aws-cdk-lib/aws-s3-deployment';
 import { Topic } from 'aws-cdk-lib/aws-sns';
 import { StringParameter } from 'aws-cdk-lib/aws-ssm';
 import type { Construct } from 'constructs';
-import { coreParam, relayParam, stageDomain, type Stage } from './contract.js';
+import { coreParam, physicalName, relayParam, stageDomain, type Stage } from './contract.js';
 
 export interface RelayStackProps extends StackProps {
     stage: Stage;
@@ -62,7 +62,7 @@ export class RelayStack extends Stack {
         const core = (name: Parameters<typeof coreParam>[1]) =>
             StringParameter.valueForStringParameter(this, coreParam(stage, name));
 
-        const functionName = `nalamdesk-abdm-relay-${stage}`;
+        const functionName = physicalName(stage, 'relay-api', `nalamdesk-abdm-relay-${stage}`);
         const bridgeDomain = stageDomain(stage, 'abdm', props.zoneName);
         const devicesTableName = core('devices-table-name');
         const noncesTableName = core('nonces-table-name');
@@ -92,7 +92,7 @@ export class RelayStack extends Stack {
             metricValue: '1'
         });
         new Alarm(this, 'RateLimitedAlarm', {
-            alarmName: `nalamdesk-${stage}-relay-rate-limited`,
+            alarmName: physicalName(stage, 'relay-rate-limited', `nalamdesk-${stage}-relay-rate-limited`),
             alarmDescription: 'Desktop calls refused with 429 (per-device rate or daily clinic ABDM quota): a broken or leaked desktop, or abuse.',
             metric: rateLimited.metric({ statistic: 'Sum', period: Duration.minutes(5) }),
             threshold: RELAY_LIMITS.rateLimitedAlarmPer5Min,
@@ -100,9 +100,10 @@ export class RelayStack extends Stack {
             comparisonOperator: ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
             treatMissingData: TreatMissingData.NOT_BREACHING
         }).addAlarmAction(new SnsAction(Topic.fromTopicArn(this, 'OpsAlerts',
-            this.formatArn({ service: 'sns', resource: `nalamdesk-${stage}-alerts` }))));
+            this.formatArn({ service: 'sns', resource: physicalName(stage, 'core-alerts', `nalamdesk-${stage}-alerts`) }))));
 
         const role = new Role(this, 'ExecutionRole', {
+            roleName: physicalName(stage, 'relay-api-role'),
             assumedBy: new ServicePrincipal('lambda.amazonaws.com'),
             description: 'ABDM relay Web Function'
         });

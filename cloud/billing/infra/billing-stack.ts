@@ -14,7 +14,7 @@ import * as s3deploy from 'aws-cdk-lib/aws-s3-deployment';
 import * as sns from 'aws-cdk-lib/aws-sns';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import type { Construct } from 'constructs';
-import { backupTableParam, billingDomain, billingParam, coreParam, type Stage } from './contract.js';
+import { backupTableParam, billingDomain, billingParam, coreParam, physicalName, type Stage } from './contract.js';
 
 export interface BillingStackProps extends cdk.StackProps {
     stage: Stage;
@@ -47,8 +47,9 @@ export class BillingStack extends cdk.Stack {
         const backupTable = read(backupTableParam(stage));
         const tableArn = (resourceName: string) => this.formatArn({ service: 'dynamodb', resource: 'table', resourceName });
 
-        const functionName = `nalamdesk-billing-api-${stage}`;
+        const functionName = physicalName(stage, 'billing-api', `nalamdesk-billing-api-${stage}`);
         const role = new iam.Role(this, 'ApiRole', {
+            roleName: physicalName(stage, 'billing-api-role'),
             assumedBy: new iam.ServicePrincipal('lambda.amazonaws.com'),
             description: 'NalamDesk billing API Web Function'
         });
@@ -183,14 +184,14 @@ export class BillingStack extends cdk.Stack {
             metricValue: '1'
         });
         new cloudwatch.Alarm(this, 'ReviewAlarm', {
-            alarmName: `nalamdesk-${stage}-billing-review`,
+            alarmName: physicalName(stage, 'billing-review', `nalamdesk-${stage}-billing-review`),
             alarmDescription: 'A payment or refund needs staff: see the billing API log (cloud/billing/README.md).',
             metric: review.metric({ statistic: 'Sum', period: cdk.Duration.minutes(5) }),
             threshold: 0,
             evaluationPeriods: 1,
             comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
             treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING
-        }).addAlarmAction(new actions.SnsAction(sns.Topic.fromTopicArn(this, 'OpsAlerts', this.formatArn({ service: 'sns', resource: `nalamdesk-${stage}-alerts` }))));
+        }).addAlarmAction(new actions.SnsAction(sns.Topic.fromTopicArn(this, 'OpsAlerts', this.formatArn({ service: 'sns', resource: physicalName(stage, 'core-alerts', `nalamdesk-${stage}-alerts`) }))));
 
         const url = `https://${domain ?? distribution.distributionDomainName}`;
         new ssm.StringParameter(this, 'UrlParam', { parameterName: billingParam(stage, 'url'), stringValue: url });

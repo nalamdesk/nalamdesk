@@ -86,7 +86,7 @@ Resources:
     Type: AWS::IAM::Role
     Condition: MakeProduction
     Properties:
-      RoleName: nalamdesk-github-deploy-production
+      RoleName: nalamdesk-prod-github-deploy
       Description: GitHub Actions deploys of the NalamDesk production stacks
       MaxSessionDuration: 3600
       AssumeRolePolicyDocument:

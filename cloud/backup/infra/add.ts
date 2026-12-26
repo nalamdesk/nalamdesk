@@ -2,7 +2,7 @@ import { Tags, type App, type Stack } from 'aws-cdk-lib';
 import { BackupStack } from './backup-stack.js';
 import { bundleBackup } from './bundle.js';
 import { BackupCertificateStack } from './certificate-stack.js';
-import { backupDomain, parseStage } from './contract.js';
+import { backupDomain, parseStage, physicalName, stackTags } from './contract.js';
 
 /**
  * Adds private backup's stacks to an app, from its context (cloud/app.ts and
@@ -16,13 +16,13 @@ export function addBackup(app: App, coreZoneId?: string): Stack[] {
     const account = process.env.CDK_DEFAULT_ACCOUNT;
 
     const edge = zoneName && hostedZoneId
-        ? new BackupCertificateStack(app, `NalamdeskBackupEdge-${stage}`, {
+        ? new BackupCertificateStack(app, physicalName(stage, 'backup-edge', `NalamdeskBackupEdge-${stage}`), {
             env: { account, region: 'us-east-1' }, crossRegionReferences: true,
             zoneName, hostedZoneId, domainName: backupDomain(stage, zoneName)
         })
         : undefined;
 
-    const backup = new BackupStack(app, `NalamdeskBackup-${stage}`, {
+    const backup = new BackupStack(app, physicalName(stage, 'backup', `NalamdeskBackup-${stage}`), {
         // Mumbai, so the copies stay in India.
         env: { account, region: 'ap-south-1' },
         crossRegionReferences: true,
@@ -36,8 +36,7 @@ export function addBackup(app: App, coreZoneId?: string): Stack[] {
 
     const stacks = edge ? [edge, backup] : [backup];
     for (const stack of stacks) {
-        Tags.of(stack).add('project', 'nalamdesk');
-        Tags.of(stack).add('stage', stage);
+        for (const [key, value] of Object.entries(stackTags(stage, 'backup'))) Tags.of(stack).add(key, value);
         Tags.of(stack).add('component', 'private-backup');
     }
     return stacks;

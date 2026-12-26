@@ -16,7 +16,7 @@ import * as sns from 'aws-cdk-lib/aws-sns';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import type { Construct } from 'constructs';
 import { BACKUP_LIMITS } from '../src/limits.js';
-import { backupDomain, backupParam, coreParam, type Stage } from './contract.js';
+import { backupDomain, backupParam, coreParam, physicalName, type Stage } from './contract.js';
 
 export interface BackupStackProps extends cdk.StackProps {
     stage: Stage;
@@ -50,6 +50,7 @@ export class BackupStack extends cdk.Stack {
         const codeBucket = s3.Bucket.fromBucketName(this, 'CodeBucket', core('code-bucket-name'));
 
         this.bucket = new s3.Bucket(this, 'Copies', {
+            bucketName: physicalName(stage, `backup-copies-${this.account}`),
             blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
             encryption: s3.BucketEncryption.S3_MANAGED,
             enforceSSL: true,
@@ -64,6 +65,7 @@ export class BackupStack extends cdk.Stack {
         });
 
         this.table = new dynamodb.Table(this, 'Clinics', {
+            tableName: physicalName(stage, 'backup-clinics'),
             partitionKey: { name: 'pk', type: dynamodb.AttributeType.STRING },
             billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
             timeToLiveAttribute: 'ttl',
@@ -72,8 +74,9 @@ export class BackupStack extends cdk.Stack {
         });
 
         const accountsTableName = core('accounts-table-name');
-        const functionName = `nalamdesk-backup-api-${stage}`;
+        const functionName = physicalName(stage, 'backup-api', `nalamdesk-backup-api-${stage}`);
         const role = new iam.Role(this, 'ApiRole', {
+            roleName: physicalName(stage, 'backup-api-role'),
             assumedBy: new iam.ServicePrincipal('lambda.amazonaws.com'),
             description: 'NalamDesk backup API Web Function'
         });
@@ -208,7 +211,7 @@ export class BackupStack extends cdk.Stack {
 
         // S3 reports stored bytes once a day.
         new cloudwatch.Alarm(this, 'StorageAlarm', {
-            alarmName: `nalamdesk-${stage}-backup-storage`,
+            alarmName: physicalName(stage, 'backup-storage', `nalamdesk-${stage}-backup-storage`),
             alarmDescription: `Clinic backups in S3 passed ${STORAGE_ALARM_GB} GB.`,
             metric: new cloudwatch.Metric({
                 namespace: 'AWS/S3', metricName: 'BucketSizeBytes',
@@ -219,7 +222,7 @@ export class BackupStack extends cdk.Stack {
             evaluationPeriods: 1,
             comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
             treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING
-        }).addAlarmAction(new actions.SnsAction(sns.Topic.fromTopicArn(this, 'OpsAlerts', this.formatArn({ service: 'sns', resource: `nalamdesk-${stage}-alerts` }))));
+        }).addAlarmAction(new actions.SnsAction(sns.Topic.fromTopicArn(this, 'OpsAlerts', this.formatArn({ service: 'sns', resource: physicalName(stage, 'core-alerts', `nalamdesk-${stage}-alerts`) }))));
 
         const url = `https://${domain ?? distribution.distributionDomainName}`;
         const publish = (name: Parameters<typeof backupParam>[1], value: string, id: string) =>

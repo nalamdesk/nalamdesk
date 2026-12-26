@@ -34,3 +34,22 @@ export function parseStage(value: unknown): Stage {
 export function stageDomain(stage: Stage, label: string, zoneName: string): string {
     return stage === 'production' ? `${label}.${zoneName}` : `${label}-${stage}.${zoneName}`;
 }
+
+/**
+ * Production names read nalamdesk-prod-<service>-<resource>. The sandbox keeps
+ * the names it was built with (`sandbox`, or CloudFormation's own when there is
+ * none): renaming a resource replaces it, and its data with it. Every cloud
+ * package keeps a copy of this; keep them in step.
+ */
+export function physicalName(stage: Stage, name: string, sandbox: string): string;
+export function physicalName(stage: Stage, name: string): string | undefined;
+export function physicalName(stage: Stage, name: string, sandbox?: string): string | undefined {
+    return stage === 'production' ? `nalamdesk-prod-${name}` : sandbox;
+}
+
+/** IAM compares tag keys without case, so each stage has one set of keys. */
+export function stackTags(stage: Stage, service: string): Record<string, string> {
+    return stage === 'production'
+        ? { Project: 'nalamdesk', Environment: 'production', Service: service, ManagedBy: 'cdk' }
+        : { project: 'nalamdesk', stage };
+}

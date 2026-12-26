@@ -12,7 +12,7 @@ import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as s3deploy from 'aws-cdk-lib/aws-s3-deployment';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import type { Construct } from 'constructs';
-import { coreParam, phonePepperParam, stageDomain, webAclParam, type Stage } from './contract.js';
+import { coreParam, phonePepperParam, physicalName, stageDomain, webAclParam, type Stage } from './contract.js';
 
 export interface BookingStackProps extends cdk.StackProps {
     stage: Stage;
@@ -111,12 +111,14 @@ export class BookingStack extends cdk.Stack {
 
         // ---- Tables ----
         const clinics = new dynamodb.Table(this, 'Clinics', {
+            tableName: physicalName(stage, 'booking-clinics'),
             partitionKey: { name: 'clinicId', type: dynamodb.AttributeType.STRING },
             billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
             pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
             removalPolicy: cdk.RemovalPolicy.RETAIN
         });
         const slots = new dynamodb.Table(this, 'Slots', {
+            tableName: physicalName(stage, 'booking-slots'),
             partitionKey: { name: 'clinicId', type: dynamodb.AttributeType.STRING },
             sortKey: { name: 'slotId', type: dynamodb.AttributeType.STRING },
             billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
@@ -125,6 +127,7 @@ export class BookingStack extends cdk.Stack {
         // Status records only (reference, clinic, slot, status, a keyed phone
         // hash). The sealed patient details are in the mailbox, not here.
         const bookings = new dynamodb.Table(this, 'BookingRequests', {
+            tableName: physicalName(stage, 'booking-requests'),
             partitionKey: { name: 'ref', type: dynamodb.AttributeType.STRING },
             billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
             timeToLiveAttribute: 'ttl',
@@ -150,6 +153,7 @@ export class BookingStack extends cdk.Stack {
 
         // ---- Site bucket ----
         const site = new s3.Bucket(this, 'Site', {
+            bucketName: physicalName(stage, `booking-site-${this.account}`),
             blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
             encryption: s3.BucketEncryption.S3_MANAGED,
             enforceSSL: true,
@@ -161,6 +165,7 @@ export class BookingStack extends cdk.Stack {
         // custom response headers policy: CloudFront's Free and Pro flat-rate
         // plans allow only managed header policies, while functions are included.
         const securityHeaders = new cloudfront.Function(this, 'SecurityHeaders', {
+            functionName: physicalName(stage, 'booking-security-headers'),
             code: cloudfront.FunctionCode.fromInline(SECURITY_HEADERS_FN),
             runtime: cloudfront.FunctionRuntime.JS_2_0
         });
@@ -169,6 +174,7 @@ export class BookingStack extends cdk.Stack {
         ];
 
         const spaRewrite = new cloudfront.Function(this, 'SpaRewrite', {
+            functionName: physicalName(stage, 'booking-spa-rewrite'),
             code: cloudfront.FunctionCode.fromInline(SPA_REWRITE),
             runtime: cloudfront.FunctionRuntime.JS_2_0
         });
@@ -176,13 +182,14 @@ export class BookingStack extends cdk.Stack {
         const additionalBehaviors: Record<string, cloudfront.BehaviorOptions> = {};
 
         // ---- Booking API (Lambda Web Function) ----
-        const functionName = `nalamdesk-booking-api-${stage}`;
+        const functionName = physicalName(stage, 'booking-api', `nalamdesk-booking-api-${stage}`);
         const logGroup = new logs.LogGroup(this, 'ApiLogs', {
             logGroupName: `/aws/lambda/web/${functionName}`,
             retention: logs.RetentionDays.ONE_MONTH,
             removalPolicy: cdk.RemovalPolicy.DESTROY
         });
         const role = new iam.Role(this, 'ApiRole', {
+            roleName: physicalName(stage, 'booking-api-role'),
             assumedBy: new iam.ServicePrincipal('lambda.amazonaws.com'),
             description: 'NalamDesk booking API Web Function'
         });

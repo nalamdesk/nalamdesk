@@ -1,5 +1,5 @@
 import { Tags, type App } from 'aws-cdk-lib';
-import { parseStage, stageDomain } from './contract.js';
+import { parseStage, physicalName, stackTags, stageDomain } from './contract.js';
 import { CoreEdgeStack } from './edge-stack.js';
 import { CoreStack } from './core-stack.js';
 
@@ -15,7 +15,7 @@ export function addCore(app: App): { edge: CoreEdgeStack; core: CoreStack } {
     const bridgeDomain = stageDomain(stage, 'abdm', zoneName);
     const bookingDomain = stageDomain(stage, 'book', zoneName);
 
-    const edge = new CoreEdgeStack(app, `NalamdeskCoreEdge-${stage}`, {
+    const edge = new CoreEdgeStack(app, physicalName(stage, 'core-edge', `NalamdeskCoreEdge-${stage}`), {
         env: { account, region: 'us-east-1' },
         crossRegionReferences: true,
         zoneName,
@@ -24,7 +24,7 @@ export function addCore(app: App): { edge: CoreEdgeStack; core: CoreStack } {
         bookingDomain
     });
 
-    const core = new CoreStack(app, `NalamdeskCore-${stage}`, {
+    const core = new CoreStack(app, physicalName(stage, 'core', `NalamdeskCore-${stage}`), {
         env: { account, region: 'ap-south-1' },
         crossRegionReferences: true,
         stage,
@@ -38,8 +38,7 @@ export function addCore(app: App): { edge: CoreEdgeStack; core: CoreStack } {
     });
 
     for (const stack of [edge, core]) {
-        Tags.of(stack).add('project', 'nalamdesk');
-        Tags.of(stack).add('stage', stage);
+        for (const [key, value] of Object.entries(stackTags(stage, 'core'))) Tags.of(stack).add(key, value);
     }
     return { edge, core };
 }

@@ -77,6 +77,14 @@ or by hand from `cloud/` (see [cloud-relay.md](../../docs/architecture/cloud-rel
 The repository variable `NALAMDESK_BACKUP_AUTO_APPROVE` (`-c autoApprove=true`
 by hand) lets clinics upload as soon as they sign up.
 
+Production's distribution is on CloudFront's Free flat-rate plan. The stack
+makes the web ACL the plan needs; subscribe once after the first deploy, giving
+the distribution, that web ACL and the hosted zone:
+
+    aws pricing-plan-manager create-subscription --region us-east-1 \
+        --plan-family CloudFront --plan-tier FREE \
+        --resource-arns <distribution ARN> <web ACL ARN> <hosted zone ARN>
+
 Apps show cloud backup only when they know where it is: set the repository
 variable `NALAMDESK_BACKUP_API_URL` to the deployed address before a release.
 

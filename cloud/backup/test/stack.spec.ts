@@ -5,6 +5,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BackupStack } from '../infra/backup-stack.js';
+import { BackupCertificateStack } from '../infra/certificate-stack.js';
 
 function template(autoApprove = false) {
     const codeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nd-backup-code-'));
@@ -48,5 +49,16 @@ describe('backup stack and cloud plans (#403)', () => {
         expect(reads.flatMap((s: any) => [s.Action].flat())).toEqual(['dynamodb:GetItem']);
         const env = Object.values(stack.findResources('AWS::Lambda::WebFunctionRevision'))[0]!.Properties.ServiceConfig.EnvironmentVariables;
         expect(env.PLAN_DEFAULT).toBe('legacy');
+    });
+});
+
+describe('the free plan web ACL', () => {
+    const edge = (freePlan: boolean) => new BackupCertificateStack(new cdk.App(), 'Edge', {
+        env: { region: 'us-east-1', account: '123456789012' }, zoneName: 'example.in', hostedZoneId: 'Z1', domainName: 'backup.example.in', freePlan
+    });
+
+    it('is made only when the stage is on the plan', () => {
+        Template.fromStack(edge(true)).hasResourceProperties('AWS::WAFv2::WebACL', { Scope: 'CLOUDFRONT' });
+        Template.fromStack(edge(false)).resourceCountIs('AWS::WAFv2::WebACL', 0);
     });
 });

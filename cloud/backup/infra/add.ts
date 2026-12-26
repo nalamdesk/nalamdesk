@@ -18,7 +18,9 @@ export function addBackup(app: App, coreZoneId?: string): Stack[] {
     const edge = zoneName && hostedZoneId
         ? new BackupCertificateStack(app, physicalName(stage, 'backup-edge', `NalamdeskBackupEdge-${stage}`), {
             env: { account, region: 'us-east-1' }, crossRegionReferences: true,
-            zoneName, hostedZoneId, domainName: backupDomain(stage, zoneName)
+            zoneName, hostedZoneId, domainName: backupDomain(stage, zoneName),
+            // Production only: an account has three Free plans, and the test account uses all of them.
+            freePlan: stage === 'production'
         })
         : undefined;
 
@@ -31,7 +33,8 @@ export function addBackup(app: App, coreZoneId?: string): Stack[] {
         autoApprove: String(app.node.tryGetContext('autoApprove') ?? 'false') === 'true',
         planDefault: app.node.tryGetContext('planDefault'),
         zoneName,
-        certificate: edge?.certificate
+        certificate: edge?.certificate,
+        webAclArn: edge?.webAclArn
     });
 
     const stacks = edge ? [edge, backup] : [backup];

@@ -88,6 +88,32 @@ export class JournalStore {
         return true;
     }
 
+    /**
+     * Removes everything kept for a clinic, for good, and says what to remove
+     * from the copies (as names under the journal). `found` is false when the
+     * disk held nothing: the names still stand, so that a removal cut short can
+     * be run again.
+     */
+    async eraseClinic(clinic: string): Promise<{ found: boolean; gone: string[] }> {
+        // One clinic's folder and nothing else: no path, and no name of the journal's own.
+        if (!/^clinic-[A-Za-z0-9_-]+$/.test(clinic)) throw new Error('Not a clinic id');
+        const folder = this.folder(clinic);
+        const found = await fs.access(folder).then(() => true, () => false);
+        const gone: string[] = [];
+        const notes = found ? await fs.readdir(this.folder(clinic, 'recovery')).catch((error) => {
+            if (isMissing(error)) return [] as string[];
+            throw error;
+        }) : [];
+        for (const note of notes) {
+            const locator = await fs.readFile(this.folder(clinic, 'recovery', note), 'utf8');
+            if (!LOCATOR_PATTERN.test(locator)) continue; // a half-written file
+            await fs.rm(this.recoveryFile(locator), { force: true });
+            gone.push(`.recovery/${locator}`);
+        }
+        await fs.rm(folder, { recursive: true, force: true });
+        return { found, gone: [...gone, `${clinic}/`] };
+    }
+
     writable(): Promise<boolean> {
         return fs.access(this.root, fs.constants.W_OK).then(() => true, () => false);
     }

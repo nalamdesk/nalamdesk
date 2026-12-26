@@ -179,6 +179,10 @@ export class ClinicsStack extends Stack {
             sealed.grantRead(role);
             bucket.grantPut(role, 'sealed/*');
             bucket.grantRead(role, 'sealed/*');
+            // To remove a clinic that leaves. Versions stay 7 days, and the
+            // role cannot remove those: named in full, since `DeleteObject*`
+            // (what grantDelete gives) would take versions too.
+            role.addToPolicy(new iam.PolicyStatement({ actions: ['s3:DeleteObject'], resources: [bucket.arnForObjects('sealed/*')] }));
         }
         const hostEnv = [
             `STAGE=${stage}`,

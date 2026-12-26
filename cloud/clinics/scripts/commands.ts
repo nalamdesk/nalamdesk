@@ -13,6 +13,7 @@ export type CliRequest =
     | { command: 'upgrade'; stage?: string; host: string; clinic: string; reason: string; version: string }
     | { command: 'go-back'; stage?: string; host: string; clinic: string; reason: string; loseChanges: boolean }
     | { command: 'sealed-invite'; stage?: string; host: string; reason: string; cancel?: string }
+    | { command: 'sealed-delete'; stage?: string; host: string; reason: string; clinic: string }
     | { command: 'update-host'; stage?: string; host: string };
 
 const CLINIC_ID = /^[a-z0-9][a-z0-9-]{1,40}$/;
@@ -86,8 +87,13 @@ export function parseCli(argv: string[]): CliRequest {
             if (flags['cancel'] !== undefined && !/^[A-Za-z0-9_-]{22}$/.test(cancel ?? '')) throw new Error('--cancel takes an invitation.');
             return { command, ...base, reason: required('reason'), cancel };
         }
+        case 'sealed-delete': {
+            const clinic = required('clinic');
+            if (!/^clinic-[0-9a-f]{16}$/.test(clinic)) throw new Error('--clinic takes the number its devices show.');
+            return { command, ...base, reason: required('reason'), clinic };
+        }
         case 'update-host': return { command, ...base };
-        default: throw new Error('Commands: add, handoff, join-code, devices, list, signups, sealed-invite, upgrade, go-back, update-host.');
+        default: throw new Error('Commands: add, handoff, join-code, devices, list, signups, sealed-invite, sealed-delete, upgrade, go-back, update-host.');
     }
 }
 
@@ -126,6 +132,8 @@ export function buildHostCommand(request: Exclude<CliRequest, { command: 'handof
                 script: request.cancel ? `${HOST} sealed-invite --cancel ${q(request.cancel)}` : `${HOST} sealed-invite`,
                 comment: `sealed-invite${request.cancel ? ' cancel' : ''}: ${request.reason}`
             };
+        case 'sealed-delete':
+            return { script: `${HOST} sealed-delete ${q(request.clinic)}`, comment: `sealed-delete ${request.clinic}: ${request.reason}` };
         case 'update-host':
             return {
                 script: [

@@ -362,6 +362,12 @@ first sandbox test host.
   `--cancel <invitation>` takes an unused one back.
 - Limits: 1 GB of saves and 3000 requests a minute for each clinic, and 1200
   requests a minute from one address.
+- A clinic that asks to leave is removed with
+  `npm run clinic -- sealed-delete --stage sandbox --clinic <number> --reason "..."`.
+  Its devices show the number. It goes from the disk at once and from S3, where
+  the old versions last 7 days; a production host's disk snapshots also last 7.
+  This cannot be undone. Snapshots and recovery codes that the service drops
+  leave S3 the same way.
 - The sealed saves go to `s3://<backups bucket>/sealed/` with the hourly clinic
   backups. A new server brings them back once. Devices refuse a copy older than
   what they have seen.

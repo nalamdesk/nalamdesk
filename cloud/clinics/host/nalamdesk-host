@@ -23,6 +23,7 @@
 #                                          answer the sign-up page, and create approved clinics
 #   nalamdesk-host sealed-invite [--cancel <invitation>]
 #                                          make or take back an invitation to the sealed records trial
+#   nalamdesk-host sealed-delete <number>  remove a clinic that left the trial, for good
 #
 # Every clinic has its own recorded version (release and exact image), in
 # Parameter Store and in <DATA_ROOT>/versions/<clinic>.env, which its unit
@@ -1303,7 +1304,37 @@ cmd_sealed_prepare() {
 offsite_sealed() {
     [ -n "$SEALED" ] && [ -d "$SEALED_DIR/data" ] || return 0
     "$AWS" s3 sync "$SEALED_DIR/data/" "s3://$BACKUP_BUCKET/sealed/" \
-        --exclude '*.tmp' --exclude '.invites/*' --only-show-errors
+        --exclude '*.tmp' --exclude '.invites/*' --only-show-errors || return 1
+    # Snapshots and recoveries the service has dropped go from the copy too, and
+    # for good 7 days later. Saves are never dropped. Not from a disk that holds
+    # no clinic: it may be one that failed to mount.
+    # Nor before an earlier server's copy has been brought back whole.
+    [ -f "$SEALED_DIR/restored" ] && compgen -G "$SEALED_DIR/data/*/clinic.json" >/dev/null || return 0
+    "$AWS" s3 sync "$SEALED_DIR/data/" "s3://$BACKUP_BUCKET/sealed/" --delete \
+        --exclude '*' --include '*/snapshots/*' --include '*/recovery/*' --include '.recovery/*' \
+        --exclude '*.tmp' --only-show-errors
+}
+
+# A clinic that has asked to leave: from the disk now, and from the copies. Run
+# again, it finishes a removal that was cut short.
+cmd_sealed_delete() {
+    sealed_on
+    local clinic=${1:-} gone name
+    [[ "$clinic" =~ ^clinic-[0-9a-f]{16}$ ]] || die "give the clinic's number, as its devices show it"
+    gone=$(sealed_tool --erase "$clinic")
+    # The service keeps what it has read in memory.
+    systemctl restart nalamdesk-sealed.service
+    while read -r name; do
+        case "$name" in
+            */) "$AWS" s3 rm --recursive "s3://$BACKUP_BUCKET/sealed/$name" --only-show-errors ;;
+            .recovery/*) "$AWS" s3 rm "s3://$BACKUP_BUCKET/sealed/$name" --only-show-errors ;;
+        esac
+    done <<< "$gone"
+    if grep -qx not-on-disk <<< "$gone"; then
+        echo "The disk held no $clinic: check the number. Any copy of it in S3 is removed."
+    else
+        echo "Deleted $clinic. Its old copies in S3 are gone for good in 7 days."
+    fi
 }
 
 sealed_answers() {
@@ -1873,7 +1904,8 @@ case "${1:-}" in
     sealed-prepare) cmd_sealed_prepare ;;
     sealed-check) cmd_sealed_check ;;
     sealed-invite) shift; cmd_sealed_invite "$@" ;;
+    sealed-delete) shift; cmd_sealed_delete "$@" ;;
     signup-setup) cmd_signup_setup ;;
     signup-prepare) cmd_signup_prepare ;;
-    *) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

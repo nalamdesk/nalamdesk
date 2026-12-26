@@ -24,6 +24,8 @@ export type Standing =
     | { state: 'member'; device: string; recoveryCode?: string };
 
 export interface DeviceList {
+    /** The clinic's number on the service, which is all the service knows it by. */
+    clinic: string;
     self: string;
     /** Approved devices other than the recovery code. */
     current: string[];

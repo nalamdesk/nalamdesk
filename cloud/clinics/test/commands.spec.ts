@@ -72,6 +72,15 @@ describe('operator CLI', () => {
         expect(() => parseCli(['sealed-invite', '--reason', 'r', '--cancel', 'x; reboot'])).toThrow(/--cancel/);
     });
 
+    it('removes a clinic from the sealed records trial only by its full number, with a reason', () => {
+        const clinic = 'clinic-0123456789abcdef';
+        expect(buildHostCommand(parseCli(['sealed-delete', '--clinic', clinic, '--reason', 'Asked to leave']) as never, 'b'))
+            .toEqual({ script: `/opt/nalamdesk-host/nalamdesk-host sealed-delete '${clinic}'`, comment: `sealed-delete ${clinic}: Asked to leave` });
+        expect(() => parseCli(['sealed-delete', '--clinic', clinic])).toThrow(/--reason/);
+        expect(() => parseCli(['sealed-delete', '--reason', 'r'])).toThrow(/--clinic/);
+        expect(() => parseCli(['sealed-delete', '--reason', 'r', '--clinic', 'x; reboot'])).toThrow(/--clinic/);
+    });
+
     it('defaults to the first host', () => {
         expect(parseCli(['list'])).toEqual({ command: 'list', stage: undefined, host: 'a' });
         expect(parseCli(['list', '--host', 'b']).host).toBe('b');

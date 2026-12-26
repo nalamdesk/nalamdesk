@@ -51,6 +51,12 @@ describe('keys from Parameter Store', () => {
         expect(await parameterKeys(names, true, live)()).toEqual({ keyId: 'rzp_live_1', keySecret: 's' });
     });
 
+    it('takes a test key only outside production', async () => {
+        const test = store({ '/id': 'rzp_test_1', '/secret': 's' });
+        expect(await parameterKeys(names, true, test)()).toBeNull();
+        expect(await parameterKeys(names, false, test)()).toEqual({ keyId: 'rzp_test_1', keySecret: 's' });
+    });
+
     it('re-reads after five minutes, so a changed account is picked up', async () => {
         const values = { '/id': 'rzp_test_1', '/secret': 's', '/hook': 'h' };
         let now = 0;

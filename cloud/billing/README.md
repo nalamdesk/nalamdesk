@@ -63,8 +63,9 @@ the events `payment_link.paid` and `refund.processed`, and a secret you make up
 deploy's `BillingUrl` output.
 
 Without the first two values the API answers `503 billing_not_configured`.
-Outside production a `rzp_live_` key counts as not set, so the sandbox cannot
-take real money.
+Production takes only `rzp_live_` keys and every other stage only `rzp_test_`
+keys. The other kind counts as not set, so a test payment cannot turn on a real
+plan and the sandbox cannot take real money.
 
 Each payment link sets `options.checkout.name` to `NalamDesk`
 ([Razorpay: change business name](https://razorpay.com/docs/api/payments/payment-links/change-business-name)),

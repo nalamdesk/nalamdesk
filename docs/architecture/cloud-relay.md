@@ -219,7 +219,10 @@ updates to it, and its server image is not tagged `latest`.
 
 ## One-time setup
 
-Done once per AWS account, from a computer with admin credentials.
+Sandbox and production each have their own AWS account and their own DNS zone,
+so a mistake or a leaked key on the test side cannot reach real clinics' data.
+The sandbox uses `cloud.<domain>` and production `app.<domain>`. Do these once
+per account, from a computer with admin credentials for it.
 
 1. **Bootstrap CDK** in both regions:
    `npx cdk bootstrap aws://<account>/ap-south-1 aws://<account>/us-east-1`
@@ -228,11 +231,13 @@ Done once per AWS account, from a computer with admin credentials.
    ```sh
    aws cloudformation deploy --region ap-south-1 --stack-name nalamdesk-github-deploy \
      --template-file cloud/deploy/github-deploy-role.yaml --capabilities CAPABILITY_NAMED_IAM \
-     --parameter-overrides GitHubRepo=nalamdesk/nalamdesk
+     --parameter-overrides GitHubRepo=nalamdesk/nalamdesk Stages=<stage>
    ```
+   `<stage>` is `sandbox` or `production`, so the account only gets that stage's
+   role.
    Add `CreateOidcProvider=false` if the account already has the GitHub
-   OIDC provider. The outputs are the two role ARNs.
-3. **Create the relay parameters** for each stage (see
+   OIDC provider. The output is the role ARN.
+3. **Create the relay parameters** for the account's stage (see
    [`cloud/relay/README.md`](../../cloud/relay/README.md#infrastructure-infra)):
    `abdm-client-id`, `abdm-client-secret`, `pairing-pepper` and `web-acl-arn` (the
    CloudFront Free plan's web ACL) under

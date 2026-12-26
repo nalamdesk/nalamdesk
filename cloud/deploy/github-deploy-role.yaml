@@ -15,6 +15,13 @@ Parameters:
     AllowedValues: ['true', 'false']
     Default: 'true'
     Description: Use false when the account already has the token.actions.githubusercontent.com provider.
+  Stages:
+    Type: String
+    AllowedValues: [sandbox, production, both]
+    Default: both
+    Description: >-
+      Which stage this AWS account runs. Each stage has its own account, so pass
+      sandbox or production. "both" is for an account that still runs the two.
   CdkQualifier:
     Type: String
     Default: hnb659fds
@@ -22,6 +29,8 @@ Parameters:
 
 Conditions:
   MakeProvider: !Equals [!Ref CreateOidcProvider, 'true']
+  MakeSandbox: !Not [!Equals [!Ref Stages, production]]
+  MakeProduction: !Not [!Equals [!Ref Stages, sandbox]]
 
 Resources:
   GitHubOidcProvider:
@@ -37,6 +46,7 @@ Resources:
   # reviewers in the repository settings.
   SandboxDeployRole:
     Type: AWS::IAM::Role
+    Condition: MakeSandbox
     Properties:
       RoleName: nalamdesk-github-deploy-sandbox
       Description: GitHub Actions deploys of the NalamDesk sandbox stacks
@@ -74,6 +84,7 @@ Resources:
 
   ProductionDeployRole:
     Type: AWS::IAM::Role
+    Condition: MakeProduction
     Properties:
       RoleName: nalamdesk-github-deploy-production
       Description: GitHub Actions deploys of the NalamDesk production stacks
@@ -107,8 +118,10 @@ Resources:
 
 Outputs:
   SandboxRoleArn:
+    Condition: MakeSandbox
     Description: Set as the AWS_DEPLOY_ROLE_ARN secret of the GitHub "sandbox" environment
     Value: !GetAtt SandboxDeployRole.Arn
   ProductionRoleArn:
+    Condition: MakeProduction
     Description: Set as the AWS_DEPLOY_ROLE_ARN secret of the GitHub "production" environment
     Value: !GetAtt ProductionDeployRole.Arn

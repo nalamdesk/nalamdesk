@@ -11,9 +11,9 @@ export interface KeyNames {
 
 /**
  * The Razorpay keys from Parameter Store, kept five minutes, so changing
- * accounts takes no redeploy. Null until staff have made them. Outside
- * production only test keys count, so a live key pasted into a sandbox cannot
- * take real money.
+ * accounts takes no redeploy. Null until staff have made them. Production takes
+ * only live keys, so a test payment cannot turn on a real plan, and every other
+ * stage takes only test keys, so it cannot take real money.
  */
 export function parameterKeys(names: KeyNames, live: boolean, client: Pick<SSMClient, 'send'> = new SSMClient({}),
     nowMs: () => number = Date.now): () => Promise<RazorpayKeys | null> {
@@ -25,7 +25,7 @@ export function parameterKeys(names: KeyNames, live: boolean, client: Pick<SSMCl
         const keyId = values.get(names.keyId) ?? '';
         const keySecret = values.get(names.keySecret) ?? '';
         const webhookSecret = values.get(names.webhookSecret);
-        const usable = /^rzp_(test|live)_/.test(keyId) && !!keySecret && (live || keyId.startsWith('rzp_test_'));
+        const usable = keyId.startsWith(live ? 'rzp_live_' : 'rzp_test_') && !!keySecret;
         cached = { keys: usable ? { keyId, keySecret, ...(webhookSecret ? { webhookSecret } : {}) } : null, at: nowMs() };
         return cached.keys;
     };

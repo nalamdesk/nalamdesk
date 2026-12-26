@@ -108,7 +108,8 @@ describe('the release address check', () => {
 
     it('pushes no test image where clinics install from', () => {
         const server = workflowFile('server-package.yml');
-        expect(server.match(/if: inputs\.tag != '' && !inputs\.test_build/g)).toHaveLength(2);
+        // The image's login, push and manifest.
+        expect(server.match(/if: inputs\.tag != '' && !inputs\.test_build/g)).toHaveLength(3);
         const clinics = workflowFile('deploy-clinics.yml');
         expect(clinics).toContain('outputs: type=docker,dest=');
         expect(clinics).not.toContain('push: true');

@@ -257,7 +257,7 @@ jobs:
           $compose down
 
       - name: Log in to GHCR
-        if: inputs.tag != ''
+        if: inputs.tag != '' && !inputs.test_build
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io

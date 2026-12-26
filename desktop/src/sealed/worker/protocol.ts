@@ -84,6 +84,6 @@ export type Request = { [K in keyof Operations]: { id: number; op: K; arg: Opera
 
 export type Reply =
     | { id: number; value: unknown }
-    | { id: number; error: string }
+    | { id: number; error: string; trapped?: boolean }
     | { event: 'changed'; n: number }
     | { event: 'alarm'; message: string };

@@ -26,6 +26,20 @@ describe('Razorpay', () => {
         await expect(razorpay(bad).fetchLink(keys, 'plink_1')).rejects.toThrow(/^razorpay_400$/);
     });
 
+    it('says when the latest try on an unpaid link failed', async () => {
+        const items = [{ status: 'created', created_at: 10 }];
+        const fetchFn = (async (url: string) => new Response(JSON.stringify(url.endsWith('/orders/order_1/payments')
+            ? { items }
+            : { status: 'created', amount_paid: 0, currency: 'INR', reference_id: 'ord_1', order_id: 'order_1' }))) as unknown as typeof fetch;
+        const read = async () => (await razorpay(fetchFn).fetchLink(keys, 'plink_1')).failed;
+        expect(await read()).toBeUndefined();
+        items.push({ status: 'failed', created_at: 20, error_description: 'Declined by the bank.' } as any);
+        expect(await read()).toEqual({ at: 20_000, reason: 'Declined by the bank.' });
+        // A later try that is still going replaces the failure.
+        items.push({ status: 'created', created_at: 30 });
+        expect(await read()).toBeUndefined();
+    });
+
     it('checks the webhook signature over the raw body', () => {
         const body = Buffer.from('{"a": 1}');
         const signature = crypto.createHmac('sha256', 's').update(body).digest('hex');

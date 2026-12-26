@@ -33,7 +33,8 @@ export interface BillingDetails {
     next: { plan: string; at: number } | null;
     quotas: PlanQuotas;
     offers: PlanOffer[];
-    pending: { url: string; plan: PaidPlan; period: BillingPeriod; amount: number } | null;
+    /** `failed`: the latest try to pay this link did not go through. */
+    pending: { url: string; plan: PaidPlan; period: BillingPeriod; amount: number; failed?: { at: number; reason: string } } | null;
     payments: { at: number; plan: PaidPlan; period: BillingPeriod; amount: number; paymentId: string; needsReview: boolean }[];
 }
 

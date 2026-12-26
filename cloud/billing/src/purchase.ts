@@ -75,10 +75,10 @@ export function quote(current: Subscription | null, plan: PaidPlanId, period: Bi
     if (end === undefined && RANK[has] >= RANK[plan]) return { ok: false, code: 'already_covered' };
 
     if (RANK[plan] > RANK[has]) {
-        // The unused part of what was already paid for comes off the price.
+        // The unused part of what was already paid for comes off the price, rounded down to whole rupees.
         const credit = unused(current, has, nowMs);
         if (credit >= full) return { ok: false, code: 'credit_exceeds' };
-        return { ok: true, kind: 'upgrade', amount: Math.max(MIN_PAISE, full - credit), subscription: prepaid(plan, after(nowMs, period), period) };
+        return { ok: true, kind: 'upgrade', amount: Math.max(MIN_PAISE, Math.floor((full - credit) / 100) * 100), subscription: prepaid(plan, after(nowMs, period), period) };
     }
 
     const scheduled = current.next && nowMs < current.next.at ? current.next : undefined;

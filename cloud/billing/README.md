@@ -28,8 +28,9 @@ are in [`purchase.ts`](src/purchase.ts):
 
 Moving from monthly to yearly on the same plan can be done at any time, and the
 new year starts when the paid month ends. An upgrade starts at once and takes
-the unused part of what was paid off the price. A downgrade waits for the paid
-time to end.
+the unused part of what was paid off the price, rounded down to whole rupees. A
+downgrade waits for the paid time to end. If the latest try to pay an open link
+failed, `GET /billing/plan` says so and the Plan screen shows it.
 
 | Route | Signed by | Answers |
 | --- | --- | --- |

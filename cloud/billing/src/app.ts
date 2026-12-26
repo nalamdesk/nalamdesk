@@ -10,7 +10,7 @@ import { memberFor } from './identity.js';
 import { stdoutLogger, type BillingLogger } from './log.js';
 import type { Order, OrderStore } from './orders.js';
 import { periodNow, quote } from './purchase.js';
-import { testKeys, validWebhook, type PaymentProvider, type RazorpayKeys } from './razorpay.js';
+import { testKeys, validWebhook, type FailedAttempt, type PaymentProvider, type RazorpayKeys } from './razorpay.js';
 
 export interface BillingDeps {
     keys: () => Promise<RazorpayKeys | null>;
@@ -94,7 +94,8 @@ export function createBillingApp(deps: BillingDeps): Hono {
     }
 
     /** Asks Razorpay about unpaid links, so a lost webhook still gets the clinic its plan. */
-    async function reconcile(keys: RazorpayKeys, member: Member): Promise<Order[]> {
+    async function reconcile(keys: RazorpayKeys, member: Member): Promise<{ orders: Order[]; failures: Map<string, FailedAttempt> }> {
+        const failures = new Map<string, FailedAttempt>();
         const { orderIds } = await deps.orders.history(member);
         const orders = (await Promise.all(orderIds.map((id) => deps.orders.order(id)))).filter((order): order is Order => !!order);
         const open = orders.filter((order) => order.status === 'created' && order.testMode === testKeys(keys) && now() < order.expiresAt + 7 * 24 * HOUR_MS);
@@ -102,6 +103,7 @@ export function createBillingApp(deps: BillingDeps): Hono {
         for (const order of open.slice(0, 3)) {
             try {
                 const link = await deps.provider.fetchLink(keys, order.linkId);
+                if (link.failed) failures.set(order.orderId, link.failed);
                 if (link.status !== 'paid' || link.currency !== 'INR' || link.amountPaid < order.amount || !link.paymentId) continue;
                 await confirmed(order, link.paymentId, 'plan');
                 changed = true;
@@ -109,8 +111,8 @@ export function createBillingApp(deps: BillingDeps): Hono {
                 log({ route: 'plan', status: 200, code: (error as Error).message.startsWith('razorpay_') ? (error as Error).message : 'reconcile_failed', orderId: order.orderId });
             }
         }
-        if (!changed) return orders;
-        return (await Promise.all(orderIds.map((id) => deps.orders.order(id)))).filter((order): order is Order => !!order);
+        if (!changed) return { orders, failures };
+        return { orders: (await Promise.all(orderIds.map((id) => deps.orders.order(id)))).filter((order): order is Order => !!order), failures };
     }
 
     app.post('/billing/checkout', async (c) => {
@@ -185,7 +187,7 @@ export function createBillingApp(deps: BillingDeps): Hono {
         if (request instanceof Response) return request;
         const { member } = request;
         const keys = await deps.keys();
-        const orders = keys ? await reconcile(keys, member) : [];
+        const { orders, failures } = keys ? await reconcile(keys, member) : { orders: [], failures: new Map<string, FailedAttempt>() };
         const account = await deps.plans.accountFor(member);
         const plan = account ? inForce(account, now()) : null;
         const offer = (id: PaidPlanId, period: BillingPeriod) => {
@@ -194,6 +196,7 @@ export function createBillingApp(deps: BillingDeps): Hono {
                 ...(price.ok ? { kind: price.kind, amount: price.amount } : { unavailable: price.code }) };
         };
         const pending = orders.find((order) => order.status === 'created' && now() < order.expiresAt);
+        const failed = pending && failures.get(pending.orderId);
         return c.json({
             configured: !!keys,
             testMode: !!keys && testKeys(keys),
@@ -204,7 +207,8 @@ export function createBillingApp(deps: BillingDeps): Hono {
             quotas: quotasFor(account, deps.floor, now()),
             period: plan && account?.source === 'prepaid' ? periodNow(account, now()) : null,
             offers: (['month', 'year'] as const).flatMap((period) => [offer('starter', period), offer('pro', period)]),
-            pending: pending ? { url: pending.url, plan: pending.plan, period: pending.period, amount: pending.amount } : null,
+            pending: pending ? { url: pending.url, plan: pending.plan, period: pending.period, amount: pending.amount,
+                ...(failed ? { failed: { at: failed.at, reason: text(failed.reason, 200) } } : {}) } : null,
             payments: orders.filter((order) => order.status !== 'created').map((order) =>
                 ({ at: order.paidAt, plan: order.plan, period: order.period, amount: order.amount, paymentId: order.paymentId, needsReview: order.status === 'review' }))
         });

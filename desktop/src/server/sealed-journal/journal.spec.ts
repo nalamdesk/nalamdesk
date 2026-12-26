@@ -288,4 +288,13 @@ describe('sealed journal', () => {
         await store.claimInvite(used, 'clinic-2');
         expect(await store.cancelInvite(used)).toBe(false);
     });
+
+    it('lets only one of a sign-up and a cancel have an invitation', async () => {
+        for (let round = 0; round < 10; round++) {
+            const invite = await store.createInvite();
+            const [claimed, cancelled] = await Promise.all([store.claimInvite(invite, `raced-${round}`), store.cancelInvite(invite)]);
+            expect(claimed && cancelled).toBe(false);
+            expect(claimed || cancelled).toBe(true);
+        }
+    });
 });

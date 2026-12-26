@@ -75,14 +75,11 @@ export class JournalStore {
 
     /** Takes an unused invitation back. False if there is none, or a clinic used it. */
     async cancelInvite(invite: string): Promise<boolean> {
+        if (!await this.hasInvite(invite)) return false;
         const file = this.inviteFile(invite);
-        if (await fs.access(`${file}.used`).then(() => true, () => false)) return false;
-        try {
-            await fs.rm(file);
-        } catch (error) {
-            if (isMissing(error)) return false;
-            throw error;
-        }
+        // Taken the way a clinic takes it, so that a sign-up and this cannot both win.
+        if (!await this.writeNew(`${file}.used`, Buffer.from('cancelled'))) return false;
+        await fs.rm(file, { force: true });
         return true;
     }
 

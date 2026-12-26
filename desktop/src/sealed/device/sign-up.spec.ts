@@ -15,7 +15,7 @@ import { JournalClient } from './journal-client';
 import { MemoryStore } from './local-store';
 import { SealedDevice } from './sealed-device';
 import { openExport, sealExport } from './export-file';
-import { assertRecoveryCodeOf, recover, restore, signUp } from './sign-up';
+import { assertRecoveryCodeOf, recover, replaceRecoveryCode, restore, signUp } from './sign-up';
 
 let sqlite3: Sqlite3;
 let root: string;
@@ -157,9 +157,76 @@ describe('the recovery code', () => {
     it('is checked against the clinic it is used on', async () => {
         const mine = await newClinic();
         const other = await newClinic();
-        const { clinic } = decodeTicket(mine.ticket);
-        await assertRecoveryCodeOf(clinic, url, mine.recoveryCode);
-        await expect(assertRecoveryCodeOf(clinic, url, other.recoveryCode)).rejects.toThrow('another clinic');
+        const { clinic, devices } = decodeTicket(mine.ticket);
+        await assertRecoveryCodeOf(clinic, devices, url, mine.recoveryCode);
+        await expect(assertRecoveryCodeOf(clinic, devices, url, other.recoveryCode)).rejects.toThrow('another clinic');
+    });
+
+    const clientOf = (clinic: string, device: Awaited<ReturnType<typeof newDevice>>) =>
+        new JournalClient({ origin: url, clinic, device: device.id, signingKey: device.signingKey });
+    const recoveries = () => fs.readdir(path.join(root, '.recovery'));
+
+    it('can be replaced, which ends the old one and keeps one that works', async () => {
+        const { first, ticket, recoveryCode } = await newClinic();
+        const { clinic } = decodeTicket(ticket);
+        const a = await open(first, ticket);
+        await register(a, 'Zubeida Testcase', '9111100000');
+        const before = await fs.readFile(path.join(root, '.recovery', (await recoveries())[0]));
+        const oldList = a.devices.current;
+
+        let shown = '';
+        await replaceRecoveryCode({ clinic, device: a, journal: clientOf(clinic, first), keep: async (code) => { shown = code; } });
+        expect(shown).toMatch(/^([0-9A-Z]{4}-){6}[0-9A-Z]{4}$/);
+        expect(shown).not.toBe(recoveryCode);
+        expect(Object.keys(a.devices.current).filter((id) => id.startsWith('recovery-'))).toHaveLength(1);
+        expect(await recoveries()).toEqual([await recoveryLocator(shown)]);
+        await register(a, 'Meena Testcase', '9222200000');
+
+        const next = await newDevice('new-laptop');
+        await expect(recover({ sqlite3, origin: url, code: recoveryCode, device: next })).rejects.toThrow('No clinic has that recovery code');
+        const b = await open(next, await recover({ sqlite3, origin: url, code: shown, device: next }));
+        expect(await found(b, '9222200000')).toHaveLength(1);
+        await assertRecoveryCodeOf(clinic, a.devices.current, url, shown);
+
+        // Even if the service brought the old one back, it opens nothing now.
+        await fs.writeFile(path.join(root, '.recovery', await recoveryLocator(recoveryCode)), before);
+        await expect(recover({ sqlite3, origin: url, code: recoveryCode, device: await newDevice('thief') })).rejects.toThrow('was replaced');
+        await expect(assertRecoveryCodeOf(clinic, a.devices.current, url, recoveryCode)).rejects.toThrow('was replaced');
+        // It would have passed on the list from before.
+        await assertRecoveryCodeOf(clinic, oldList, url, recoveryCode);
+    });
+
+    it('keeps the old code when the new one cannot be filed', async () => {
+        const { first, ticket, recoveryCode } = await newClinic();
+        const { clinic } = decodeTicket(ticket);
+        const a = await open(first, ticket);
+        const journal = clientOf(clinic, first);
+        vi.spyOn(journal, 'putRecovery').mockRejectedValueOnce(new Error('No connection to the service'));
+        const keep = vi.fn();
+        await expect(replaceRecoveryCode({ clinic, device: a, journal, keep })).rejects.toThrow('No connection');
+        expect(keep).not.toHaveBeenCalled();
+        expect(Object.keys(a.devices.current).filter((id) => id.startsWith('recovery-'))).toHaveLength(1);
+        const next = await newDevice('new-laptop');
+        await open(next, await recover({ sqlite3, origin: url, code: recoveryCode, device: next }));
+    });
+
+    it('is filed only for a recovery device of the clinic, under a name nobody has', async () => {
+        const mine = await newClinic();
+        const other = await newClinic();
+        const { clinic, devices } = decodeTicket(mine.ticket);
+        const journal = clientOf(clinic, mine.first);
+        const holder = Object.keys(devices).find((id) => id.startsWith('recovery-'))!;
+        const taken = await recoveryLocator(other.recoveryCode);
+        const free = await recoveryLocator(await formatRecoveryCode(new Uint8Array(16).fill(9)));
+        await expect(journal.putRecovery('desk', free, new Uint8Array(40))).rejects.toThrow('not a recovery device');
+        // One each: the device already has one, and another clinic's name is taken.
+        await expect(journal.putRecovery(holder, free, new Uint8Array(40))).rejects.toThrow('Make a new recovery code');
+        const a = await open(mine.first, mine.ticket);
+        await a.addDevice('recovery-second', (await newDevice('x')).publicKeys);
+        await expect(journal.putRecovery('recovery-second', taken, new Uint8Array(40))).rejects.toThrow('Make a new recovery code');
+        await journal.putRecovery('recovery-second', free, new Uint8Array(40));
+        expect(await recoveries()).toHaveLength(3);
+        await expect(a.removeRecovery('desk')).rejects.toThrow('keeps one recovery code');
     });
 
     it('cannot be removed by a device', async () => {

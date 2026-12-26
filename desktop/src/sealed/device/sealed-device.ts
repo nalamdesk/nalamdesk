@@ -293,6 +293,14 @@ export class SealedDevice {
         await this.publishSnapshot();
     }
 
+    /** Ends an old recovery code, once another one is in place. */
+    async removeRecovery(id: string): Promise<void> {
+        const others = Object.keys(this.devices.current).filter((one) => isRecoveryDevice(one) && one !== id);
+        if (!isRecoveryDevice(id) || !others.length) throw new Error('A clinic keeps one recovery code');
+        await this.change({ remove: id });
+        await this.publishSnapshot();
+    }
+
     /** A save that changes the list of devices and nothing in the records. */
     private change(change: DeviceChange): Promise<void> {
         return this.exclusively(async () => {

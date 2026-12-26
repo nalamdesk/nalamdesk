@@ -8,7 +8,7 @@ import { decodeJoinRequest, decodeTicket, encodeJoinRequest, encodeTicket } from
 import { loadSqlite } from '../engine/load-sqlite';
 import { importBoxKey, importSigningKey } from '../device/device-keys';
 import { forgetIdentity, loadIdentity, newIdentity, updateIdentity } from '../device/identity';
-import { assertRecoveryCodeOf, recover, restore, signUp } from '../device/sign-up';
+import { assertRecoveryCodeOf, recover, replaceRecoveryCode, restore, signUp } from '../device/sign-up';
 import { JournalClient, JournalError } from '../device/journal-client';
 import { deleteDatabase, IndexedDbStore } from '../device/local-store';
 import { SealedDevice } from '../device/sealed-device';
@@ -174,8 +174,20 @@ async function call({ method, args, actor }: Operations['call']['arg']) {
 
 async function forgotPassword({ origin, code, username, password }: Operations['forgotPassword']['arg']) {
     const me = await loadIdentity();
-    await assertRecoveryCodeOf(decodeTicket(me!.ticket!).clinic, origin, code);
+    await assertRecoveryCodeOf(decodeTicket(me!.ticket!).clinic, opened().devices.current, origin, code);
     await signedIn().replaceAdminPassword(username, password);
+}
+
+async function newRecovery(password: string) {
+    await signedIn().assertMayReplaceRecovery(password);
+    const me = (await loadIdentity())!;
+    const { clinic } = decodeTicket(me.ticket!);
+    await replaceRecoveryCode({
+        clinic, device: opened(),
+        journal: new JournalClient({ origin: scope.location.origin, clinic, device: me.device, signingKey: me.signingKey }),
+        keep: (recoveryCode) => updateIdentity({ recoveryCode })
+    });
+    await signedIn().noteRecoveryReplaced();
 }
 
 async function approve(text: string) {
@@ -232,6 +244,7 @@ function run(request: Request): unknown {
         case 'forget': return forget();
         case 'wroteDown': return updateIdentity({ recoveryCode: undefined });
         case 'approve': return approve(request.arg.request);
+        case 'replaceRecovery': return newRecovery(request.arg.password);
         case 'signIn': return signedIn().signIn(request.arg.username, request.arg.password, request.arg.newPassword);
         case 'signOut': return signedIn().signOut();
         case 'http':

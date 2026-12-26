@@ -57,6 +57,8 @@ export interface Operations {
     accessLog: { arg: undefined; result: string };
     /** The recovery code is written down; stop keeping it. */
     wroteDown: { arg: undefined; result: void };
+    /** By an administrator: a new recovery code, which `standing` then shows. */
+    replaceRecovery: { arg: { password: string }; result: void };
     /** Approves the device behind a join request. */
     approve: { arg: { request: string }; result: { device: string; ticket: string } };
     remove: { arg: { device: string }; result: void };

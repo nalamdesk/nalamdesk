@@ -8,7 +8,7 @@ import { CallHeader, readCallHeader, verifyCall } from '../../shared/sealed/call
 import { changeDevices, Devices, epochOf } from '../../shared/sealed/devices';
 import { EnvelopeHeader, EnvelopeKind, NO_ENTRY, readHeader, Roster, verifySignature } from '../../shared/sealed/envelope';
 import { link, packStep, Position, Step, stepOf } from '../../shared/sealed/history';
-import { LOCATOR_PATTERN } from '../../shared/sealed/recovery';
+import { isRecoveryDevice, LOCATOR_PATTERN } from '../../shared/sealed/recovery';
 import { importRoster } from '../../shared/sealed/ticket';
 import { Calls } from './calls';
 import { Refused } from './refused';
@@ -100,11 +100,16 @@ export class Journal {
             !Object.prototype.hasOwnProperty.call(roster, header.d) || !await verifySignature(snapshot, roster[header.d])) {
             throw new Refused('The first copy of the records does not match the clinic', 400);
         }
+        const recoveryDevice = Object.keys(devices).filter(isRecoveryDevice);
+        if (recoveryDevice.length !== 1) throw new Refused('A clinic starts with one recovery', 400);
         // Checked before the invitation is spent on them.
         const existing = await this.store.devices(clinic);
         if (existing && !sameDevices(existing, devices)) throw new Refused('That clinic id is taken', 409);
         if (!await this.store.claimInvite(invite, clinic)) throw new Refused('That invitation has been used', 403);
-        if (!await this.store.addRecovery(recovery.locator, recovery.sealed)) throw new Refused('Make a new recovery code', 409);
+        // Sent again, the same recovery is already noted for the same device.
+        if (!await this.store.keepRecovery(clinic, recoveryDevice[0], recovery.locator, recovery.sealed)) {
+            throw new Refused('Make a new recovery code', 409);
+        }
         // The clinic exists once its devices are on disk, so they go last.
         await this.store.addClinic(clinic, devices, snapshot);
     }
@@ -130,6 +135,10 @@ export class Journal {
             tail: Promise.resolve(), listeners: new Set(), waiting: [], holder: null, calls: new Calls(this.callWaitMs)
         };
         for (let n = 1; n <= last; n++) await this.extend(clinic, await this.store.entry(id, n));
+        // In case the service stopped between a removal and this, or a copy brought one back.
+        for (const device of Object.keys(clinic.devices.former).filter(isRecoveryDevice)) {
+            await this.store.dropRecovery(id, device);
+        }
         return clinic;
     }
 
@@ -222,6 +231,11 @@ export class Journal {
             await this.extend(clinic, envelope);
             this.endTurn(clinic);
             if (header.r) this.cutOff(clinic);
+            if (header.r && 'remove' in header.r && isRecoveryDevice(header.r.remove)) {
+                // The entry is stored either way; loading the clinic tries again.
+                await this.store.dropRecovery(clinic.id, header.r.remove)
+                    .catch((error) => console.error('[journal] a replaced recovery was not dropped', error));
+            }
             for (const listener of clinic.listeners) listener.send(envelope);
             return 'stored';
         });
@@ -294,6 +308,22 @@ export class Journal {
 
     hasInvite(invite: string) {
         return this.store.hasInvite(invite);
+    }
+
+    /** The sealed recovery of a new recovery device, sent by a device of the clinic. */
+    async addRecovery(clinic: Clinic, holder: string, locator: string, sealed: Uint8Array): Promise<void> {
+        if (!LOCATOR_PATTERN.test(locator)) throw new Refused('Not a recovery', 400);
+        // In turn with the writes, so that the device is not removed meanwhile.
+        const work = clinic.tail.then(async () => {
+            if (!isRecoveryDevice(holder) || !Object.prototype.hasOwnProperty.call(clinic.devices.current, holder)) {
+                throw new Refused('That is not a recovery device of this clinic', 400);
+            }
+            if (!await this.store.keepRecovery(clinic.id, holder, locator, sealed)) {
+                throw new Refused('Make a new recovery code', 409);
+            }
+        });
+        clinic.tail = work.catch(() => undefined);
+        return work;
     }
 
     /** A clinic's sealed recovery, or null. */

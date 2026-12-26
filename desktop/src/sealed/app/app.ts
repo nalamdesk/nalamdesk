@@ -207,6 +207,17 @@ async function removeDevice(device: string, button: HTMLButtonElement) {
     status(`${device} is removed.`);
 }
 
+async function replaceRecovery() {
+    status('Making a new code…');
+    try {
+        await records.request('replaceRecovery', { password: take('recovery-password') });
+    } finally {
+        // Shown even if the old one could not be ended: the new one already works.
+        await arrive(await records.request('standing', undefined));
+    }
+    status('Write down the new code. The old one no longer works.');
+}
+
 async function addPatient() {
     const random = crypto.getRandomValues(new Uint32Array(1))[0] % 100_000_000;
     const mobile = `7${String(random).padStart(8, '0')}2`;
@@ -304,6 +315,7 @@ on('wrote', async () => {
     show('recovery', false);
 });
 on('add-patient', addPatient);
+on('replace-recovery', replaceRecovery);
 on('approve', approve);
 on('done', async () => forgetJoinCode());
 

@@ -113,6 +113,11 @@ export class JournalClient {
         await this.expect(this.send('PUT', 'snapshot', envelope, null));
     }
 
+    /** Files the sealed recovery of a recovery device already on the clinic's list. */
+    async putRecovery(holder: string, locator: string, sealed: Uint8Array): Promise<void> {
+        await this.expect(this.send('PUT', `recovery/${locator}?device=${holder}`, sealed));
+    }
+
     /** A response that stays open and carries each new entry. */
     live(after: number, signal: AbortSignal): Promise<Response> {
         return this.expect(this.send('GET', `live?after=${after}`, undefined, signal));

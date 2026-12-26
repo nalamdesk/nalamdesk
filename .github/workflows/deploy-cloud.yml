@@ -6,12 +6,14 @@ name: Deploy Cloud
 # with short-lived credentials from GitHub OIDC; no AWS key is stored here.
 # Design and one-time setup: docs/architecture/cloud-relay.md.
 #
-# - A merge to master that touches the cloud code deploys the sandbox.
-# - Production deploys only by hand (Run workflow, stage: production), and
-#   the "production" environment should require a reviewer.
+# - A merge to develop that touches the cloud code deploys the sandbox (the
+#   test account).
+# - A merge to master deploys production. Only develop is merged into master,
+#   and that pull request is the approval for the deploy.
 on:
   push:
     branches:
+      - develop
       - master
     paths:
       - 'cloud/core/**'
@@ -36,7 +38,7 @@ on:
 # One deploy per stage at a time, and never cancel one half way: a cancelled
 # CloudFormation update rolls back and can leave the next run waiting.
 concurrency:
-  group: deploy-cloud-${{ inputs.stage || 'sandbox' }}
+  group: deploy-cloud-${{ inputs.stage || (github.ref == 'refs/heads/master' && 'production') || 'sandbox' }}
   cancel-in-progress: false
 
 permissions:
@@ -44,19 +46,19 @@ permissions:
 
 jobs:
   deploy:
-    name: Deploy ${{ inputs.stage || 'sandbox' }}
+    name: Deploy ${{ inputs.stage || (github.ref == 'refs/heads/master' && 'production') || 'sandbox' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     # The environment holds the stage's secrets and variables, and the AWS
     # role only trusts tokens minted for a job in this environment.
     environment:
-      name: ${{ inputs.stage || 'sandbox' }}
+      name: ${{ inputs.stage || (github.ref == 'refs/heads/master' && 'production') || 'sandbox' }}
       url: ${{ steps.deploy.outputs.bridge_url || steps.deploy.outputs.site_url || steps.deploy.outputs.backup_url }}
     permissions:
       contents: read
       id-token: write
     env:
-      STAGE: ${{ inputs.stage || 'sandbox' }}
+      STAGE: ${{ inputs.stage || (github.ref == 'refs/heads/master' && 'production') || 'sandbox' }}
       ZONE_NAME: ${{ vars.NALAMDESK_ZONE_NAME }}
       HOSTED_ZONE_ID: ${{ vars.NALAMDESK_HOSTED_ZONE_ID }}
       GATEWAY_ISSUER: ${{ vars.ABDM_GATEWAY_ISSUER }}
@@ -67,6 +69,12 @@ jobs:
       PLAN_DEFAULT: ${{ vars.NALAMDESK_PLAN_DEFAULT || 'legacy' }}
       HAS_ROLE: ${{ secrets.AWS_DEPLOY_ROLE_ARN != '' }}
     steps:
+      - name: Production deploys from master only
+        if: inputs.stage == 'production' && github.ref != 'refs/heads/master'
+        run: |
+          echo "::error::Run the production deploy from master."
+          exit 1
+
       # Until the environment is set up, a merge skips the deploy with a
       # warning instead of failing; a manual run fails and says what is missing.
       - name: Check the environment's settings

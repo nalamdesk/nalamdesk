@@ -20,6 +20,12 @@ const cards = [
   },
 ];
 
+const sealed = [
+  { title: 'Your devices', detail: 'Hold the keys.' },
+  { title: 'NalamDesk', detail: 'Stores sealed records, no key.' },
+  { title: 'Your other devices', detail: 'Open them with your keys.' },
+];
+
 const rows = [
   { label: 'Who runs it', hosted: 'NalamDesk', own: 'You' },
   { label: 'Works without internet', hosted: 'No', own: 'Yes, on the clinic network' },
@@ -40,7 +46,7 @@ const link = 'inline-block py-1 font-semibold text-cobalt hover:text-cobalt-dark
     <div>
       <span class="inline-block rounded-full bg-cobalt-soft px-3 py-1 text-[15px] font-medium text-cobalt-dark">Early access to the beta</span>
       <h2 class="mt-4 font-display text-[22px] font-bold leading-tight">Ask for a clinic of your own</h2>
-      <p class="mt-2 max-w-[60ch]">We check each request before setting it up. This is a test environment, so please do not enter real patient information.</p>
+      <p class="mt-2 max-w-[60ch]">We check each request before setting it up. This is a test environment and we hold its key, so please do not enter real patient information.</p>
     </div>
     <a href={signup} class="btn mt-6 w-full shrink-0 md:mt-0 md:w-auto">Request early access</a>
   </div>
@@ -55,6 +61,20 @@ const link = 'inline-block py-1 font-semibold text-cobalt hover:text-cobalt-dark
         <p class="mt-2">{body}</p>
       </div>
     ))}
+  </div>
+
+  <div class="mt-14 md:mt-[88px]">
+    <span class="inline-block rounded-full bg-cobalt-soft px-3 py-1 text-[15px] font-medium text-cobalt-dark">In testing with made-up records</span>
+    <h2 class={`mt-4 ${h2}`}>Next: hosting we cannot read</h2>
+    <p class="mt-3">Records will be encrypted on your clinic’s devices before they reach us. We will store them without a key to open them.</p>
+    <ol class="mt-7 grid list-none gap-3 rounded-2xl bg-cobalt-soft p-5 md:grid-cols-3 md:gap-6 md:p-8">
+      {sealed.map(({ title, detail }) => (
+        <li class="rounded-2xl border border-line bg-white p-5 text-center">
+          <h3 class="font-display text-[20px] font-bold leading-tight text-ink">{title}</h3>
+          <p class="mx-auto mt-2 text-[15px]">{detail}</p>
+        </li>
+      ))}
+    </ol>
   </div>
 
   <div class="mt-14 md:mt-[88px]">

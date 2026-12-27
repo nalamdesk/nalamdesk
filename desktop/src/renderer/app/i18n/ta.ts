@@ -319,5 +319,8 @@ export const TA: Record<string, string> = {
     'Could not open WhatsApp': 'வாட்ஸ்அப்பைத் திறக்க முடியவில்லை',
     'Check that this computer has a web browser, then try again.': 'இந்தக் கணினியில் இணைய உலாவி இருப்பதைச் சரிபார்த்து, மீண்டும் முயலவும்.',
     'Showing {shown} of {total}': '{total} இல் {shown} காட்டப்படுகிறது',
-    'Load more': 'மேலும் காட்டு'
+    'Load more': 'மேலும் காட்டு',
+    'Home': 'முகப்பு',
+    'Main': 'முதன்மை',
+    '{count} in queue': 'வரிசையில் {count} பேர்'
 };

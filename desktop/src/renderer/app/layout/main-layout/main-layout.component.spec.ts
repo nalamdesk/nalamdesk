@@ -280,4 +280,39 @@ describe('MainLayoutComponent', () => {
             }
         });
     });
+
+    it('shows the phone tab bar except in a consultation', () => {
+        expect(component.showBottomNav).toBe(true);
+        mockRouter.url = '/visit/4';
+        expect(component.showBottomNav).toBe(false);
+        mockRouter.url = '/visits';
+        expect(component.showBottomNav).toBe(true);
+    });
+
+    it('hides the tab bar while the keyboard is up, and keeps it for other controls', () => {
+        const input = Object.assign(document.createElement('input'), { type: 'text' });
+        const next = document.createElement('textarea');
+        const checkbox = Object.assign(document.createElement('input'), { type: 'checkbox' });
+
+        component.onFocusIn({ target: input } as unknown as Event);
+        expect(component.showBottomNav).toBe(false);
+        component.onFocusOut({ relatedTarget: next } as unknown as FocusEvent);
+        expect(component.showBottomNav).toBe(false);
+        component.onFocusOut({ relatedTarget: null } as unknown as FocusEvent);
+        expect(component.showBottomNav).toBe(true);
+        component.onFocusIn({ target: checkbox } as unknown as Event);
+        expect(component.showBottomNav).toBe(true);
+    });
+
+    it('opens the full menu from More and closes it with Escape', () => {
+        component.drawerCheckbox = { nativeElement: { checked: false } } as any;
+
+        component.openMenu();
+        expect(component.drawerCheckbox.nativeElement.checked).toBe(true);
+        expect(component.menuOpen).toBe(true);
+
+        component.onShortcut({ key: 'Escape', preventDefault: vi.fn() } as unknown as KeyboardEvent);
+        expect(component.drawerCheckbox.nativeElement.checked).toBe(false);
+        expect(component.menuOpen).toBe(false);
+    });
 });

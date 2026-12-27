@@ -12,7 +12,7 @@ const seen = [
   { where: 'Cloud backup', locked: 'All records', visible: 'Clinic name, phone number, app version, backup times and sizes' },
   { where: 'Online booking, in testing', locked: 'The patient’s name, phone number and reason', visible: 'Clinic listing, appointment time and status, and a coded form of the phone number that could in principle be reversed' },
   { where: 'ABDM, in testing', locked: 'Records and replies sent to your clinic', visible: 'Requests your clinic sends to ABDM. They pass through our relay and are not stored' },
-  { where: 'Hosted, early access', locked: 'Nothing. We hold the key, so use sample data only', visible: 'Everything on the test server' },
+  { where: 'Hosted, sealed, in testing', locked: 'Patient records, staff names and passwords', visible: 'Organisation ID, device codes, and when saves happen and how large they are' },
 ];
 const roles = [
   { role: 'Doctor', scope: 'Clinical work' },
@@ -73,7 +73,8 @@ const h2 = 'text-[clamp(26px,2.8vw,36px)] font-extrabold leading-[1.12] tracking
         </tbody>
       </table>
     </div>
-    <p class="mt-4">Any online service also sees the internet address you connect from.</p>
+    <p class="mt-4">Any online service also sees the internet address you connect from. In a browser, sealed hosting also relies on us sending you unaltered pages.</p>
+    <p>Today’s early-access clinics are not sealed yet, so use sample data only.</p>
   </div>
 
   <div class="mt-14 rounded-2xl border border-line border-t-[3px] border-t-cobalt bg-white p-6 md:mt-[88px] md:p-8">

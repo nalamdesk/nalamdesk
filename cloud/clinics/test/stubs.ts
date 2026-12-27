@@ -98,6 +98,12 @@ if [ "$1 $2" = "s3api list-objects-v2" ]; then
   elif [ -f "$STUB_DIR/s3-clinic" ]; then echo "clinics/$(cat "$STUB_DIR/s3-clinic")/latest.ndbackup"; else echo None; fi
   exit 0
 fi
+# The size of the clinic backup S3 holds: the local file's, unless named in not-in-s3.
+if [ "$1 $2" = "s3api head-object" ]; then
+  key=$6; rest=\${key#clinics/}
+  grep -qxF "\${key##*/}" "$STUB_DIR/not-in-s3" 2>/dev/null && { echo "An error occurred (404)" >&2; exit 254; }
+  stat -c %s "$DATA_DIR/clinics/\${rest%%/*}/backups/\${key##*/}"; exit 0
+fi
 if [ "$1 $2" = "s3 cp" ]; then
   if [[ "$3" == */releases/releases.json ]]; then
     [ -f "$STUB_DIR/releases-down" ] && { echo "Could not connect" >&2; exit 1; }

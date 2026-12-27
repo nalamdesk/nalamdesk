@@ -419,6 +419,93 @@ describe('early access', () => {
     });
 });
 
+describe('where the host offers sealed records', () => {
+    const INVITE = 'A'.repeat(22);
+    const setupLink = `https://sealed.${DOMAIN}/app.html?invite=${INVITE}`;
+
+    // The page as the service file starts it then, and the host as it is set up.
+    beforeEach(async () => {
+        setting('SEALED', '1');
+        server!.closeAllConnections();
+        await new Promise((resolve) => server!.close(resolve));
+        server = createSignupServer({ inbox: inbox(), outbox: outbox(), domain: DOMAIN, sealed: true });
+        server.keepAliveTimeout = 0;
+        await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve));
+        base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    });
+
+    async function approved() {
+        const own = await ask();
+        signups();
+        await post(`${approvalPath()}/approve`);
+        signups();
+        return own;
+    }
+    const age = (days: number) => {
+        for (const file of fs.readdirSync(at('srv', 'signups')).filter((f) => f.endsWith('.json'))) {
+            const record = JSON.parse(fs.readFileSync(at('srv', 'signups', file), 'utf8'));
+            record.changedAt -= days * 86_400;
+            fs.writeFileSync(at('srv', 'signups', file), JSON.stringify(record));
+        }
+    };
+
+    it('asks about an organisation, and says what NalamDesk cannot do with its records', async () => {
+        const form = await page('/');
+        expect(form).toContain('Set up your organisation');
+        expect(form).toContain('holds no key to open them');
+        expect(form).toContain('nobody can open them, including us');
+        expect(form).not.toContain('name="clinicId"');
+    });
+
+    it('gives a link that sets the organisation up, and makes no server or password', async () => {
+        // A link asked for by hand is dropped: an organisation has none of its own.
+        expect(validate(new URLSearchParams({ ...FORM, clinicId: 'lotus' }), true).request.clinicId).toBe('');
+        const own = await approved();
+        expect(log()).toContain('--subject NalamDesk sandbox: an organisation asks to sign up');
+        expect(log()).not.toContain('init --clinic-name');
+        expect(records()).toMatchObject([{ status: 'ready', invite: INVITE }]);
+        const ready = await page(own);
+        expect(ready).toContain(`href="${setupLink}"`);
+        expect(ready).not.toContain('Join code');
+        expect(ready).not.toContain('Password');
+        expect(await page(approvalPath())).toContain('The setup link is on their page');
+
+        // Kept by the host, so that the page still has it after a restart.
+        for (const file of fs.readdirSync(outbox())) fs.rmSync(path.join(outbox(), file));
+        signups();
+        expect(await page(own)).toContain(setupLink);
+
+        await post(`${own}/saved`);
+        signups();
+        const after = await page(own);
+        expect(after).toContain('setup link was removed');
+        expect(after).not.toContain(INVITE);
+        expect(records()[0]).not.toHaveProperty('invite');
+        // They have it, so it goes on working.
+        expect(log()).not.toContain('--cancel');
+    });
+
+    it('cancels a link nobody used when it leaves the page', async () => {
+        const own = await approved();
+        age(8);
+        signups();
+        expect(log()).toContain(`invite.js --cancel ${INVITE}`);
+        expect(await page(own)).not.toContain(INVITE);
+        expect(records()[0]).not.toHaveProperty('invite');
+    });
+
+    it('takes no more once organisations and unused links fill the host', async () => {
+        setting('SIGNUP_MAX_SEALED', '2');
+        fs.mkdirSync(at('srv', 'sealed', 'data', '.organisations'), { recursive: true });
+        fs.writeFileSync(at('srv', 'sealed', 'data', '.organisations', '100000000000'), 'clinic-a');
+        signups();
+        expect(await page('/')).toContain('Set up your organisation');
+        await approved();
+        signups();
+        expect(await page('/')).toContain('Early access is full');
+    });
+});
+
 describe('the CAPTCHA', () => {
     const KEYS = 'param_nalamdesk_sandbox_clinics_signup_turnstile';
     /** The host looks every few minutes; this makes it look now. */

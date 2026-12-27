@@ -267,6 +267,16 @@ A request nobody answers lapses after 7 days. `-c signup=auto` skips the
 approval. `-c signupMaxClinics` (10) is the most clinics the host may have
 before sign-up stops creating them.
 
+**With sealed records on** (`"sealed": true`, see below), the page asks about an
+organisation instead, and approving creates no server. The host makes an
+invitation that works once, and the private page shows it as a link to
+`sealed.clinics-sandbox.<zone>`, where the organisation sets itself up on its
+own computer: the host never sees a password or a recovery code. The link stays
+until they say they have it or 7 days pass; one nobody used is then cancelled.
+Sign-up stops when organisations and unused links reach `SIGNUP_MAX_SEALED`
+(50). Unused invitations are not copied to S3, so a link does not outlive its
+server.
+
 | Piece | Where |
 | --- | --- |
 | The page | Container `nd-signup` (`host/signup/server.mjs`, on the server image's Node), 128 MB, read-only, on a network with no way out. It holds no AWS access and nothing of any clinic. |
@@ -357,7 +367,8 @@ first sandbox test host.
 - One service for every clinic in the trial, in its own container
   (`host/nalamdesk-sealed.service`) with no way out, behind Caddy. It keeps what
   devices send, sealed by them, on a 4 GB filesystem of its own.
-- Starting a clinic needs an invitation. The first is in Parameter Store at
+- Starting a clinic needs an invitation, which the sign-up page hands out on
+  approval (above). The first is in Parameter Store at
   `/nalamdesk/sandbox/clinics/sealed/invite`. More:
   `npm run clinic -- sealed-invite --stage sandbox --reason "..."`, and
   `--cancel <invitation>` takes an unused one back.

@@ -467,7 +467,7 @@ jobs:
             sleep 20
           done
           page=$(curl -fsS --max-time 15 "$url/")
-          grep -qE 'Set up your clinic|Early access is full' <<< "$page"
+          grep -qE 'Set up your (clinic|organisation)|Early access is full' <<< "$page"
           echo "### Sign-up page: $url" >> "$GITHUB_STEP_SUMMARY"
 
       # What the load cost in CPU credits. Basic monitoring reports every 5 minutes.

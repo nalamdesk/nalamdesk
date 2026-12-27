@@ -1,5 +1,7 @@
 // The hosted sign-up page: a clinic asks for a server, staff approve it from a
-// link, and the clinic reads its sign-in details on its own private page.
+// link, and the clinic reads its sign-in details on its own private page. Where
+// the host offers sealed records (SIGNUP_SEALED), an organisation asks instead,
+// and what appears on its page is a link that sets it up on its own computer.
 //
 // It runs in a container with no network but Caddy, no AWS access and nothing
 // of any clinic. Through Caddy it can reach one address outside: Cloudflare's
@@ -43,7 +45,7 @@ export function suggestClinicId(name) {
 }
 
 /** Checks a submitted form: the clean request, and a message for each field that is wrong. */
-export function validate(form) {
+export function validate(form, sealed = false) {
     const line = (name) => String(form.get(name) ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
     const request = {
         clinicName: line('clinicName'),
@@ -58,7 +60,7 @@ export function validate(form) {
     for (const [field, max] of Object.entries(FIELDS)) {
         if (request[field].length > max) errors[field] = `Keep this under ${max} characters.`;
     }
-    if (request.clinicName.length < 3) errors.clinicName = 'Enter your clinic or hospital name.';
+    if (request.clinicName.length < 3) errors.clinicName = sealed ? "Enter your organisation's name." : 'Enter your clinic or hospital name.';
     if (request.clinicId && (!CLINIC_ID.test(request.clinicId) || request.clinicId.includes('--') || request.clinicId.endsWith('-'))) {
         errors.clinicId = 'Use 2 to 41 lowercase letters, digits and single hyphens.';
     }
@@ -67,8 +69,10 @@ export function validate(form) {
     if (!/^\+?[0-9]{8,15}$/.test(request.phone)) errors.phone = 'Enter a phone number, with the country code if outside India.';
     if (request.city.length < 2) errors.city = 'Enter your city or town.';
     if (form.get('terms') !== 'yes') errors.terms = 'Accept the terms to continue.';
+    // An organisation has no link of its own.
+    if (sealed) request.clinicId = '';
     // A name in another script gives no link; the host then makes one up.
-    if (!request.clinicId) request.clinicId = suggestClinicId(request.clinicName);
+    else if (!request.clinicId) request.clinicId = suggestClinicId(request.clinicName);
     return { request, errors };
 }
 
@@ -100,6 +104,7 @@ button,.button{display:block;width:100%;min-height:48px;margin-top:20px;padding:
 button:hover,.button:hover{background:var(--hover)}
 .plain{color:var(--text);background:transparent;border:1px solid var(--line);margin-top:10px}
 .plain:hover{background:var(--soft)}
+.button+p{margin-top:10px}
 .error{color:var(--error);font-size:14px;margin:6px 0 0}
 .banner{background:var(--soft);border-radius:10px;padding:12px 14px;margin-bottom:16px}
 .banner.bad{color:var(--error);background:transparent;border:1px solid var(--error)}
@@ -140,11 +145,15 @@ const message = (title, html, refresh) => page(title, `<section class="card"><h1
 // The sandbox is where clinics try the beta: nobody's real records belong there.
 const BETA = '<div class="banner">Early access to the beta. This is a test environment, so please do not enter real patient information.</div>';
 
+/** What the form says of sealed records. Nothing here may promise more than the design does. */
+const SEALED_PROMISE = `<p><strong>End-to-end encrypted. Zero knowledge.</strong> Your records are sealed on your devices. NalamDesk stores them and holds no key to open them.</p>
+<p class="muted small">If you lose every device and every recovery code, nobody can open them, including us.</p>`;
+
 /** Shown instead of the form once the host has no room for another clinic. */
 export const fullPage = () => message('Early access is full',
     '<p>All our early access places are taken for now. Please try again later.</p><a class="button plain" href="https://nalamdesk.com/" rel="noreferrer">About NalamDesk</a>');
 
-export function formPage({ domain, values = {}, errors = {}, problem = '', siteKey = '', beta = false }) {
+export function formPage({ domain, values = {}, errors = {}, problem = '', siteKey = '', beta = false, sealed = false }) {
     const v = (name) => escape(values[name]);
     const err = (name) => (errors[name] ? `<p class="error" id="${name}-error">${escape(errors[name])}</p>` : '');
     const aria = (name) => (errors[name] ? ` aria-invalid="true" aria-describedby="${name}-error"` : '');
@@ -152,16 +161,18 @@ export function formPage({ domain, values = {}, errors = {}, problem = '', siteK
     const banner = problem || (count ? `Check the ${count === 1 ? 'field' : `${count} fields`} marked below.` : '');
     const input = (name, label, attrs, hint = '') =>
         `<label for="${name}">${label}${hint ? ` <span class="muted">${hint}</span>` : ''}</label><input id="${name}" name="${name}" value="${v(name)}" maxlength="${FIELDS[name]}" ${attrs}${aria(name)}>${err(name)}`;
-    return page('Set up your clinic', `
+    const title = sealed ? 'Set up your organisation' : 'Set up your clinic';
+    return page(title, `
 ${banner ? `<div class="banner bad" role="alert">${escape(banner)}</div>` : ''}
 ${beta ? BETA : ''}
 <section class="card">
-<h1>Set up your clinic</h1>
-<p class="muted">Ask for a NalamDesk we run for you. We check each request, then your sign-in details appear on a private page you get when you send this.</p>
+<h1>${title}</h1>
+${sealed ? `<p class="muted">Ask for a NalamDesk organisation that we host. We check each request, then your setup link appears on a private page you get when you send this.</p>
+${SEALED_PROMISE}` : '<p class="muted">Ask for a NalamDesk we run for you. We check each request, then your sign-in details appear on a private page you get when you send this.</p>'}
 <form method="post" action="/" novalidate>
-${input('clinicName', 'Clinic or hospital name', 'autocomplete="organization" required')}
-<label for="clinicId">Clinic link <span class="muted">optional</span></label>
-<div class="affix"><input id="clinicId" name="clinicId" value="${v('clinicId')}" maxlength="${FIELDS.clinicId}" autocapitalize="none" spellcheck="false"${aria('clinicId')}><span>.${escape(domain)}</span></div>${err('clinicId')}
+${input('clinicName', sealed ? 'Organisation name' : 'Clinic or hospital name', 'autocomplete="organization" required')}
+${sealed ? '' : `<label for="clinicId">Clinic link <span class="muted">optional</span></label>
+<div class="affix"><input id="clinicId" name="clinicId" value="${v('clinicId')}" maxlength="${FIELDS.clinicId}" autocapitalize="none" spellcheck="false"${aria('clinicId')}><span>.${escape(domain)}</span></div>${err('clinicId')}`}
 ${input('contactName', 'Your name', 'autocomplete="name" required')}
 ${input('email', 'Email', 'type="email" autocomplete="email" required')}
 ${input('phone', 'Phone', 'type="tel" autocomplete="tel" required')}
@@ -169,7 +180,7 @@ ${input('city', 'City or town', 'autocomplete="address-level2" required')}
 <label for="notes">Anything we should know? <span class="muted">optional</span></label>
 <textarea id="notes" name="notes" maxlength="${FIELDS.notes}"${aria('notes')}>${v('notes')}</textarea>${err('notes')}
 <div class="trap" aria-hidden="true"><label for="website">Website</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
-<label class="check"><input type="checkbox" name="terms" value="yes"${values.terms === 'yes' ? ' checked' : ''}${aria('terms')}><span>I accept the <a href="${TERMS_URL}" target="_blank" rel="noopener">Terms of Use</a> and <a href="${PRIVACY_URL}" target="_blank" rel="noopener">Privacy Policy</a> for my clinic.</span></label>${err('terms')}
+<label class="check"><input type="checkbox" name="terms" value="yes"${values.terms === 'yes' ? ' checked' : ''}${aria('terms')}><span>I accept the <a href="${TERMS_URL}" target="_blank" rel="noopener">Terms of Use</a> and <a href="${PRIVACY_URL}" target="_blank" rel="noopener">Privacy Policy</a> for my ${sealed ? 'organisation' : 'clinic'}.</span></label>${err('terms')}
 ${siteKey ? `<div class="cf-turnstile" data-sitekey="${escape(siteKey)}" data-action="signup" data-size="flexible"></div>
 <noscript><p class="error">Turn on JavaScript to send this form.</p></noscript>` : ''}
 <button type="submit">Send request</button>
@@ -187,17 +198,30 @@ const when = (iso) => {
 };
 
 /** The requester's own page, at an address only they have. */
-export function statusPage(rid, state, working, beta = false) {
+export function statusPage(rid, state, working, beta = false, sealed = false) {
     const name = `<strong>${escape(state.clinicName)}</strong>`;
-    const keep = '<div class="banner"><strong>Keep this page.</strong> Bookmark it or copy its address. It is the only way to get your sign-in details.</div>';
+    const thing = sealed ? 'organisation' : 'clinic';
+    const keep = `<div class="banner"><strong>Keep this page.</strong> Bookmark it or copy its address. It is the only way to get your ${sealed ? 'setup link' : 'sign-in details'}.</div>`;
     switch (state.status) {
         case 'pending':
             return message('We have your request', `${keep}<p>We check each request before setting up ${name}. This page updates by itself.</p>`, 30);
         case 'approved':
-            return message('Setting up your clinic', `<p>${name} was approved and is being set up. This takes a few minutes. This page updates by itself.</p>`, 10);
+            return message(`Setting up your ${thing}`, `<p>${name} was approved and is being set up. This takes a few minutes. This page updates by itself.</p>`, 10);
         case 'ready': {
             const details = state.details;
-            if (!details) return message('Your clinic is ready', `<p>${name} is at ${link(state.link)}. Your sign-in details are being fetched.</p>`, 5);
+            // Sealed records: the organisation makes its own sign-in on its own computer, so there are none to show.
+            if (details?.setupLink) {
+                return page('Set up your organisation', `
+${beta ? BETA : ''}
+<section class="card">
+<h1>You can set up ${escape(state.clinicName)} now</h1>
+<p>Open the link on the computer you will use first. There you choose your own password and get your Organisation ID and recovery codes.</p>
+<a class="button" href="${escape(details.setupLink)}" ${NEW_TAB}>Set up your organisation</a>
+<p class="muted small">The link works once. Do not share it. We remove it from this page after 7 days.</p>
+${working === 'saved' ? '<p class="muted small" role="status">Removing…</p>' : action(`/s/${rid}/saved`, "I've set it up, remove the link", 'plain')}
+</section>`, working ? 3 : 0);
+            }
+            if (!details) return message(`Your ${thing} is ready`, `<p>${name} is at ${link(state.link)}. Your sign-in details are being fetched.</p>`, 5);
             const expires = when(details.joinExpires);
             return page('Your clinic is ready', `
 ${beta ? BETA : ''}
@@ -217,9 +241,10 @@ ${working === 'saved' ? '<p class="muted small" role="status">Removing…</p>' :
 </section>`, working ? 3 : 0);
         }
         case 'done':
+            if (!state.link) return message('The setup link was removed', `<p>The link for ${name} is no longer on this page. If you did not set it up, send a new request.</p><a class="button plain" href="/">New request</a>`);
             return message('Your clinic is ready', `<p>${name} is at ${link(state.link)}.</p><p class="muted">The sign-in details were removed from this page.</p>`);
         case 'rejected':
-            return message("We couldn't approve this request", `<p>We did not set up ${name}. You can send a new request with more about your clinic.</p><a class="button plain" href="/">New request</a>`);
+            return message("We couldn't approve this request", `<p>We did not set up ${name}. You can send a new request with more about your ${thing}.</p><a class="button plain" href="/">New request</a>`);
         case 'busy':
             return message('We have too many requests', `<p>We could not take your request for ${name}. Please try again in a few days.</p>`);
         default:
@@ -228,22 +253,25 @@ ${working === 'saved' ? '<p class="muted small" role="status">Removing…</p>' :
 }
 
 /** What staff see from the link in the alert. `waiting` counts every request not yet decided. */
-export function reviewPage(token, state, decided, waiting = 0) {
-    const rows = [['Clinic', state.clinicName], ['Link asked for', state.clinicId], ['Contact', state.contactName],
+export function reviewPage(token, state, decided, waiting = 0, sealed = false) {
+    const thing = sealed ? 'organisation' : 'clinic';
+    const Thing = sealed ? 'Organisation' : 'Clinic';
+    const rows = [[Thing, state.clinicName], ['Link asked for', sealed ? '' : state.clinicId], ['Contact', state.contactName],
         ['Email', state.email], ['Phone', state.phone], ['City', state.city], ['Notes', state.notes]]
         .filter(([, value]) => value)
         .map(([term, value]) => `<dt>${term}</dt><dd>${escape(value)}</dd>`).join('');
     let next = '';
     if (decided) next = '<div class="banner" role="status">Sending your decision…</div>';
     else if (state.status === 'pending') {
-        next = `${state.full ? '<div class="banner bad" role="alert">The server has no room for another clinic. Make room, then approve again.</div>' : ''}
+        next = `${state.full ? `<div class="banner bad" role="alert">The server has no room for another ${thing}. Make room, then approve again.</div>` : ''}
 ${action(`/a/${token}/approve`, 'Approve and set up')}${action(`/a/${token}/reject`, 'Reject', 'plain')}`;
-    } else if (state.status === 'approved') next = '<div class="banner" role="status">Approved. The clinic is being set up.</div>';
+    } else if (state.status === 'approved') next = `<div class="banner" role="status">Approved. The ${thing} is being set up.</div>`;
+    else if ((state.status === 'ready' || state.status === 'done') && !state.link) next = '<div class="banner" role="status">Approved. The setup link is on their page.</div>';
     else if (state.status === 'ready' || state.status === 'done') next = `<div class="banner" role="status">Approved and set up at ${link(state.link)}</div>`;
     else if (state.status === 'rejected') next = '<div class="banner" role="status">Rejected.</div>';
     else next = '<div class="banner bad" role="alert">Setting up failed. See the host\'s log.</div>';
     const all = waiting > 1 ? `<p class="small"><a href="${escape(`/a/${token}/waiting`)}">See all ${waiting} waiting requests</a></p>` : '';
-    return page('Clinic request', `<section class="card"><h1>Clinic request</h1><dl>${rows}</dl>${next}</section>${all}`,
+    return page(`${Thing} request`, `<section class="card"><h1>${Thing} request</h1><dl>${rows}</dl>${next}</section>${all}`,
         decided || state.status === 'approved' ? 5 : 0);
 }
 
@@ -268,7 +296,7 @@ const HEADERS = {
     'x-frame-options': 'DENY'
 };
 
-export function createSignupServer({ inbox, outbox, domain, assets = fileURLToPath(new URL('.', import.meta.url)), now = Date.now, verifyUrl = VERIFY_URL, beta = false }) {
+export function createSignupServer({ inbox, outbox, domain, assets = fileURLToPath(new URL('.', import.meta.url)), now = Date.now, verifyUrl = VERIFY_URL, beta = false, sealed = false }) {
     const logos = { '/logo.svg': readFileSync(join(assets, 'logo.svg')), '/logo-dark.svg': readFileSync(join(assets, 'logo-dark.svg')) };
     let hour = 0;
     let sent = new Map();
@@ -341,12 +369,12 @@ export function createSignupServer({ inbox, outbox, domain, assets = fileURLToPa
     // Only the form loads anything from elsewhere: Cloudflare's script and frame.
     const sendForm = (response, status, options) => {
         const siteKey = captcha()?.siteKey;
-        send(response, status, formPage({ domain, siteKey, beta, ...options }), siteKey ? {
+        send(response, status, formPage({ domain, siteKey, beta, sealed, ...options }), siteKey ? {
             'content-security-policy': `${HEADERS['content-security-policy']}; script-src ${TURNSTILE}; frame-src ${TURNSTILE}; connect-src ${TURNSTILE}`,
             'referrer-policy': 'strict-origin'
         } : {});
     };
-    const missing = (response) => send(response, 404, message('Page not found', '<p>This link has expired or is not complete.</p><a class="button plain" href="/">Ask for a clinic</a>'));
+    const missing = (response) => send(response, 404, message('Page not found', '<p>This link has expired or is not complete.</p><a class="button plain" href="/">Ask for ' + (sealed ? 'an organisation' : 'a clinic') + '</a>'));
 
     const body = (request) => new Promise((resolve, reject) => {
         const chunks = [];
@@ -375,7 +403,7 @@ export function createSignupServer({ inbox, outbox, domain, assets = fileURLToPa
             const values = Object.fromEntries(form);
             // A field people do not see: whoever fills it is not one.
             if (form.get('website')) return redirect(response, '/');
-            const { request: asked, errors } = validate(form);
+            const { request: asked, errors } = validate(form, sealed);
             if (Object.keys(errors).length) return sendForm(response, 400, { values, errors });
             // Caddy sets this and ignores what the visitor sent.
             const address = String(request.headers['x-forwarded-for'] ?? request.socket.remoteAddress).split(',').pop().trim();
@@ -405,7 +433,7 @@ export function createSignupServer({ inbox, outbox, domain, assets = fileURLToPa
                 return redirect(response, `/s/${rid}`);
             }
             if (get && !verb) {
-                if (state) return send(response, 200, statusPage(rid, state, ['join', 'saved'].find((v) => inInbox(`${rid}.${v}`)), beta));
+                if (state) return send(response, 200, statusPage(rid, state, ['join', 'saved'].find((v) => inInbox(`${rid}.${v}`)), beta, sealed));
                 if (!inInbox(`${rid}.request.json`)) return missing(response);
                 return send(response, 200, message('We have your request', '<p>One moment…</p>', 3));
             }
@@ -433,7 +461,7 @@ export function createSignupServer({ inbox, outbox, domain, assets = fileURLToPa
             }
             if (get && !verb) {
                 const decided = ['approve', 'reject'].some((v) => inInbox(`${hash}.${v}`));
-                return send(response, 200, reviewPage(token, state, decided, undecided().length));
+                return send(response, 200, reviewPage(token, state, decided, undecided().length, sealed));
             }
         }
         return missing(response);
@@ -455,7 +483,7 @@ export function createSignupServer({ inbox, outbox, domain, assets = fileURLToPa
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const domain = process.env.SIGNUP_DOMAIN;
     if (!domain) throw new Error('SIGNUP_DOMAIN is not set');
-    createSignupServer({ inbox: process.env.SIGNUP_INBOX ?? '/signup/inbox', outbox: process.env.SIGNUP_OUTBOX ?? '/signup/outbox', domain, beta: process.env.STAGE === 'sandbox' })
+    createSignupServer({ inbox: process.env.SIGNUP_INBOX ?? '/signup/inbox', outbox: process.env.SIGNUP_OUTBOX ?? '/signup/outbox', domain, beta: process.env.STAGE === 'sandbox', sealed: !!process.env.SIGNUP_SEALED })
         .listen(8080, '0.0.0.0', () => console.log('signup: listening'));
     process.on('SIGTERM', () => process.exit(0));
 }

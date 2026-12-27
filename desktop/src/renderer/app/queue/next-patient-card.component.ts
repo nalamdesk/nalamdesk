@@ -17,7 +17,7 @@ import { minutesSince } from '../shared/wait-time';
         <span class="min-w-[52px] font-display text-5xl font-bold leading-none tracking-tight text-gray-900">{{ item.token_no ?? '-' }}</span>
         <span class="min-w-0 flex-1">
           <span class="flex items-baseline justify-between gap-2">
-            <span class="break-words font-display text-xl font-bold leading-snug text-gray-900">{{ item.patient_name }}</span>
+            <span class="min-w-0 break-words font-display text-xl font-bold leading-snug text-gray-900">{{ item.patient_name }}</span>
             <span class="flex-none text-sm font-semibold" [ngClass]="style.text">{{ style.label | t }}</span>
           </span>
           <span class="mt-0.5 block text-[15px] leading-snug text-gray-600">

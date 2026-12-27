@@ -115,7 +115,7 @@ import { NextPatientCardComponent } from './next-patient-card.component';
             {{ (action === 'vitals' ? 'Record vitals' : item.active_encounter_id ? 'Resume Consult' : 'Start Consult') | t }}
           </button>
         </div>
-        <button *ngIf="action !== 'vitals'" type="button" (click)="run(vitals)" class="flex min-h-[54px] w-full items-center border-t border-gray-200 px-4 text-left text-base font-medium">{{ 'Record vitals' | t }}</button>
+        <button *ngIf="action !== 'vitals'" type="button" (click)="run(vitals)" data-testid="phone-sheet-vitals" class="flex min-h-[54px] w-full items-center border-t border-gray-200 px-4 text-left text-base font-medium">{{ 'Record vitals' | t }}</button>
         <button type="button" (click)="run(triage)" class="flex min-h-[54px] w-full items-center border-t border-gray-200 px-4 text-left text-base font-medium">{{ 'Triage reassessment' | t }}</button>
         <button type="button" (click)="run(chart)" class="flex min-h-[54px] w-full items-center border-t border-gray-200 px-4 text-left text-base font-medium">{{ 'Open chart' | t }}</button>
         <button *ngIf="canRemove && item.status !== 'in-consult'" type="button" (click)="run(remove)"

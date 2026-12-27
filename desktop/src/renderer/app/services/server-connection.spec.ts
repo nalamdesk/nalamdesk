@@ -173,6 +173,7 @@ describe('connection messages', () => {
         expect(bannerFor({ kind: 'upgrade', side: 'server', serverVersion: '0.0.9' }, false)?.detail).toContain('0.0.9');
         expect(bannerFor({ kind: 'device-revoked' }, true)?.detail).toContain('Disconnect');
         expect(bannerFor({ kind: 'device-revoked' }, false)?.detail).toContain('browser');
+        expect(bannerFor({ kind: 'unreachable', since: 1 }, false, 'Already open in another tab.')?.detail).toBe('Already open in another tab. Trying again.');
     });
 
     it('explains join errors in plain words', () => {

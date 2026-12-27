@@ -65,11 +65,26 @@ if (__SEALED_OFFLINE__ && !(globalThis as { nalamdeskConnector?: unknown }).nala
     void navigator.serviceWorker?.register('/sw.js').catch((error) => console.warn('[sealed] the pages were not kept', error));
 }
 
-const ready = open(location.origin);
+/**
+ * A failure to open is not for good: another tab closes, or the internet comes
+ * back. The next request tries again, and until one succeeds `problem` says why.
+ */
+let opening: Promise<void> | null = null;
+let problem: string | null = null;
+function ready(): Promise<void> {
+    return opening ??= open(location.origin).then(
+        () => { problem = null; },
+        (error) => {
+            opening = null;
+            problem = String(error?.message ?? error);
+            console.error('[sealed] could not open the records', error);
+            throw error;
+        });
+}
 
 const transport: ServerTransport = {
     async request(req: TransportRequest): Promise<TransportResponse> {
-        await ready;
+        await ready();
         const response = await records.request('http', req);
         const path = req.path.split('?')[0];
         if (req.method === 'POST' && path.startsWith('/api/ipc/')
@@ -105,7 +120,7 @@ const transport: ServerTransport = {
 // Only the desktop app gives its pages a connector of their own.
 const desktop = (globalThis as { nalamdeskConnector?: DesktopConnector }).nalamdeskConnector;
 const chooser = clinicComputer(async (op, arg) => {
-    await ready;
+    await ready();
     return records.request(op, arg);
 }, desktop);
 // This page's own choice changes what the other cards show, and no other device's save tells it.
@@ -116,5 +131,7 @@ const computer: ClinicComputer = {
     remove: () => changed(chooser.remove())
 };
 
-(globalThis as { nalamdeskSealed?: { transport: ServerTransport; computer: ClinicComputer } }).nalamdeskSealed = { transport, computer };
-void ready.catch((error) => console.error('[sealed] could not open the records', error));
+(globalThis as { nalamdeskSealed?: { transport: ServerTransport; computer: ClinicComputer; problem(): string | null } })
+    .nalamdeskSealed = { transport, computer, problem: () => problem };
+// Now, so that the records are opening while the screens load. A failure is noted above.
+void ready().catch(() => undefined);

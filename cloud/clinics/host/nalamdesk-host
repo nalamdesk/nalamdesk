@@ -104,6 +104,8 @@ SIGNUP=${SIGNUP:-}
 SIGNUP_APPROVAL=${SIGNUP_APPROVAL:-manual}
 # Sign-up creates no clinic once this host has this many.
 SIGNUP_MAX_CLINICS=${SIGNUP_MAX_CLINICS:-10}
+# Where sealed records are on, sign-up makes organisations there, and no servers.
+SIGNUP_MAX_SEALED=${SIGNUP_MAX_SEALED:-50}
 SIGNUP_MAX_WAITING=${SIGNUP_MAX_WAITING:-50}
 SIGNUP_ANNOUNCE_PER_HOUR=${SIGNUP_ANNOUNCE_PER_HOUR:-10}
 SIGNUP_KEEP_DAYS=7
@@ -1519,11 +1521,14 @@ sign_in_details() {
 
 # What the page may show of one request.
 publish() {
-    local rid=$1 status link="" details="" current="$SIGNUP_RUN/outbox/s-$1.json" clinic
+    local rid=$1 status link="" details="" current="$SIGNUP_RUN/outbox/s-$1.json" clinic invite
     status=$(field "$rid" status)
     clinic=$(field "$rid" clinic)
     [ -z "$clinic" ] || link="https://$clinic.$CLINIC_DOMAIN"
-    if [ "$status" = ready ]; then
+    invite=$(field "$rid" invite)
+    if [ "$status" = ready ] && [ -n "$invite" ]; then
+        details=$(INVITE_LINK="$(sealed_url)/app.html?invite=$invite" jq -nc '{setupLink: env.INVITE_LINK}')
+    elif [ "$status" = ready ]; then
         # Kept in the outbox, which is in memory: after a reboot they are read again.
         details=$(jq -c '.details // empty' "$current" 2>/dev/null || true)
         [ -n "$details" ] || details=$(sign_in_details "$clinic") || details=""
@@ -1651,6 +1656,9 @@ take_requester() {
     [ -f "$SIGNUPS/$rid.json" ] && [ "$(field "$rid" status)" = ready ] || return 0
     if [ "$verb" = saved ]; then
         set_status "$rid" "done"
+        change "$rid" 'del(.invite)'
+    elif [ -n "$(field "$rid" invite)" ]; then
+        return 0
     else
         [ "$(field "$rid" joins)" != 20 ] || return 0
         clinic=$(field "$rid" clinic)
@@ -1681,6 +1689,29 @@ take_inbox() {
     done
 }
 
+# A setup link nobody used stops working when it leaves the page.
+withdraw_invite() {
+    local invite
+    invite=$(field "$1" invite)
+    [ -n "$invite" ] || return 0
+    # Fails for one that was used, which needs nothing more.
+    sealed_tool --cancel "$invite" >/dev/null 2>&1 || true
+    change "$1" 'del(.invite)'
+}
+
+# Whether the host has room for no more of what sign-up makes: servers, or
+# organisations with sealed records, counting links not yet used.
+signups_full() {
+    if [ -n "$SEALED" ]; then
+        local made waiting=0 rid
+        made=$(find "$SEALED_DIR/data/.organisations" -type f 2>/dev/null | wc -l)
+        for rid in $(record_ids); do [ -z "$(field "$rid" invite)" ] || waiting=$((waiting + 1)); done
+        [ $((made + waiting)) -ge "$SIGNUP_MAX_SEALED" ]
+    else
+        [ "$(clinic_ids | wc -l)" -ge "$SIGNUP_MAX_CLINICS" ]
+    fi
+}
+
 # Unanswered requests lapse, sign-in details leave the page, old ones are forgotten.
 expire_signups() {
     local rid status age now
@@ -1690,7 +1721,7 @@ expire_signups() {
         age=$(((now - $(field "$rid" changedAt)) / 86400))
         case "$status" in
             pending) [ "$age" -lt "$SIGNUP_KEEP_DAYS" ] || forget "$rid" ;;
-            ready) [ "$age" -lt "$SIGNUP_KEEP_DAYS" ] || set_status "$rid" "done" ;;
+            ready) [ "$age" -lt "$SIGNUP_KEEP_DAYS" ] || { withdraw_invite "$rid"; set_status "$rid" "done"; } ;;
             done | rejected | failed) [ "$age" -lt 30 ] || forget "$rid" ;;
         esac
     done
@@ -1699,7 +1730,7 @@ expire_signups() {
 # The page says so when there is no room, instead of taking requests that would
 # only wait.
 publish_places() {
-    if [ "$(clinic_ids | wc -l)" -ge "$SIGNUP_MAX_CLINICS" ]; then
+    if signups_full; then
         put_outbox places '{"full":true}'
     else
         rm -f "$SIGNUP_RUN/outbox/places.json"
@@ -1709,6 +1740,8 @@ publish_places() {
 # Tells staff about new requests, a few an hour at most.
 announce_signups() {
     local rid count sent="$SIGNUP_RUN/announced" hour status intro
+    local wanted="a hosted clinic" subject="a clinic"
+    [ -z "$SEALED" ] || { wanted="an organisation with sealed records"; subject="an organisation"; }
     [ -n "${ALERT_TOPIC_ARN:-}" ] || return 0
     hour=$(date -u +%Y%m%d%H)
     for rid in $(record_ids); do
@@ -1717,7 +1750,7 @@ announce_signups() {
         [ "$status" = pending ] || [ "$SIGNUP_APPROVAL" = auto ] || continue
         count=$(sed -n "s/^$hour //p" "$sent" 2>/dev/null || true)
         [ "${count:-0}" -lt "$SIGNUP_ANNOUNCE_PER_HOUR" ] || return 0
-        intro=$(jq -r '"\(.clinicName), \(.city), asks for a hosted clinic.\n\(.contactName), \(.email), \(.phone)"
+        intro=$(jq -r --arg wanted "$wanted" '"\(.clinicName), \(.city), asks for \($wanted).\n\(.contactName), \(.email), \(.phone)"
             + (if .notes == "" then "" else "\n\(.notes)" end)' "$SIGNUPS/$rid.json")
         if [ "$status" = pending ]; then
             intro="$intro
@@ -1725,7 +1758,7 @@ announce_signups() {
 Approve or reject it:
 $(signup_url)/a/$(approve_token "$rid")"
         fi
-        alert "$intro" "NalamDesk $STAGE: a clinic asks to sign up" || continue
+        alert "$intro" "NalamDesk $STAGE: $subject asks to sign up" || continue
         change "$rid" '.announced = true'
         echo "$hour $((${count:-0} + 1))" > "$sent"
     done
@@ -1759,11 +1792,40 @@ clinic_is_up() {
     [ -f "$CLINICS/$1/clinic.env" ] && "$AWS" ssm get-parameter --name "$PARAMS/$1/handoff" >/dev/null 2>&1
 }
 
+# Sealed records: the organisation sets itself up on its own computer, from an
+# invitation that works once. The host makes no server and sees no password.
+provision_sealed() {
+    local rid=$1 invite
+    publish "$rid"
+    if signups_full; then
+        set_status "$rid" pending
+        change "$rid" '.full = true'
+        publish "$rid"
+        alert "'$(field "$rid" clinicName)' was approved, but this host has no room for another organisation. Make room, then approve it again." \
+            "NalamDesk $STAGE: no room for a new organisation" || true
+        return 0
+    fi
+    # Left approved for the next run if the service does not answer: its own check tells staff.
+    invite=$(sealed_tool) && [[ "$invite" =~ ^[A-Za-z0-9_-]{22}$ ]] || {
+        echo "nalamdesk-host: no invitation was made for a sign-up" >&2
+        return 0
+    }
+    # shellcheck disable=SC2016
+    change "$rid" '.invite = $invite' --arg invite "$invite"
+    set_status "$rid" ready
+    publish "$rid"
+}
+
 # Creates the clinic of an approved request.
 provision() {
     local rid=$1 clinic name ok=1
     clinic=$(field "$rid" clinic)
     name=$(field "$rid" clinicName)
+    # One already given a link to a server of its own keeps to that.
+    if [ -n "$SEALED" ] && [ -z "$clinic" ]; then
+        provision_sealed "$rid"
+        return 0
+    fi
     if [ -z "$clinic" ]; then
         if [ "$(clinic_ids | wc -l)" -ge "$SIGNUP_MAX_CLINICS" ]; then
             set_status "$rid" pending

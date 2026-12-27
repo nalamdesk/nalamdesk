@@ -47,7 +47,8 @@ export interface JournalServerOptions {
 
 export function createJournalServer(journal: Journal, options: JournalServerOptions = {}): FastifyInstance {
     const now = options.now ?? Date.now;
-    const app = Fastify({ logger: false, forceCloseConnections: true });
+    // The proxy in front names the address a request came from; it is used only to share out waiting joins.
+    const app = Fastify({ logger: false, forceCloseConnections: true, trustProxy: 1 });
     const joins = new Joins(now);
     app.addContentTypeParser(OCTETS, { parseAs: 'buffer' }, (_request, body, done) => done(null, body));
 
@@ -154,12 +155,8 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
         const asking = readJoinRequest(request.body);
         const clinic = await journal.clinicWith(organisationName(request));
         if (!clinic) throw new Refused('No organisation has that ID. Check it with your administrator.', 404);
-        if (Object.prototype.hasOwnProperty.call(clinic.devices.current, asking.device) ||
-            Object.prototype.hasOwnProperty.call(clinic.devices.former, asking.device)) {
-            throw new Refused('This device has been added before. Clear it, then ask again.', 409);
-        }
         return reply.status(201).header('cache-control', 'no-store')
-            .send({ request: joins.ask(clinic.id, organisationName(request), asking), clinic: clinic.id });
+            .send({ request: joins.ask(clinic.id, organisationName(request), request.ip, asking), clinic: clinic.id });
     });
 
     app.get('/v1/organisations/:organisation/joins/:request', async (request, reply) =>

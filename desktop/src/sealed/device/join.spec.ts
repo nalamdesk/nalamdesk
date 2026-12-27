@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { createJournalServer } from '../../server/sealed-journal/http';
 import { Journal } from '../../server/sealed-journal/journal';
-import { JOIN_LASTS_MS, MAX_WAITING_PER_CLINIC } from '../../server/sealed-journal/joins';
+import { JOIN_LASTS_MS, MAX_WAITING_PER_ADDRESS, MAX_WAITING_PER_CLINIC } from '../../server/sealed-journal/joins';
 import { JournalStore } from '../../server/sealed-journal/store';
 import { fromBase64Url, toBase64Url } from '../../shared/sealed/bytes';
 import { joinCommitment, joinNumber, openJoinTicket, readOrganisationId, sealJoinTicket } from '../../shared/sealed/join';
@@ -112,17 +112,25 @@ describe('allowing a new device', () => {
     it('can be allowed again when the answer never arrived', async () => {
         const { id, approving, sealed, journal } = await organisation();
         const phone = await newDevice('phone-0000aa');
+        // Added, and then the page that was waiting was closed.
         await sealed.addDevice(phone.device, phone.publicKeys);
-        // The service refuses a listed device, so this request was made before it was listed.
-        await expect(JoinAttempt.ask({ origin: url, organisation: id, device: phone })).rejects.toThrow('added before');
-
-        const tablet = await newDevice('tablet-0000bb');
-        const attempt = await JoinAttempt.ask({ origin: url, organisation: id, device: tablet });
+        const attempt = await JoinAttempt.ask({ origin: url, organisation: id, device: phone });
         const review = await JoinReview.start(approving, (await journal.joins())[0]);
         await attempt.check();
-        await sealed.addDevice(tablet.device, tablet.publicKeys);
         await review.allow(sealed);
         expect((await attempt.check()).state).toBe('allowed');
+    });
+
+    it('does not add a removed device again', async () => {
+        const { id, approving, sealed, journal } = await organisation();
+        const phone = await newDevice('phone-0000aa');
+        await sealed.addDevice(phone.device, phone.publicKeys);
+        await sealed.removeDevice(phone.device);
+        const attempt = await JoinAttempt.ask({ origin: url, organisation: id, device: phone });
+        const review = await JoinReview.start(approving, (await journal.joins())[0]);
+        await attempt.check();
+        await expect(review.allow(sealed)).rejects.toThrow('removed before');
+        await expect(attempt.check()).rejects.toThrow('ended');
     });
 
     it('refuses a new device that reveals something other than what it committed to', async () => {
@@ -203,8 +211,16 @@ describe('allowing a new device', () => {
             await expect(JoinAttempt.ask({ origin: url, organisation: id, device: { ...phone, device } }))
                 .rejects.toThrow('Not a request to join');
         }
-        for (let i = 0; i < MAX_WAITING_PER_CLINIC; i++) await JoinAttempt.ask({ origin: url, organisation: id, device: phone });
-        await expect(JoinAttempt.ask({ origin: url, organisation: id, device: phone })).rejects.toThrow('Too many');
+        /** As the proxy in front would pass on a request from that address. */
+        const from = (address: string) => JoinAttempt.ask({
+            origin: url, organisation: id, device: phone,
+            fetch: (input, init) => fetch(input, { ...init, headers: { ...init?.headers, 'x-forwarded-for': address } })
+        });
+        for (let i = 0; i < MAX_WAITING_PER_ADDRESS; i++) await from('203.0.113.1');
+        await expect(from('203.0.113.1')).rejects.toThrow('Too many');
+        // One address filling its share leaves room for others, up to the organisation's.
+        for (let i = MAX_WAITING_PER_ADDRESS; i < MAX_WAITING_PER_CLINIC; i++) await from(`198.51.100.${i}`);
+        await expect(from('192.0.2.1')).rejects.toThrow('Too many');
         expect(await journal.joins()).toHaveLength(MAX_WAITING_PER_CLINIC);
     });
 

@@ -83,12 +83,14 @@ Each organisation has a 12-digit Organisation ID, given by the service. A new
 device asks with that ID. Both it and an approved device then show a number,
 and on Allow the approved one adds it and sends it the join code, sealed to the
 new device (`shared/sealed/join.ts`, `device/join.ts`). The service holds such
-requests in memory for ten minutes, at most ten per organisation, and learns no
-username or password. The pages do not use this yet.
+requests in memory for ten minutes, at most ten per organisation and three from
+one address, and learns no username or password. The pages do not use this yet.
 
 For the outside review: the number is compared only on the approved device, so
 a dishonest service could answer a new device itself and put it in an empty
-organisation of its own making. It could not read the real one.
+organisation of its own making. It could not read the real one. And someone who
+knows an Organisation ID and asks from several addresses can fill its waiting
+list, which keeps new devices out until those requests end.
 
 ## Signing up and the recovery code
 

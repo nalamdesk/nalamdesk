@@ -127,6 +127,10 @@ export class JoinReview {
         const { journal, clinic, me } = this.options;
         if (!await this.number()) throw new Error('The new device has not answered yet');
         const { device, publicKeys } = this.joining;
+        if (sealed.devices.former[device]) {
+            await this.refuse();
+            throw new Error('That device was removed before. Clear it, then ask again.');
+        }
         const listed = sealed.devices.current[device];
         // Allowed again after the answer was lost: it is on the list already.
         const { devices, former, seen, keys } = listed && sameBytes(listed, publicKeys)

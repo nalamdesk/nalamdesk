@@ -298,6 +298,13 @@ describe('sealed journal', () => {
         }
     });
 
+    it('gives a clinic one Organisation ID, however many ask at once', async () => {
+        await store.createClinic('clinic-new', {});
+        const ids = await Promise.all(Array.from({ length: 8 }, () => store.organisationOf('clinic-new')));
+        expect(new Set(ids).size).toBe(1);
+        expect(await fs.readdir(path.join(root, '.organisations'))).toEqual([ids[0]]);
+    });
+
     it('removes a clinic and its recovery for good, and no other', async () => {
         await store.createClinic('clinic-gone', {});
         await store.createClinic('clinic-stays', {});

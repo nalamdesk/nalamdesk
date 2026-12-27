@@ -9,6 +9,8 @@ import { Refused } from './refused';
 
 export const JOIN_LASTS_MS = 10 * 60_000;
 export const MAX_WAITING_PER_CLINIC = 10;
+/** Fewer than a clinic's, so that one stranger who knows its ID cannot keep every new device out. */
+export const MAX_WAITING_PER_ADDRESS = 3;
 export const MAX_WAITING = 2000;
 
 /** Base64url, as the two devices read them. */
@@ -27,6 +29,8 @@ export interface Approver {
 interface Join extends Asking {
     clinic: string;
     organisation: string;
+    /** Where it was asked from. */
+    address: string;
     until: number;
     approver?: Approver;
     /** What the commitment was to. */
@@ -40,14 +44,15 @@ export class Joins {
     constructor(private readonly now: () => number = Date.now) { }
 
     /** Returns the name by which the new device follows its request. */
-    ask(clinic: string, organisation: string, { device, publicKeys, commitment }: Asking): string {
+    ask(clinic: string, organisation: string, address: string, { device, publicKeys, commitment }: Asking): string {
         this.expire();
         const theirs = [...this.waiting.values()].filter((join) => join.clinic === clinic);
-        if (theirs.length >= MAX_WAITING_PER_CLINIC || this.waiting.size >= MAX_WAITING) {
+        if (theirs.filter((join) => join.address === address).length >= MAX_WAITING_PER_ADDRESS ||
+            theirs.length >= MAX_WAITING_PER_CLINIC || this.waiting.size >= MAX_WAITING) {
             throw new Refused('Too many devices are waiting. Try again in a few minutes.', 429);
         }
         const request = randomBytes(16).toString('base64url');
-        this.waiting.set(request, { clinic, organisation, device, publicKeys, commitment, until: this.now() + JOIN_LASTS_MS });
+        this.waiting.set(request, { clinic, organisation, address, device, publicKeys, commitment, until: this.now() + JOIN_LASTS_MS });
         return request;
     }
 

@@ -406,6 +406,7 @@ export class AbhaModalComponent implements OnInit, OnDestroy {
     /** Set when this dialog opened on a setup that was closed part way. */
     resumed = false;
     private draftPatientId: number | null = null;
+    private draftSession = 0;
     private closing = false;
     private destroyed = false;
 
@@ -467,11 +468,12 @@ export class AbhaModalComponent implements OnInit, OnDestroy {
             return;
         }
         this.drafts.save(this.draftPatientId, this.workerName,
-            Object.fromEntries(DRAFT_FIELDS.map((field) => [field, (this as any)[field]])));
+            Object.fromEntries(DRAFT_FIELDS.map((field) => [field, (this as any)[field]])), this.draftSession);
     }
 
     private restoreDraft(): void {
         this.draftPatientId = this.patientId;
+        this.draftSession = this.drafts.session;
         const draft = this.drafts.get<object>(this.patientId, this.workerName);
         if (!draft) return;
         Object.assign(this, draft);

@@ -6,7 +6,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { TestBed } from '@angular/core/testing';
 import { AbhaModalComponent, abhaAddressRules, abhaErrorMessage, isAbhaNumber } from './abha-modal.component';
 import { DataService } from '../services/api.service';
-import { ABHA_DRAFT_TTL_MS, AbhaDraftService } from './abha-draft.service';
+import { ABHA_DRAFT_TTL_MS, AbhaDraftService, clearAbhaDrafts } from './abha-draft.service';
 
 describe('AbhaModalComponent', () => {
     let component: AbhaModalComponent;
@@ -16,6 +16,7 @@ describe('AbhaModalComponent', () => {
 
     beforeEach(() => {
         mockDataService = { invoke: vi.fn() };
+        clearAbhaDrafts();
         drafts = new AbhaDraftService();
         dialogs = { open: vi.fn().mockResolvedValue(true) };
         component = new AbhaModalComponent(mockDataService, drafts, dialogs);
@@ -65,6 +66,17 @@ describe('AbhaModalComponent', () => {
         next.startOver();
         expect(next.step).toBe('lookup');
         expect(drafts.get(7, '')).toBeNull();
+    });
+
+    it('forgets kept places on sign-out, also from a dialog still open', async () => {
+        mockDataService.invoke.mockResolvedValue(null);
+        await component.ngOnInit();
+        component.step = 'otp';
+        component.ngOnDestroy();
+        const open = await reopen();
+        clearAbhaDrafts();
+        open.ngOnDestroy();
+        expect((await reopen()).step).toBe('lookup');
     });
 
     it('drops a kept place after half an hour', async () => {

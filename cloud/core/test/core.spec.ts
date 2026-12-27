@@ -91,6 +91,16 @@ describe('Core stacks', () => {
             Category: 'FORM_LOGO', ColorMode: mode, Extension: 'PNG', Bytes: Match.stringLikeRegexp('^iVBORw0KGgo') // PNG's first bytes
         });
         core.hasResourceProperties('AWS::Cognito::ManagedLoginBranding', { Assets: [logo('LIGHT'), logo('DARK')] });
+        // Cognito's limits, which it only checks while deploying: a logo's width
+        // is 1 to 4 times its height, and each image is under 1 MB.
+        const [branding] = Object.values(core.findResources('AWS::Cognito::ManagedLoginBranding')) as any[];
+        for (const asset of branding.Properties.Assets) {
+            const png = Buffer.from(asset.Bytes, 'base64');
+            const ratio = png.readUInt32BE(16) / png.readUInt32BE(20); // width and height, from the PNG header
+            expect(ratio).toBeGreaterThanOrEqual(1);
+            expect(ratio).toBeLessThanOrEqual(4);
+            expect(png.length).toBeLessThan(1_000_000);
+        }
     });
 
     it('makes a versioned, SSE-S3, private code bucket that Lambda can read', () => {

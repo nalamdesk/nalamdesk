@@ -22,6 +22,7 @@ export const routes: Routes = [
         loadComponent: () => import('./layout/main-layout/main-layout.component').then(m => m.MainLayoutComponent),
         children: [
             { path: 'dashboard', component: DashboardComponent },
+            { path: 'more', loadComponent: () => import('./more/more.component').then(m => m.MoreComponent) },
             { path: 'patients', loadComponent: () => import('./patients/patient-list/patient-list.component').then(m => m.PatientListComponent) },
             { path: 'patients/:id', loadComponent: () => import('./patients/patient-details/patient-details.component').then(m => m.PatientDetailsComponent) },
             { path: 'visits', loadComponent: () => import('./visits/visit-list/visit-list.component').then(m => m.VisitListComponent) },

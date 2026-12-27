@@ -1,3 +1,4 @@
+import { isPhone } from '../../shared/phone';
 import { MainLayoutComponent } from './main-layout.component';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { Subject } from 'rxjs';
@@ -316,17 +317,24 @@ describe('MainLayoutComponent', () => {
         vi.useRealTimers();
     });
 
-    it('opens the full menu from More and closes it from More or Escape', () => {
-        component.drawerCheckbox = { nativeElement: { checked: false } } as any;
-        const open = () => component.drawerCheckbox.nativeElement.checked;
-
-        component.toggleMenu();
-        expect([open(), component.menuOpen]).toEqual([true, true]);
-        component.toggleMenu();
-        expect([open(), component.menuOpen]).toEqual([false, false]);
-
-        component.toggleMenu();
+    it('closes an open side menu on Escape', () => {
+        component.drawerCheckbox = { nativeElement: { checked: true } } as any;
+        component.onDrawerToggle(true);
         component.onShortcut({ key: 'Escape', preventDefault: vi.fn() } as unknown as KeyboardEvent);
-        expect([open(), component.menuOpen]).toEqual([false, false]);
+        expect([component.drawerCheckbox.nativeElement.checked, component.menuOpen]).toEqual([false, false]);
+    });
+
+    it('leaves the shared header off phone pages that have their own heading', () => {
+        const on = (url: string, phone: boolean) => {
+            mockRouter.url = url;
+            isPhone.set(phone);
+            return component.ownHeading;
+        };
+        expect(on('/patients/4', true)).toBe(true);
+        expect(on('/more', true)).toBe(true);
+        expect(on('/settings', true)).toBe(false);
+        expect(on('/queue-history', true)).toBe(false);
+        expect(on('/queue', false)).toBe(false);
+        isPhone.set(false);
     });
 });

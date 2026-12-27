@@ -6,7 +6,10 @@ import { Router } from '@angular/router';
 import { DataService } from '../services/api.service';
 import { AuthService } from '../services/auth.service';
 import { VitalsFormComponent } from '../visits/vitals/vitals-form.component';
-import { newRequestId } from '../services/request-id';
+import { queuePrimaryAction, startConsultation } from './start-consult';
+import { QueuePhoneComponent } from './queue-phone.component';
+import { isPhone } from '../shared/phone';
+import { minutesSince } from '../shared/wait-time';
 import { DialogService } from '../shared/services/dialog.service';
 import { ReasonDialogComponent } from '../shared/components/reason-dialog/reason-dialog.component';
 import { SharedTableComponent } from '../shared/components/table/table.component';
@@ -15,7 +18,7 @@ import { QueueCountService } from '../shared/services/queue-count.service';
 import { ServerConnectionService } from '../services/server-connection.service';
 import type { Subscription } from 'rxjs';
 import { ColDef } from 'ag-grid-community';
-import { DoctorPickService, SOLE_PRACTITIONER_REASON } from '../shared/services/doctor-pick.service';
+import { DoctorPickService } from '../shared/services/doctor-pick.service';
 import { URGENCY, URGENCY_LEVELS, urgencyOf } from '../shared/urgency';
 import { TranslatePipe } from '../i18n/t.pipe';
 import { I18nService } from '../i18n/i18n.service';
@@ -24,10 +27,17 @@ import { DialogDirective } from '../shared/directives/dialog.directive';
 @Component({
   selector: 'app-queue',
   standalone: true,
-  imports: [CommonModule, DatePipe, FormsModule, VitalsFormComponent, SharedTableComponent, ViewToggleComponent, ReasonDialogComponent, TranslatePipe, DialogDirective],
+  imports: [CommonModule, DatePipe, FormsModule, VitalsFormComponent, SharedTableComponent, ViewToggleComponent, ReasonDialogComponent, TranslatePipe, DialogDirective, QueuePhoneComponent],
   template: `
-    <div class="h-full bg-gray-100 p-4 md:p-8 font-sans flex flex-col overflow-y-auto">
-      <div class="w-full">
+    <div class="h-full bg-gray-100 font-sans flex flex-col overflow-y-auto" [ngClass]="phone() ? 'p-0' : 'p-4 md:p-8'">
+      <app-queue-phone *ngIf="phone()"
+        [rows]="visibleQueue()" [total]="queue().length" [action]="primaryAction()" [canRemove]="canRemoveFromQueue()"
+        [shareTokens]="shareTokens" [acceptingTokenId]="acceptingTokenId" [(searchTerm)]="searchTerm"
+        (consult)="startConsult($event)" (vitals)="openVitals($event)" (triage)="openTriageModal($event)"
+        (remove)="remove($event.id)" (chart)="openChart($event)" (accept)="acceptShareToken($event)"
+        (display)="openDisplay()" (table)="setMobileView('grid')"></app-queue-phone>
+
+      <div class="w-full" *ngIf="!phone()">
         <!-- Header: Queue is top-level nav (sidebar + breadcrumb), so no back
              button. Subline is operational counts, not marketing copy. -->
         <div class="flex flex-wrap items-end justify-between gap-2 mb-4">
@@ -78,29 +88,6 @@ import { DialogDirective } from '../shared/directives/dialog.directive';
               <span class="text-xs text-gray-500">{{ visibleQueue().length }} of {{ queue().length }} in queue</span>
             </div>
           </app-shared-table>
-        </div>
-        <!-- Compact cards for narrow / LAN-phone viewports: same data and
-             actions, no horizontal grid scroll. -->
-        <div class="max-h-[calc(100vh-16rem)] overflow-y-auto space-y-2 pb-4"
-             [ngClass]="mobileView === 'cards' ? 'block md:hidden' : 'hidden'">
-          <div *ngIf="visibleQueue().length === 0" class="text-center text-sm text-gray-600 py-8">{{ 'No patients match' | t }}</div>
-          <div *ngFor="let item of visibleQueue()" class="bg-white rounded-lg border border-gray-200 p-3 shadow-sm">
-            <div class="flex items-center justify-between gap-2">
-              <span class="badge badge-sm font-bold uppercase tracking-wider {{ urgencyBadgeClass(getItemUrgency(item)) }}">{{ urgencyLabel(getItemUrgency(item)) | t }}</span>
-              <span class="font-mono text-xs text-gray-500">{{ item.check_in_time ? (item.check_in_time | date:'shortTime') : '' }} · {{ getWaitTime(item.check_in_time) }} wait</span>
-            </div>
-            <div class="mt-1.5 font-bold text-gray-800"><span *ngIf="item.token_no != null" class="font-display text-blue-700 mr-1.5">#{{ item.token_no }}</span>{{ item.patient_name }}</div>
-            <div class="text-xs text-gray-500">{{ '{age} years' | t:{ age: item.age } }} • {{ item.gender | t }}</div>
-            <div *ngIf="item.has_abnormal_vitals" class="badge badge-error badge-outline gap-1 text-xs mt-1 font-semibold">{{ 'Abnormal Vitals' | t }}</div>
-            <div *ngIf="item.triage_notes" class="text-xs text-gray-500 italic mt-1">{{ item.triage_notes }}</div>
-            <div class="mt-2.5 flex items-center gap-2">
-              <button *ngIf="primaryAction() === 'consult'" (click)="startConsult(item)" class="btn btn-primary btn-sm flex-1">{{ (item.active_encounter_id ? 'Resume Consult' : 'Start Consult') | t }}</button>
-              <button *ngIf="primaryAction() === 'vitals'" (click)="openVitals(item)" class="btn btn-primary btn-sm flex-1">{{ 'Record vitals' | t }}</button>
-              <button (click)="openRowMenu(item, $event)" class="btn btn-ghost btn-sm btn-square border border-gray-200 ml-auto" [attr.aria-label]="'More actions for ' + item.patient_name">
-                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
-              </button>
-            </div>
-          </div>
         </div>
       </div>
 
@@ -363,6 +350,15 @@ export class QueueComponent implements OnInit, OnDestroy {
     }) ?? null;
   }
 
+  /** A phone draws its own queue, unless the table was chosen from its options. */
+  phone(): boolean {
+    return isPhone() && this.mobileView === 'cards';
+  }
+
+  openChart(item: any): void {
+    void this.router.navigate(['/patients', item.patient_id]);
+  }
+
   openDisplay() {
     void this.router.navigate(['/display']);
   }
@@ -466,16 +462,11 @@ export class QueueComponent implements OnInit, OnDestroy {
     return URGENCY[urgencyOf(level)].label;
   }
 
-  /**
-   * The main queue button by role. A nurse takes vitals and a receptionist
-   * cannot consult. Custom roles keep the consultation button: the screen is
-   * not told their permissions, and the server still checks.
-   */
+  /** The main queue button for the signed-in role. */
   primaryAction(): 'consult' | 'vitals' | null {
     let role: string | undefined;
     try { role = this.authService?.getUser()?.role; } catch { /* signed out */ }
-    if (role === 'nurse') return 'vitals';
-    return role === 'receptionist' ? null : 'consult';
+    return queuePrimaryAction(role);
   }
 
   // Row overflow menu (fixed overlay; grid rows clip inner dropdowns).
@@ -558,71 +549,16 @@ export class QueueComponent implements OnInit, OnDestroy {
   }
 
   async startConsult(item: any) {
-    try {
-      let encounter: any;
-      if (item.active_encounter_id) {
-        encounter = await this.dataService.invoke<any>('resumeConsultation', { encounterId: item.active_encounter_id });
-      } else {
-        const startRequestId = this.startRequestIds.get(item.id) || newRequestId();
-        this.startRequestIds.set(item.id, startRequestId);
-        let doctorId: number | undefined;
-        let attributionReason: string | undefined;
-        const currentUser = this.authService?.getUser();
-        if (currentUser?.role === 'admin') {
-          const doctors = await this.dataService.invoke<any[]>('getDoctors').catch(() => []);
-          if (!doctors || doctors.length === 0) {
-            await this.dialogService.open({
-              title: 'No responsible doctor',
-              message: 'No active doctor on file. An admin consultation needs a licensed practitioner attached.',
-              type: 'warning'
-            });
-            return;
-          }
-          // One doctor -> deterministic; several -> the admin explicitly picks the attending.
-          const picked = this.doctorPick ? await this.doctorPick.request(doctors) : (doctors[0]?.id != null ? { id: doctors[0].id, reason: SOLE_PRACTITIONER_REASON } : null);
-          if (picked == null) return;
-          doctorId = picked.id;
-          attributionReason = picked.reason;
-        }
-        encounter = await this.dataService.invoke<any>('beginConsultation', {
-          patientId: item.patient_id,
-          queueEntryId: item.id,
-          startRequestId,
-          ...(doctorId ? { doctorId } : {}),
-          ...(attributionReason ? { attributionReason } : {})
-        });
-        this.startRequestIds.delete(item.id);
-      }
-      await this.refreshQueue();
-      this.router.navigate(['/visit', item.patient_id], {
-        state: { isConsulting: true, encounterId: encounter.id, patientName: item.patient_name }
-      });
-    } catch (e) {
-      console.error('Could not start consultation', e);
-      const raw = e instanceof Error ? e.message : '';
-      // Another practitioner's in-progress encounter: denial by design
-      // (clinical responsibility), so explain instead of dumping IPC framing.
-      const taken = /responsible practitioner/i.test(raw);
-      const refused = /forbidden|unauthorized/i.test(raw);
-      const cause = raw ? String(raw.split('Error: ').pop()).trim() : '';
-      // Refused on a consultation nobody has begun: it is the role, not a colleague.
-      if (refused && !taken && !item.active_encounter_id) {
-        await this.dialogService.open({
-          title: this.tr('Cannot start consultation'),
-          message: this.tr('Only a doctor or an admin can start a consultation.'),
-          type: 'warning'
-        });
-        return;
-      }
-      const denied = taken || refused;
-      await this.dialogService.open({
-        title: denied ? 'Consultation in progress' : 'Error',
-        message: denied
-          ? 'This consultation was started by another practitioner. Only they, or the staff member who started it, can resume it.'
-          : cause ? `Failed to start consultation: ${cause}` : 'Failed to start consultation',
-        type: denied ? 'warning' : 'error'
-      });
-    }
+    await startConsultation(item, {
+      data: this.dataService,
+      router: this.router,
+      dialog: this.dialogService,
+      auth: this.authService,
+      doctorPick: this.doctorPick,
+      tr: (text) => this.tr(text),
+      startRequestIds: this.startRequestIds,
+      refresh: () => this.refreshQueue()
+    });
   }
 
   remove(id: number) {
@@ -653,23 +589,10 @@ export class QueueComponent implements OnInit, OnDestroy {
   }
 
   getWaitTime(dateStr: string): string {
-    if (!dateStr) return '';
-    // Normalize SQL date space to T for reliable parsing
-    const normalized = dateStr.replace(' ', 'T');
-    const timestampStr = normalized.endsWith('Z') ? normalized : normalized + 'Z';
-    const start = new Date(timestampStr).getTime();
-    const now = new Date().getTime();
-
-    if (isNaN(start)) return '';
-
-    // If date is future (clock skew), return 0m
-    if (start > now) return '0m';
-
-    const diff = Math.floor((now - start) / 60000); // minutes
+    const diff = minutesSince(dateStr);
+    if (diff == null) return '';
     if (diff < 60) return `${diff}m`;
-    const h = Math.floor(diff / 60);
-    const m = diff % 60;
-    return `${h}h ${m}m`;
+    return `${Math.floor(diff / 60)}h ${diff % 60}m`;
   }
 
   // Vitals Logic

@@ -32,7 +32,7 @@ export class TourService {
     private static readonly BASE_STEPS: TourStep[] = [
         {
             route: '/dashboard',
-            selector: 'app-dashboard .stat',
+            selector: 'app-dashboard .stat, app-home-phone [data-testid="phone-today"]',
             title: 'Practice at a glance',
             body: 'Patient totals, today\u2019s visits, and online booking requests land here first. This is your morning starting point.'
         },

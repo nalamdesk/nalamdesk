@@ -130,3 +130,45 @@ describe('what the screens ask, answered on the device', () => {
         expect(bare.status).toBe(401);
     });
 });
+
+describe('reloading the page', () => {
+    const verify = (hash: string, password: string) => argon2.verify(hash, password);
+    /** A page: its own records worker, so only what is kept and the tokens carry over. */
+    function reloadable() {
+        let kept: any = null;
+        const keeper = { load: async () => kept, save: async (next: any) => { kept = next; } };
+        let tokens: SessionTokens | null = null;
+        let page = screensApi(new StaffSession(device, verify), Date.now, keeper);
+        const browser = new ServerClient({
+            transport: { request: (request) => page(request), stream: async () => ({ status: 200 }) },
+            tokens: { get: () => tokens, set: (next) => { tokens = next; } }
+        });
+        const reload = () => { page = screensApi(new StaffSession(device, verify), Date.now, keeper); };
+        return { browser, reload, kept: () => kept, tokens: () => tokens };
+    }
+
+    it('keeps the same person signed in, and keeps no token that would open anything', async () => {
+        const { browser, reload, kept, tokens } = reloadable();
+        await browser.login('doctor', admin.password);
+        reload();
+        expect(await browser.invoke<any[]>('getPatients', [''])).toBeInstanceOf(Array);
+        expect(JSON.stringify(kept())).not.toContain(tokens()!.refreshToken);
+        expect(JSON.stringify(kept())).not.toContain(admin.password);
+    });
+
+    it('asks to sign in again after signing out, or with someone else\u2019s token', async () => {
+        const { browser, reload, kept, tokens } = reloadable();
+        await browser.login('doctor', admin.password);
+        const stolen = tokens()!;
+        await browser.logout();
+        expect(kept()).toBeNull();
+        reload();
+        await expect(browser.invoke('getPatients', [''])).rejects.toThrow();
+
+        await browser.login('doctor', admin.password);
+        reload();
+        const other = screensApi(new StaffSession(device, verify), Date.now, { load: async () => kept(), save: async () => undefined });
+        const answered = await other({ method: 'POST', path: '/api/auth/refresh', headers: {}, body: JSON.stringify({ refreshToken: stolen.refreshToken }) });
+        expect(answered.status).toBe(401);
+    });
+});

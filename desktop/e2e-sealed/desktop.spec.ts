@@ -81,6 +81,7 @@ async function signUp(page: Page) {
     await expect(status(page)).toHaveText('This browser is not part of a clinic.');
     const invite = execFileSync('node', ['dist/sealed-tools/invite.js', '--data', data], { cwd: desktop, encoding: 'utf8' }).trim();
     await page.locator('#invite').fill(invite);
+    await page.locator('#clinic-name').fill('Test Clinic');
     await page.locator('#admin-name').fill('Dr. Test');
     await page.locator('#admin-username').fill('doctor');
     await page.locator('#admin-password').fill(PASSWORD);

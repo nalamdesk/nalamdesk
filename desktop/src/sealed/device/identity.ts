@@ -6,6 +6,7 @@
  */
 import { hex } from '../../shared/sealed/bytes';
 import { importBoxKey, importSigningKey, newDeviceKeys } from './device-keys';
+import type { KeptSession, SessionKeeper } from './screens-api';
 
 export const DEVICE_KINDS = ['phone', 'tablet', 'computer'] as const;
 export type DeviceKind = typeof DEVICE_KINDS[number];
@@ -116,5 +117,14 @@ export async function updateIdentity(details: Pick<Identity, 'ticket' | 'recover
 }
 
 export async function forgetIdentity() {
+    await sessionKeeper.save(null);
     await use('readwrite', (store) => store.delete('identity'));
 }
+
+/** Who was signed in to the screens, so that reloading the page does not sign them out. */
+export const sessionKeeper: SessionKeeper = {
+    load: async () => await use<KeptSession | undefined>('readonly', (store) => store.get('session')) ?? null,
+    save: async (kept) => {
+        await use('readwrite', (store) => (kept ? store.put(kept, 'session') : store.delete('session')) as IDBRequest<unknown>);
+    }
+};

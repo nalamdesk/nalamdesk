@@ -6,6 +6,7 @@ import { ServerConnectionService } from '../services/server-connection.service';
 import { DialogService } from '../shared/services/dialog.service';
 import { DialogDirective } from '../shared/directives/dialog.directive';
 import { PaymentReceiptComponent } from '../shared/components/billing/payment-receipt.component';
+import { documentName, preparePrint } from '../shared/print/print';
 import { STATE_CLASSES, STATE_LABELS, BillingSummary, billingSummary, dbTime, localDay, rupees } from '../shared/components/billing/billing-state';
 import { TranslatePipe } from '../i18n/t.pipe';
 import { PaymentDeskComponent } from './payment-desk.component';
@@ -133,7 +134,7 @@ export interface PaymentRow { visit: any; summary: BillingSummary; }
     </div>
 
     <app-payment-receipt *ngIf="receipt" [invoice]="receipt.invoice" [payment]="receipt.payment" [reprint]="true"
-                         [patientName]="receipt.patientName" [clinicName]="clinicName" (closed)="receipt = null"></app-payment-receipt>
+                         [visit]="receipt.visit" [patientName]="receipt.patientName" [clinicName]="clinicName" (closed)="receipt = null"></app-payment-receipt>
   `,
   // Global: printing the close has to hide the rest of the app around it.
   encapsulation: ViewEncapsulation.None,
@@ -168,7 +169,7 @@ export class PaymentsComponent implements OnInit, OnDestroy {
   selectedId: number | null = null;
   selectedName = '';
   printing = false;
-  receipt: { invoice: any; payment: any; patientName: string } | null = null;
+  receipt: { invoice: any; payment: any; patientName: string; visit?: any } | null = null;
 
   @ViewChild(PaymentDeskComponent) desk?: PaymentDeskComponent;
 
@@ -290,7 +291,10 @@ export class PaymentsComponent implements OnInit, OnDestroy {
   printClose(): void {
     this.printing = true;
     // Printed once the page knows it is the close that is wanted.
-    setTimeout(() => window.print(), 50);
+    setTimeout(() => {
+      preparePrint(documentName('Daily-close', this.clinicName, this.close?.date));
+      window.print();
+    }, 50);
   }
 
   @HostListener('window:afterprint')
@@ -305,7 +309,7 @@ export class PaymentsComponent implements OnInit, OnDestroy {
       const invoice = rows?.[0]?.invoices?.find((i: any) => i.id === line.invoice_id);
       const payment = invoice?.payments?.find((p: any) => p.id === line.id);
       if (!payment) throw new Error('This receipt could not be opened.');
-      this.ngZone.run(() => { this.receipt = { invoice, payment, patientName: rows[0].patient_name }; });
+      this.ngZone.run(() => { this.receipt = { invoice, payment, patientName: rows[0].patient_name, visit: rows[0] }; });
     } catch (e) {
       console.error(e);
       await this.dialogService.open({ title: 'Receipt not opened', message: 'This receipt could not be opened.', type: 'error' });

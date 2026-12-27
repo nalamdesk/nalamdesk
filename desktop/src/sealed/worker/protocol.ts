@@ -49,7 +49,7 @@ export interface ReviewRow {
 export interface Operations {
     standing: { arg: undefined; result: Standing };
     /** Signs up a clinic with this browser as its first device. */
-    start: { arg: { origin: string; invite: string; kind: DeviceKind; admin: FirstAdmin }; result: Standing };
+    start: { arg: { origin: string; invite: string; kind: DeviceKind; admin: FirstAdmin; clinicName: string }; result: Standing };
     /** Signs up a clinic that starts with the records in an export file. */
     restore: { arg: { origin: string; invite: string; kind: DeviceKind; file: Uint8Array; password: string }; result: Standing };
     askToJoin: { arg: { kind: DeviceKind }; result: Standing };

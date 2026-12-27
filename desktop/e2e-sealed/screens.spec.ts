@@ -59,6 +59,7 @@ const press = (page: Page, name: string) => page.getByRole('button', { name, exa
 test('starts a clinic, joins a second device by its codes, recovers on a third, and removes one', async ({ browser }) => {
     const first = await machine(browser, 'first');
     await first.getByLabel('Invitation', { exact: true }).fill(invitation());
+    await first.locator('#clinic-name').fill('Test Clinic');
     await first.locator('#admin-name').fill('Dr. Test');
     await first.locator('#admin-username').fill('doctor');
     await first.locator('#admin-password').fill(ADMIN);

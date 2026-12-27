@@ -85,6 +85,7 @@ test('a request booked online appears on a second browser, which accepts it', as
     test.setTimeout(300_000);
     const first = await machine(browser, 'computer', true);
     await first.locator('#invite').fill(invitation());
+    await first.locator('#clinic-name').fill('Test Clinic');
     await first.locator('#admin-name').fill('Dr. Test');
     await first.locator('#admin-username').fill('doctor');
     await first.locator('#admin-password').fill(PASSWORD);

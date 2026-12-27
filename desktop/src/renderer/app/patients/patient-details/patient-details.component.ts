@@ -26,6 +26,7 @@ import { DialogDirective } from '../../shared/directives/dialog.directive';
 import { isSealedRecords } from '../../services/sealed-mode';
 import { PatientChartPhoneComponent } from './patient-chart-phone.component';
 import { isPhone } from '../../shared/phone';
+import { documentName, fileDate, preparePrint } from '../../shared/print/print';
 
 @Component({
     selector: 'app-patient-details',
@@ -1819,7 +1820,7 @@ export class PatientDetailsComponent implements OnInit {
     }
 
     printVisit() {
-        // Placeholder for printing logic
+        preparePrint(documentName('Visit', this.patient?.name, fileDate(this.selectedVisit?.date)));
         window.print();
     }
 

@@ -5,7 +5,7 @@
 #   apply.sh [--prove]   --prove then tries the upgrade cases (prove-upgrades.sh)
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
-LOG=/var/log/nalamdesk-apply.log
+LOG=${APPLY_LOG:-/var/log/nalamdesk-apply.log}
 
 # Why an earlier upgrade's offline check failed. Such a log stays on the host
 # (it is not for Session Manager's history on a host with real clinics); a test
@@ -36,3 +36,8 @@ bash "$HERE/install.sh" > "$LOG" 2>&1 || { tail -n 40 "$LOG" | public; exit 1; }
 # Only what says how the clinics fared.
 grep -E "Clinic '|NalamDesk host ready|Sealed records|sealed records|stops at|could not|did not|not upgraded|not be restored" "$LOG" | public || true
 [ "${1:-}" != --prove ] || bash "$HERE/prove-upgrades.sh"
+# A clinic left on its old version fails the deploy: the host serves, but not this commit.
+if grep -q "^clinic '.*' was not upgraded" "$LOG"; then
+    echo "A clinic was not upgraded to this deploy." >&2
+    exit 1
+fi

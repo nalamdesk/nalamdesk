@@ -329,6 +329,8 @@ async function createWindow() {
 function initializeApp() {
     void app.whenReady().then(() => {
         console.log('[Main] app.whenReady fired');
+        // An unpackaged run is the stock Electron bundle; give its Dock our icon.
+        if (isDev) app.dock?.setIcon(path.join(__dirname, '../../build/icon.png'));
         // 1. CSP (Content Security Policy)
         session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
             // Skip external origins

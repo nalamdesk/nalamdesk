@@ -3,18 +3,35 @@ import Shot from '../components/Shot.astro';
 import Site from '../layouts/Site.astro';
 import { demo } from '../lib/links';
 
-const title = 'NalamDesk, the offline clinic desk that works without internet';
+const title = 'NalamDesk, the clinic desk that works even without internet';
 const description =
   'Practice desk for clinics and small hospitals. Registration to printed prescription on one computer, or every computer on your own server. Records stay encrypted on hardware you control.';
 const h2 = 'font-display text-[clamp(30px,3.4vw,44px)] font-extrabold leading-[1.08] tracking-[-0.025em] text-balance';
 const h3 = 'font-display text-[24px] font-extrabold leading-tight tracking-[-0.02em]';
 const wrap = 'mx-auto w-full max-w-[1200px] px-5 md:px-6';
 const link = 'mt-3 inline-block py-1 font-semibold text-cobalt hover:text-cobalt-dark hover:underline';
+const privacy = [
+  {
+    title: 'Encrypted where you work',
+    body: 'The whole database is encrypted on your own computer or server.',
+    icon: '<rect x="4" y="11" width="16" height="9" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" />',
+  },
+  {
+    title: 'Backup we cannot open',
+    body: 'It is encrypted before it leaves your computer. Only your recovery code opens it.',
+    icon: '<path d="M7 18a4 4 0 0 1-.5-7.97A6 6 0 0 1 18 9.5a4.25 4.25 0 0 1-.5 8.5H7Z" />',
+  },
+  {
+    title: 'Open to inspection',
+    body: 'The code is public, so anyone can check how your records are protected.',
+    icon: '<path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14" />',
+  },
+];
 ---
 <Site title={title} description={description}>
   <section class="pt-11 text-center md:pt-[72px]">
     <div class={wrap}>
-      <h1 class="mx-auto max-w-[20ch] font-display text-[clamp(40px,5vw,68px)] font-extrabold leading-[1.08] tracking-[-0.025em] text-balance">The clinic desk that works without internet</h1>
+      <h1 class="mx-auto max-w-[20ch] font-display text-[clamp(40px,5vw,68px)] font-extrabold leading-[1.08] tracking-[-0.025em] text-balance">The clinic desk that works even without internet</h1>
       <p class="mt-5 text-xl text-slate2">Queue, prescriptions and billing. Free and open source.</p>
       <div class="mt-7 flex flex-col justify-center gap-3 md:flex-row">
         <a href={demo} class="btn">Try the demo</a>
@@ -28,6 +45,23 @@ const link = 'mt-3 inline-block py-1 font-semibold text-cobalt hover:text-cobalt
           phoneAlt="NalamDesk on a phone: token 7 is with the doctor, token 5 is next, three are waiting" />
       </div>
     </div>
+  </section>
+
+  <section class={`${wrap} py-14 md:py-[88px]`}>
+    <h2 class={h2}>Zero knowledge by design</h2>
+    <p class="mt-4 max-w-[62ch] text-[19px] text-slate2">On your own computers and in cloud backup, the keys stay with your clinic, so we cannot open your records.</p>
+    <div class="mt-8 grid gap-6 md:grid-cols-3">
+      {privacy.map(({ title, body, icon }) => (
+        <div class="rounded-2xl border border-line bg-white p-6">
+          <span class="grid size-10 place-items-center rounded-xl bg-cobalt-soft text-cobalt">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" set:html={icon}></svg>
+          </span>
+          <h3 class="mt-5 font-display text-[20px] font-bold leading-tight text-ink">{title}</h3>
+          <p class="mt-2 text-slate-700">{body}</p>
+        </div>
+      ))}
+    </div>
+    <a href="/security/" class="mt-6 inline-block py-1 font-semibold text-cobalt hover:text-cobalt-dark hover:underline">See what we can and cannot see</a>
   </section>
 
   <div class={`${wrap} py-6 md:py-10`}>

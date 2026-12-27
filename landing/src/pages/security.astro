@@ -1,10 +1,18 @@
 ---
 import Detail from '../layouts/Detail.astro';
+import { repo } from '../lib/links';
 
 const steps = [
   { title: 'Your computer or server', detail: 'The database is fully encrypted.' },
   { title: 'Optional cloud backup', detail: 'Encrypted before it leaves your computer. Desktop app only.' },
   { title: 'Your recovery code', detail: 'Only this code opens the copy. We do not have it.' },
+];
+const seen = [
+  { where: 'Your own computers', locked: 'Everything', visible: 'Update checks, but nothing from your records' },
+  { where: 'Cloud backup', locked: 'All records', visible: 'Clinic name, phone number, app version, backup times and sizes' },
+  { where: 'Online booking, in testing', locked: 'The patient’s name, phone number and reason', visible: 'Clinic listing, appointment time and status, and a coded form of the phone number that could in principle be reversed' },
+  { where: 'ABDM, in testing', locked: 'Records and replies sent to your clinic', visible: 'Requests your clinic sends to ABDM. They pass through our relay and are not stored' },
+  { where: 'Hosted, sealed, in testing', locked: 'Patient records, staff names and passwords', visible: 'Organisation ID, device codes, and when saves happen and how large they are' },
 ];
 const roles = [
   { role: 'Doctor', scope: 'Clinical work' },
@@ -31,6 +39,7 @@ const h2 = 'text-[clamp(26px,2.8vw,36px)] font-extrabold leading-[1.12] tracking
   title="Security and backup, NalamDesk"
   description="How NalamDesk encrypts records, what cloud backup stores, and who can see what."
   heading="Your records stay on hardware you control"
+  intro="On your own computers and in cloud backup, NalamDesk cannot open your patients’ records."
 >
   <ol class="grid list-none gap-4 p-0 md:grid-cols-3 md:gap-6">
     {steps.map(({ title, detail }, index) => (
@@ -42,9 +51,48 @@ const h2 = 'text-[clamp(26px,2.8vw,36px)] font-extrabold leading-[1.12] tracking
     ))}
   </ol>
 
+  <div class="mt-14 md:mt-[88px]">
+    <h2 class={h2}>What NalamDesk can see</h2>
+    <div class="mt-6 overflow-hidden rounded-2xl border border-line bg-white">
+      <table class="block w-full text-left md:table">
+        <thead class="sr-only md:not-sr-only md:table-header-group">
+          <tr class="bg-cobalt-soft text-[15px] text-cobalt-dark">
+            <td class="md:w-[24%]"></td>
+            <th scope="col" class="px-6 py-3 font-semibold md:w-[34%]">Locked to us</th>
+            <th scope="col" class="px-6 py-3 font-semibold">What we can see</th>
+          </tr>
+        </thead>
+        <tbody class="block md:table-row-group">
+          {seen.map(({ where, locked, visible }) => (
+            <tr class="block border-t border-line pb-4 first:border-t-0 md:table-row md:pb-0 md:first:border-t">
+              <th scope="row" class="block px-6 pt-4 font-semibold text-ink md:table-cell md:py-4 md:align-top">{where}</th>
+              <td class="block px-6 pt-2 text-slate-700 md:table-cell md:py-4 md:align-top"><span class="block text-[15px] text-slate2 md:hidden" aria-hidden="true">Locked to us</span>{locked}</td>
+              <td class="block px-6 pt-2 text-slate-700 md:table-cell md:py-4 md:align-top"><span class="block text-[15px] text-slate2 md:hidden" aria-hidden="true">What we can see</span>{visible}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+    <p class="mt-4">Any online service also sees the internet address you connect from. In a browser, sealed hosting also relies on us sending you unaltered pages.</p>
+    <p>Today’s early-access clinics are not sealed yet, so use sample data only.</p>
+  </div>
+
   <div class="mt-14 rounded-2xl border border-line border-t-[3px] border-t-cobalt bg-white p-6 md:mt-[88px] md:p-8">
     <h2 class={h2}>There is no password reset</h2>
-    <p class="mt-3">The recovery code from setup and the admin password restore a backup. Store both securely.</p>
+    <p class="mt-3">The recovery code from setup and the admin password restore a backup. Store both securely. We hold no key, so we cannot recover them for you.</p>
+  </div>
+
+  <div class="mt-6 grid gap-6 md:grid-cols-2">
+    <div class="rounded-2xl border border-line bg-white p-6">
+      <h2 class="text-[20px] font-bold leading-tight text-ink">Check it yourself</h2>
+      <p class="mt-2">Every line of NalamDesk is public under AGPL-3.0.</p>
+      <a href={repo} class="mt-2 inline-block py-1 font-semibold text-cobalt hover:text-cobalt-dark hover:underline">Source code</a>
+    </div>
+    <div class="rounded-2xl border border-line bg-white p-6">
+      <h2 class="text-[20px] font-bold leading-tight text-ink">No outside review yet</h2>
+      <p class="mt-2">No independent security review has been done. If you find a weakness, please tell us.</p>
+      <a href={`${repo}/security/advisories/new`} class="mt-2 inline-block py-1 font-semibold text-cobalt hover:text-cobalt-dark hover:underline">Report a problem</a>
+    </div>
   </div>
 
   <div class="mt-14 md:mt-[88px]">

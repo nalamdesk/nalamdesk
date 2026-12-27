@@ -6,6 +6,13 @@ sidebar_position: 1
 
 Welcome to the NalamDesk User Guide. This section is designed to help Doctors, Receptionists, and Administrators effectively use the application.
 
+## Your clinic holds the keys
+
+Patient records are encrypted on your own computer or server, and NalamDesk has
+no key to them. [Private cloud backup](../backups.md#private-cloud-backup) is
+encrypted before it leaves you. If you lose the computer and the recovery code,
+nobody can open the backups, including us.
+
 ## Getting Started
 
 - **Install**: Windows `.exe`, macOS `.dmg`, or Linux **`.deb`** (`sudo apt install ./nalamdesk-desktop_*_amd64.deb`). The AppImage is secondary and needs FUSE 2; do not extract it.

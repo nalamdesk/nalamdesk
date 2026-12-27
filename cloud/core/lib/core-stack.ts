@@ -1,7 +1,9 @@
 import { Duration, RemovalPolicy, Stack, type StackProps } from 'aws-cdk-lib';
 import { CfnBudget } from 'aws-cdk-lib/aws-budgets';
 import type { ICertificate } from 'aws-cdk-lib/aws-certificatemanager';
-import { AccountRecovery, CfnUserPoolGroup, Mfa, OAuthScope, UserPool, UserPoolClientIdentityProvider } from 'aws-cdk-lib/aws-cognito';
+import {
+    AccountRecovery, CfnManagedLoginBranding, CfnUserPoolGroup, ManagedLoginVersion, Mfa, OAuthScope, UserPool, UserPoolClientIdentityProvider
+} from 'aws-cdk-lib/aws-cognito';
 import { Alarm, ComparisonOperator, Metric, TreatMissingData } from 'aws-cdk-lib/aws-cloudwatch';
 import { SnsAction } from 'aws-cdk-lib/aws-cloudwatch-actions';
 import { AttributeType, Billing, TableV2 } from 'aws-cdk-lib/aws-dynamodb';
@@ -15,6 +17,7 @@ import { StringParameter } from 'aws-cdk-lib/aws-ssm';
 import { AwsCustomResource, AwsCustomResourcePolicy, PhysicalResourceId } from 'aws-cdk-lib/custom-resources';
 import type { Construct } from 'constructs';
 import { coreParam, physicalName, type CoreParamName, type Stage } from './contract.js';
+import { opsSignInAssets, opsSignInSettings } from './ops-sign-in.js';
 
 export interface CoreStackProps extends StackProps {
     stage: Stage;
@@ -153,8 +156,19 @@ export class CoreStack extends Stack {
             refreshTokenValidity: Duration.hours(8)
         });
         const opsDomain = this.opsUserPool.addDomain('OpsDomain', {
-            cognitoDomain: { domainPrefix: props.opsDomainPrefix ?? physicalName(stage, 'core-ops', `nalamdesk-ops-${stage}`) }
+            cognitoDomain: { domainPrefix: props.opsDomainPrefix ?? physicalName(stage, 'core-ops', `nalamdesk-ops-${stage}`) },
+            managedLoginVersion: ManagedLoginVersion.NEWER_MANAGED_LOGIN
         });
+        // The sign-in pages in NalamDesk's colours and logo. Looks only: MFA,
+        // passwords and the OAuth flow are set above. Cognito does not let the
+        // wording of these pages change; the console's first page explains it.
+        const branding = new CfnManagedLoginBranding(this, 'OpsSignInBranding', {
+            userPoolId: this.opsUserPool.userPoolId,
+            clientId: opsClient.userPoolClientId,
+            settings: opsSignInSettings,
+            assets: opsSignInAssets
+        });
+        branding.node.addDependency(opsDomain);
 
         this.codeBucket = new Bucket(this, 'CodeBucket', {
             bucketName: physicalName(stage, `core-code-${this.account}`),

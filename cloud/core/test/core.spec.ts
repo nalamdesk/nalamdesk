@@ -85,7 +85,11 @@ describe('Core stacks', () => {
             SupportedIdentityProviders: ['COGNITO'],
             PreventUserExistenceErrors: 'ENABLED'
         });
-        core.hasResourceProperties('AWS::Cognito::UserPoolDomain', { Domain: 'nalamdesk-ops-sandbox' });
+        core.hasResourceProperties('AWS::Cognito::UserPoolDomain', { Domain: 'nalamdesk-ops-sandbox', ManagedLoginVersion: 2 });
+        // Branded managed login: one light and one dark logo, and no change to how anyone signs in.
+        core.hasResourceProperties('AWS::Cognito::ManagedLoginBranding', {
+            Assets: [Match.objectLike({ Category: 'FORM_LOGO', ColorMode: 'LIGHT' }), Match.objectLike({ Category: 'FORM_LOGO', ColorMode: 'DARK' })]
+        });
     });
 
     it('makes a versioned, SSE-S3, private code bucket that Lambda can read', () => {

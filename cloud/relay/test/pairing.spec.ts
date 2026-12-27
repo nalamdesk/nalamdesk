@@ -355,6 +355,18 @@ describe('ops console', () => {
         const js = await (await r.h.app.request('/ops/app.js')).text();
         expect(js).not.toContain('innerHTML');
         expect(() => new Function(js)).not.toThrow();
+        // The CSP blocks inline styles and scripts, so the page must have none.
+        const html = await page.text();
+        expect(html).not.toMatch(/ style=|<style|<script>| on[a-z]+=/);
+        // Every element the script looks up is on the page.
+        for (const [, id] of js.matchAll(/\$\('([a-z-]+)'\)/g)) expect(html).toContain(`id="${id}"`);
+        // The second code of the sign-in is named before anyone is sent to it.
+        expect(html).toContain('6-digit code from your authenticator app');
+        for (const logo of ['/ops/logo.svg', '/ops/logo-dark.svg']) {
+            const res = await r.h.app.request(logo);
+            expect(res.headers.get('content-type')).toBe('image/svg+xml');
+            expect(await res.text()).toContain('<svg');
+        }
     });
 });
 

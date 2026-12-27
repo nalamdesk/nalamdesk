@@ -521,6 +521,11 @@ export class SealedDevice {
     /** Approves another device. Returns what that device's join code must carry. */
     async addDevice(id: string, publicKeys: Uint8Array) {
         await this.change({ add: [id, toBase64Url(publicKeys)] });
+        return this.joinDetails();
+    }
+
+    /** What a join code carries, for a device that is on the list. */
+    joinDetails() {
         const { current: devices, former } = this.devices;
         return { devices, former, seen: this.at, keys: this.keys.map((key) => key.slice()) };
     }

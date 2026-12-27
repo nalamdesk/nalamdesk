@@ -303,13 +303,14 @@ export const OPS_JS = `'use strict';
   }
 
   async function api(method, path, body) {
-    if (!token()) {
+    const accessToken = token();
+    if (!accessToken) {
       showSignIn(ERRORS.unauthorized);
       throw new Error(ERRORS.unauthorized);
     }
     const res = await fetch('/ops/api' + path, {
       method,
-      headers: { authorization: 'Bearer ' + token(), ...(body ? { 'content-type': 'application/json' } : {}) },
+      headers: { authorization: 'Bearer ' + accessToken, ...(body ? { 'content-type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined
     });
     if (res.status === 401) { store.removeItem('ops.token'); showSignIn(ERRORS.unauthorized); throw new Error(ERRORS.unauthorized); }
@@ -492,19 +493,19 @@ export const OPS_JS = `'use strict';
     // key itself is needed: browsers ignore a second preventDefault on cancel.
     $('code-dialog').addEventListener('keydown', (event) => { if (event.key === 'Escape') event.preventDefault(); });
     $('code-dialog').addEventListener('cancel', (event) => event.preventDefault());
-    config = await (await fetch('/ops/config.json')).json();
+    const settings = await fetch('/ops/config.json');
+    if (!settings.ok) throw new Error('The console could not load (HTTP ' + settings.status + '). Reload the page.');
+    config = await settings.json();
     const params = new URLSearchParams(location.search);
-    if (params.has('code')) await finishSignIn(params);
-    if (!token()) return showSignIn('');
+    // A sign-in that fails leaves an earlier session, if there is one, as it was.
+    if (params.has('code')) await finishSignIn(params).catch(fail);
+    if (!token()) return showSignIn($('status').textContent);
     $('who').textContent = store.getItem('ops.email') || '';
     $('signout').hidden = false;
     $('console').hidden = false;
     await loadRequests();
   }
 
-  start().catch((error) => {
-    if (config && !token()) showSignIn(error.message);
-    else say(error.message);
-  });
+  start().catch(fail);
 })();
 `;

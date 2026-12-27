@@ -1,4 +1,4 @@
-import { Component, ElementRef, EventEmitter, Input, Output, ViewChild } from '@angular/core';
+import { Component, Input } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router, RouterModule } from '@angular/router';
 import { TranslatePipe } from '../../i18n/t.pipe';
@@ -19,7 +19,7 @@ export const BOTTOM_NAV_ITEMS: readonly BottomNavItem[] = [
 
 /**
  * The phone's bottom navigation, below 768px: the main pages one tap away and
- * More for the full menu. It takes its own space under the page, so it never
+ * More for the rest. It takes its own space under the page, so it never
  * covers anything.
  */
 @Component({
@@ -42,27 +42,21 @@ export const BOTTOM_NAV_ITEMS: readonly BottomNavItem[] = [
           <span class="sr-only">{{ '{count} in queue' | t:{ count: queueCount } }}</span>
         </ng-container>
       </a>
-      <button #more type="button" data-testid="tab-more" (click)="menu.emit()"
-              aria-haspopup="true" [attr.aria-expanded]="menuOpen"
-              class="flex min-h-16 min-w-0 flex-auto flex-col items-center justify-center gap-1 px-0.5"
-              [ngClass]="moreActive() ? 'text-blue-600 font-semibold' : 'text-slate-600 font-medium'">
+      <a routerLink="/more" data-testid="tab-more" [attr.aria-current]="router.url === '/more' ? 'page' : null"
+         class="flex min-h-16 min-w-0 flex-auto flex-col items-center justify-center gap-1 px-0.5"
+         [ngClass]="moreActive() ? 'text-blue-600 font-semibold' : 'text-slate-600 font-medium'">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" [attr.stroke-width]="moreActive() ? 2.2 : 1.7"
              stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
         <span class="max-w-full truncate text-[11px] leading-4">{{ 'More' | t }}</span>
-      </button>
+      </a>
     </nav>
   `,
 })
 export class BottomNavComponent {
   @Input() queueCount = 0;
-  /** The full menu is showing. */
-  @Input() menuOpen = false;
-  @Output() readonly menu = new EventEmitter<void>();
-  @ViewChild('more') private moreButton?: ElementRef<HTMLButtonElement>;
-
   readonly items = BOTTOM_NAV_ITEMS;
 
-  constructor(private router: Router) { }
+  constructor(readonly router: Router) { }
 
   /** A page and the pages under it: a patient's chart belongs to Patients. */
   isActive(path: string): boolean {
@@ -73,9 +67,5 @@ export class BottomNavComponent {
   /** Every other page is reached through More. */
   moreActive(): boolean {
     return !this.items.some((item) => this.isActive(item.path));
-  }
-
-  focusMore(): void {
-    this.moreButton?.nativeElement.focus();
   }
 }

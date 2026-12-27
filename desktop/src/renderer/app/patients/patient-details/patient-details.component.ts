@@ -24,11 +24,13 @@ import { LabResultsPanelComponent } from '../lab-results/lab-results-panel.compo
 import { TranslatePipe } from '../../i18n/t.pipe';
 import { DialogDirective } from '../../shared/directives/dialog.directive';
 import { isSealedRecords } from '../../services/sealed-mode';
+import { PatientChartPhoneComponent } from './patient-chart-phone.component';
+import { isPhone } from '../../shared/phone';
 
 @Component({
     selector: 'app-patient-details',
     standalone: true,
-    imports: [TranslatePipe, CommonModule, FormsModule, ReactiveFormsModule, DatePickerComponent, SharedTableComponent, AbhaModalComponent, ReasonDialogComponent, LabResultsPanelComponent, DialogDirective],
+    imports: [PatientChartPhoneComponent, TranslatePipe, CommonModule, FormsModule, ReactiveFormsModule, DatePickerComponent, SharedTableComponent, AbhaModalComponent, ReasonDialogComponent, LabResultsPanelComponent, DialogDirective],
     styles: [`
         @media print {
             .chart-page { height: auto !important; overflow: visible !important; }
@@ -73,8 +75,12 @@ import { isSealedRecords } from '../../services/sealed-mode';
     `],
     template: `
     <div class="chart-page h-full overflow-y-auto bg-gray-50 flex flex-col">
+      <app-patient-chart-phone *ngIf="phone()" [chart]="this">
+        <ng-container *ngTemplateOutlet="identifiersCard"></ng-container>
+      </app-patient-chart-phone>
+
       <!-- Header / Breadcrumbs -->
-      <div class="bg-white border-b px-4 md:px-6 py-3 flex flex-wrap justify-between items-center gap-2 sticky top-0 z-10">
+      <div *ngIf="!phone()" class="bg-white border-b px-4 md:px-6 py-3 flex flex-wrap justify-between items-center gap-2 sticky top-0 z-10">
         <div class="flex w-full md:w-auto min-w-0 items-center gap-2 text-sm text-gray-500">
           <button type="button" class="shrink-0 hover:text-blue-600" (click)="goBack()">{{ 'Patients' | t }}</button>
           <span>/</span>
@@ -90,10 +96,10 @@ import { isSealedRecords } from '../../services/sealed-mode';
         </div>
       </div>
 
-      <div class="flex-1 w-full p-4 md:p-6 grid grid-cols-12 gap-4 md:gap-6">
+      <div class="w-full" [ngClass]="phone() ? '' : 'flex-1 p-4 md:p-6 grid grid-cols-12 gap-4 md:gap-6'">
         
         <!-- LEFT COL: Profile & Vitals -->
-        <div class="col-span-12 md:col-span-4 space-y-4">
+        <div class="col-span-12 md:col-span-4 space-y-4" *ngIf="!phone()">
             <!-- Profile Card -->
             <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-6 relative overflow-hidden">
                 <div class="absolute top-0 left-0 w-full h-1 bg-blue-600"></div>
@@ -143,43 +149,7 @@ import { isSealedRecords } from '../../services/sealed-mode';
                 </div>
             </div>
 
-            <!-- Identifiers (issue #55): every id system on one chart -->
-            <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
-                <div class="flex items-center justify-between mb-3">
-                    <h3 class="font-bold text-gray-800">Identifiers</h3>
-                    <span *ngIf="patient?.mrn" class="text-xs font-mono text-gray-500">{{ patient.mrn }}</span>
-                </div>
-                <div *ngIf="identifiers.length === 0" class="text-xs text-gray-500 mb-3">No identifiers on file beyond the chart MRN.</div>
-                <div *ngFor="let ident of identifiers" class="flex items-center gap-2 py-1.5 border-b border-gray-100 last:border-0 text-sm">
-                    <span class="text-[10px] max-md:text-xs font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
-                          [ngClass]="ident.is_primary ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-600'">
-                        {{ ident.system }}
-                    </span>
-                    <span class="font-mono text-gray-800 truncate flex-1" [title]="ident.value">{{ ident.value }}</span>
-                    <span *ngIf="ident.is_primary" class="text-[10px] max-md:text-xs text-blue-600 font-bold">PRIMARY</span>
-                    <button *ngIf="canCurateIdentifiers && ident.system !== 'mrn'"
-                            (click)="removeIdentifier(ident.id)"
-                            class="text-gray-500 hover:text-red-600 text-xs shrink-0" title="Remove identifier">Remove</button>
-                    <span *ngIf="ident.system === 'mrn'" class="text-[10px] max-md:text-xs text-gray-500 shrink-0" title="The clinic MRN is the chart identity and cannot be removed">locked</span>
-                </div>
-                <div *ngIf="canCurateIdentifiers" class="mt-3 pt-3 border-t border-gray-100">
-                    <div class="grid grid-cols-2 gap-2">
-                        <select [(ngModel)]="identifierForm.system" class="border p-1.5 rounded text-sm outline-none focus:ring-2 focus:ring-blue-500 bg-white">
-                            <option *ngFor="let s of identifierSystems" [value]="s">{{ s }}</option>
-                        </select>
-                        <input [(ngModel)]="identifierForm.value" (ngModelChange)="identifierError = ''"
-                               placeholder="Value" class="border p-1.5 rounded text-sm outline-none focus:ring-2 focus:ring-blue-500 font-mono" />
-                    </div>
-                    <p *ngIf="identifierError" class="text-xs text-red-600 mt-1">{{ identifierError }}</p>
-                    <div class="mt-2 flex items-center justify-between">
-                        <label class="flex items-center gap-1.5 text-xs text-gray-600">
-                            <input type="checkbox" [(ngModel)]="identifierForm.isPrimary" class="checkbox checkbox-xs" />
-                            Set as primary
-                        </label>
-                        <button (click)="addIdentifier()" class="text-xs text-blue-600 border border-blue-200 hover:bg-blue-50 px-2.5 py-1 rounded">Add identifier</button>
-                    </div>
-                </div>
-            </div>
+            <ng-container *ngTemplateOutlet="identifiersCard"></ng-container>
 
             <!-- Vitals Snapshot -->
             <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
@@ -268,9 +238,11 @@ import { isSealedRecords } from '../../services/sealed-mode';
         </div>
 
         <!-- RIGHT COL: Tabbed Clinical Chart -->
-        <div class="col-span-12 md:col-span-8 min-w-0">
-<div class="bg-white rounded-lg shadow-sm border border-gray-200 flex flex-col h-[calc(100vh-15rem)] min-h-[360px]">
-                <div class="px-6 py-3 border-b flex flex-wrap justify-between items-center bg-gray-50/50 rounded-t-lg gap-2">
+        <!-- A phone uses this column for lab results and outside records only. -->
+        <div class="col-span-12 md:col-span-8 min-w-0" [ngClass]="phone() ? 'px-4 pt-3 pb-6' : ''"
+             *ngIf="!phone() || activeTab === 'labs' || activeTab === 'external'">
+<div class="bg-white rounded-lg shadow-sm border border-gray-200 flex flex-col" [ngClass]="phone() ? '' : 'h-[calc(100vh-15rem)] min-h-[360px]'">
+                <div *ngIf="!phone()" class="px-6 py-3 border-b flex flex-wrap justify-between items-center bg-gray-50/50 rounded-t-lg gap-2">
                     <!-- Tabs -->
                     <div class="flex max-w-full items-center gap-2 overflow-x-auto">
                         <button type="button" (click)="activeTab = 'visits'"
@@ -527,6 +499,46 @@ import { isSealedRecords } from '../../services/sealed-mode';
       </div>
 
 
+
+      <ng-template #identifiersCard>
+            <!-- Identifiers (issue #55): every id system on one chart -->
+            <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
+                <div class="flex items-center justify-between mb-3">
+                    <h3 class="font-bold text-gray-800">Identifiers</h3>
+                    <span *ngIf="patient?.mrn" class="text-xs font-mono text-gray-500">{{ patient.mrn }}</span>
+                </div>
+                <div *ngIf="identifiers.length === 0" class="text-xs text-gray-500 mb-3">No identifiers on file beyond the chart MRN.</div>
+                <div *ngFor="let ident of identifiers" class="flex items-center gap-2 py-1.5 border-b border-gray-100 last:border-0 text-sm">
+                    <span class="text-[10px] max-md:text-xs font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
+                          [ngClass]="ident.is_primary ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-600'">
+                        {{ ident.system }}
+                    </span>
+                    <span class="font-mono text-gray-800 truncate flex-1" [title]="ident.value">{{ ident.value }}</span>
+                    <span *ngIf="ident.is_primary" class="text-[10px] max-md:text-xs text-blue-600 font-bold">PRIMARY</span>
+                    <button *ngIf="canCurateIdentifiers && ident.system !== 'mrn'"
+                            (click)="removeIdentifier(ident.id)"
+                            class="text-gray-500 hover:text-red-600 text-xs shrink-0" title="Remove identifier">Remove</button>
+                    <span *ngIf="ident.system === 'mrn'" class="text-[10px] max-md:text-xs text-gray-500 shrink-0" title="The clinic MRN is the chart identity and cannot be removed">locked</span>
+                </div>
+                <div *ngIf="canCurateIdentifiers" class="mt-3 pt-3 border-t border-gray-100">
+                    <div class="grid grid-cols-2 gap-2">
+                        <select [(ngModel)]="identifierForm.system" class="border p-1.5 rounded text-sm outline-none focus:ring-2 focus:ring-blue-500 bg-white">
+                            <option *ngFor="let s of identifierSystems" [value]="s">{{ s }}</option>
+                        </select>
+                        <input [(ngModel)]="identifierForm.value" (ngModelChange)="identifierError = ''"
+                               placeholder="Value" class="border p-1.5 rounded text-sm outline-none focus:ring-2 focus:ring-blue-500 font-mono" />
+                    </div>
+                    <p *ngIf="identifierError" class="text-xs text-red-600 mt-1">{{ identifierError }}</p>
+                    <div class="mt-2 flex items-center justify-between">
+                        <label class="flex items-center gap-1.5 text-xs text-gray-600">
+                            <input type="checkbox" [(ngModel)]="identifierForm.isPrimary" class="checkbox checkbox-xs" />
+                            Set as primary
+                        </label>
+                        <button (click)="addIdentifier()" class="text-xs text-blue-600 border border-blue-200 hover:bg-blue-50 px-2.5 py-1 rounded">Add identifier</button>
+                    </div>
+                </div>
+            </div>
+      </ng-template>
 
       <!-- Edit Patient Modal (Synced with Patient List) -->
       <div *ngIf="showEditModal" appDialog #dlg="appDialog" (appDialogClose)="showEditModal = false" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
@@ -1042,6 +1054,7 @@ import { isSealedRecords } from '../../services/sealed-mode';
 })
 export class PatientDetailsComponent implements OnInit {
     readonly sealed = isSealedRecords();
+    readonly phone = isPhone;
     patientId!: number;
     patient: any;
     visits: any[] = [];

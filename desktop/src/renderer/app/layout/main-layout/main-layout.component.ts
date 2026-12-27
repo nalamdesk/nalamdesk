@@ -21,6 +21,7 @@ import { InstallService } from '../../shared/services/install.service';
 import { InstallHelpComponent } from '../../shared/components/install-help/install-help.component';
 import { DialogDirective } from '../../shared/directives/dialog.directive';
 import { BottomNavComponent } from '../bottom-nav/bottom-nav.component';
+import { isPhone } from '../../shared/phone';
 
 /** Whether focusing this element brings up a phone's keyboard. */
 function isTextEntry(target: EventTarget | null): boolean {
@@ -43,7 +44,7 @@ function isTextEntry(target: EventTarget | null): boolean {
         <!-- <div class="w-full h-8 bg-white flex-none sticky top-0 z-50" style="-webkit-app-region: drag"></div> -->
 
         <!-- Header -->
-        <div class="navbar bg-white shadow-sm sticky top-0 z-30 h-16 border-b border-gray-200">
+        <div class="navbar bg-white shadow-sm sticky top-0 z-30 h-16 border-b border-gray-200" [class.hidden]="ownHeading">
           <!-- Phones have More in the bottom bar; the button returns where the bar is hidden. -->
           <div class="flex-none lg:hidden" [class.max-md:hidden]="showBottomNav">
             <label for="main-drawer" aria-label="open sidebar" class="btn btn-square btn-ghost">
@@ -109,7 +110,7 @@ function isTextEntry(target: EventTarget | null): boolean {
            <app-tour-overlay></app-tour-overlay>
         </main>
 
-        <app-bottom-nav *ngIf="showBottomNav" [queueCount]="queueCount" [menuOpen]="menuOpen" (menu)="toggleMenu()"></app-bottom-nav>
+        <app-bottom-nav *ngIf="showBottomNav" [queueCount]="queueCount"></app-bottom-nav>
       </div> 
       
       <!-- Sidebar -->
@@ -297,7 +298,6 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
   private routerSub?: Subscription;
 
   @ViewChild('drawerCheckbox') drawerCheckbox!: ElementRef<HTMLInputElement>;
-  @ViewChild(BottomNavComponent) private bottomNav?: BottomNavComponent;
 
   /** The side menu is showing over the page (below 1024px). */
   menuOpen = false;
@@ -324,18 +324,14 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
     setTimeout(() => { this.typing = isTextEntry(document.activeElement); });
   }
 
-  /** More opens the menu, and closes it again when it is already showing. */
-  toggleMenu(): void {
-    const toggle = this.drawerCheckbox?.nativeElement;
-    if (!toggle) return;
-    toggle.checked = !this.menuOpen;
-    this.menuOpen = toggle.checked;
+  /** Phone pages with their own heading; the shared header would only repeat it. */
+  get ownHeading(): boolean {
+    const page = (this.router.url || '').split(/[?#;]/)[0].split('/')[1];
+    return isPhone() && ['dashboard', 'queue', 'patients', 'appointments', 'more'].includes(page);
   }
 
   onDrawerToggle(open: boolean): void {
     this.menuOpen = open;
-    // Closed by tapping outside: back to where it was opened from.
-    if (!open) this.bottomNav?.focusMore();
   }
 
   constructor(
@@ -368,7 +364,6 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
     if (event.key === 'Escape' && this.menuOpen) {
       event.preventDefault?.();
       this.closeDrawer();
-      this.bottomNav?.focusMore();
       return;
     }
     if (event.key === 'Escape' && this.showShortcuts) {

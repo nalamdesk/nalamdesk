@@ -1,3 +1,4 @@
+import { PHONE_QUERY } from '../phone';
 import { Injectable, NgZone, OnDestroy, signal } from '@angular/core';
 import { clientBridge } from '../../services/server-transport';
 
@@ -9,7 +10,6 @@ export interface InstallPromptEvent extends Event {
 
 export type InstallPlatform = 'ios' | 'android' | 'other';
 
-const PHONE_QUERY = '(max-width: 767px)';
 
 /**
  * Adding NalamDesk to a phone's home screen. Offered only in a phone browser:

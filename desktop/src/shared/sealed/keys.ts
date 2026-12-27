@@ -5,7 +5,7 @@
  *
  *     sender's one-off public key (32) | nonce (12) | AES-256-GCM
  */
-import { concatBytes, SealedError } from './bytes';
+import { concatBytes, SealedError, sha256Hex } from './bytes';
 
 export const CLINIC_KEY_BYTES = 32;
 const PUBLIC = 32;
@@ -30,6 +30,13 @@ async function sealingKey(secret: ArrayBuffer, sender: Uint8Array, receiver: Uin
     return subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: concatBytes([sender, receiver]), info },
         material, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
+
+/**
+ * Shows that `device` holds a clinic key, to those who hold it too. It goes in
+ * the records, which are sealed under that key.
+ */
+export const keyHeld = (key: Uint8Array, device: string, { clinic, epoch }: Purpose): Promise<string> =>
+    sha256Hex(concatBytes([new TextEncoder().encode(`NalamDesk key held\n${clinic}\n${epoch}\n${device}\n`), key]));
 
 const publicKey = (raw: Uint8Array) => globalThis.crypto.subtle.importKey('raw', raw, 'X25519', false, []);
 

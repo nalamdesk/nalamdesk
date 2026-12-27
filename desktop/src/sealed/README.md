@@ -79,6 +79,15 @@ the clinic to a new key, sealed separately to each device that stays. The
 removed device keeps what it had already fetched, and can still open that copy
 without internet.
 
+A service working with the removed device could keep the removal from a device
+that has not seen it. That device would go on saving under the old key, which
+the removed one holds: it could read those saves and put forged ones among them.
+Nothing here prevents that. To show it, each device that follows a removal saves
+a hash of the new key and its own id (`keyHeld`), which neither the service nor
+the removed device can make, and Settings → Devices marks every device that has
+not. A device that is only switched off is marked too. A device that recovers
+with a code after every other was lost has no device to compare with.
+
 ## Allowing a new device without a code
 
 Each organisation has a 12-digit Organisation ID, given by the service. A new
@@ -127,8 +136,8 @@ it, and the next device is added in the name of that code's recovery device.
 
 Two things for the outside review. A recovering device has seen none of the
 history, so the service could show it an older one and it would not know. And a
-service working with a removed device could show it the history from before the
-removal.
+service working with a removed device could show a device the history from
+before the removal (below).
 
 An administrator can replace the codes, with their password. Five new ones are
 filed first, and the old recovery devices are removed after.

@@ -78,6 +78,9 @@ const today = () => new Date().toISOString().slice(0, 10);
                   <div class="text-xs text-gray-500">{{ kindName(row.device) }} · {{ row.device }}</div>
                 }
               </div>
+              @if (row.behind) {
+                <span class="rounded bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800" data-testid="device-behind">Not up to date</span>
+              }
               @if (renaming !== row.device) {
                 <button type="button" class="btn btn-ghost btn-sm" (click)="rename(row)" [attr.aria-label]="'Rename ' + title(row)">Rename</button>
               }
@@ -90,6 +93,14 @@ const today = () => new Date().toISOString().slice(0, 10);
             </li>
           }
         </ul>
+
+        @if (anyBehind) {
+          <p class="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900" data-testid="behind-help">
+            A device or recovery code was removed, and the devices marked “Not up to date” have not caught up.
+            Open NalamDesk on them while online. Until the mark goes, don't rely on what they save.
+            If one stays marked while in use, stop using it, remove it here and add it again.
+          </p>
+        }
 
         <section class="flex flex-wrap items-center gap-4 rounded-lg border border-gray-200 bg-white p-4 md:p-6">
           <div class="min-w-[14rem] flex-1">
@@ -178,6 +189,8 @@ export class SealedDevicesComponent implements OnInit, OnDestroy {
   checking: WaitingDevice | null = null;
   number: string | null = null;
   private readonly answered = new Set<string>();
+  /** Counts what has been done here, to tell a list fetched before it. */
+  private actions = 0;
   allowName = '';
   renaming = '';
   newName = '';
@@ -195,6 +208,10 @@ export class SealedDevicesComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     this.gone = true;
     if (this.timer) clearTimeout(this.timer);
+  }
+
+  get anyBehind(): boolean {
+    return !!this.view?.devices.some((row) => row.behind);
   }
 
   kindName(device: string): string {
@@ -225,6 +242,13 @@ export class SealedDevicesComponent implements OnInit, OnDestroy {
       if (request && !this.number) {
         const number = await this.records.number(request);
         if (this.checking?.request === request) this.number = number;
+      }
+      // So that the mark goes as soon as a device catches up.
+      if (this.anyBehind && !this.busy) {
+        const before = this.actions;
+        const view = await this.records.devices();
+        // Something done meanwhile has read a newer list than this one.
+        if (before === this.actions) this.view = view;
       }
     } catch (error) {
       // No connection: nothing is waiting here.
@@ -365,6 +389,7 @@ export class SealedDevicesComponent implements OnInit, OnDestroy {
 
   private async act(work: () => Promise<void>): Promise<void> {
     this.busy = true;
+    this.actions++;
     this.error = '';
     this.changes.markForCheck();
     try {

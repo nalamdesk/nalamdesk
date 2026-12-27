@@ -12,7 +12,7 @@ import { invokeDbMethod } from '../../shared/ipc-db-args';
 import type { RequestContext } from '../../shared/request-context';
 import { compress, decompress, fromBase64Url, SealedError, sha256, sha256Hex, toBase64Url } from '../../shared/sealed/bytes';
 import { changeDevices, Devices, epochOf } from '../../shared/sealed/devices';
-import { CLINIC_KEY_BYTES, unwrapKey, wrapKey } from '../../shared/sealed/keys';
+import { CLINIC_KEY_BYTES, keyHeld, unwrapKey, wrapKey } from '../../shared/sealed/keys';
 import { isRecoveryDevice } from '../../shared/sealed/recovery';
 import { importClinicKey, importRoster } from '../../shared/sealed/ticket';
 import { readHeader, seal, unseal, DeviceChange, Roster, verifySignature } from '../../shared/sealed/envelope';
@@ -537,6 +537,7 @@ export class SealedDevice {
     async removeDevice(id: string): Promise<void> {
         if (isRecoveryDevice(id)) throw new Error('The recovery code cannot be removed: nothing would open the records without a device');
         await this.change({ remove: id });
+        await this.exclusively(() => this.confirmKey());
         // A new device must not be handed a copy that the removed one signed.
         await this.publishSnapshot();
     }
@@ -547,7 +548,55 @@ export class SealedDevice {
         const others = Object.keys(this.devices.current).filter((one) => isRecoveryDevice(one) && !ids.includes(one));
         if (!ids.every(isRecoveryDevice) || !others.length) throw new Error('A clinic keeps one recovery code');
         for (const id of ids) await this.change({ remove: id });
+        await this.exclusively(() => this.confirmKey());
         await this.publishSnapshot();
+    }
+
+    /**
+     * The devices not yet known to have followed the last removal. One that is
+     * only switched off is among them. So is one that a dishonest service keeps
+     * from seeing the removal: only a device that was given the new key can say so.
+     */
+    behind(): Promise<string[]> {
+        return this.exclusively(async () => {
+            const behind: string[] = [];
+            for (const id of Object.keys(this.known.current)) {
+                if (id !== this.options.device && !isRecoveryDevice(id) && !await this.confirmed(id)) behind.push(id);
+            }
+            return behind;
+        });
+    }
+
+    private keyHeldBy(id: string): Promise<string> {
+        const epoch = epochOf(this.known);
+        return keyHeld(this.keys[epoch], id, { clinic: this.options.clinic, epoch });
+    }
+
+    private async confirmed(id: string): Promise<boolean> {
+        // Before any removal there is nothing to have missed.
+        if (!epochOf(this.known)) return true;
+        const db = this.database;
+        if (!db.prepare(`SELECT 1 FROM sqlite_master WHERE name = 'sealed_key_held'`).get()) return false;
+        const row = db.prepare('SELECT proof FROM sealed_key_held WHERE device = ?').get(id) as { proof: string } | undefined;
+        return row?.proof === await this.keyHeldBy(id);
+    }
+
+    /** After a removal, one save that says this device holds the new key. Tried again later if it cannot be made now. */
+    private async confirmKey(): Promise<void> {
+        const { device } = this.options;
+        if (this.closed || this.cutOff || await this.confirmed(device)) return;
+        try {
+            await this.save(async () => {
+                // Again each time: another removal may have come first.
+                const proof = await this.keyHeldBy(device);
+                // Made here, not in a migration, so that only sealed records have it.
+                this.database.exec('CREATE TABLE IF NOT EXISTS sealed_key_held (device TEXT PRIMARY KEY, proof TEXT NOT NULL)');
+                this.database.prepare('INSERT OR REPLACE INTO sealed_key_held (device, proof) VALUES (?, ?)').run(device, proof);
+            });
+        } catch (error) {
+            if (error instanceof SealedError || isRemoval(error)) throw error;
+            console.warn('[sealed] could not say that this device has the new key', error);
+        }
     }
 
     /** A save that changes the list of devices and nothing in the records. */
@@ -854,6 +903,7 @@ export class SealedDevice {
                 await this.exclusively(async () => {
                     if (this.cutOff) await this.rejoinNow();
                     else await this.assertJournalHoldsOurs();
+                    await this.confirmKey();
                 });
                 const reader = response.body!.getReader();
                 const frames = new FrameReader();
@@ -864,6 +914,8 @@ export class SealedDevice {
                     quiet = setTimeout(() => stop.abort(), QUIET_MS);
                     wait = 1000;
                     for (const envelope of frames.push(value)) await this.accept(envelope);
+                    // Also on a quiet stream's heartbeat, so that one that could not be saved is tried again.
+                    await this.exclusively(() => this.confirmKey());
                 }
             } catch (error) {
                 if (error instanceof SealedError || isRemoval(error)) this.raise((error as Error).message);

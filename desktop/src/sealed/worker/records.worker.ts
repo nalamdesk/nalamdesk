@@ -298,11 +298,12 @@ async function devicesView(): Promise<SealedDevicesView> {
     const current = Object.keys(opened().devices.current);
     const { clinic } = decodeTicket((await loadIdentity())!.ticket!);
     const at = await opened().checkCode();
+    const behind = await opened().behind();
     return {
         support: { clinic, save: at.n, check: at.code },
         organisation: id,
         devices: current.filter((one) => !isRecoveryDevice(one)).sort((a, b) => Number(b === self) - Number(a === self) || a.localeCompare(b))
-            .map((one) => ({ device: one, name: names[one] ?? null, self: one === self })),
+            .map((one) => ({ device: one, name: names[one] ?? null, self: one === self, behind: behind.includes(one) })),
         recoveryCodes: current.filter(isRecoveryDevice).length,
         newCodes: role === 'admin' ? (await loadIdentity())!.recoveryCodes : undefined
     };

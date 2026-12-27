@@ -54,6 +54,8 @@ export function screensApi(staff: StaffSession, now: () => number = Date.now, ke
     const limiter = new LoginLimiter({ now });
     /** One secret per sign-in, held by the tab that signed in. */
     let token: string | null = null;
+    /** Whose it is: it answers for nobody else who signs in on this device. */
+    let owner: number | null = null;
     let resuming: Promise<void> | null = null;
 
     /** Notes who is signed in, so that the same tab can carry on after a reload. */
@@ -69,7 +71,10 @@ export function screensApi(staff: StaffSession, now: () => number = Date.now, ke
     async function takeUp(presented: string): Promise<void> {
         const kept = await keep?.load();
         if (!kept || kept.expiresAt <= now() || kept.token !== await digest(presented)) return;
-        if (await staff.resume(kept, async (stamp) => await digest(stamp) === kept.password)) token = presented;
+        if (await staff.resume(kept, async (stamp) => await digest(stamp) === kept.password)) {
+            token = presented;
+            owner = kept.userId;
+        }
     }
 
     /** After a reload this worker is new: the tab's own token signs it back in. */
@@ -81,6 +86,7 @@ export function screensApi(staff: StaffSession, now: () => number = Date.now, ke
 
     const session = async () => {
         token ??= hex(globalThis.crypto.getRandomValues(new Uint8Array(24)));
+        owner = staff.current!.userId;
         await remember();
         return { token, refreshToken: token, expiresIn: SESSION_SECONDS };
     };
@@ -155,7 +161,7 @@ export function screensApi(staff: StaffSession, now: () => number = Date.now, ke
 
             const bearer = /^Bearer (.+)$/.exec(request.headers['authorization'] ?? '')?.[1];
             await resume(path === '/api/auth/refresh' ? body?.refreshToken : bearer);
-            const signedIn = !!token && !!staff.current;
+            const signedIn = !!token && staff.current?.userId === owner;
             if (request.method === 'POST' && path === '/api/auth/refresh') {
                 if (!signedIn || body?.refreshToken !== token) return answer(401, { error: 'SESSION_EXPIRED' });
                 return answer(200, await session());

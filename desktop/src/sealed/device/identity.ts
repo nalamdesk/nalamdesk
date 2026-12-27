@@ -127,6 +127,7 @@ export const keepSession: SessionKeep = {
         return await use<KeptSession | undefined>('readonly', (store) => store.get('session')) ?? null;
     },
     async save(session) {
-        await use<unknown>('readwrite', (store) => session ? store.put(session, 'session') : store.delete('session'));
+        if (session) await use('readwrite', (store) => store.put(session, 'session'));
+        else await use('readwrite', (store) => store.delete('session'));
     }
 };

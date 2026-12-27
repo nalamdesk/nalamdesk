@@ -112,6 +112,7 @@ export class PaymentReceiptComponent implements OnInit, OnChanges, OnDestroy {
   readonly time = dbTime;
   settings: any = null;
   private pageTitle: string | null = null;
+  private fileName = '';
 
   constructor(
     private host: ElementRef<HTMLElement>,
@@ -131,11 +132,11 @@ export class PaymentReceiptComponent implements OnInit, OnChanges, OnDestroy {
   ngOnChanges(): void {
     this.pageTitle ??= document.title;
     const when = this.payment?.created_at || this.invoice?.created_at;
-    document.title = receiptFileName(this.invoice, this.payment, this.patientName, when ? this.time(when) : null);
+    document.title = this.fileName = receiptFileName(this.invoice, this.payment, this.patientName, when ? this.time(when) : null);
   }
 
   ngOnDestroy(): void {
-    if (this.pageTitle !== null) document.title = this.pageTitle;
+    if (this.pageTitle !== null && document.title === this.fileName) document.title = this.pageTitle;
     this.host.nativeElement.remove();
   }
 

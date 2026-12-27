@@ -153,6 +153,16 @@ describe('a reload of the page', () => {
         expect(forged.status).toBe(401);
     });
 
+    it('does not answer one person\'s token once another has signed in', async () => {
+        const staff = new StaffSession(device, (hash, password) => argon2.verify(hash, password));
+        handle = screensApi(staff, () => clock, keep);
+        const tab = client();
+        await tab.login('doctor', admin.password);
+        staff.signOut();
+        await staff.signIn('desk', 'temporary-2', undefined, true);
+        await expect(tab.invoke('getPatients', [''])).rejects.toThrow();
+    });
+
     it('asks for the password again once signed out, expired or changed', async () => {
         reload();
         const tab = client();

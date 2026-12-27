@@ -14,6 +14,8 @@ import { TranslatePipe } from '../i18n/t.pipe';
 import { LanguagePickerComponent } from '../i18n/language-picker.component';
 import { FacilitySwitcherComponent } from '../shared/components/facility-switcher/facility-switcher.component';
 import { InstallHelpComponent } from '../shared/components/install-help/install-help.component';
+import { SealedIdentityComponent } from '../shared/components/sealed-identity.component';
+import { isSealedRecords } from '../services/sealed-mode';
 
 interface MoreLink {
   path: string;
@@ -29,13 +31,16 @@ interface MoreLink {
 @Component({
   selector: 'app-more',
   standalone: true,
-  imports: [CommonModule, RouterLink, TranslatePipe, LanguagePickerComponent, FacilitySwitcherComponent, InstallHelpComponent],
+  imports: [CommonModule, RouterLink, TranslatePipe, LanguagePickerComponent, FacilitySwitcherComponent, InstallHelpComponent, SealedIdentityComponent],
   template: `
     <div class="h-full overflow-y-auto bg-gray-100 pb-6">
       <header class="bg-white px-4 py-3">
         <h1 class="font-display text-[28px] font-bold leading-9 tracking-tight text-gray-900">{{ 'More' | t }}</h1>
         <p *ngIf="clinicName" class="text-[15px] leading-5 text-gray-600">{{ clinicName }}</p>
         <app-facility-switcher></app-facility-switcher>
+        @if (sealed) {
+          <div class="mt-2">@defer { <app-sealed-identity></app-sealed-identity> }</div>
+        }
       </header>
 
       <ul class="border-t border-gray-200 bg-white" data-testid="more-pages">
@@ -64,6 +69,7 @@ interface MoreLink {
   `
 })
 export class MoreComponent implements OnInit {
+  readonly sealed = isSealedRecords();
   private readonly auth = inject(AuthService);
   private readonly data = inject(DataService);
   private readonly tourService = inject(TourService);

@@ -4,6 +4,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { FAKE_CODE, fakeCloud } from '../src/sealed/testing/fake-cloud';
+import { inside, letIn, press, setUpAndEnter } from './helpers';
 
 const desktop = path.join(__dirname, '..');
 const PORT = 3916;
@@ -43,8 +44,6 @@ test.afterAll(async () => {
 });
 
 const invitation = () => execFileSync('node', ['dist/sealed-tools/invite.js', '--data', data], { cwd: desktop, encoding: 'utf8' }).trim();
-const press = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click();
-const status = (page: Page) => page.locator('#status');
 
 /** A browser of its own, as another machine would be. */
 async function machine(browser: Browser, name: string, desktopApp = false) {
@@ -65,18 +64,7 @@ async function machine(browser: Browser, name: string, desktopApp = false) {
     page.on('console', (message) => console.log(`[${name}] ${message.type()}: ${message.text()}`));
     page.on('pageerror', (error) => console.log(`[${name}] page error: ${error.message}`));
     await page.goto(`${origin}/app.html`);
-    await expect(status(page)).toHaveText('This browser is not part of a clinic.');
     return page;
-}
-
-async function openClinic(page: Page) {
-    await page.getByRole('link', { name: 'Open the clinic', exact: true }).click();
-    // This page has sign-in fields of the same names, so wait to be on the screens.
-    await page.waitForURL(/\/screens\//);
-    await page.locator('#username').fill('doctor');
-    await page.locator('#password').fill(PASSWORD);
-    await press(page, 'Login');
-    await expect(page.getByRole('link', { name: 'Patients', exact: true }).first()).toBeVisible();
 }
 
 const sidebar = (page: Page, name: string) => page.getByRole('link', { name, exact: true }).first().click();
@@ -84,33 +72,12 @@ const sidebar = (page: Page, name: string) => page.getByRole('link', { name, exa
 test('a request booked online appears on a second browser, which accepts it', async ({ browser }) => {
     test.setTimeout(300_000);
     const first = await machine(browser, 'computer', true);
-    await first.locator('#invite').fill(invitation());
-    await first.locator('#clinic-name').fill('Test Clinic');
-    await first.locator('#admin-name').fill('Dr. Test');
-    await first.locator('#admin-username').fill('doctor');
-    await first.locator('#admin-password').fill(PASSWORD);
-    await first.locator('#accept-terms').check();
-    await press(first, 'Start');
-    await expect(status(first)).toHaveText('Open. Sign in.');
-    await press(first, 'I have saved them');
-    await first.locator('#username').fill('doctor');
-    await first.locator('#password').fill(PASSWORD);
-    await press(first, 'Sign in');
-    await expect(status(first)).toHaveText('Signed in.');
+    const { organisation } = await setUpAndEnter(first, invitation(), 'doctor', PASSWORD);
 
     const second = await machine(browser, 'second');
-    await second.locator('#accept-terms').check();
-    await press(second, 'Ask to join');
-    await expect(status(second)).toContainText('Waiting to be approved');
-    await first.locator('#joining').fill(await second.locator('#request').inputValue());
-    await press(first, 'Approve');
-    await expect(first.locator('#approved')).toBeVisible();
-    await second.locator('#ticket').fill(await first.locator('#join-code').inputValue());
-    await press(second, 'Join');
-    await expect(status(second)).toHaveText('Open. Sign in.');
+    await letIn(second, first, { organisation, username: 'doctor', password: PASSWORD }, 'Second computer');
 
     // The clinic computer is chosen, paired and listed from its own window.
-    await openClinic(first);
     await sidebar(first, 'Settings');
     await press(first, 'General');
     await first.getByTestId('clinic-computer').getByRole('button', { name: 'Use this computer', exact: true }).click();
@@ -140,7 +107,7 @@ test('a request booked online appears on a second browser, which accepts it', as
     await expect(first.getByText(`Slots for ${date} are now published.`)).toBeVisible();
 
     cloud.book({ ref: '7K3P9QXA2B4M', name: PATIENT, phone: '9333300000', date, time: '10:00', reason: 'Fever' });
-    await openClinic(second);
+    await inside(second);
     await sidebar(second, 'Online Booking');
     // The clinic computer fetches the mail when asked, as here, or when the relay rings.
     await second.getByTitle('Refresh').click();

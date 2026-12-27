@@ -104,7 +104,10 @@ async function forward(request: Request, url: URL, service: string, send: typeof
 
 async function serve(request: Request, url: URL, root: string): Promise<Response> {
     try {
-        const file = resolve(root, '.' + decodeURIComponent(url.pathname));
+        // A folder's address serves its page, as the service does: the screens' router
+        // leaves `/screens/` behind, and a reload asks for exactly that.
+        const path = url.pathname.length > 1 && url.pathname.endsWith('/') ? `${url.pathname}index.html` : url.pathname;
+        const file = resolve(root, '.' + decodeURIComponent(path));
         const within = relative(root, file);
         if (!within || within === '..' || within.startsWith('..' + sep) || isAbsolute(within)) return notFound();
         if (!(await stat(file)).isFile()) return notFound();

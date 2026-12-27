@@ -1,5 +1,6 @@
 /** Messages between a page and the records worker. */
 import type { RequestContext } from '../../shared/request-context';
+import type { SealedDevicesView, WaitingDevice } from '../../shared/sealed/devices-screen';
 import type { TransportRequest, TransportResponse } from '../../shared/server-client';
 import type { DeviceKind } from '../device/identity';
 import type { OpenReport } from '../device/sealed-device';
@@ -17,10 +18,9 @@ export interface OpenRequest {
     boxKey: Uint8Array;
 }
 
-/** Where a browser stands: not a device yet, waiting to be approved, or one of a clinic's. */
+/** Where a browser stands: not a device of a clinic, or one. */
 export type Standing =
     | { state: 'none' }
-    | { state: 'waiting'; device: string; request: string }
     | {
         state: 'member'; device: string; recoveryCodes?: string[];
         /** A code used here still works: the service has not yet been told to end it. */
@@ -56,8 +56,13 @@ export interface Operations {
     start: { arg: { origin: string; invite: string; kind: DeviceKind; admin: FirstAdmin; clinicName: string }; result: Standing };
     /** Signs up a clinic that starts with the records in an export file. */
     restore: { arg: { origin: string; invite: string; kind: DeviceKind; file: Uint8Array; password: string }; result: Standing };
-    askToJoin: { arg: { kind: DeviceKind }; result: Standing };
-    join: { arg: { ticket: string }; result: Standing };
+    /** A new device asks to be let in with the Organisation ID, then is asked about every few seconds. */
+    askJoin: { arg: { origin: string; organisation: string; kind: DeviceKind }; result: void };
+    /** The number to compare, once an administrator has taken the request up, and whether they have allowed it. */
+    checkJoin: { arg: undefined; result: { number: string | null; allowed: boolean } };
+    /** Only for after the person at this device has said the numbers match. */
+    finishJoin: { arg: undefined; result: Standing };
+    cancelJoin: { arg: undefined; result: void };
     recover: { arg: { origin: string; code: string; kind: DeviceKind }; result: Standing };
     /** Opens the clinic this browser belongs to. */
     resume: { arg: { origin: string }; result: OpenReport };
@@ -89,6 +94,15 @@ export interface Operations {
     removeConnector: { arg: undefined; result: void };
     devices: { arg: undefined; result: DeviceList };
     checkCode: { arg: undefined; result: { n: number; code: string } };
+    /** The Organisation ID, which staff sign in with. */
+    organisation: { arg: undefined; result: string };
+    devicesView: { arg: undefined; result: SealedDevicesView };
+    /** By an administrator: letting a new device in. */
+    waitingJoins: { arg: undefined; result: WaitingDevice[] };
+    reviewJoin: { arg: { request: string }; result: void };
+    joinNumber: { arg: { request: string }; result: string | null };
+    allowJoin: { arg: { request: string; name: string }; result: { unnamed?: string } };
+    refuseJoin: { arg: { request: string }; result: void };
     apart: { arg: undefined; result: { cutOff: boolean; saves: number } };
     review: { arg: undefined; result: ReviewRow[] };
     reviewDone: { arg: { id: number }; result: void };

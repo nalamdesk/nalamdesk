@@ -79,7 +79,7 @@
                 <button (click)="switchTab('computers')" *ngIf="!isElectron" data-testid="settings-tab-computers"
                     [class]="activeTab === 'computers' ? 'bg-blue-50 text-blue-700 border-blue-500' : 'text-gray-600 hover:bg-gray-50 border-transparent'"
                     class="w-full text-left px-3 py-2 rounded-md transition-colors font-medium flex items-center gap-3 border-l-4">
-                    <span>Computers</span>
+                    <span>{{ sealed ? 'Devices' : 'Computers' }}</span>
                 </button>
 
                 <button (click)="switchTab('audit')"
@@ -112,7 +112,13 @@
 
         <!-- Joined computers (server clients, #194) -->
         <div *ngIf="activeTab === 'computers' && !isElectron" class="h-full overflow-y-auto p-4 md:p-8">
-            <app-joined-computers></app-joined-computers>
+            @if (sealed) {
+              @defer {
+                <app-sealed-devices></app-sealed-devices>
+              }
+            } @else {
+              <app-joined-computers></app-joined-computers>
+            }
         </div>
 
         <div *ngIf="activeTab === 'plan' && hasBilling" class="h-full overflow-y-auto p-4 md:p-8">

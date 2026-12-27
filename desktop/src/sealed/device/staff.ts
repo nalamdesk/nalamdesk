@@ -355,6 +355,10 @@ export class StaffSession {
         });
     }
 
+    async noteDeviceAllowed(device: string): Promise<void> {
+        await this.device.run((records) => this.logAsAdmin(records, 'DEVICE_ALLOWED', `Allowed ${device}`));
+    }
+
     async noteRecoveryReplaced(): Promise<void> {
         await this.device.run((records) => this.logAsAdmin(records, 'RECOVERY_CODE_REPLACED', 'Replaced the recovery codes'));
     }

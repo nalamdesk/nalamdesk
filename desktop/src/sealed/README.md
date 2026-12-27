@@ -23,12 +23,11 @@ stay on Node's engine, because a browser holds its one database in memory.
 
 ## The screens
 
-`app/` is the page at `/app.html` for a browser to become one of a clinic's
-devices: start a clinic, ask to join one, or open it with a recovery code.
-Joining takes two scans. The new device shows its name and public keys, an
-approved one reads them and shows a join code, and the new device reads that.
-The join code holds the clinic's keys and is never sent to the service. Each
-code can be copied and pasted instead.
+`app/` is what comes before anyone is signed in, at `/app.html`: signing in on
+a new device, setting an organisation up, its recovery codes, and coming back
+with one. From there a device goes to NalamDesk's own screens (`screens/`),
+where Settings → Devices lists the organisation's devices, allows a new one,
+makes new recovery codes and downloads the organisation's own copy.
 
 An administrator can give each device a name. Names are kept in the records, so
 the service does not see them.
@@ -84,13 +83,16 @@ without internet.
 Each organisation has a 12-digit Organisation ID, given by the service. A new
 device asks with that ID. Both it and an approved device then show a number,
 and on Allow the approved one adds it and sends it the join code, sealed to the
-new device (`shared/sealed/join.ts`, `device/join.ts`). The service holds such
+new device (`shared/sealed/join.ts`, `device/join.ts`). The new device keeps
+what it was sent only once someone there has also said the numbers match. The
+join code holds the organisation's keys. The service holds such
 requests in memory for ten minutes, at most ten per organisation and three from
-one address, and learns no username or password. The pages do not use this yet.
+one address, and learns no username or password.
 
-For the outside review: the number is compared only on the approved device, so
-a dishonest service could answer a new device itself and put it in an empty
-organisation of its own making. It could not read the real one. And someone who
+For the outside review: a dishonest service could answer a new device itself
+and put it in an empty organisation of its own making, unless someone notices
+that its number is on no administrator's screen before pressing that the
+numbers match. It could not read the real one. And someone who
 knows an Organisation ID and asks from several addresses can fill its waiting
 list, which keeps new devices out until those requests end.
 
@@ -118,8 +120,9 @@ the code and an older copy of that can still open what was saved before. The
 device that
 used it does this, and tries again at its next opening if the service could not
 be reached. The clinic's last code is kept: removing it would leave nothing to
-open the records with. It is the apps that end a used code; the service cannot
-tell that one was used.
+open the records with. It is the apps that end a used code, not the service.
+The service can see that one was used: the device fetches what was filed under
+it, and the next device is added in the name of that code's recovery device.
 
 Two things for the outside review. A recovering device has seen none of the
 history, so the service could show it an older one and it would not know. And a

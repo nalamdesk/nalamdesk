@@ -3,7 +3,6 @@ import { CommonModule, DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ServerConnectionService } from '../services/server-connection.service';
 import { DialogService } from '../shared/services/dialog.service';
-import { isSealedRecords } from '../services/sealed-mode';
 
 export interface JoinedComputer {
   id: string;
@@ -35,11 +34,7 @@ interface IssuedCode {
         Computers and browsers that may sign in to this server. Removing one signs it out at once.
       </p>
 
-      <div *ngIf="sealed" class="alert alert-info text-sm mb-6" data-testid="computers-unavailable">
-        Joining computers is not available with sealed records yet.
-      </div>
-
-      <form *ngIf="!sealed" class="bg-white border rounded-lg p-4 mb-6 flex flex-wrap items-end gap-3" (ngSubmit)="issueCode()">
+      <form class="bg-white border rounded-lg p-4 mb-6 flex flex-wrap items-end gap-3" (ngSubmit)="issueCode()">
         <div class="flex-1 min-w-[12rem]">
           <label for="join-device-name" class="block text-xs font-semibold text-gray-600 mb-1">Computer name (optional)</label>
           <input id="join-device-name" name="deviceName" [(ngModel)]="deviceName" maxlength="100" placeholder="Reception 2" class="input input-bordered input-sm w-full">
@@ -59,7 +54,7 @@ interface IssuedCode {
 
       <div *ngIf="error" class="alert alert-error mb-4 text-sm">{{ error }}</div>
 
-      <table *ngIf="!sealed" class="table table-sm bg-white border rounded-lg">
+      <table class="table table-sm bg-white border rounded-lg">
         <thead>
           <tr><th>Computer</th><th>Joined</th><th>Last seen</th><th></th></tr>
         </thead>
@@ -83,7 +78,6 @@ interface IssuedCode {
   `
 })
 export class JoinedComputersComponent implements OnInit {
-  readonly sealed = isSealedRecords();
   computers: JoinedComputer[] = [];
   issued: IssuedCode | null = null;
   deviceName = '';
@@ -93,12 +87,10 @@ export class JoinedComputersComponent implements OnInit {
   constructor(private server: ServerConnectionService, private dialog: DialogService) { }
 
   ngOnInit(): void {
-    if (this.sealed) return;
     void this.load();
   }
 
   async load(): Promise<void> {
-    if (this.sealed) return;
     try {
       this.computers = await this.server.call<JoinedComputer[]>('GET', '/api/admin/devices');
     } catch {
@@ -107,7 +99,6 @@ export class JoinedComputersComponent implements OnInit {
   }
 
   async issueCode(): Promise<void> {
-    if (this.sealed) return;
     this.busy = true;
     this.error = '';
     try {
@@ -121,7 +112,6 @@ export class JoinedComputersComponent implements OnInit {
   }
 
   async revoke(computer: JoinedComputer): Promise<void> {
-    if (this.sealed) return;
     const confirmed = await this.dialog.open({
       title: `Remove ${computer.name}?`,
       message: 'It is signed out at once and needs a new join code to connect again.',

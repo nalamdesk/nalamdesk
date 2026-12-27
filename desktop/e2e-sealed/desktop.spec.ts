@@ -3,6 +3,7 @@ import { ChildProcess, execFileSync, spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { arrived, inside, openSettings, press, setUpAndEnter, signInToScreens } from './helpers';
 
 const desktop = path.join(__dirname, '..');
 const PORT = 3913;
@@ -54,101 +55,36 @@ async function start(more: Record<string, string> = {}) {
     return { app, page };
 }
 
-/**
- * The connector, a second device in the app's main process. It stands in for a
- * keychain: a CI runner has none that the app will trust.
- */
-type Ask = { step: 'request' } | { step: 'join'; code: string } | { step: 'open' } | { step: 'look' } | { step: 'close' };
+const invitation = () => execFileSync('node', ['dist/sealed-tools/invite.js', '--data', data], { cwd: desktop, encoding: 'utf8' }).trim();
 
-const connector = (app: ElectronApplication, ask: Ask) => app.evaluate(async (_electron, { ask, loader, dir, service }) => {
-    const main = process.mainModule!;
-    const module = await main.require(loader).loadConnector();
-    const keys = { protect: (b: Buffer) => Buffer.from(b.map((x) => x ^ 0x5a)), unprotect: (b: Buffer) => Buffer.from(b.map((x) => x ^ 0x5a)) };
-    const held = globalThis as any;
-    if (ask.step === 'request') return module.joinRequest(dir, keys);
-    if (ask.step === 'join') return module.acceptJoinCode(dir, keys, ask.code);
-    if (ask.step === 'open') held.connector = await module.openConnector({ dir, keyStore: keys, service });
-    if (ask.step === 'close') return held.connector.close();
-    const patients = await held.connector.call('getPatients', [''], { userId: 0, facilityId: 1 });
-    return { offline: held.connector.offline, patients: patients.length };
-}, { ask, loader: path.join(desktop, 'dist/main/sealed/connector.js'), dir: path.join(data, 'connector'), service: `http://localhost:${PORT}` }) as Promise<any>;
+/** Signs the organisation up, from a computer that has none yet, and leaves it signed in. */
+const signUp = (page: Page) => setUpAndEnter(page, invitation(), 'doctor', PASSWORD);
 
-const status = (page: Page) => page.locator('#status');
-const press = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click();
+/** A runner has no keychain the app will trust, so one stands in. */
+const standInKeychain = (app: ElectronApplication) => app.evaluate(({ safeStorage }) => {
+    safeStorage.isEncryptionAvailable = () => true;
+    safeStorage.getSelectedStorageBackend = () => 'gnome_libsecret';
+    safeStorage.encryptString = (value: string) => Buffer.from(value.split('').reverse().join(''));
+    safeStorage.decryptString = (value: Buffer) => value.toString().split('').reverse().join('');
+});
 
-/** Signs the clinic up, from a computer that has none yet. */
-async function signUp(page: Page) {
-    await expect(status(page)).toHaveText('This browser is not part of a clinic.');
-    const invite = execFileSync('node', ['dist/sealed-tools/invite.js', '--data', data], { cwd: desktop, encoding: 'utf8' }).trim();
-    await page.locator('#invite').fill(invite);
-    await page.locator('#clinic-name').fill('Test Clinic');
-    await page.locator('#admin-name').fill('Dr. Test');
-    await page.locator('#admin-username').fill('doctor');
-    await page.locator('#admin-password').fill(PASSWORD);
-    await page.locator('#accept-terms').check();
-    await press(page, 'Start');
-    await expect(status(page)).toHaveText('Open. Sign in.');
-    await press(page, 'I have saved them');
-}
-
-async function signIn(page: Page) {
-    await page.locator('#username').fill('doctor');
-    await page.locator('#password').fill(PASSWORD);
-    await press(page, 'Sign in');
-    await expect(status(page)).toHaveText('Signed in.');
-}
-
-test('the desktop app is one of the clinic\'s devices, running its own pages', async () => {
+test('the desktop app is one of the organisation\'s devices, running its own pages', async () => {
     let { app, page } = await start();
-    await expect(status(page)).toHaveText('This browser is not part of a clinic.');
+    await arrived(page);
     expect(page.url()).toBe('nalamdesk-sealed://app/app.html');
     await signUp(page);
-    await signIn(page);
-    await press(page, 'Add a made-up patient');
-    await expect(status(page)).toHaveText('Saved.');
-
-    // The connector asks to join, is approved here, and follows the window's saves.
-    await page.locator('#joining').fill(await connector(app, { step: 'request' }));
-    await press(page, 'Approve');
-    await expect(page.locator('#approved-device')).toHaveText(/^connector-[0-9a-f]{6}$/);
-    await connector(app, { step: 'join', code: await page.locator('#join-code').inputValue() });
-    expect(await connector(app, { step: 'open' })).toEqual({ offline: false, patients: 1 });
-    await press(page, 'Add a made-up patient');
-    await expect.poll(() => connector(app, { step: 'look' })).toEqual({ offline: false, patients: 2 });
-    await connector(app, { step: 'close' });
     await app.close();
 
-    // What it keeps is still there the next time, and a save it cannot send is not kept.
+    // What it keeps is still there the next time.
     ({ app, page } = await start());
-    await signIn(page);
-    await expect(page.locator('#patients')).toHaveText('2');
-    journal.kill();
-    await press(page, 'Add a made-up patient');
-    await expect(status(page)).toContainText('could not be confirmed');
-    await expect(page.locator('#patients')).toHaveText('2');
-    // The connector opens again from its own files, with the service gone.
-    expect(await connector(app, { step: 'open' })).toEqual({ offline: true, patients: 2 });
-    await connector(app, { step: 'close' });
+    await signInToScreens(page, 'doctor', PASSWORD);
     await app.close();
 });
 
 test('the computer made the clinic computer answers its own window', async () => {
     const { app, page } = await start({ NALAMDESK_RELAY_URL: 'http://localhost:1' });
-    // A runner has no keychain the app will trust, so one stands in.
-    await app.evaluate(({ safeStorage }) => {
-        safeStorage.isEncryptionAvailable = () => true;
-        safeStorage.getSelectedStorageBackend = () => 'gnome_libsecret';
-        safeStorage.encryptString = (value: string) => Buffer.from(value);
-        safeStorage.decryptString = (value: Buffer) => value.toString();
-    });
+    await standInKeychain(app);
     await signUp(page);
-    await page.getByRole('link', { name: 'Open the clinic', exact: true }).click();
-    // This page has sign-in fields of the same names, so wait to be on the screens.
-    await page.waitForURL(/\/screens\//);
-    await page.locator('#username').fill('doctor');
-    await page.locator('#password').fill(PASSWORD);
-    await press(page, 'Login');
-    await expect(page.getByRole('link', { name: 'Patients', exact: true }).first()).toBeVisible();
 
     await page.evaluate(() => { location.hash = '#/settings'; });
     await page.getByText('General', { exact: true }).click();
@@ -171,10 +107,9 @@ test('pages that come and go leave no connection to the service behind', async (
     // Each page opens a live stream, and Chromium allows the service six connections.
     for (let i = 0; i < 8; i++) {
         await page.reload();
-        await expect(status(page)).toHaveText('Open. Sign in.');
+        await inside(page);
     }
-    await signIn(page);
-    await press(page, 'Add a made-up patient');
-    await expect(status(page)).toHaveText('Saved.');
+    await openSettings(page, 'Devices');
+    await expect(page.getByTestId('sealed-device')).toHaveCount(1);
     await app.close();
 });

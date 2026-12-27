@@ -6,22 +6,45 @@ draft: true
 
 # Sealed records
 
-With sealed records, the hosted service keeps your clinic's records in a form it
-cannot read. Only your clinic's own devices can open them.
+With sealed records, your records are end-to-end encrypted. The hosted service
+stores them and holds no key to open them: only your organisation's own devices
+can.
 
-## Starting a clinic
+## Setting up an organisation
 
-You need an invitation, which works once. Open the clinic's page in a browser,
-enter the invitation and create the first administrator. **Write down the
-recovery code.** It is the only way back if every device is lost, and whoever
-holds it has the whole clinic.
+You need an invitation, which works once. Open NalamDesk's sign-in page, choose
+**Set up a new organisation**, enter the invitation and create the first
+administrator. You are given an **Organisation ID** of 12 digits and five
+**recovery codes**.
+
+Download the codes as a PDF or print them: all five fit on one page. Keep that
+page away from your devices. If every device is lost, any one code brings the
+records back, and whoever holds one can open them. Each code works once. If you
+lose every device and every code, nobody can open the records, including us.
 
 ## Adding a device
 
-On the new device, choose to join a clinic. A device that already belongs to it
-reads the new device's code and shows a join code, which the new device then
-reads. You can scan each code or copy and paste it. Keep the join code to
-yourselves.
+Add the person under **Settings → Users** first. On the new device, sign in with
+the Organisation ID, their username and their password. An administrator then
+sees the device under **Settings → Devices**, chooses **Check it** and, if both
+screens show the same number, chooses **Allow**. On the new device, choose
+**The numbers match**. This is needed once on each device.
+
+After that the device asks only for a username and password.
+
+Keep every device's disk encrypted and give it a screen lock. What NalamDesk
+keeps on a device is only as safe as the device.
+
+## Removing a device
+
+Under **Settings → Devices**, choose **Remove**. It gets nothing saved from then
+on. It keeps what it had already fetched.
+
+## Forgotten passwords
+
+An administrator gives a member of staff a temporary password under **Settings →
+Users**. An administrator who forgot their own chooses **Administrator forgot
+their password?** on the sign-in screen and uses a recovery code.
 
 ## The clinic computer
 
@@ -29,7 +52,7 @@ ABDM and online booking need one computer that stays on. An administrator opens
 **Settings → General** on that computer's NalamDesk app and chooses **Use this
 computer**, then pairs it with NalamDesk Cloud there.
 
-- Every device in the clinic can then use ABDM and online booking. If the clinic
+- Every device in your organisation can then use ABDM and online booking. If the clinic
   computer is off or offline, they are told so.
 - Closing its window leaves NalamDesk running in the tray. Quitting it stops ABDM
   and online booking until it is opened again.
@@ -39,4 +62,5 @@ computer**, then pairs it with NalamDesk Cloud there.
 ## Not available yet
 
 Backups and cloud backup, joining computers to a server, and server updates. An
-administrator can export the records to a file and keep it safe.
+administrator can export the records under **Settings → Devices** and keep the
+file safe.

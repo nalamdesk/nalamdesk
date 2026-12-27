@@ -22,6 +22,9 @@ import { InstallHelpComponent } from '../../shared/components/install-help/insta
 import { DialogDirective } from '../../shared/directives/dialog.directive';
 import { BottomNavComponent } from '../bottom-nav/bottom-nav.component';
 import { isPhone } from '../../shared/phone';
+import { SealedIdentityComponent } from '../../shared/components/sealed-identity.component';
+import { isSealedRecords } from '../../services/sealed-mode';
+import { roleLabel } from '../../services/facility.service';
 
 /** Whether focusing this element brings up a phone's keyboard. */
 function isTextEntry(target: EventTarget | null): boolean {
@@ -34,7 +37,7 @@ function isTextEntry(target: EventTarget | null): boolean {
 @Component({
   selector: 'app-main-layout',
   standalone: true,
-  imports: [CommonModule, RouterOutlet, RouterModule, TourOverlayComponent, FacilitySwitcherComponent, TranslatePipe, LanguagePickerComponent, InstallHelpComponent, DialogDirective, BottomNavComponent],
+  imports: [CommonModule, RouterOutlet, RouterModule, TourOverlayComponent, FacilitySwitcherComponent, TranslatePipe, LanguagePickerComponent, InstallHelpComponent, DialogDirective, BottomNavComponent, SealedIdentityComponent],
   template: `
     <div class="drawer lg:drawer-open font-sans">
       <input #drawerCheckbox id="main-drawer" type="checkbox" class="drawer-toggle" (change)="onDrawerToggle(drawerCheckbox.checked)" />
@@ -64,6 +67,15 @@ function isTextEntry(target: EventTarget | null): boolean {
           </div>
           <div class="flex-none gap-4 px-4">
              <app-facility-switcher></app-facility-switcher>
+             @if (sealed) {
+               <div class="hidden md:flex items-center gap-3">
+                 @defer { <app-sealed-identity></app-sealed-identity> }
+                 <div class="hidden text-right leading-tight xl:block">
+                   <div class="text-sm font-semibold text-gray-800">{{ currentUser?.name }}</div>
+                   <div class="text-xs text-gray-500">{{ roleName }}</div>
+                 </div>
+               </div>
+             }
                 <!-- Local IP Indicator (Enterprise Style) -->
                  <div *ngIf="runtime.lanAccessUrl" class="hidden md:flex items-center gap-2 bg-blue-50/50 px-3 py-1.5 rounded-full border border-blue-100 hover:bg-blue-50 transition-colors group">
                     <span class="relative flex h-2 w-2">
@@ -286,6 +298,11 @@ function isTextEntry(target: EventTarget | null): boolean {
   `]
 })
 export class MainLayoutComponent implements OnInit, OnDestroy {
+  readonly sealed = isSealedRecords();
+  get roleName(): string {
+    return roleLabel(this.currentUser?.role);
+  }
+
   /** Sidebar badge: live count served by QueueCountService (0 pre-login). */
   get queueCount(): number {
     try {

@@ -3,6 +3,7 @@ import { ChildProcess, execFileSync, spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { setUpAndEnter } from './helpers';
 
 const desktop = path.join(__dirname, '..');
 const PORT = 3915;
@@ -226,20 +227,10 @@ test('walks every screen on a sealed device with made-up details', async ({ page
 
     await step('signup', async () => {
         await page.goto(`${origin}/app.html`);
-        await visible(page.locator('#status'), MEDIUM);
-        await expect.soft(page.locator('#status')).toHaveText('This browser is not part of a clinic.', { timeout: MEDIUM });
-        await page.locator('#invite').fill(invitation());
-        await page.locator('#clinic-name').fill('Test Clinic');
-        await page.locator('#admin-name').fill('Dr. Madeup');
-        await page.locator('#admin-username').fill('doctor');
-        await page.locator('#admin-password').fill(ADMIN_PASSWORD);
-        await page.locator('#accept-terms').check();
-        await page.getByRole('button', { name: 'Start', exact: true }).click();
-        await expect.soft(page.locator('#status')).toHaveText('Open. Sign in.', { timeout: MEDIUM });
-        await expect.soft(page.locator('#recovery-codes li')).toHaveCount(5, { timeout: SHORT });
-        await page.getByRole('link', { name: 'Open the clinic', exact: true }).click();
-        // This page has sign-in fields of the same names, so wait to be on the screens.
-        await page.waitForURL(/\/screens\//);
+        await setUpAndEnter(page, invitation(), 'doctor', ADMIN_PASSWORD);
+        // The walk starts from the screens' own sign-in.
+        await page.evaluate(() => sessionStorage.clear());
+        await page.reload();
         await visible(page.locator('#username'), MEDIUM);
     });
 
@@ -382,9 +373,10 @@ test('walks every screen on a sealed device with made-up details', async ({ page
             await textShown(page.locator('[data-testid="cloud-backup-unavailable"]'), /not available with sealed records/i);
         });
 
-        await tab('settings/computers', async () => {
-            await page.getByRole('button', { name: 'Computers', exact: true }).click();
-            await textShown(page.locator('[data-testid="computers-unavailable"]'), /not available with sealed records/i);
+        await tab('settings/devices', async () => {
+            await page.getByRole('button', { name: 'Devices', exact: true }).click();
+            await visible(page.locator('[data-testid="sealed-device"]').first(), MEDIUM);
+            await textShown(page.locator('[data-testid="codes-left"]'), /5 codes work/i);
         });
 
         await tab('settings/audit', async () => {

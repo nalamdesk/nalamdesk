@@ -103,7 +103,9 @@ async function build() {
     await esbuild.build({ ...browser, entryPoints: [path.join(source, 'app', 'app.ts')], outfile: path.join(web, 'app.js'),
         define: { __SEALED_OFFLINE__: String(process.env.NALAMDESK_SEALED_OFFLINE === '1') } });
     fs.copyFileSync(path.join(source, 'app', 'index.html'), path.join(web, 'app.html'));
-    fs.copyFileSync(path.join(source, 'app', 'app.css'), path.join(web, 'app.css'));
+    // With NalamDesk's own type and mark.
+    await esbuild.build({ ...browser, entryPoints: [path.join(source, 'app', 'app.css')], outfile: path.join(web, 'app.css'), loader: { '.woff2': 'file' } });
+    fs.copyFileSync(path.join(root, 'src', 'renderer', 'assets', 'icon.png'), path.join(web, 'logo.png'));
     fs.copyFileSync(require.resolve('@sqlite.org/sqlite-wasm/sqlite3.wasm'), path.join(web, 'sqlite3.wasm'));
     fs.copyFileSync(path.join(root, 'node_modules', '@cedar-policy', 'cedar-wasm', 'web', 'cedar_wasm_bg.wasm'), path.join(web, 'cedar.wasm'));
     // Last, so that it lists every file of the pages.

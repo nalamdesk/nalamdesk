@@ -1,8 +1,8 @@
 // The ops console page (#154): one static page served by the relay at
-// /ops. It signs staff in through the Cognito ops pool's managed login
-// (authorization code with PKCE, MFA required by the pool) and calls
-// /ops/api/* with the access token. All data is written with textContent,
-// never as HTML.
+// /ops. It explains the sign-in, then signs staff in through the Cognito ops
+// pool's managed login (authorization code with PKCE, MFA required by the pool)
+// and calls /ops/api/* with the access token. All data is written with
+// textContent, never as HTML. The CSP allows no inline script or style.
 
 export const OPS_HTML = `<!doctype html>
 <html lang="en">
@@ -10,98 +10,196 @@ export const OPS_HTML = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
 <title>NalamDesk ops</title>
 <link rel="stylesheet" href="/ops/app.css">
 <script src="/ops/app.js" defer></script>
 </head>
 <body>
-<header>
-  <h1>NalamDesk ops</h1>
-  <span id="who"></span>
+<header class="bar">
+  <img class="logo light-only" src="/ops/logo.svg" alt="NalamDesk">
+  <img class="logo dark-only" src="/ops/logo-dark.svg" alt="NalamDesk">
+  <span class="product">Ops console</span>
+  <span id="env" class="badge" hidden></span>
+  <span class="spacer"></span>
+  <span id="who" class="muted"></span>
   <button id="signout" type="button" hidden>Sign out</button>
 </header>
 <main>
-  <p id="status" role="status"></p>
+  <p id="status" class="banner" role="alert"></p>
 
-  <section aria-labelledby="requests-title">
-    <div class="row">
-      <h2 id="requests-title">Pairing requests</h2>
-      <button id="refresh" type="button">Refresh</button>
+  <section id="signin" class="signin" hidden>
+    <div class="card">
+      <h1>Staff sign-in</h1>
+      <p class="muted">For NalamDesk staff who approve clinic computers for ABDM. Have your phone with you.</p>
+      <ol class="steps">
+        <li><strong>Email</strong><span>Your NalamDesk staff email.</span></li>
+        <li><strong>Password</strong><span>Your ops console password.</span></li>
+        <li><strong>6-digit code from your authenticator app</strong><span>Open the app on your phone (the one you scanned the QR code with) and type the current code. It changes every 30 seconds. It is not sent by email or SMS.</span></li>
+      </ol>
+      <p class="muted small">First time? After your temporary password you choose a new one, then scan a QR code with an authenticator app such as Google Authenticator or Microsoft Authenticator.</p>
+      <button id="signin-button" type="button" class="primary wide">Continue to sign in</button>
+      <p class="muted small center">You type your password and code on the Amazon sign-in page that opens next.</p>
     </div>
-    <p class="hint">Approve only after you have checked the facility in HFR and linked it to the bridge in ABDM. Read the code only to the contact registered in HFR.</p>
-    <table>
-      <thead><tr><th>HFR ID</th><th>Device</th><th>Key</th><th>Requested</th><th>Status</th><th></th></tr></thead>
-      <tbody id="requests"></tbody>
-    </table>
-    <p id="requests-empty" class="hint" hidden>No pending requests.</p>
   </section>
 
-  <section aria-labelledby="devices-title">
-    <h2 id="devices-title">Devices</h2>
-    <form id="lookup" class="row">
-      <label for="hip">HFR ID</label>
-      <input id="hip" name="hip" placeholder="IN2710000123" autocomplete="off" pattern="IN[0-9]{10}" required>
-      <button type="submit">Look up</button>
-    </form>
-    <table>
-      <thead><tr><th>Device</th><th>Name</th><th>Status</th><th>Paired</th><th>Approved by</th><th></th></tr></thead>
-      <tbody id="devices"></tbody>
-    </table>
-  </section>
+  <div id="console" hidden>
+    <nav class="tabs" aria-label="Sections">
+      <button id="tab-requests" type="button" aria-controls="view-requests" aria-current="page">Pairing requests <span id="count" class="count" hidden></span></button>
+      <button id="tab-devices" type="button" aria-controls="view-devices">Devices</button>
+    </nav>
+
+    <section id="view-requests" aria-labelledby="requests-title">
+      <div class="head">
+        <div>
+          <h1 id="requests-title">Pairing requests</h1>
+          <p class="muted">Clinic computers asking to connect to ABDM. A request lapses after 24 hours.</p>
+        </div>
+        <button id="refresh" type="button">Refresh</button>
+      </div>
+      <ol class="guide">
+        <li><strong>Check the facility in HFR</strong><span>Confirm the HFR ID belongs to the clinic asking.</span></li>
+        <li><strong>Link it in ABDM</strong><span>Link the facility to the NalamDesk bridge.</span></li>
+        <li><strong>Approve and read out the code</strong><span>Only to the contact registered in HFR. It works for 15 minutes.</span></li>
+      </ol>
+      <ul id="requests" class="list"></ul>
+      <div id="requests-empty" class="card empty" hidden>
+        <strong>No requests waiting</strong>
+        <p class="muted">A request appears here when a clinic starts pairing on its computer. Press Refresh to check again.</p>
+      </div>
+    </section>
+
+    <section id="view-devices" aria-labelledby="devices-title" hidden>
+      <div class="head">
+        <div>
+          <h1 id="devices-title">Devices</h1>
+          <p class="muted">Look up a clinic to see its paired computers. A clinic has one active computer at a time.</p>
+        </div>
+      </div>
+      <form id="lookup" class="card lookup">
+        <label for="hip">HFR ID</label>
+        <div class="row">
+          <input id="hip" name="hip" placeholder="IN2710000123" autocomplete="off" pattern="[Ii][Nn][0-9]{10}" title="IN followed by 10 digits" required>
+          <button type="submit" class="primary">Look up</button>
+        </div>
+      </form>
+      <ul id="devices" class="list"></ul>
+      <div id="devices-empty" class="card empty" hidden><strong id="devices-empty-title"></strong><p class="muted">Check the HFR ID, or approve a pairing request for this clinic.</p></div>
+    </section>
+  </div>
 </main>
 
-<dialog id="approve-dialog">
+<dialog id="approve-dialog" aria-labelledby="approve-title">
   <form method="dialog" id="approve-form">
-    <h2>Approve <span id="approve-hfr"></span></h2>
-    <p>Key <strong id="approve-key"></strong>, <span id="approve-label"></span></p>
-    <label><input type="checkbox" required> I checked this facility in HFR.</label>
-    <label><input type="checkbox" required> It is linked to the NalamDesk bridge in ABDM.</label>
-    <label><input type="checkbox" required> I will read the code only to the contact registered in HFR.</label>
-    <div class="row end">
+    <h2 id="approve-title">Approve <span id="approve-hfr" class="mono"></span></h2>
+    <p class="muted">Computer: <span id="approve-label"></span><br>Key <span id="approve-key" class="mono"></span></p>
+    <label class="check"><input type="checkbox" required> I checked this facility in HFR.</label>
+    <label class="check"><input type="checkbox" required> It is linked to the NalamDesk bridge in ABDM.</label>
+    <label class="check"><input type="checkbox" required> I will read the code only to the contact registered in HFR.</label>
+    <div class="actions">
       <button value="cancel" formnovalidate>Cancel</button>
       <button value="approve" class="primary">Approve and show code</button>
     </div>
   </form>
 </dialog>
 
-<dialog id="code-dialog">
+<dialog id="code-dialog" aria-labelledby="code-title">
   <form method="dialog">
-    <h2>Pairing code</h2>
+    <h2 id="code-title">Read this code to the clinic</h2>
+    <p class="muted">For <span id="code-hfr" class="mono"></span>. The clinic types it on the computer that asked.</p>
     <p class="code" id="code"></p>
-    <p>For <span id="code-hfr"></span>. Valid until <span id="code-expiry"></span>, single use. It is not shown again.</p>
-    <div class="row end"><button class="primary">Done</button></div>
+    <p id="code-left" class="center"></p>
+    <p class="muted small">It works once and is not shown again. If it is lost, close this and press New code.</p>
+    <div class="actions"><button class="primary">I have read it out</button></div>
+  </form>
+</dialog>
+
+<dialog id="confirm-dialog" aria-labelledby="confirm-title">
+  <form method="dialog">
+    <h2 id="confirm-title"></h2>
+    <p id="confirm-text"></p>
+    <div class="actions">
+      <button value="cancel">Cancel</button>
+      <button id="confirm-yes" value="yes" class="danger"></button>
+    </div>
   </form>
 </dialog>
 </body>
 </html>
 `;
 
-export const OPS_CSS = `:root { color-scheme: light dark; --fg: #1d2327; --muted: #5b6770; --line: #d9dee2; --bg: #ffffff; --accent: #0b6e4f; --danger: #b42318; }
-@media (prefers-color-scheme: dark) { :root { --fg: #e7ecef; --muted: #9aa6ae; --line: #36414a; --bg: #14191d; --accent: #3fb68b; --danger: #f97066; } }
+export const OPS_CSS = `:root { color-scheme: light dark; --bg: #f8fafc; --card: #ffffff; --text: #0f172a; --muted: #475569; --line: #e2e8f0; --field: #94a3b8; --accent: #1868db; --hover: #1254b0; --on-accent: #ffffff; --soft: #eaf2fd; --danger: #b42318; --ok: #15803d; --ok-soft: #e7f6ec; --warn: #92600a; --warn-soft: #fdf3dc; }
+@media (prefers-color-scheme: dark) { :root { --bg: #0b1120; --card: #131c2e; --text: #e8eef7; --muted: #a3b1c6; --line: #27344c; --field: #5b6b85; --accent: #3b82f6; --hover: #2563eb; --soft: #172a4a; --danger: #ff8a80; --ok: #6ee7a0; --ok-soft: #12301f; --warn: #f5c563; --warn-soft: #33270f; } }
 * { box-sizing: border-box; }
-body { margin: 0; font: 15px/1.5 system-ui, sans-serif; color: var(--fg); background: var(--bg); }
-header { display: flex; gap: 16px; align-items: center; padding: 12px 24px; border-bottom: 1px solid var(--line); }
-header h1 { font-size: 17px; margin: 0; flex: 1; }
-main { max-width: 1040px; margin: 0 auto; padding: 16px 24px 48px; }
-h2 { font-size: 16px; margin: 0; }
-section { margin-top: 28px; }
-.row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-.row.end { justify-content: flex-end; margin-top: 16px; }
-section > .row { justify-content: space-between; }
-.hint { color: var(--muted); margin: 6px 0 12px; }
-table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
-th { color: var(--muted); font-weight: 500; font-size: 13px; }
-td.mono, .mono { font-family: ui-monospace, monospace; font-size: 13px; }
-button { font: inherit; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
-button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+[hidden] { display: none !important; }
+body { margin: 0; font: 15px/1.5 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--text); background: var(--bg); }
+h1 { font-size: 22px; line-height: 1.3; letter-spacing: -.01em; margin: 0 0 4px; }
+h2 { font-size: 18px; margin: 0 0 8px; }
+p { margin: 0 0 12px; }
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+.center { text-align: center; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; min-height: 60px; padding: 10px 24px; background: var(--card); border-bottom: 1px solid var(--line); }
+.logo { height: 28px; width: auto; }
+.dark-only { display: none; }
+@media (prefers-color-scheme: dark) { .dark-only { display: inline; } .light-only { display: none; } }
+.product { font-weight: 600; color: var(--muted); border-left: 1px solid var(--line); padding-left: 12px; }
+.spacer { flex: 1; }
+.badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 10px; border-radius: 999px; background: var(--soft); color: var(--accent); white-space: nowrap; }
+.badge.ok { background: var(--ok-soft); color: var(--ok); }
+.badge.warn { background: var(--warn-soft); color: var(--warn); }
+.badge.off { background: var(--bg); color: var(--muted); border: 1px solid var(--line); }
+main { max-width: 920px; margin: 0 auto; padding: 24px 16px 56px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 20px 24px; }
+.banner { background: var(--card); border: 1px solid var(--danger); color: var(--danger); border-radius: 8px; padding: 10px 14px; }
+.banner:empty { display: none; }
+.signin { max-width: 460px; margin: 24px auto 0; }
+.steps { list-style: none; counter-reset: step; padding: 0; margin: 20px 0; }
+.steps li { counter-increment: step; position: relative; padding: 0 0 14px 40px; }
+.steps li::before, .guide li::before { content: counter(step); position: absolute; width: 26px; height: 26px; border-radius: 50%; background: var(--soft); color: var(--accent); font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.steps li::before { left: 0; top: -2px; }
+.steps strong, .guide strong { display: block; }
+.steps span, .guide span { color: var(--muted); font-size: 14px; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 24px; }
+.tabs button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: transparent; color: var(--muted); padding: 8px 14px; }
+.tabs button[aria-current] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+.count { display: inline-block; min-width: 20px; margin-left: 4px; padding: 0 6px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 12px; font-weight: 700; }
+.head { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; margin-bottom: 8px; }
+.guide { list-style: none; counter-reset: step; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; padding: 0; margin: 8px 0 20px; }
+.guide li { counter-increment: step; position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 46px 14px 12px; }
+.guide li::before { left: 14px; top: 12px; }
+.list { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+.item { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; justify-content: space-between; }
+.item .body { flex: 1 1 320px; min-width: 0; overflow-wrap: anywhere; }
+.title { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 4px; }
+.title strong { font-size: 17px; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 16px; margin: 0; font-size: 14px; }
+dt { color: var(--muted); }
+dd { margin: 0; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.empty { text-align: center; padding: 32px 24px; }
+.empty p { margin: 4px 0 0; }
+.lookup { margin: 8px 0 16px; }
+label { font-weight: 600; font-size: 14px; }
+.lookup input { flex: 1 1 220px; margin-top: 4px; }
+.lookup button { margin-top: 4px; }
+button { font: inherit; font-weight: 500; min-height: 40px; padding: 7px 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--text); cursor: pointer; }
+button:hover { background: var(--soft); }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+button.primary:hover { background: var(--hover); }
 button.danger { color: var(--danger); border-color: var(--danger); }
-input { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: inherit; }
-dialog { border: 1px solid var(--line); border-radius: 10px; padding: 20px 24px; max-width: 460px; color: var(--fg); background: var(--bg); }
-dialog label { display: block; margin: 8px 0; }
-.code { font: 600 32px/1.2 ui-monospace, monospace; letter-spacing: 3px; margin: 12px 0; }
-#status:empty { display: none; }
-#status { padding: 8px 12px; border-radius: 6px; border: 1px solid var(--line); }
+button:disabled { opacity: .55; cursor: default; }
+button.wide { width: 100%; min-height: 48px; font-weight: 600; margin: 4px 0 10px; }
+input { font: inherit; min-height: 40px; padding: 7px 12px; border: 1px solid var(--field); border-radius: 6px; background: var(--card); color: var(--text); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+dialog { width: min(460px, calc(100vw - 32px)); border: 1px solid var(--line); border-radius: 8px; padding: 24px; color: var(--text); background: var(--card); box-shadow: 0 20px 50px rgb(15 23 42 / .25); }
+dialog::backdrop { background: rgb(15 23 42 / .5); }
+.check { display: flex; gap: 10px; align-items: flex-start; margin: 10px 0; font-weight: 400; font-size: 15px; }
+.check input { width: 18px; height: 18px; min-height: 0; margin: 2px 0 0; flex: none; }
+.actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.code { font: 700 36px/1.2 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 4px; text-align: center; background: var(--soft); border-radius: 8px; padding: 16px 8px; margin: 12px 0 8px; user-select: all; }
+@media (max-width: 640px) { .bar { padding: 10px 16px; } #who { display: none; } .guide { grid-template-columns: 1fr; } .guide li { padding: 12px 14px 12px 52px; } .card { padding: 16px; } .code { font-size: 28px; } }
 `;
 
 export const OPS_JS = `'use strict';
@@ -114,7 +212,27 @@ export const OPS_JS = `'use strict';
   const random = (n) => b64url(crypto.getRandomValues(new Uint8Array(n)));
   const redirectUri = () => location.origin + '/ops/';
   const say = (text) => { $('status').textContent = text || ''; };
-  const when = (ms) => new Date(ms).toLocaleString();
+  const when = (ms) => new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+  const clock = (ms) => new Date(ms).toLocaleTimeString([], { timeStyle: 'short' });
+
+  // What the API's error codes mean to the person reading them.
+  const ERRORS = {
+    no_request: 'That request has lapsed or was cancelled. Press Refresh.',
+    bad_hfr_id: 'An HFR ID is IN followed by 10 digits.',
+    no_device: 'That device no longer exists. Look the clinic up again.',
+    already_revoked: 'That device is already revoked.',
+    cleanup_failed: 'The device is revoked, but removing its certificate and old mail failed. Try Retry cleanup.',
+    unauthorized: 'Your session ended. Sign in again.'
+  };
+  const fail = (error) => say(error.message);
+
+  function ago(ms) {
+    const minutes = Math.floor((Date.now() - ms) / 60000);
+    if (minutes < 1) return 'just now';
+    if (minutes < 60) return minutes + (minutes === 1 ? ' minute ago' : ' minutes ago');
+    const hours = Math.floor(minutes / 60);
+    return hours + (hours === 1 ? ' hour ago' : ' hours ago');
+  }
 
   async function signIn() {
     const verifier = random(48);
@@ -148,7 +266,19 @@ export const OPS_JS = `'use strict';
     if (!res.ok) throw new Error('Sign-in failed.');
     const tokens = await res.json();
     store.setItem('ops.token', tokens.access_token);
+    // Only to show who is signed in; the relay checks the access token, not this.
+    store.setItem('ops.email', emailFrom(tokens.id_token));
     store.setItem('ops.expires', String(Date.now() + (tokens.expires_in - 60) * 1000));
+  }
+
+  function emailFrom(idToken) {
+    try {
+      const part = idToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+      const email = JSON.parse(atob(part)).email;
+      return typeof email === 'string' ? email : '';
+    } catch {
+      return '';
+    }
   }
 
   function token() {
@@ -163,57 +293,116 @@ export const OPS_JS = `'use strict';
     location.assign(url.toString());
   }
 
+  function showSignIn(message) {
+    for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
+    $('console').hidden = true;
+    $('signout').hidden = true;
+    $('who').textContent = '';
+    $('signin').hidden = false;
+    say(message);
+  }
+
   async function api(method, path, body) {
+    if (!token()) {
+      showSignIn(ERRORS.unauthorized);
+      throw new Error(ERRORS.unauthorized);
+    }
     const res = await fetch('/ops/api' + path, {
       method,
       headers: { authorization: 'Bearer ' + token(), ...(body ? { 'content-type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined
     });
-    if (res.status === 401) { store.removeItem('ops.token'); await signIn(); throw new Error('Signing in again.'); }
+    if (res.status === 401) { store.removeItem('ops.token'); showSignIn(ERRORS.unauthorized); throw new Error(ERRORS.unauthorized); }
     const data = res.status === 204 ? null : await res.json();
-    if (!res.ok) throw new Error((data && data.error) || ('HTTP ' + res.status));
+    if (!res.ok) throw new Error((data && (ERRORS[data.error] || data.error)) || ('HTTP ' + res.status));
     return data;
   }
 
-  function cell(row, text, className) {
-    const td = document.createElement('td');
-    td.textContent = text;
-    if (className) td.className = className;
-    row.appendChild(td);
-    return td;
+  function element(parent, tag, text, className) {
+    const node = document.createElement(tag);
+    if (text !== undefined) node.textContent = text;
+    if (className) node.className = className;
+    parent.appendChild(node);
+    return node;
   }
 
-  function button(td, text, className, onClick) {
-    const b = document.createElement('button');
+  function button(parent, text, className, onClick) {
+    const b = element(parent, 'button', text, className);
     b.type = 'button';
-    b.textContent = text;
-    if (className) b.className = className;
     b.addEventListener('click', onClick);
-    td.appendChild(b);
     return b;
+  }
+
+  // One card: a heading with a status badge, label and value pairs, and actions.
+  function card(list, title, titleClass, badge, tone, facts) {
+    const item = element(list, 'li', undefined, 'card item');
+    const body = element(item, 'div', undefined, 'body');
+    const heading = element(body, 'div', undefined, 'title');
+    element(heading, 'strong', title, titleClass);
+    element(heading, 'span', badge, 'badge ' + tone);
+    const dl = element(body, 'dl');
+    for (const [term, value] of facts) {
+      element(dl, 'dt', term);
+      element(dl, 'dd', value);
+    }
+    return element(item, 'div', undefined, 'row');
+  }
+
+  // Asks before something that cannot be undone.
+  function confirmed(title, text, action) {
+    const dialog = $('confirm-dialog');
+    $('confirm-title').textContent = title;
+    $('confirm-text').textContent = text;
+    $('confirm-yes').textContent = action;
+    dialog.returnValue = '';
+    dialog.showModal();
+    return new Promise((resolve) => { dialog.onclose = () => resolve(dialog.returnValue === 'yes'); });
   }
 
   async function loadRequests() {
     const { requests } = await api('GET', '/pairing-requests');
-    const body = $('requests');
-    body.replaceChildren();
+    const list = $('requests');
+    list.replaceChildren();
     $('requests-empty').hidden = requests.length > 0;
+    $('count').hidden = requests.length === 0;
+    $('count').textContent = String(requests.length);
     for (const r of requests) {
-      const row = document.createElement('tr');
-      cell(row, r.hfrId, 'mono');
-      cell(row, r.label + (r.appVersion ? ' (' + r.appVersion + ')' : ''));
-      cell(row, r.keyFingerprint, 'mono');
-      cell(row, when(r.createdAt));
-      cell(row, r.status === 'approved' ? 'Code sent' : 'Waiting');
-      const actions = cell(row, '');
-      actions.className = 'row';
-      button(actions, r.status === 'approved' ? 'New code' : 'Approve', 'primary', () => approve(r));
-      button(actions, 'Reject', 'danger', () => reject(r));
-      body.appendChild(row);
+      const approved = r.status === 'approved';
+      const live = approved && r.codeExpiresAt > Date.now();
+      const badge = !approved ? 'Waiting for approval' : live ? 'Code issued, not used yet' : 'Code expired';
+      const facts = [
+        ['Computer', r.label + (r.appVersion ? ' (NalamDesk ' + r.appVersion + ')' : '')],
+        ['Key', r.keyFingerprint],
+        ['Asked', ago(r.createdAt) + ', ' + when(r.createdAt)]
+      ];
+      if (live) facts.push(['Code works until', clock(r.codeExpiresAt)]);
+      const actions = card(list, r.hfrId, 'mono', badge, live ? '' : 'warn', facts);
+      button(actions, approved ? 'New code' : 'Approve', 'primary', () => approve(r));
+      button(actions, 'Reject', 'danger', () => reject(r).catch(fail));
     }
   }
 
+  function showCode(hfrId, code, expiresAt) {
+    const dialog = $('code-dialog');
+    $('code').textContent = code;
+    $('code-hfr').textContent = hfrId;
+    const tick = () => {
+      const left = Math.max(0, Math.round((expiresAt - Date.now()) / 1000));
+      $('code-left').textContent = left
+        ? 'Works for ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') + ', until ' + clock(expiresAt)
+        : 'This code has expired. Close this and press New code.';
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    dialog.onclose = () => {
+      clearInterval(timer);
+      $('code').textContent = '';
+    };
+    dialog.showModal();
+  }
+
   function approve(r) {
+    say('');
     $('approve-hfr').textContent = r.hfrId;
     $('approve-key').textContent = r.keyFingerprint;
     $('approve-label').textContent = r.label;
@@ -225,68 +414,97 @@ export const OPS_JS = `'use strict';
       if (dialog.returnValue !== 'approve') return;
       try {
         const result = await api('POST', '/pairing-requests/' + encodeURIComponent(r.hfrId) + '/approve', { requestId: r.requestId });
-        $('code').textContent = result.code;
-        $('code-hfr').textContent = r.hfrId;
-        $('code-expiry').textContent = new Date(result.expiresAt).toLocaleTimeString();
-        $('code-dialog').showModal();
+        showCode(r.hfrId, result.code, result.expiresAt);
         await loadRequests();
-      } catch (error) { say(error.message); }
+      } catch (error) { fail(error); }
     };
     dialog.showModal();
   }
 
   async function reject(r) {
-    if (!confirm('Reject the pairing request for ' + r.hfrId + '?')) return;
-    try { await api('POST', '/pairing-requests/' + encodeURIComponent(r.hfrId) + '/reject', { requestId: r.requestId }); await loadRequests(); }
-    catch (error) { say(error.message); }
-  }
-
-  async function loadDevices(hipId) {
-    const { devices } = await api('GET', '/devices?hipId=' + encodeURIComponent(hipId));
-    const body = $('devices');
-    body.replaceChildren();
-    for (const d of devices) {
-      const row = document.createElement('tr');
-      cell(row, d.deviceId, 'mono');
-      cell(row, d.label);
-      cell(row, d.status === 'active' ? 'Active' : 'Revoked' + (d.revokedReason === 'replaced' ? ' (replaced)' : '')
-        + (d.cleanupPending ? ', certificate cleanup pending' : ''));
-      cell(row, when(d.pairedAt));
-      cell(row, d.approvedBy);
-      const actions = cell(row, '');
-      if (d.status === 'active') {
-        button(actions, 'Revoke', 'danger', async () => {
-          if (!confirm('Revoke ' + d.deviceId + '? The clinic will have to pair again.')) return;
-          try { await api('POST', '/devices/' + encodeURIComponent(d.deviceId) + '/revoke'); await loadDevices(hipId); }
-          catch (error) { say(error.message); }
-        });
-      } else if (d.cleanupPending) {
-        button(actions, 'Retry cleanup', '', async () => {
-          try { await api('POST', '/devices/' + encodeURIComponent(d.deviceId) + '/revoke'); await loadDevices(hipId); }
-          catch (error) { say(error.message); }
-        });
-      }
-      body.appendChild(row);
-    }
-    if (!devices.length) say('No devices for ' + hipId + '.');
-  }
-
-  async function start() {
-    config = await (await fetch('/ops/config.json')).json();
-    const params = new URLSearchParams(location.search);
-    if (params.has('code')) await finishSignIn(params);
-    if (!token()) return signIn();
-    $('signout').hidden = false;
-    $('signout').addEventListener('click', signOut);
-    $('refresh').addEventListener('click', () => loadRequests().catch((e) => say(e.message)));
-    $('lookup').addEventListener('submit', (event) => {
-      event.preventDefault();
-      say('');
-      loadDevices($('hip').value.trim().toUpperCase()).catch((e) => say(e.message));
-    });
+    say('');
+    if (!await confirmed('Reject this request?', 'The computer asking for ' + r.hfrId + ' will have to start pairing again.', 'Reject')) return;
+    await api('POST', '/pairing-requests/' + encodeURIComponent(r.hfrId) + '/reject', { requestId: r.requestId });
     await loadRequests();
   }
 
-  start().catch((error) => say(error.message));
+  async function revoke(deviceId, hipId) {
+    await api('POST', '/devices/' + encodeURIComponent(deviceId) + '/revoke');
+    await loadDevices(hipId);
+  }
+
+  async function loadDevices(hipId) {
+    const list = $('devices');
+    list.replaceChildren();
+    $('devices-empty').hidden = true;
+    const { devices } = await api('GET', '/devices?hipId=' + encodeURIComponent(hipId));
+    list.replaceChildren();
+    for (const d of devices) {
+      const active = d.status === 'active';
+      const badge = active ? 'Active' : d.revokedReason === 'replaced' ? 'Replaced' : 'Revoked';
+      const facts = [['Device ID', d.deviceId], ['Paired', when(d.pairedAt)], ['Approved by', d.approvedBy]];
+      if (d.cleanupPending) facts.push(['Note', 'Certificate cleanup is still pending']);
+      const actions = card(list, d.label, '', badge, active ? 'ok' : 'off', facts);
+      if (active) {
+        button(actions, 'Revoke', 'danger', async () => {
+          say('');
+          if (!await confirmed('Revoke this computer?', d.label + ' stops receiving ABDM messages for ' + hipId + '. The clinic will have to pair again.', 'Revoke')) return;
+          revoke(d.deviceId, hipId).catch(fail);
+        });
+      } else if (d.cleanupPending) {
+        button(actions, 'Retry cleanup', '', () => revoke(d.deviceId, hipId).catch(fail));
+      }
+    }
+    $('devices-empty').hidden = devices.length > 0;
+    $('devices-empty-title').textContent = 'No computers paired for ' + hipId;
+  }
+
+  function showTab(name) {
+    say('');
+    for (const tab of ['requests', 'devices']) {
+      $('view-' + tab).hidden = tab !== name;
+      if (tab === name) $('tab-' + tab).setAttribute('aria-current', 'page');
+      else $('tab-' + tab).removeAttribute('aria-current');
+    }
+  }
+
+  function showEnvironment() {
+    const sandbox = location.hostname.startsWith('abdm-sandbox.');
+    if (!sandbox && !location.hostname.startsWith('abdm.')) return;
+    $('env').textContent = sandbox ? 'Test (ABDM sandbox)' : 'Production';
+    $('env').className = 'badge ' + (sandbox ? 'warn' : 'ok');
+    $('env').hidden = false;
+  }
+
+  async function start() {
+    showEnvironment();
+    $('signin-button').addEventListener('click', () => signIn().catch(fail));
+    $('signout').addEventListener('click', signOut);
+    $('refresh').addEventListener('click', () => { say(''); loadRequests().catch(fail); });
+    $('tab-requests').addEventListener('click', () => { showTab('requests'); loadRequests().catch(fail); });
+    $('tab-devices').addEventListener('click', () => showTab('devices'));
+    $('lookup').addEventListener('submit', (event) => {
+      event.preventDefault();
+      say('');
+      loadDevices($('hip').value.trim().toUpperCase()).catch(fail);
+    });
+    // Esc must not throw away a code that is never shown again. Cancelling the
+    // key itself is needed: browsers ignore a second preventDefault on cancel.
+    $('code-dialog').addEventListener('keydown', (event) => { if (event.key === 'Escape') event.preventDefault(); });
+    $('code-dialog').addEventListener('cancel', (event) => event.preventDefault());
+    config = await (await fetch('/ops/config.json')).json();
+    const params = new URLSearchParams(location.search);
+    if (params.has('code')) await finishSignIn(params);
+    if (!token()) return showSignIn('');
+    $('who').textContent = store.getItem('ops.email') || '';
+    $('signout').hidden = false;
+    $('console').hidden = false;
+    await loadRequests();
+  }
+
+  start().catch((error) => {
+    if (config && !token()) showSignIn(error.message);
+    else say(error.message);
+  });
 })();
 `;

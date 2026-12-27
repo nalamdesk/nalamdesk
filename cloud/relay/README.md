@@ -19,7 +19,7 @@ Function (Node 24, arm64) and on a local Node server.
 | `POST /device/rotate-key` | Paired desktop | Signed. Replaces the signing key, with proof from the new key; the old key stays valid for 10 minutes, and another rotation waits until then. |
 | `GET /inbox`, `POST /inbox/ack` | Paired desktop | Signed. Lists the clinic's sealed mail, oldest first; acknowledging deletes it. See [Mailbox and doorbell](#mailbox-and-doorbell). |
 | `POST /device/iot-certificate` | Paired desktop | Signed. Issues the doorbell certificate for a P-256 CSR and returns it with the IoT endpoint, client ID and topic. |
-| `GET /ops/` | NalamDesk staff | The ops console page. |
+| `GET /ops/` | NalamDesk staff | The ops console page and, before sign-in, what the sign-in will ask for. |
 | `/ops/api/*` | Ops console | Cognito access token from the ops pool, `ops` group: list, approve and reject pairing requests; list and revoke devices. |
 | `GET /health` | Load balancer | Liveness. |
 
@@ -73,6 +73,9 @@ aws cognito-idp admin-add-user-to-group --region ap-south-1 --user-pool-id <pool
 ```
 
 They set a password and an authenticator app on first sign-in at `https://<bridge domain>/ops/`.
+The console's first page says what each sign-in step asks for, because Cognito does not let the
+wording of its own pages change. Those pages carry NalamDesk's colours and logo
+(`cloud/core/lib/ops-sign-in.ts`, Cognito managed login, which needs the pool's Essentials plan).
 
 ## Mailbox and doorbell
 

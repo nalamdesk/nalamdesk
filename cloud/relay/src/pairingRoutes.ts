@@ -3,6 +3,7 @@ import type { Context, Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import type { RelayLogEntry, RelayLogger } from './log.js';
 import { OPS_CSS, OPS_HTML, OPS_JS } from './opsConsole.js';
+import { OPS_LOGO, OPS_LOGO_DARK } from './opsLogo.js';
 import type { OpsTokenVerifier } from './opsAuth.js';
 import { HFR_ID, type PairingResult, type PairingService } from './pairing.js';
 
@@ -133,6 +134,8 @@ export function registerPairingRoutes(app: Hono, deps: PairingRouteDeps, ctx: {
     app.get('/ops/', (c) => page(c, OPS_HTML, 'text/html; charset=utf-8'));
     app.get('/ops/app.js', (c) => page(c, OPS_JS, 'text/javascript; charset=utf-8'));
     app.get('/ops/app.css', (c) => page(c, OPS_CSS, 'text/css; charset=utf-8'));
+    app.get('/ops/logo.svg', (c) => page(c, OPS_LOGO, 'image/svg+xml'));
+    app.get('/ops/logo-dark.svg', (c) => page(c, OPS_LOGO_DARK, 'image/svg+xml'));
     app.get('/ops/config.json', (c) => c.json(deps.console, 200, { 'cache-control': 'no-store' }));
 
     type OpsEnv = { Variables: { actor: string } };

@@ -69,8 +69,10 @@ export function validate(form, sealed = false) {
     if (!/^\+?[0-9]{8,15}$/.test(request.phone)) errors.phone = 'Enter a phone number, with the country code if outside India.';
     if (request.city.length < 2) errors.city = 'Enter your city or town.';
     if (form.get('terms') !== 'yes') errors.terms = 'Accept the terms to continue.';
+    // An organisation has no link of its own.
+    if (sealed) request.clinicId = '';
     // A name in another script gives no link; the host then makes one up.
-    if (!request.clinicId) request.clinicId = suggestClinicId(request.clinicName);
+    else if (!request.clinicId) request.clinicId = suggestClinicId(request.clinicName);
     return { request, errors };
 }
 

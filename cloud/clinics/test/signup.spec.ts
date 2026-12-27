@@ -458,6 +458,8 @@ describe('where the host offers sealed records', () => {
     });
 
     it('gives a link that sets the organisation up, and makes no server or password', async () => {
+        // A link asked for by hand is dropped: an organisation has none of its own.
+        expect(validate(new URLSearchParams({ ...FORM, clinicId: 'lotus' }), true).request.clinicId).toBe('');
         const own = await approved();
         expect(log()).toContain('--subject NalamDesk sandbox: an organisation asks to sign up');
         expect(log()).not.toContain('init --clinic-name');

@@ -1806,10 +1806,15 @@ provision_sealed() {
         return 0
     fi
     # Left approved for the next run if the service does not answer: its own check tells staff.
-    invite=$(sealed_tool) && [[ "$invite" =~ ^[A-Za-z0-9_-]{22}$ ]] || {
+    if ! invite=$(sealed_tool); then
         echo "nalamdesk-host: no invitation was made for a sign-up" >&2
         return 0
-    }
+    fi
+    if [[ ! "$invite" =~ ^[A-Za-z0-9_-]{22}$ ]]; then
+        sealed_tool --cancel "$invite" >/dev/null 2>&1 || true
+        echo "nalamdesk-host: what the service gave for a sign-up is not an invitation" >&2
+        return 0
+    fi
     # shellcheck disable=SC2016
     change "$rid" '.invite = $invite' --arg invite "$invite"
     set_status "$rid" ready

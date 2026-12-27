@@ -401,7 +401,10 @@ export class AppointmentsComponent implements OnInit {
         return d.day;
     }
 
+    private weekSeq = 0;
+
     private async loadWeek(): Promise<void> {
+        const seq = ++this.weekSeq;
         if (!this.week.some((d) => d.day === this.day)) this.weekStart = this.day;
         const days = this.week.map((d) => d.day);
         const found = await Promise.all(days.map(async (day) => {
@@ -412,7 +415,8 @@ export class AppointmentsComponent implements OnInit {
                 return null;
             }
         }));
-        this.booked = new Set(found.filter((day): day is string => !!day));
+        // The week may have changed while these were being read.
+        if (seq === this.weekSeq) this.booked = new Set(found.filter((day): day is string => !!day));
     }
 
     private async loadClinicName(): Promise<void> {

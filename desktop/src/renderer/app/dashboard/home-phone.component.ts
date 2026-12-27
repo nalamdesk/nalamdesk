@@ -170,13 +170,18 @@ export class HomePhoneComponent implements OnInit, OnDestroy {
     return this.board?.issued ? Math.round((this.board.completed.length / this.board.issued) * 100) : 0;
   }
 
+  private loadSeq = 0;
+
   /** Each read stands alone: one a role may not make leaves the rest showing. */
   async load(): Promise<void> {
+    const seq = ++this.loadSeq;
     const now = new Date();
     const clock = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
     const read = async <T>(method: string, apply: (value: T) => void, ...args: unknown[]) => {
       try {
         const value = await this.data.invoke<T>(method, ...args);
+        // A slow answer must not overwrite what a later refresh showed.
+        if (seq !== this.loadSeq) return;
         this.zone.run(() => apply(value));
       } catch (e) {
         console.error(`[Home] ${method} failed`, e);

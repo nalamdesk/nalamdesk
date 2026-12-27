@@ -10,4 +10,7 @@ const query = typeof window !== 'undefined' ? window.matchMedia?.(PHONE_QUERY) :
  * both, so wider screens keep exactly the markup they had.
  */
 export const isPhone = signal(!!query?.matches);
-query?.addEventListener?.('change', (event) => isPhone.set(event.matches));
+const update = (event: MediaQueryListEvent) => isPhone.set(event.matches);
+// Safari before 14 only has addListener.
+if (query?.addEventListener) query.addEventListener('change', update);
+else query?.addListener?.(update);

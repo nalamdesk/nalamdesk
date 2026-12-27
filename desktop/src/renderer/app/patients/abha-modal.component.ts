@@ -627,7 +627,7 @@ export class AbhaModalComponent implements OnInit, OnDestroy, AfterViewChecked {
             }
             case 'contact': return 'The ABHA is created. This number is not on it yet. Verify it so the patient gets ABHA messages there.';
             case 'address': return `Easier to remember than the number.${this.enrolled?.abhaAddress ? ` Current: ${this.enrolled.abhaAddress}` : ''}`;
-            case 'card': return this.demo ? "This ID is made up. It is not saved to the patient's chart." : "Not on the patient's chart until you link it.";
+            case 'card': return this.linkedDone ? "Linked to the patient's chart." : this.demo ? "This ID is made up. It is not saved to the patient's chart." : "Not on the patient's chart until you link it.";
             case 'email': return 'Optional. The patient gets ABHA messages there too.';
             default: return '';
         }

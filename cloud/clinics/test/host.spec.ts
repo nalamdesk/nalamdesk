@@ -691,6 +691,31 @@ describe('a check that fails without saying why', () => {
     });
 });
 
+describe('waiting for a new version to answer', () => {
+    beforeEach(() => {
+        fs.appendFileSync(path.join(dir, 'host.env'), `CLINIC_DISK=1M\nFSTAB=${dir}/fstab\n`);
+        fs.writeFileSync(path.join(dir, 'fstab'), '');
+        expect(run('add', 'sunrise', 'Sunrise Clinic').status).toBe(0);
+        offer({ version: 'v0.0.16' });
+        fs.mkdirSync(path.join(dir, 'srv', 'clinics', 'sunrise', 'backups'), { recursive: true });
+        env['ANSWER_SECONDS'] = '10';
+    });
+
+    it('waits for a container that is created but not started yet', () => {
+        fs.writeFileSync(path.join(dir, 'stubs', 'status'), 'created\n');
+        fs.writeFileSync(path.join(dir, 'stubs', 'slow-start'), '');
+        expect(run('upgrade', 'sunrise', 'v0.0.16').status).toBe(0);
+    });
+
+    it('stops waiting for a container that has exited', () => {
+        fs.writeFileSync(path.join(dir, 'stubs', 'status'), 'exited\n');
+        fs.writeFileSync(path.join(dir, 'stubs', 'broken-check'), digest(`${IMAGES}:v0.0.16`));
+        const started = Date.now();
+        expect(run('upgrade', 'sunrise', 'v0.0.16').status).toBe(1);
+        expect(Date.now() - started).toBeLessThan(8000);
+    });
+});
+
 describe('offered releases', () => {
     const NOW = '0.0.15';
     const version = (id: string) => fs.readFileSync(versionFile(id), 'utf8').match(/CLINIC_VERSION=(.*)/)![1];

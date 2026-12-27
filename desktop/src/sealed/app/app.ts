@@ -39,6 +39,8 @@ async function code(canvas: string, text: string) {
     }
 }
 
+const CODE_STILL_LIVE = 'The recovery code you used still works until NalamDesk next opens with a connection.';
+
 /** Shows the screen for where this browser stands, opening the records if it can. */
 async function arrive(standing: Standing) {
     show('none', standing.state === 'none');
@@ -65,7 +67,9 @@ async function arrive(standing: Standing) {
         open = true;
         show('sign-in');
         const without = __SEALED_OFFLINE__ ? 'saves stay on this device until it is back' : 'saves will not work';
-        status(offline ? `Open, without the service: ${without}. Sign in.` : 'Open. Sign in.');
+        const { usedCodeLive } = await records.request('standing', undefined) as { usedCodeLive?: boolean };
+        const opened = offline ? `Open, without the service: ${without}. Sign in.` : 'Open. Sign in.';
+        status(usedCodeLive ? `${opened} ${CODE_STILL_LIVE}` : opened);
     }
 }
 
@@ -116,9 +120,9 @@ async function resetPassword() {
 async function forgotPassword() {
     status('Checking the code…');
     const password = element<HTMLInputElement>('reset-admin-password').value;
-    await records.request('forgotPassword', { origin, code: field('reset-code'), username: field('reset-admin'), password });
+    const { codeEnded } = await records.request('forgotPassword', { origin, code: field('reset-code'), username: field('reset-admin'), password });
     for (const id of ['reset-code', 'reset-admin', 'reset-admin-password']) take(id);
-    status('The new password is set. Sign in with it.');
+    status(`The new password is set. Sign in with it.${codeEnded ? '' : ` ${CODE_STILL_LIVE}`}`);
 }
 
 /** Hands the browser a file to keep. */

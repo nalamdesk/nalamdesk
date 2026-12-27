@@ -21,8 +21,8 @@ export interface Identity {
     ticket?: string;
     /** Kept only until someone says they are saved. */
     recoveryCodes?: string[];
-    /** A recovery code's device that is still to be ended: it was used here. */
-    usedRecovery?: string;
+    /** Devices of recovery codes used here that are still to be ended. */
+    usedRecoveries?: string[];
 }
 
 interface Kept {
@@ -37,7 +37,7 @@ interface Secrets {
     boxKey: number[];
     ticket?: string;
     recoveryCodes?: string[];
-    usedRecovery?: string;
+    usedRecoveries?: string[];
 }
 
 const NAME = 'nalamdesk-sealed-device';
@@ -85,15 +85,15 @@ async function unsealed(): Promise<{ kept: Kept; secrets: Secrets } | null> {
 export async function loadIdentity(): Promise<Identity | null> {
     const found = await unsealed();
     if (!found) return null;
-    const { kept: { device, publicKeys }, secrets: { signingKey, boxKey, ticket, recoveryCodes, usedRecovery } } = found;
+    const { kept: { device, publicKeys }, secrets: { signingKey, boxKey, ticket, recoveryCodes, usedRecoveries } } = found;
     return {
-        device, publicKeys, ticket, recoveryCodes, usedRecovery,
+        device, publicKeys, ticket, recoveryCodes, usedRecoveries,
         signingKey: await importSigningKey(new Uint8Array(signingKey)),
         boxKey: await importBoxKey(new Uint8Array(boxKey))
     };
 }
 
-type Details = Pick<Identity, 'ticket' | 'recoveryCodes' | 'usedRecovery'>;
+type Details = Pick<Identity, 'ticket' | 'recoveryCodes' | 'usedRecoveries'>;
 
 /** New keys and a name for this browser. Nothing is kept until `keepIdentity`. */
 export async function newIdentity(kind: DeviceKind) {

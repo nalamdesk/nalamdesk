@@ -15,7 +15,7 @@ import { JournalClient } from './journal-client';
 import { MemoryStore } from './local-store';
 import { SealedDevice } from './sealed-device';
 import { openExport, sealExport } from './export-file';
-import { assertRecoveryCodeOf, endUsedRecovery, recover, replaceRecoveryCodes, restore, signUp } from './sign-up';
+import { assertRecoveryCodeOf, endUsedRecoveries, endUsedRecovery, recover, replaceRecoveryCodes, restore, signUp } from './sign-up';
 
 let sqlite3: Sqlite3;
 let root: string;
@@ -197,6 +197,19 @@ describe('recovery codes', () => {
         const { sealed: c } = await comeBack('spare', recoveryCodes[4]);
         expect(await found(c, '9222200000')).toHaveLength(1);
         expect(recoveryIds(c)).toHaveLength(3);
+    });
+
+    it('that could not be ended stays to be tried again, beside any other', async () => {
+        const { first, ticket } = await newClinic();
+        const a = await open(first, ticket);
+        const [one, two] = recoveryIds(a);
+        vi.spyOn(a, 'removeRecovery').mockRejectedValue(new Error('No connection to the service'));
+        vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        expect(await endUsedRecoveries(a, [one, two])).toEqual([one, two]);
+        vi.mocked(a.removeRecovery).mockRestore();
+        expect(await endUsedRecoveries(a, [one, two])).toEqual([]);
+        expect(recoveryIds(a)).toHaveLength(3);
+        expect(await recoveries()).toHaveLength(3);
     });
 
     it('is kept when it is the last one, so that something still opens the records', async () => {
@@ -415,6 +428,26 @@ describe('the sign-up route', () => {
             expect((await post(body, invite)).status).toBe(400);
         }
         await signUp({ sqlite3, origin: url, invite, device: await newDevice('desk'), admin });
+    });
+
+    it('leaves no recovery behind when one of them cannot be filed, and can then be sent again', async () => {
+        const other = await newClinic();
+        const invite = await store.createInvite();
+        let sent: any;
+        await signUp({
+            sqlite3, origin: url, invite, device: await newDevice('desk'), admin,
+            fetch: async (_input, init) => { sent = JSON.parse(String(init!.body)); return new Response(null, { status: 201 }); }
+        });
+        const filed = async () => (await fs.readdir(path.join(root, '.recovery'))).length;
+        const taken = await recoveryLocator(other.recoveryCodes[0]);
+        const clash = { ...sent, recoveries: sent.recoveries.map((one: any, i: number) => i === 3 ? { ...one, locator: taken } : one) };
+        expect((await post(clash, invite)).status).toBe(409);
+        expect(await filed()).toBe(5); // the other clinic's
+        expect((await post(sent, invite)).status).toBe(201);
+        expect(await filed()).toBe(10);
+        // Sent again with one changed, the clinic that now exists keeps its own.
+        expect((await post(clash, invite)).status).toBe(409);
+        expect(await filed()).toBe(10);
     });
 
     it('will not hand a taken clinic id to another invitation', async () => {

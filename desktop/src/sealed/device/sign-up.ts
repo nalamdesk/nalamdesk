@@ -169,6 +169,18 @@ export async function endUsedRecovery(device: SealedDevice, used: string): Promi
     await device.run((records) => records.logAudit('RECOVERY_CODE_USED', 'users', null, null, 'A recovery code was used'));
 }
 
+/** Ends each used code, and returns those that could not be ended yet. */
+export async function endUsedRecoveries(device: SealedDevice, used: string[]): Promise<string[]> {
+    const left: string[] = [];
+    for (const one of used) {
+        await endUsedRecovery(device, one).catch((error) => {
+            console.warn('[sealed] a used recovery code was not ended yet', error);
+            left.push(one);
+        });
+    }
+    return left;
+}
+
 export interface ReplaceRecoveryOptions {
     clinic: string;
     device: SealedDevice;
@@ -221,7 +233,7 @@ export interface RecoverOptions {
 
 /**
  * Approves a new device on the strength of a recovery code, and returns its join
- * code. The new device then ends the code with `endUsedRecovery`. The other
+ * code. The new device then ends the code with `endUsedRecoveries`. The other
  * devices stay approved; remove any that are lost.
  */
 export async function recover(options: RecoverOptions): Promise<{ ticket: string; used: string }> {

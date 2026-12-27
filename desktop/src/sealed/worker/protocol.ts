@@ -21,7 +21,11 @@ export interface OpenRequest {
 export type Standing =
     | { state: 'none' }
     | { state: 'waiting'; device: string; request: string }
-    | { state: 'member'; device: string; recoveryCodes?: string[] };
+    | {
+        state: 'member'; device: string; recoveryCodes?: string[];
+        /** A code used here still works: the service has not yet been told to end it. */
+        usedCodeLive?: boolean;
+    };
 
 export interface DeviceList {
     /** The clinic's number on the service, which is all the service knows it by. */
@@ -67,7 +71,7 @@ export interface Operations {
     /** By a signed-in administrator, for someone else. */
     resetPassword: { arg: { username: string; temporary: string }; result: void };
     /** For an administrator who forgot theirs, with a recovery code. */
-    forgotPassword: { arg: { origin: string; code: string; username: string; password: string }; result: void };
+    forgotPassword: { arg: { origin: string; code: string; username: string; password: string }; result: { codeEnded: boolean } };
     /** By an administrator: the whole records as a sealed file, and the access log as CSV. */
     exportRecords: { arg: { password: string }; result: Uint8Array };
     accessLog: { arg: undefined; result: string };

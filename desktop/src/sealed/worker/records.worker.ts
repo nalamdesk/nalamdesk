@@ -8,7 +8,7 @@ import { decodeJoinRequest, decodeTicket, encodeJoinRequest, encodeTicket } from
 import { loadSqlite } from '../engine/load-sqlite';
 import { importBoxKey, importSigningKey } from '../device/device-keys';
 import { forgetIdentity, loadIdentity, newIdentity, updateIdentity, sessionKeeper } from '../device/identity';
-import { assertRecoveryCodeOf, endUsedRecovery, recover, replaceRecoveryCodes, restore, signUp } from '../device/sign-up';
+import { assertRecoveryCodeOf, endUsedRecoveries, recover, replaceRecoveryCodes, restore, signUp } from '../device/sign-up';
 import { JournalClient, JournalError } from '../device/journal-client';
 import { deleteDatabase, IndexedDbStore } from '../device/local-store';
 import { SealedDevice } from '../device/sealed-device';
@@ -112,7 +112,7 @@ async function standing(): Promise<Standing> {
     const me = await loadIdentity();
     if (!me) return { state: 'none' };
     if (!me.ticket) return { state: 'waiting', device: me.device, request: encodeJoinRequest(me) };
-    return { state: 'member', device: me.device, recoveryCodes: me.recoveryCodes };
+    return { state: 'member', device: me.device, recoveryCodes: me.recoveryCodes, usedCodeLive: !!me.usedRecoveries?.length };
 }
 
 const notYet = async () => {
@@ -155,7 +155,7 @@ async function recoverHere({ origin, code, kind }: Operations['recover']['arg'])
     await notYet();
     const { identity, keep } = await newIdentity(kind);
     const { ticket, used } = await recover({ sqlite3: await engine(), origin, code, device: { id: identity.device, publicKeys: identity.publicKeys } });
-    await keep({ ticket, usedRecovery: used });
+    await keep({ ticket, usedRecoveries: [used] });
     return standing();
 }
 
@@ -165,18 +165,22 @@ async function resume(origin: string) {
     const report = await openDevice({ origin, ticket: me.ticket, device: me.device, signingKey: me.signingKey, boxKey: me.boxKey });
     staff = new StaffSession(opened(), verify);
     screens = screensApi(staff, Date.now, sessionKeeper);
-    if (me.usedRecovery) await endUsedCode(me.usedRecovery);
+    await endUsedCodes();
     return report;
 }
 
-/** Where the service cannot be reached, it is tried again at the next opening. */
-async function endUsedCode(used: string) {
-    try {
-        await endUsedRecovery(opened(), used);
-        await updateIdentity({ usedRecovery: undefined });
-    } catch (error) {
-        console.warn('[sealed] a used recovery code was not ended yet', error);
-    }
+/**
+ * Ends the recovery codes used here. One the service cannot be reached for is
+ * kept, and tried again at the next opening. True when none is left.
+ */
+async function endUsedCodes(also?: string) {
+    const pending = (await loadIdentity())?.usedRecoveries ?? [];
+    const used = also && !pending.includes(also) ? [...pending, also] : pending;
+    if (!used.length) return true;
+    await updateIdentity({ usedRecoveries: used });
+    const left = await endUsedRecoveries(opened(), used);
+    await updateIdentity({ usedRecoveries: left.length ? left : undefined });
+    return !left.length;
 }
 
 const signedIn = () => {
@@ -192,9 +196,9 @@ async function call({ method, args, actor }: Operations['call']['arg']) {
 async function forgotPassword({ origin, code, username, password }: Operations['forgotPassword']['arg']) {
     const me = await loadIdentity();
     const used = await assertRecoveryCodeOf(decodeTicket(me!.ticket!).clinic, opened().devices.current, origin, code);
+    if (me!.usedRecoveries?.includes(used)) throw new Error('That recovery code has been used. Use another one.');
     await signedIn().replaceAdminPassword(username, password);
-    await updateIdentity({ usedRecovery: used });
-    await endUsedCode(used);
+    return { codeEnded: await endUsedCodes(used) };
 }
 
 async function newRecovery(password: string) {

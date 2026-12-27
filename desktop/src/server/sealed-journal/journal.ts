@@ -117,8 +117,15 @@ export class Journal {
         if (existing && !sameDevices(existing, devices)) throw new Refused('That clinic id is taken', 409);
         if (!await this.store.claimInvite(invite, clinic)) throw new Refused('That invitation has been used', 403);
         // Sent again, each recovery is already noted for the same device.
+        const kept: string[] = [];
         for (const { device, locator, sealed } of recoveries) {
-            if (!await this.store.keepRecovery(clinic, device, locator, sealed)) throw new Refused('Make a new recovery code', 409);
+            if (!await this.store.keepRecovery(clinic, device, locator, sealed)) {
+                // A sign-up that did not happen leaves no recovery behind. Those
+                // of a clinic that already exists are its own, and stay.
+                if (!existing) for (const one of kept) await this.store.dropRecovery(clinic, one);
+                throw new Refused('Make a new recovery code', 409);
+            }
+            kept.push(device);
         }
         // The clinic exists once its devices are on disk, so they go last.
         await this.store.addClinic(clinic, devices, snapshot);

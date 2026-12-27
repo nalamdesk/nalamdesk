@@ -190,3 +190,28 @@ test('starts a clinic, joins a second device by its codes, recovers on a third, 
     await expect(status(third)).toHaveText('Signed in.');
     await expect(third.locator('#patients')).toHaveText('1');
 });
+
+test('says why the screens cannot open in a second tab, and recovers when the first closes', async ({ browser }) => {
+    const first = await machine(browser, 'first-tab');
+    await first.getByLabel('Invitation', { exact: true }).fill(invitation());
+    await first.locator('#clinic-name').fill('Test Clinic');
+    await first.locator('#admin-name').fill('Dr. Test');
+    await first.locator('#admin-username').fill('doctor');
+    await first.locator('#admin-password').fill(ADMIN);
+    await first.locator('#accept-terms').check();
+    await press(first, 'Start');
+    await expect(status(first)).toHaveText('Open. Sign in.');
+
+    const second = await first.context().newPage();
+    await second.goto(`${origin}/screens/#/login`);
+    const banner = second.getByTestId('connection-banner');
+    await expect(banner).toContainText('NalamDesk is already open in another tab on this device');
+
+    await first.close();
+    // The retries back off to half a minute apart.
+    await expect(banner).toBeHidden({ timeout: 45_000 });
+    await second.locator('#username').fill('doctor');
+    await second.locator('#password').fill(ADMIN);
+    await press(second, 'Login');
+    await expect(second).toHaveURL(/dashboard/);
+});

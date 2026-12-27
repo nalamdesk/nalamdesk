@@ -1,11 +1,11 @@
 /**
- * The recovery code: written down at sign-up, it opens the records when every
- * device is lost.
+ * Recovery codes: kept away from the devices, any one of them opens the records
+ * when every device is lost. Each works once.
  *
- * The clinic's list of devices holds one that no machine carries. Its private
- * keys, and a join code, are sealed under the recovery code and kept by the
- * service, which cannot open them. Being on the list, it is handed every new
- * clinic key like any device, so the code on paper stays good.
+ * The clinic's list of devices holds, for each code, one that no machine
+ * carries. Its private keys, and a join code, are sealed under its code and
+ * kept by the service, which cannot open them. Being on the list, it is handed
+ * every new clinic key like any device, so the code on paper stays good.
  *
  *     code: 128 random bits and a 12-bit check, as XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX
  *     kept: nonce (12) | AES-256-GCM
@@ -25,6 +25,8 @@ export const LOCATOR_PATTERN = /^[A-Za-z0-9_-]{22}$/;
 /** The recovery's id on the clinic's list starts with this. */
 export const RECOVERY_DEVICE_PREFIX = 'recovery-';
 export const isRecoveryDevice = (id: string) => id.startsWith(RECOVERY_DEVICE_PREFIX);
+/** How many codes a clinic is given at a time. */
+export const RECOVERY_CODES = 5;
 
 export interface Recovery {
     /** A join code, as any device is given. */

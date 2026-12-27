@@ -24,7 +24,7 @@ stay on Node's engine, because a browser holds its one database in memory.
 ## The screens
 
 `app/` is the page at `/app.html` for a browser to become one of a clinic's
-devices: start a clinic, ask to join one, or open it with the recovery code.
+devices: start a clinic, ask to join one, or open it with a recovery code.
 Joining takes two scans. The new device shows its name and public keys, an
 approved one reads them and shows a join code, and the new device reads that.
 The join code holds the clinic's keys and is never sent to the service. Each
@@ -33,8 +33,10 @@ code can be copied and pasted instead.
 An administrator can give each device a name. Names are kept in the records, so
 the service does not see them.
 
-What a browser keeps is encrypted under a key it will not hand out, but that
-does not protect it from whoever can use that browser.
+What a browser keeps is encrypted under a key it will not hand to a page. The
+browser writes that key to its own files (Chromium does, in the clear), so it
+does not protect the records from whoever can copy those files or use that
+browser. A device needs an encrypted disk and a screen lock.
 
 ## Staff
 
@@ -43,7 +45,7 @@ passwords against its own copy of the records and applies the server's rule for
 what a role may do. Because every device holds every record, the app keeps these
 rules and the service cannot. An administrator gives someone who forgot their
 password a temporary one. An administrator who forgot theirs replaces it with
-the recovery code.
+a recovery code.
 
 ## Trying it, with made-up records only
 
@@ -92,7 +94,7 @@ organisation of its own making. It could not read the real one. And someone who
 knows an Organisation ID and asks from several addresses can fill its waiting
 list, which keeps new devices out until those requests end.
 
-## Signing up and the recovery code
+## Signing up and the recovery codes
 
 `signUp` in `device/sign-up.ts` starts a clinic from its first device: the
 device makes the clinic key and empty records, and the service is sent only
@@ -101,21 +103,31 @@ invitation, which works once:
 
     npm run sealed:invite -- --data /tmp/journal
 
-`signUp` returns a recovery code to write down. It stands for one more device on
-the clinic's list, whose private keys the service keeps sealed under the code,
-so it is handed every new clinic key and stays good after removals. `recover`
-uses it to approve a new device. Whoever holds the code has the whole clinic,
-and nobody can make a new one for a clinic that loses both the code and its last
-device.
+`signUp` returns five recovery codes to save. Each stands for one more device
+on the clinic's list, whose private keys the service keeps sealed under that
+code, so it is handed every new clinic key and stays good after removals.
+`recover` uses one to approve a new device. Whoever holds a code has the whole
+clinic, and nobody can make new ones for a clinic that loses every code and its
+last device.
+
+A code works once. After it has brought a device back, or replaced an
+administrator's password, its recovery device is removed like any other, so the
+clinic moves to a new key and that code opens nothing saved from then on. This
+relies on the service deleting what it filed under the code: whoever kept both
+the code and an older copy of that can still open what was saved before. The
+device that
+used it does this, and tries again at its next opening if the service could not
+be reached. The clinic's last code is kept: removing it would leave nothing to
+open the records with. It is the apps that end a used code; the service cannot
+tell that one was used.
 
 Two things for the outside review. A recovering device has seen none of the
 history, so the service could show it an older one and it would not know. And a
 service working with a removed device could show it the history from before the
 removal.
 
-An administrator can replace the code, with their password. The old recovery
-device is removed like any other, so the clinic moves to a new key and the old
-code stops opening anything.
+An administrator can replace the codes, with their password. Five new ones are
+filed first, and the old recovery devices are removed after.
 
 ## Export and restore
 
@@ -125,8 +137,8 @@ a password chosen then, and download the access log as a CSV file. The file is a
 copy of what that device holds, so a device that is behind makes an old one.
 
 "Start a clinic from an export file" takes such a file and a fresh invitation.
-It makes a new clinic with the file's records and staff accounts, new keys and a
-new recovery code. The old clinic, if it is still there, is left as it was, and
+It makes a new clinic with the file's records and staff accounts, new keys and
+new recovery codes. The old clinic, if it is still there, is left as it was, and
 the two go their own ways. Records written by a newer NalamDesk are refused.
 These files are not the desktop app's `.ndbackup` files, and neither opens the
 other.

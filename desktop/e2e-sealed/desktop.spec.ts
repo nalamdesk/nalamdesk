@@ -88,7 +88,7 @@ async function signUp(page: Page) {
     await page.locator('#accept-terms').check();
     await press(page, 'Start');
     await expect(status(page)).toHaveText('Open. Sign in.');
-    await press(page, 'I have written it down');
+    await press(page, 'I have saved them');
 }
 
 async function signIn(page: Page) {

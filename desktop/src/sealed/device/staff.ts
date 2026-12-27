@@ -297,7 +297,7 @@ export class StaffSession {
             const user = activeUser(records, username);
             if (Number(user.org_admin) !== 1) throw new Error('That account is not an administrator');
             await records.setOwnPassword(user.id, password);
-            records.logAudit('PASSWORD_RESET', 'users', user.id, user.id, 'Replaced with the recovery code');
+            records.logAudit('PASSWORD_RESET', 'users', user.id, user.id, 'Replaced with a recovery code');
         });
     }
 
@@ -356,7 +356,7 @@ export class StaffSession {
     }
 
     async noteRecoveryReplaced(): Promise<void> {
-        await this.device.run((records) => this.logAsAdmin(records, 'RECOVERY_CODE_REPLACED', 'Replaced the recovery code'));
+        await this.device.run((records) => this.logAsAdmin(records, 'RECOVERY_CODE_REPLACED', 'Replaced the recovery codes'));
     }
 
     /** The clinic computer chosen for ABDM and online booking, and whether it has since been removed. */

@@ -541,11 +541,12 @@ export class SealedDevice {
         await this.publishSnapshot();
     }
 
-    /** Ends an old recovery code, once another one is in place. */
-    async removeRecovery(id: string): Promise<void> {
-        const others = Object.keys(this.devices.current).filter((one) => isRecoveryDevice(one) && one !== id);
-        if (!isRecoveryDevice(id) || !others.length) throw new Error('A clinic keeps one recovery code');
-        await this.change({ remove: id });
+    /** Ends recovery codes, leaving at least one that works. */
+    async removeRecovery(...ids: string[]): Promise<void> {
+        if (!ids.length) return;
+        const others = Object.keys(this.devices.current).filter((one) => isRecoveryDevice(one) && !ids.includes(one));
+        if (!ids.every(isRecoveryDevice) || !others.length) throw new Error('A clinic keeps one recovery code');
+        for (const id of ids) await this.change({ remove: id });
         await this.publishSnapshot();
     }
 

@@ -76,6 +76,42 @@ Use test data only in the PHR apps, never real health records.
 
 How the relay works: [architecture/cloud-relay.md](architecture/cloud-relay.md).
 
+## Linking the test facility to our client ID
+
+Written on 12 December 2026. The HFR facility was still waiting for NHA's verification on 27 December, so linking is not done.
+
+The callback URL can only be set after a facility is linked: ABDM creates our bridge (its record for our client ID) on the first link. In production there is no test facility; the first real clinic's facility creates the bridge.
+
+The test facility was registered in HFR as Private, Clinic / Dispensary, Modern Medicine, General OPD, eSigned with Aadhaar, with "I don't want to show my details to public" chosen.
+
+Linkage API, with a gateway session token as Bearer: `POST https://apihspsbx.abdm.gov.in/v4/int/v1/bridges/MutipleHRPAddUpdateServices`
+
+```json
+{
+  "facilityId": "<HFR facility id>",
+  "facilityName": "<facility name exactly as registered>",
+  "HRP": [
+    { "bridgeId": "<client id>", "hipName": "NalamDesk Test", "type": "HIP", "active": true },
+    { "bridgeId": "<client id>", "hipName": "NalamDesk Test", "type": "HIU", "active": true }
+  ]
+}
+```
+
+`hipName` is 15 characters or fewer, with no special characters. On 12 December this answered `not registered with role HFR`, because our client ID does not have that role. Two ways round it:
+
+- Once the facility is verified, its facility manager links the software from the HFR portal by entering our client ID. No API role is needed.
+- Or ask the ABDM sandbox team to enable the HFR role on our client ID, then call the API again.
+
+Then set and check the callback URL:
+
+```text
+PATCH https://dev.abdm.gov.in/api/hiecm/gateway/v3/bridge/url
+{ "url": "https://abdm-sandbox.cloud.nalamdesk.com" }
+
+GET https://dev.abdm.gov.in/api/hiecm/gateway/v3/bridge-services
+-> bridge.url is our URL, bridge.active is true, services holds the facility with HIP and HIU
+```
+
 ## Production counterparts, for reference
 
 | What | Link |

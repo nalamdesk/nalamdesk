@@ -35,6 +35,11 @@ test.beforeAll(async () => {
 test.afterAll(() => { cut(); journal?.kill(); fs.rmSync(data, { recursive: true, force: true }); });
 
 const watch = (page: Page, who: string) => {
+    const note = (what: string) => console.log(`[${who}] ${new Date().toISOString().slice(11, 23)} ${what}`);
+    page.on('requestfailed', (r) => note(`request failed: ${r.url()} ${r.failure()?.errorText}`));
+    page.on('response', (r) => { if (r.status() >= 400) note(`status ${r.status()}: ${r.url()}`); });
+    page.on('framenavigated', (f) => { if (f === page.mainFrame()) note(`now at ${f.url()}`); });
+    page.on('console', (m) => { if (/module script/.test(m.text())) note('module script failed'); });
     page.on('console', (m) => { if (!/Failed to load resource/.test(m.text())) console.log(`[${who}] ${m.type()}: ${m.text()}`); });
     page.on('pageerror', (e) => console.log(`[${who}] page error: ${e.message}`));
 };
@@ -112,6 +117,7 @@ test('a clinic day with the internet cut in the middle', async ({ browser }) => 
     await b.evaluate(() => navigator.serviceWorker.ready.then(() => true));
 
     cut();
+    console.log(new Date().toISOString().slice(11, 23), 'line cut');
     const started = Date.now();
     await addPatient(b, 'Offline Arrival');
     console.log('first save without the service took ms', Date.now() - started);
@@ -125,11 +131,13 @@ test('a clinic day with the internet cut in the middle', async ({ browser }) => 
     await b.screenshot({ path: `test-results/${test.info().project.name}-banner.png` });
 
     // Closed and opened again with the line still cut: the pages come from the device.
+    console.log(new Date().toISOString().slice(11, 23), 'reload');
     await b.reload();
     await screens(b, other);
     expect((await patients(b)).map((p) => p.name).sort()).toEqual(['Offline Arrival', 'Shared Person']);
     await expect(b.getByRole('status').filter({ hasText: 'only on this device' })).toContainText('3 saves are');
 
+    console.log(new Date().toISOString().slice(11, 23), 'line back');
     await connect();
     await expect(b.getByRole('status').filter({ hasText: 'internet' })).toHaveCount(0, { timeout: 60_000 });
     await expect.poll(async () => (await patients(a)).length).toBe(2);

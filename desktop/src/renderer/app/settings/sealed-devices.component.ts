@@ -177,6 +177,7 @@ export class SealedDevicesComponent implements OnInit, OnDestroy {
   waiting: WaitingDevice[] = [];
   checking: WaitingDevice | null = null;
   number: string | null = null;
+  private readonly answered = new Set<string>();
   allowName = '';
   renaming = '';
   newName = '';
@@ -215,12 +216,19 @@ export class SealedDevicesComponent implements OnInit, OnDestroy {
 
   /** Looks for new devices, and for the number of the one being checked. */
   private async watch(): Promise<void> {
+    // The dialog can be closed, or moved to another device, while either answer is on its way:
+    // a number belongs only to the request it was asked for.
+    const request = this.checking?.request;
     try {
-      this.waiting = await this.records.waiting();
-      if (this.checking && !this.number) this.number = await this.records.number(this.checking.request);
+      const waiting = await this.records.waiting();
+      this.waiting = waiting.filter((one) => !this.answered.has(one.request));
+      if (request && !this.number) {
+        const number = await this.records.number(request);
+        if (this.checking?.request === request) this.number = number;
+      }
     } catch (error) {
       // No connection: nothing is waiting here.
-      if (this.checking) {
+      if (request && this.checking?.request === request) {
         this.fail(error);
         this.checking = null;
       }
@@ -247,7 +255,7 @@ export class SealedDevicesComponent implements OnInit, OnDestroy {
     await this.act(async () => {
       const { unnamed } = await this.records.allow(request, this.allowName);
       this.checking = null;
-      this.waiting = this.waiting.filter((one) => one.request !== request);
+      this.settle(request);
       if (unnamed) this.toast.show(`Allowed, but not named: ${unnamed}`, 'warning');
       else this.toast.success('Allowed. It opens your records now.');
       await this.load();
@@ -259,8 +267,14 @@ export class SealedDevicesComponent implements OnInit, OnDestroy {
     await this.act(async () => {
       await this.records.refuse(request);
       this.checking = null;
-      this.waiting = this.waiting.filter((one) => one.request !== request);
+      this.settle(request);
     });
+  }
+
+  /** Allowed or refused: a list fetched before that must not bring it back. */
+  private settle(request: string): void {
+    this.answered.add(request);
+    this.waiting = this.waiting.filter((one) => one.request !== request);
   }
 
   rename(row: SealedDeviceRow): void {

@@ -120,8 +120,9 @@ the code and an older copy of that can still open what was saved before. The
 device that
 used it does this, and tries again at its next opening if the service could not
 be reached. The clinic's last code is kept: removing it would leave nothing to
-open the records with. It is the apps that end a used code; the service cannot
-tell that one was used.
+open the records with. It is the apps that end a used code, not the service.
+The service can see that one was used: the device fetches what was filed under
+it, and the next device is added in the name of that code's recovery device.
 
 Two things for the outside review. A recovering device has seen none of the
 history, so the service could show it an older one and it would not know. And a

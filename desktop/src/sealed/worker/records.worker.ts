@@ -72,8 +72,9 @@ async function openDevice({ origin, ticket: code, device: id, signingKey, boxKey
     const ticket = decodeTicket(code);
     const name = `nalamdesk-sealed-${ticket.clinic}-${id}`;
     await hold(name);
+    let opening: SealedDevice | undefined;
     try {
-        const opening: SealedDevice = new SealedDevice({
+        opening = new SealedDevice({
             sqlite3: await engine(), signingKey, clinic: ticket.clinic, device: id, seen: ticket.seen,
             keys: ticket.keys, boxKey,
             devices: ticket.devices, former: ticket.former,
@@ -81,7 +82,7 @@ async function openDevice({ origin, ticket: code, device: id, signingKey, boxKey
             offline: __SEALED_OFFLINE__,
             onApart: (apart) => scope.postMessage({ event: 'apart', ...apart }),
             store: await IndexedDbStore.open(name),
-            onChange: () => scope.postMessage({ event: 'changed', n: opening.at.n }),
+            onChange: () => scope.postMessage({ event: 'changed', n: opening!.at.n }),
             onAlarm: (message) => scope.postMessage({ event: 'alarm', message })
         });
         const report = await opening.open();
@@ -89,6 +90,8 @@ async function openDevice({ origin, ticket: code, device: id, signingKey, boxKey
         void opening.listen();
         return report;
     } catch (error) {
+        // Its hold on the database would keep a removed device from being cleared.
+        opening?.close();
         release?.();
         throw error;
     }

@@ -89,18 +89,18 @@ async function arrive(standing: Standing) {
 }
 
 async function showCodes(codes: string[]) {
-    let organisation = '';
-    try {
-        organisation = await records.request('organisation', undefined);
-    } catch (error: any) {
-        status(error.message, true);
-    }
-    element('your-organisation').textContent = organisation;
+    element('your-organisation').textContent = '…';
+    // A sheet without the Organisation ID is half a sheet: nothing is saved or put away before it is known.
+    element('codes-actions').hidden = true;
     element('recovery-codes').replaceChildren(...codes.map((code) => {
         const item = document.createElement('li');
         item.textContent = code;
         return item;
     }));
+    view('codes');
+    const organisation = await organisationId();
+    element('your-organisation').textContent = organisation;
+    element('codes-actions').hidden = false;
     element('download-codes').onclick = () => {
         const link = document.createElement('a');
         link.href = URL.createObjectURL(new Blob([recoverySheet(organisation, codes, new Date()) as BlobPart], { type: 'application/pdf' }));
@@ -108,7 +108,21 @@ async function showCodes(codes: string[]) {
         link.click();
         setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
     };
-    view('codes');
+}
+
+/** The service gives it, so this waits for a connection where it has not been fetched before. */
+async function organisationId(): Promise<string> {
+    for (;;) {
+        try {
+            const organisation = await records.request('organisation', undefined);
+            status('');
+            return organisation;
+        } catch (error: any) {
+            if (String(error.message).includes('removed from the clinic')) throw error;
+            status('Your Organisation ID has not arrived yet. Check the internet connection.', true);
+            await new Promise((resolve) => setTimeout(resolve, 3000));
+        }
+    }
 }
 
 /** Saves made without internet that did not fit, with what was entered. */
@@ -171,6 +185,7 @@ async function look() {
             await letIn();
         } catch (error) {
             stopLooking();
+            credentials = null;
             view('sign-in');
             throw error;
         }
@@ -182,6 +197,8 @@ async function signIn() {
     credentials = { username: field('username'), password: secret('password') };
     status('Asking to join…');
     await records.request('askJoin', { origin, organisation: field('organisation'), kind: kind() });
+    // Not left typed on a shared device, behind the page that waits.
+    element<HTMLInputElement>('password').value = '';
     matched = allowed = false;
     element('number').textContent = '···· ····';
     element<HTMLButtonElement>('match').disabled = true;

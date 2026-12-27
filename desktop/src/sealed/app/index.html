@@ -79,12 +79,14 @@
             <p class="muted">If every device is lost, any one of these brings your records back. We cannot make new ones for you.</p>
             <div class="id"><span>Your Organisation ID</span><strong id="your-organisation"></strong></div>
             <ol id="recovery-codes" class="codes"></ol>
-            <div class="row">
-                <button type="button" class="ghost" id="download-codes">Download PDF</button>
-                <button type="button" class="ghost" id="print-codes">Print</button>
+            <div id="codes-actions" hidden>
+                <div class="row">
+                    <button type="button" class="ghost" id="download-codes">Download PDF</button>
+                    <button type="button" class="ghost" id="print-codes">Print</button>
+                </div>
+                <p class="hint">Keep the page away from your devices: anyone who has it can open your records. Each code works once.</p>
+                <button type="button" id="wrote">I have saved them</button>
             </div>
-            <p class="hint">Keep the page away from your devices: anyone who has it can open your records. Each code works once.</p>
-            <button type="button" id="wrote">I have saved them</button>
         </section>
 
         <section id="reset" hidden>

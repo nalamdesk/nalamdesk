@@ -584,7 +584,7 @@ export class SealedDevice {
     /** After a removal, one save that says this device holds the new key. Tried again later if it cannot be made now. */
     private async confirmKey(): Promise<void> {
         const { device } = this.options;
-        if (this.cutOff || await this.confirmed(device)) return;
+        if (this.closed || this.cutOff || await this.confirmed(device)) return;
         try {
             await this.save(async () => {
                 // Again each time: another removal may have come first.
@@ -914,6 +914,8 @@ export class SealedDevice {
                     quiet = setTimeout(() => stop.abort(), QUIET_MS);
                     wait = 1000;
                     for (const envelope of frames.push(value)) await this.accept(envelope);
+                    // Also on a quiet stream's heartbeat, so that one that could not be saved is tried again.
+                    await this.exclusively(() => this.confirmKey());
                 }
             } catch (error) {
                 if (error instanceof SealedError || isRemoval(error)) this.raise((error as Error).message);
@@ -931,7 +933,6 @@ export class SealedDevice {
             // Others' saves go under this device's waiting ones, not over them.
             if (this.cutOff) await this.rejoinNow();
             else await this.receive(envelope);
-            await this.confirmKey();
             if (this.position.n !== before) this.options.onChange?.();
         });
     }

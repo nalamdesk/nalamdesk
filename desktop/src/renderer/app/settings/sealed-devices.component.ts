@@ -189,6 +189,8 @@ export class SealedDevicesComponent implements OnInit, OnDestroy {
   checking: WaitingDevice | null = null;
   number: string | null = null;
   private readonly answered = new Set<string>();
+  /** Counts what has been done here, to tell a list fetched before it. */
+  private actions = 0;
   allowName = '';
   renaming = '';
   newName = '';
@@ -242,7 +244,12 @@ export class SealedDevicesComponent implements OnInit, OnDestroy {
         if (this.checking?.request === request) this.number = number;
       }
       // So that the mark goes as soon as a device catches up.
-      if (this.anyBehind) this.view = await this.records.devices();
+      if (this.anyBehind && !this.busy) {
+        const before = this.actions;
+        const view = await this.records.devices();
+        // Something done meanwhile has read a newer list than this one.
+        if (before === this.actions) this.view = view;
+      }
     } catch (error) {
       // No connection: nothing is waiting here.
       if (request && this.checking?.request === request) {
@@ -382,6 +389,7 @@ export class SealedDevicesComponent implements OnInit, OnDestroy {
 
   private async act(work: () => Promise<void>): Promise<void> {
     this.busy = true;
+    this.actions++;
     this.error = '';
     this.changes.markForCheck();
     try {

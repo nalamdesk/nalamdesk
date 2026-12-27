@@ -44,6 +44,23 @@ describe('SealedDevicesComponent', () => {
     expect(view.number).toBeNull();
   });
 
+  it('keeps the newer list when something was done while it looked for marks', async () => {
+    const slow = held<any>();
+    const marked = { devices: [{ device: 'phone-aaaaaa', behind: true }] };
+    const newer = { devices: [] };
+    const devices = vi.fn().mockReturnValueOnce(slow.promise).mockResolvedValue(newer);
+    view = component({ waiting: vi.fn().mockResolvedValue([]), devices, codesSaved: vi.fn() });
+    view.view = marked as any;
+
+    const looking = (view as any).watch();
+    await vi.waitFor(() => expect(devices).toHaveBeenCalled());
+    await view.codesSaved();
+    slow.give(marked);
+    await looking;
+
+    expect(view.view).toEqual(newer);
+  });
+
   it('does not bring back a request that has been answered', async () => {
     const slow = held<typeof phone[]>();
     view = component({ waiting: vi.fn().mockReturnValue(slow.promise), refuse: vi.fn(), review: vi.fn() });

@@ -354,6 +354,26 @@ describe('SealedDevice', () => {
         await vi.waitFor(async () => expect(await b.behind()).toEqual([]));
     });
 
+    it('says it again when it could not be saved the first time', async () => {
+        const a = await device('desk');
+        const b = await device('doctor');
+        await a.open();
+        await a.addDevice('gone', await newcomer('gone'));
+        await b.open();
+        const refused = vi.spyOn((b as any).options.journal, 'append').mockRejectedValueOnce(new Error('refused'));
+        vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        void b.listen();
+
+        await a.removeDevice('gone');
+        await vi.waitFor(() => expect(refused).toHaveBeenCalled());
+        // Anything on the stream brings the next try.
+        await register(a, 'After The Refusal', '9123400010');
+        await vi.waitFor(async () => {
+            await a.reach(a.at.n + 1, 200);
+            expect(await a.behind()).toEqual([]);
+        }, { timeout: 10_000 });
+    });
+
     it('keeps a device marked when the service hides a removal from it', async () => {
         const store = new MemoryStore();
         const a = await device('desk');
@@ -400,8 +420,10 @@ describe('SealedDevice', () => {
         const oldKey = await importClinicKey(clinic.key);
         const roster = await importRoster(clinic.devices);
         await expect(unseal(oldKey, roster, last, { c: clinic.id, k: 'entry' })).rejects.toThrow('seal is broken');
-        // Between the two, the desk's own word that it has the new key.
-        const removal = await unseal(oldKey, roster, await journal.entry(clinic.id, a.at.n - 2), { c: clinic.id, k: 'entry' });
+        // Back from there to the save that changed the devices.
+        let changed = a.at.n;
+        while (!readHeader(await journal.entry(clinic.id, changed)).r) changed--;
+        const removal = await unseal(oldKey, roster, await journal.entry(clinic.id, changed), { c: clinic.id, k: 'entry' });
         expect(Object.keys(JSON.parse(new TextDecoder().decode(removal.plain)).keys).sort()).toEqual(['desk', 'nurse']);
 
         // The one that stayed follows along, and opens again with its old join code.

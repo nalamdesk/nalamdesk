@@ -69,6 +69,16 @@ describe('the release address check', () => {
             .toContain('abdm: abdmInBuild(process.env)');
     });
 
+    it('puts sealed records only into a test build that asks for them', () => {
+        const { sealedInBuild } = require(script);
+        expect(sealedInBuild({ NALAMDESK_SEALED_INSTALLER: 'true' })).toBe(true);
+        expect(sealedInBuild({})).toBe(false);
+        expect(sealedInBuild({ NALAMDESK_SEALED_INSTALLER: 'true', NALAMDESK_PUBLIC_RELEASE: 'true' })).toBe(false);
+        expect(fs.readFileSync(path.join(root, 'desktop', 'scripts', 'stamp-build-identity.js'), 'utf8'))
+            .toContain('sealed: sealedInBuild(process.env)');
+        expect(workflowFile('build.yml')).toContain('NALAMDESK_SEALED_INSTALLER: ${{ inputs.test_build }}');
+    });
+
     it('says when a release will offer no pairing or booking', () => {
         expect(run({ NALAMDESK_RELAY_URL: SANDBOX }).stdout).toContain('neither pairing nor online booking');
         expect(run({ NALAMDESK_RELAY_URL: PRODUCTION }).stdout).toContain('no online booking');

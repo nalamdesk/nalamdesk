@@ -5,7 +5,7 @@
 #   some output | public-log.sh demo-clinic demo-two demo
 set -euo pipefail
 # The host's own containers, and the load test's.
-ours="caddy|signup|scale(-[a-z0-9]+)*"
+ours="caddy|sealed|signup|scale(-[a-z0-9]+)*"
 for name in "$@"; do
     [[ "$name" =~ ^[a-z0-9][a-z0-9-]*$ ]] && ours="$ours|$name"
 done

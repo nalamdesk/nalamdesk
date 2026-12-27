@@ -25,7 +25,7 @@ fontsource); no third-party requests on the page.
 The home page is short on purpose: a visitor should get the point from the
 headline, three real screens and one button. Longer detail goes on its own
 page: `/features/`, `/server/`, `/pricing/`, `/hosting/`, `/security/`,
-`/abdm/` and `/questions/`. New detail belongs there, not on the home page.
+`/abdm/`, `/questions/`, `/refunds/` and `/contact/`. New detail belongs there, not on the home page.
 
 - `src/layouts/Site.astro` is the header and footer, `Detail.astro` the layout
   of the detail pages, and `src/lib/links.ts` the shared addresses.

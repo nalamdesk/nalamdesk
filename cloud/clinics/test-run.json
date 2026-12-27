@@ -6,5 +6,6 @@
     "demoClinics": ["demo-clinic", "demo-two"],
     "publicDemo": "demo",
     "signup": "manual",
+    "sealed": true,
     "proveUpgrades": false
 }

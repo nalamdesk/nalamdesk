@@ -137,14 +137,44 @@ Details (rate limits, retries, revocation, key rotation):
 
 | Stage | Bridge URL | NalamBook | Deployed by |
 | --- | --- | --- | --- |
-| `sandbox` | `https://abdm-sandbox.<zone>` | `https://book-sandbox.<zone>` | Every merge to master that touches `cloud/core`, `cloud/relay`, `cloud/shared` or `cloud/booking`, or a manual run |
-| `production` | `https://abdm.<zone>` | `https://book.<zone>` | Manual run only, behind the `production` environment's reviewers |
+| `sandbox` | `https://abdm-sandbox.<zone>` | `https://book-sandbox.<zone>` | Every merge to `develop` that touches the cloud code, or a manual run |
+| `production` | `https://abdm.<zone>` | `https://book.<zone>` | Every merge to `master` that touches the cloud code, or a manual run from `master` |
 
 Each stage has its own stacks (`NalamdeskCoreEdge-<stage>`,
 `NalamdeskCore-<stage>`, `NalamdeskRelay-<stage>`, `NalamdeskBooking-<stage>`;
 production's are named as under [Production names](#production-names)),
 its own parameters under
 `/nalamdesk/<stage>/` and its own GitHub environment and AWS role.
+
+## Branches
+
+```
+feature branch ──PR──▶ develop ──PR──▶ master
+                       deploys         deploys
+                       sandbox         production
+```
+
+Work goes into `develop` by pull request. `master` changes only by a pull
+request from `develop` (its ruleset refuses direct pushes, and the
+`promotion` check refuses any other branch), and merging that pull request is
+the approval to deploy production. Merge it with a merge commit, not a squash,
+so `develop` and `master` keep one history. Releases are built from `master`
+and push only their tag. The test clinic server and release buckets deploy
+from `develop`.
+
+## Test and prod settings
+
+`cloud/config/test.json` (the `sandbox` stage) and `cloud/config/prod.json`
+hold the zone name, the services, ABDM (its environment and whether it is on),
+the gateway issuer, backup auto-approval and the plan default. A `-c` value on
+the command line wins. Secrets, the deploy role and the Route 53 zone ID stay in
+the GitHub environment.
+
+Test connects to the ABDM sandbox. Production points at ABDM's production
+environment (the URLs are in `cloud/relay/src/environments.ts`) with
+`enabled: false`, and the app refuses to deploy the relay while it is off. Turn
+it on, and add `relay`, only after NHA approves. Clinic hosting (`cloud/clinics`)
+has its own settings.
 
 ## Deployment pipeline
 
@@ -156,8 +186,8 @@ key is stored in GitHub.
 
 ```mermaid
 flowchart TD
-    A["Merge to master<br/>(cloud/* changed)"] --> C
-    B["Run workflow<br/>stage = production"] --> C
+    A["Merge to develop or master<br/>(cloud/* changed)"] --> C
+    B["Run workflow"] --> C
     C["Check environment settings<br/>(skip with a warning on a merge<br/>if not set up yet)"] --> T["Install, typecheck and test;<br/>build the NalamBook site if the stage runs it"]
     T --> O["configure-aws-credentials<br/>OIDC token → 1-hour STS session<br/>on nalamdesk-github-deploy-&lt;stage&gt;"]
     O --> P["Check the hand-made parameters of<br/>the services the stage runs"]
@@ -178,7 +208,7 @@ Why this shape:
   bootstrap execution role, which the account admin controls.
 - **One app.** `cloud/app.ts` holds Core, the relay, NalamBook and private
   backup, so one `cdk deploy --all` deploys a stage and an unchanged stack is
-  a no-op. [`cloud/services.json`](../../cloud/services.json) lists what each
+  a no-op. [`cloud/config/`](../../cloud/config) says what each
   stage runs; Core is always part of it, and the others deploy after it
   because they read its names from Parameter Store. Taking a service off the
   list leaves its stacks as they are. Hosted clinics (`cloud/clinics`) are a
@@ -193,7 +223,7 @@ By hand, with admin credentials:
 ```sh
 cd cloud
 npm run install-all && npm ci
-npm run deploy -- -c zoneName=<zone> -c budgetEmail=<email> -c hostedZoneId=<id> [-c stage=production]
+npm run deploy -- -c budgetEmail=<email> -c hostedZoneId=<id> [-c stage=production]
 ```
 
 A stage that runs NalamBook needs its site built first (`cloud/booking/web`,
@@ -286,11 +316,10 @@ per account, from a computer with admin credentials for it.
    | --- | --- | --- |
    | `AWS_DEPLOY_ROLE_ARN` | secret | That stage's role ARN from step 2 |
    | `NALAMDESK_BUDGET_EMAIL` | secret | Where budget and IoT alarm emails go |
-   | `NALAMDESK_ZONE_NAME` | variable | The DNS zone, such as `nalamdesk.com` |
    | `NALAMDESK_HOSTED_ZONE_ID` | variable, optional | Existing Route 53 zone ID |
-   | `ABDM_GATEWAY_ISSUER` | variable, optional | Callback JWT `iss`, once NHA confirms it |
 
-   Give `production` a required reviewer and limit it to the `master` branch.
+   Limit `production` to the `master` branch, and `sandbox` to `develop` and
+   `master`.
 6. **Repository variables** for the addresses, under [Desktop releases](#desktop-releases).
 7. After the first deploy: confirm the SNS email subscription, add staff to
    the ops pool (relay README), and register the bridge URL for the Client ID.

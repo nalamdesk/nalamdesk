@@ -2,7 +2,7 @@
 
 Paying for a [cloud plan](../../docs/architecture/cloud-plans.md) (#404). One
 payment for a month or a year on a Razorpay payment link; no autopay. Runs on the sandbox
-only (`cloud/services.json`), and takes only test keys there.
+only (`cloud/config/`), and takes only test keys there.
 
 ## How it works
 

@@ -6,10 +6,13 @@ import { app } from 'electron';
 import { configureUserDataPath } from './client/electron-env';
 import { hasServerConnection } from './client/connection-store';
 import { sealedService } from './sealed/shell';
+import { buildIdentityPath, readBuildIdentityFile } from './appVersionInfo';
+import { sealedInThisBuild } from '../shared/features';
 
 const userData = configureUserDataPath();
-// Sealed records are still being built, and off unless a source run asks for them.
-const sealed = sealedService(process.env, app.isPackaged);
+// Sealed records are still being built: off unless asked for, and never in a public release.
+const sealed = sealedService(process.env, app.isPackaged,
+    sealedInThisBuild(readBuildIdentityFile(buildIdentityPath(app.getAppPath()))));
 
 if (sealed) {
     (require('./sealed/main') as typeof import('./sealed/main')).startSealed(sealed);

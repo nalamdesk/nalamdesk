@@ -86,7 +86,9 @@ export async function billingAvailable(data: DataService): Promise<boolean> {
             </button>
           </div>
         </div>
-        <p class="text-xs text-gray-500 mb-3">One payment for one {{ period }}. Nothing renews or is charged by itself.</p>
+        <p class="text-xs text-gray-500 mb-3">One payment for one {{ period }}. Nothing renews or is charged by itself.
+          Payments are <a class="link" href="https://nalamdesk.com/refunds/" target="_blank" rel="noopener noreferrer"
+            (click)="open($event, 'https://nalamdesk.com/refunds/')">not refunded</a>.</p>
 
         <div *ngIf="payUrl || d.pending" class="rounded-lg border border-blue-200 bg-blue-50 p-3 mb-3 text-sm" data-testid="plan-pay">
           <div *ngIf="failed" class="mb-2" role="alert" data-testid="plan-pay-failed">

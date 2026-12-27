@@ -171,9 +171,12 @@ test('starts a clinic, joins a second device by its codes, recovers on a third, 
     await expect(fourth.locator('#patients')).toHaveText('1');
 
     const phone = (await second.locator('#self').textContent())!;
-    await press(third, `Remove ${phone}`);
-    await third.getByRole('button', { name: `Remove ${phone}` }).click();
-    await expect(status(third)).toHaveText(`${phone} is removed.`);
+    await third.getByLabel(`Name for ${phone}`).fill('Old phone');
+    await press(third, `Save the name of ${phone}`);
+    await expect(status(third)).toHaveText('Name saved.');
+    await press(third, 'Remove Old phone');
+    await third.getByRole('button', { name: 'Remove Old phone' }).click();
+    await expect(status(third)).toHaveText('Old phone is removed.');
     await expect(status(second)).toContainText('removed from the clinic');
     await press(second, 'Clear this device');
     await expect(status(second)).toHaveText('This browser is not part of a clinic.');

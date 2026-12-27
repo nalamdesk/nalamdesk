@@ -7,12 +7,18 @@ import { sealedHandler, sealedService, SEALED_ORIGIN } from './shell';
 describe('the sealed switch', () => {
     const on = { NALAMDESK_SEALED_RECORDS: '1', NALAMDESK_SEALED_SERVICE: 'https://records.example.in/x' };
 
-    it('leaves NalamDesk as it is unless both are set, in a source run', () => {
+    it('leaves NalamDesk as it is unless both are set', () => {
         expect(sealedService({}, false)).toBeNull();
         expect(sealedService({ ...on, NALAMDESK_SEALED_RECORDS: '0' }, false)).toBeNull();
         expect(sealedService({ NALAMDESK_SEALED_RECORDS: '1' }, false)).toBeNull();
         expect(sealedService(on, true)).toBeNull();
         expect(sealedService(on, false)).toBe('https://records.example.in');
+    });
+
+    it('switches an installed app only if it was built with sealed records', () => {
+        expect(sealedService(on, true, false)).toBeNull();
+        expect(sealedService(on, true, true)).toBe('https://records.example.in');
+        expect(sealedService({}, true, true)).toBeNull();
     });
 
     it('takes plain http only from this computer', () => {

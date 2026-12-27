@@ -9,6 +9,11 @@ export function abdmInThisBuild(identity: { abdm?: boolean } | null | undefined)
     return identity?.abdm !== false;
 }
 
+/** An installed app can be switched to sealed records only if it was built to: a test build. */
+export function sealedInThisBuild(identity: { sealed?: boolean; publicRelease?: boolean } | null | undefined): boolean {
+    return identity?.sealed === true && identity.publicRelease !== true;
+}
+
 export const ABDM_NOT_AVAILABLE = 'ABDM is not available in this version of NalamDesk.';
 
 /**

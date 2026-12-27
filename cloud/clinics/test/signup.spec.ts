@@ -90,6 +90,12 @@ printf '{"success":false,"error-codes":["%s"]}' "$code"
     });
     await new Promise<void>((resolve) => verify.listen(0, '127.0.0.1', resolve));
     server = createSignupServer({ inbox: inbox(), outbox: outbox(), domain: DOMAIN, verifyUrl: `http://127.0.0.1:${(verify.address() as AddressInfo).port}/verify` });
+    // `signups` runs the host's script synchronously, which stops this process's
+    // timers. Once it ran past Node's 5 s idle timeout, a server would close a
+    // connection just as the next request reused it (ECONNRESET). So neither
+    // server here gives up on an idle one; both are closed after each test.
+    verify.keepAliveTimeout = 0;
+    server.keepAliveTimeout = 0;
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
@@ -202,7 +208,12 @@ describe('signing up', () => {
         setting('SIGNUP_APPROVAL', 'auto');
         const own = await ask();
         signups();
-        expect(await page(own)).toContain('Your clinic is ready');
+        const ready = await page(own);
+        expect(ready).toContain('Your clinic is ready');
+        // The sign-in details stay open: every link to the clinic opens a new tab.
+        const clinicLinks = ready.match(new RegExp(`<a [^>]*href="https://[a-z0-9-]+\\.${DOMAIN.replaceAll('.', '\\.')}"[^>]*>`, 'g')) ?? [];
+        expect(clinicLinks.length).toBeGreaterThan(0);
+        for (const link of clinicLinks) expect(link).toContain('target="_blank" rel="noopener noreferrer"');
         expect(log()).not.toContain('/a/');
     });
 

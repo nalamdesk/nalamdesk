@@ -142,6 +142,8 @@ test('the computer made the clinic computer answers its own window', async () =>
     });
     await signUp(page);
     await page.getByRole('link', { name: 'Open the clinic', exact: true }).click();
+    // This page has sign-in fields of the same names, so wait to be on the screens.
+    await page.waitForURL(/\/screens\//);
     await page.locator('#username').fill('doctor');
     await page.locator('#password').fill(PASSWORD);
     await press(page, 'Login');

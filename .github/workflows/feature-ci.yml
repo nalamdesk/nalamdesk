@@ -17,6 +17,7 @@ on:
       - master
   pull_request:
     branches:
+      - develop
       - master
     paths-ignore:
       - '**.md'

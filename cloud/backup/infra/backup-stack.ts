@@ -29,6 +29,8 @@ export interface BackupStackProps extends cdk.StackProps {
     /** With both, the API is on backup.<zone>; without, on CloudFront's own name. */
     zoneName?: string;
     certificate?: acm.ICertificate;
+    /** The Free flat-rate plan needs its web ACL attached at all times. */
+    webAclArn?: string;
 }
 
 /** Stored copies above this raise an alert: the free tier is growing, or abused. */
@@ -42,6 +44,7 @@ export const STORAGE_ALARM_GB = 100;
 export class BackupStack extends cdk.Stack {
     readonly bucket: s3.Bucket;
     readonly table: dynamodb.Table;
+    readonly distributionArn: string;
 
     constructor(scope: Construct, id: string, props: BackupStackProps) {
         super(scope, id, props);
@@ -177,6 +180,8 @@ export class BackupStack extends cdk.Stack {
             comment: `NalamDesk private backup (${stage})`,
             ...(domain ? { domainNames: [domain], certificate: props.certificate, minimumProtocolVersion: cloudfront.SecurityPolicyProtocol.TLS_V1_2_2021 } : {}),
             httpVersion: cloudfront.HttpVersion.HTTP2_AND_3,
+            // Flat-rate plans accept no price class.
+            ...(props.webAclArn ? { webAclId: props.webAclArn, priceClass: cloudfront.PriceClass.PRICE_CLASS_ALL } : {}),
             defaultBehavior: {
                 origin: new origins.HttpOrigin(endpoint.attrDomainName, { protocolPolicy: cloudfront.OriginProtocolPolicy.HTTPS_ONLY }),
                 viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.HTTPS_ONLY,
@@ -186,6 +191,7 @@ export class BackupStack extends cdk.Stack {
                 functionAssociations: [{ function: viewerIp, eventType: cloudfront.FunctionEventType.VIEWER_REQUEST }]
             }
         });
+        this.distributionArn = distribution.distributionArn;
         (distribution.node.defaultChild as cloudfront.CfnDistribution).addPropertyOverride('DistributionConfig.Origins.0.OriginAccessControlId', oac.attrId);
         new lambda.CfnResourcePolicy(this, 'ApiInvokePolicy', {
             resourceArn: fn.attrFunctionArn,

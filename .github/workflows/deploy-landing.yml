@@ -9,6 +9,7 @@ name: Deploy Landing
 on:
   pull_request:
     branches:
+      - develop
       - master
     paths:
       - 'landing/**'

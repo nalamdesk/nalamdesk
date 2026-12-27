@@ -1,0 +1,9 @@
+{
+  "stage": "production",
+  "zoneName": "app.nalamdesk.com",
+  "services": ["backup"],
+  "abdm": { "environment": "production", "enabled": false },
+  "gatewayIssuer": "",
+  "autoApprove": false,
+  "planDefault": "legacy"
+}

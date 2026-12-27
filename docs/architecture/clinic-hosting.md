@@ -299,7 +299,11 @@ it. Email addresses are not verified.
 ## Short-lived test host
 
 `.github/workflows/deploy-clinics.yml` creates or removes one, as
-`cloud/clinics/test-run.json` says: merging a change to that file deploys it.
+`cloud/clinics/test-run.json` says. Merging a change to that file, to the server
+(`desktop/`) or to clinic hosting (`cloud/clinics/`) into `develop` deploys it,
+updating a running server in place. After `stopAt` such a merge does nothing. A
+server removed with the workflow's `down` option comes back on the next such
+merge unless `action` in `test-run.json` is `down` too.
 
 - **up:** one server with no Elastic IP, data volume or snapshots. The workflow
   builds the server image for the deployed commit (no release is needed) and
@@ -340,6 +344,38 @@ runs short.
 The test image is built with the repository variable
 `NALAMDESK_TEST_RELAY_URL` (the sandbox relay when unset), so a test clinic can
 pair with that relay for ABDM. Online booking stays off.
+
+### Sealed records trial
+
+With `"sealed": true` in `test-run.json`, the test host also serves sealed
+records (`desktop/src/sealed/README.md`) at
+`https://sealed.clinics-sandbox.<zone>/app.html`. They are not reviewed yet, so
+this is for **made-up data only**, and the CDK stack refuses it anywhere but the
+first sandbox test host.
+
+- One service for every clinic in the trial, in its own container
+  (`host/nalamdesk-sealed.service`) with no way out, behind Caddy. It keeps what
+  devices send, sealed by them, on a 4 GB filesystem of its own.
+- Starting a clinic needs an invitation. The first is in Parameter Store at
+  `/nalamdesk/sandbox/clinics/sealed/invite`. More:
+  `npm run clinic -- sealed-invite --stage sandbox --reason "..."`, and
+  `--cancel <invitation>` takes an unused one back.
+- Limits: 1 GB of saves and 3000 requests a minute for each clinic, and 1200
+  requests a minute from one address.
+- A clinic that asks to leave is removed with
+  `npm run clinic -- sealed-delete --stage sandbox --clinic <number> --reason "..."`.
+  Its devices show the number. It goes from the disk at once and from S3, where
+  the old versions last 7 days; a production host's disk snapshots also last 7.
+  This cannot be undone. Snapshots and recovery codes that the service drops
+  leave S3 the same way.
+- The sealed saves go to `s3://<backups bucket>/sealed/` with the hourly clinic
+  backups. A new server brings them back once. Devices refuse a copy older than
+  what they have seen.
+- Every five minutes `sealed-check` restarts a service that does not answer and
+  sends one alert, also when its disk is 80% full.
+
+A deploy to a server that is already there keeps its machine image, and the
+workflow stops before changing anything if the server would be replaced.
 
 ## Public demo
 

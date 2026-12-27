@@ -10,6 +10,7 @@ Nothing in the desktop app, the server or the web app uses this yet.
 | `../shared/sealed/` | The sealed save format: envelopes, packed pages, history rules, join codes |
 | `../server/sealed-journal/` | The service that orders saves. Does not start unless `NALAMDESK_SEALED_RECORDS=1` |
 | `device/` | One staff device: open, save, catch up, keep a sealed local copy |
+| `offline/` | Saving while the service cannot be reached, and joining those saves later |
 | `worker/` | Runs the device off the page's thread; stand-ins for the few Node modules the records code imports |
 | `app/` | The page to start, join or recover a clinic, and to add and remove devices |
 | `check/` | The page for the go or no-go check on real phones and browsers |
@@ -28,6 +29,9 @@ Joining takes two scans. The new device shows its name and public keys, an
 approved one reads them and shows a join code, and the new device reads that.
 The join code holds the clinic's keys and is never sent to the service. Each
 code can be copied and pasted instead.
+
+An administrator can give each device a name. Names are kept in the records, so
+the service does not see them.
 
 What a browser keeps is encrypted under a key it will not hand out, but that
 does not protect it from whoever can use that browser.
@@ -53,6 +57,13 @@ with an invitation (see below). A browser opens sealed records only over HTTPS
 or on `localhost`, so a phone needs the journal behind a TLS proxy. Making the
 two-year clinic takes a few minutes; `--patients` and `--visits` make it
 smaller. `npm run e2e:sealed` runs the page in Chromium, Firefox and WebKit.
+
+The hosted trial for made-up data is described in
+`docs/architecture/clinic-hosting.md` (its image is `packaging/sealed/Dockerfile`).
+The service limits each clinic's space (`NALAMDESK_SEALED_CLINIC_BYTES`, 1 GB)
+and requests a minute (`NALAMDESK_SEALED_CLINIC_REQUESTS`, 3000), and answers
+`/healthz` while it can write. The space limit is on saves: the two snapshots
+kept for a clinic come on top, at most 256 MiB each.
 
 ## Adding and removing devices
 
@@ -85,7 +96,11 @@ device.
 Two things for the outside review. A recovering device has seen none of the
 history, so the service could show it an older one and it would not know. And a
 service working with a removed device could show it the history from before the
-removal. The code cannot yet be replaced with a new one.
+removal.
+
+An administrator can replace the code, with their password. The old recovery
+device is removed like any other, so the clinic moves to a new key and the old
+code stops opening anything.
 
 ## Export and restore
 
@@ -108,8 +123,16 @@ other.
 
 The app then opens only the sealed records, as one more device. It serves the
 pages it was built with from its own address and passes their requests to the
-service, so the service cannot change the code on that computer. Installers do
-not carry the pages yet, and the switch does nothing in an installed app.
+service, so the service cannot change the code on that computer.
+
+A test build (the release workflow's "Test build", which stays a draft) carries
+the pages too. The app installed from it starts as usual, and is switched by the
+same two variables, for example on a Mac:
+
+    NALAMDESK_SEALED_RECORDS=1 NALAMDESK_SEALED_SERVICE=https://... \
+        /Applications/NalamDesk.app/Contents/MacOS/NalamDesk
+
+A public release does not carry the pages, and the switch does nothing in it.
 
 ## Updates
 
@@ -223,9 +246,43 @@ for it: every approved device holds the clinic key and can already write any
 record, roles included. Roles are kept by the app on each device, not by
 cryptography, which the outside security review must weigh.
 
+## A service restored from an older copy
+
+The service's disk is copied every hour, so a restore can lose the last saves.
+A device that has them gives them back when it next connects, and the service
+checks each one as it did the first time: who signed it, and that it follows
+the one before. A device keeps the last 200 saves for this, even after folding
+them into its own snapshot.
+
+It cannot be given back once another device has saved on the older copy. The
+device that had seen further then stops, and says why. So after a restore, open
+the clinic first on the device that was used last. A recovery code made in the
+lost hour does not open anything; make another. For the outside review: a
+device removed in the lost hour can save again until another device gives the
+removal back.
+
+## Saving without internet (off)
+
+Built only with `NALAMDESK_SEALED_OFFLINE=1 npm run build:sealed`, and to stay
+off until the outside review has covered it. A device that cannot reach the
+service goes on with the day's work (`SAVES_APART` in `device/staff.ts`); staff
+accounts, devices, settings and the rest still need the service.
+
+- Each device reserves ids ahead, and apart from the service numbers tokens,
+  bills, receipts and care references in its own series (`offline/ids.ts`).
+- Each save made apart is sealed with the clinic key and kept on the device
+  before the screen hears that it is saved (`offline/waiting.ts`).
+- When the service answers, the device catches up and lays the waiting saves on
+  top (`offline/join.ts`). A save that no longer fits is not forced in: it is
+  listed under Needs a look on `/app.html`, for someone to enter again.
+- A service worker (`app/sw.ts`) keeps the built files, never the records, so
+  that the pages open without the service.
+
+The service and the saved format are the same as without it. The clinic computer
+of the desktop app does not save apart.
+
 ## Not built yet
 
-Device names, replacing the recovery code, and saving without internet.
 `e2e-sealed/all-screens.spec.ts` walks the screens that do work.
 The check page acts as made-up staff and checks no role. The check page's join
 code and device keys are made by its tool, which real clinics must never use.

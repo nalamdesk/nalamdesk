@@ -231,6 +231,89 @@ describe('sealed journal', () => {
     it('does not start unless switched on', () => {
         expect(() => readSettings({})).toThrow('switched off');
         expect(() => readSettings({ NALAMDESK_SEALED_RECORDS: '1' })).toThrow('NALAMDESK_SEALED_DATA');
-        expect(readSettings({ NALAMDESK_SEALED_RECORDS: '1', NALAMDESK_SEALED_DATA: '/x' })).toEqual({ data: '/x', port: 3900, host: '127.0.0.1', webRoot: undefined });
+        expect(readSettings({ NALAMDESK_SEALED_RECORDS: '1', NALAMDESK_SEALED_DATA: '/x' })).toEqual({
+            data: '/x', port: 3900, host: '127.0.0.1', webRoot: undefined, clinicBytes: 1024 ** 3, perMinute: 3000
+        });
+        expect(() => readSettings({ NALAMDESK_SEALED_RECORDS: '1', NALAMDESK_SEALED_DATA: '/x', NALAMDESK_SEALED_CLINIC_BYTES: 'lots' }))
+            .toThrow('whole number');
+    });
+
+    it('stops a clinic whose saves fill its space, and keeps what it has', async () => {
+        const first = await entry('desk', 1, NO_ENTRY);
+        await app.close();
+        app = createJournalServer(new Journal(new JournalStore(root), 300, undefined, first.length + 10));
+        url = await app.listen({ port: 0, host: '127.0.0.1' });
+        expect((await post('desk', first, 0)).status).toBe(201);
+        const second = await entry('desk', 2, await headAfter(first));
+        expect((await post('desk', second, 1)).status).toBe(507);
+        expect(await store.lastEntry(CLINIC)).toBe(1);
+        // A retry of what is already stored still succeeds.
+        expect((await post('desk', first, 0)).status).toBe(201);
+        // The space is counted again from disk after a restart.
+        await app.close();
+        app = createJournalServer(new Journal(new JournalStore(root), 300, undefined, first.length + 10));
+        url = await app.listen({ port: 0, host: '127.0.0.1' });
+        expect((await post('desk', second, 1)).status).toBe(507);
+    });
+
+    it('slows a clinic that asks too much, without counting strangers against it', async () => {
+        await app.close();
+        let time = 60_000 * 1000;
+        app = createJournalServer(new Journal(new JournalStore(root), 300), { perMinute: 2, now: () => time });
+        url = await app.listen({ port: 0, host: '127.0.0.1' });
+        const ask = () => call('desk', 'GET', 'entries?after=0', undefined, undefined, Math.floor(time / 1000));
+        const stranger = () => fetch(`${url}/v1/clinics/${CLINIC}/entries`);
+        for (let i = 0; i < 5; i++) expect((await stranger()).status).toBe(401);
+        expect((await ask()).status).toBe(200);
+        expect((await ask()).status).toBe(200);
+        expect((await ask()).status).toBe(429);
+        time += 60_000;
+        expect((await ask()).status).toBe(200);
+    });
+
+    it('says whether it can still write', async () => {
+        const healthy = await fetch(`${url}/healthz`);
+        expect([healthy.status, await healthy.json()]).toEqual([200, { ok: true }]);
+        await fs.rm(root, { recursive: true, force: true });
+        expect((await fetch(`${url}/healthz`)).status).toBe(503);
+        await fs.mkdir(root);
+    });
+
+    it('takes back an invitation nobody has used', async () => {
+        const invite = await store.createInvite();
+        expect(await store.cancelInvite(invite)).toBe(true);
+        expect(await store.hasInvite(invite)).toBe(false);
+        expect(await store.cancelInvite(invite)).toBe(false);
+        const used = await store.createInvite();
+        await store.claimInvite(used, 'clinic-2');
+        expect(await store.cancelInvite(used)).toBe(false);
+    });
+
+    it('lets only one of a sign-up and a cancel have an invitation', async () => {
+        for (let round = 0; round < 10; round++) {
+            const invite = await store.createInvite();
+            const [claimed, cancelled] = await Promise.all([store.claimInvite(invite, `raced-${round}`), store.cancelInvite(invite)]);
+            expect(claimed && cancelled).toBe(false);
+            expect(claimed || cancelled).toBe(true);
+        }
+    });
+
+    it('removes a clinic and its recovery for good, and no other', async () => {
+        await store.createClinic('clinic-gone', {});
+        await store.createClinic('clinic-stays', {});
+        const [gone, stays] = ['A'.repeat(22), 'B'.repeat(22)];
+        await store.keepRecovery('clinic-gone', 'recovery-1', gone, new Uint8Array([1]));
+        await store.keepRecovery('clinic-stays', 'recovery-2', stays, new Uint8Array([2]));
+        expect(await store.eraseClinic('clinic-gone')).toEqual({ found: true, gone: [`.recovery/${gone}`, 'clinic-gone/'] });
+        expect(await store.recovery(gone)).toBeNull();
+        expect(await store.recovery(stays)).not.toBeNull();
+        expect(await fs.readdir(root)).not.toContain('clinic-gone');
+        expect(await fs.readdir(root)).toContain('clinic-stays');
+        expect(await store.eraseClinic('clinic-gone')).toEqual({ found: false, gone: ['clinic-gone/'] });
+        for (const wrong of ['', '.', '..', '.recovery', 'clinic-stays/..', 'clinic-x/../.recovery', 'a/b', 'clinic-a\\b']) {
+            await expect(store.eraseClinic(wrong), wrong).rejects.toThrow('Not a clinic id');
+        }
+        expect(await store.recovery(stays)).not.toBeNull();
+        expect(await fs.readdir(root)).toContain('clinic-stays');
     });
 });

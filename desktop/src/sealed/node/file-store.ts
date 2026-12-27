@@ -3,7 +3,7 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { fromBase64Url, toBase64Url } from '../../shared/sealed/bytes';
 import { readHeader } from '../../shared/sealed/envelope';
-import type { Anchor, DeviceStore, Stored } from '../device/local-store';
+import { Anchor, DeviceStore, KEPT_BEHIND, Stored } from '../device/local-store';
 import { clearUnfinished, readWhole, writeSafely } from './files';
 
 const encoded = (map: object) => Object.fromEntries(Object.entries(map).map(([id, bytes]) => [id, toBase64Url(bytes as Uint8Array)]));
@@ -51,7 +51,7 @@ export class FileStore implements DeviceStore {
         await this.keepKnown(known);
         const { n } = readHeader(envelope);
         for (const number of await this.numbers()) {
-            if (number <= n) await fs.rm(path.join(this.entriesDir, String(number)), { force: true });
+            if (number <= n - KEPT_BEHIND) await fs.rm(path.join(this.entriesDir, String(number)), { force: true });
         }
     }
 

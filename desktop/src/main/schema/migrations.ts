@@ -2277,6 +2277,21 @@ export const MIGRATIONS = [
                 )
             `);
         }
+    },
+    {
+        version: 70,
+        up: (db: any) => {
+            // What staff call each device of a clinic with sealed records. It
+            // lives in the records, so the service never sees it.
+            db.exec(`
+                CREATE TABLE IF NOT EXISTS sealed_device_name (
+                    device_id TEXT PRIMARY KEY,
+                    label TEXT NOT NULL,
+                    named_by INTEGER,
+                    named_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                )
+            `);
+        }
     }
 ];
 

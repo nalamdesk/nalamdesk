@@ -8,7 +8,7 @@ name: Deploy clinic releases and hosts
 on:
   push:
     branches:
-      - master
+      - develop
     paths:
       - 'cloud/clinics/releases.json'
       - '.github/workflows/deploy-clinic-releases.yml'

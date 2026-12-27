@@ -48,11 +48,13 @@ jobs:
           git config --global user.name 'github-actions[bot]'
           git config --global user.email 'github-actions[bot]@users.noreply.github.com'
           
-          # Get current version from package.json
-          CURRENT_VERSION=$(node -p "require('./desktop/package.json').version")
+          # master only changes through pull requests, so the version bump lives
+          # in the tag alone: the last release is the newest tag.
+          CURRENT_VERSION=$( { node -p "require('./desktop/package.json').version"; git tag -l 'v[0-9]*' | sed 's/^v//' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$'; } | sort -V | tail -n 1)
           
           # Increment patch version (simple semantic logic)
           cd desktop
+          npm version "$CURRENT_VERSION" --no-git-tag-version --allow-same-version
           npm version patch --no-git-tag-version
           cd ..
           
@@ -66,8 +68,7 @@ jobs:
           git commit -m "chore(release): bump version to $NEW_VERSION [skip ci]"
           git tag $NEW_TAG
           
-          # Push changes
-          git push origin master
+          # Only the tag is pushed
           git push origin $NEW_TAG
           
           echo "new_tag=$NEW_TAG" >> $GITHUB_OUTPUT
@@ -136,6 +137,9 @@ jobs:
       NALAMDESK_BILLING_API_URL: ${{ (!inputs.test_build && vars.NALAMDESK_BILLING_API_URL) || (inputs.test_build && vars.NALAMDESK_TEST_BILLING_API_URL) || '' }}
       # A public release leaves a sandbox address out (check-release-addresses.js).
       NALAMDESK_PUBLIC_RELEASE: ${{ !inputs.test_build }}
+      # Sealed records are still being tried: a test build carries them, switched
+      # off until asked for (desktop/src/sealed/README.md). A release never does.
+      NALAMDESK_SEALED_INSTALLER: ${{ inputs.test_build }}
     strategy:
       # One OS failing must not cancel the others mid-upload.
       fail-fast: false
@@ -162,6 +166,12 @@ jobs:
         env:
           NALAMDESK_BUILD_COMMIT: ${{ github.sha }}
         run: npm run build
+
+      - name: Build the sealed records pages
+        if: ${{ inputs.test_build }}
+        env:
+          NALAMDESK_BUILD_COMMIT: ${{ github.sha }}
+        run: npm run build:sealed
 
       - name: Release bot token
         id: bot

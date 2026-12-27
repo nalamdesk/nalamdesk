@@ -19,6 +19,7 @@ import { parseReleases } from './releases.js';
 //     [-c signup=manual|auto [-c signupMaxClinics=10]]   the sign-up page, at signup.<domain>
 //     [-c sourceRef=<commit>]   run the server image built from this commit
 //     [-c serverImageArchive=<file>]  that image as a `docker save` file, for the host to load
+//     [-c sealedImageArchive=<file>]  the sealed records trial at sealed.<domain> (sandbox test host only)
 //     [-c amiId=ami-...]   pins the AMI; otherwise the latest Amazon Linux 2023 arm64, kept in cdk.context.json
 const app = new App();
 const context = (name: string): string | undefined => {
@@ -57,6 +58,7 @@ const clinics = new ClinicsStack(app, stackName(stage, host), {
     signup: signup ? { approval: signup as 'manual' | 'auto', maxClinics: signupMaxClinics ? Number(signupMaxClinics) : undefined } : undefined,
     sourceRef: context('sourceRef'),
     serverImageArchive: context('serverImageArchive'),
+    sealedImageArchive: context('sealedImageArchive'),
     availabilityZone: context('availabilityZone'),
     clinicCpus: context('clinicCpus'),
     stage,

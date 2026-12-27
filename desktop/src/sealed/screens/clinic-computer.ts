@@ -26,7 +26,7 @@ export function clinicComputer(records: AskRecords, desktop?: DesktopConnector):
                     if (current.includes(here.device)) await records('remove', { device: here.device });
                     await desktop.stop();
                 }
-                const { ticket } = await records('approve', { request: await desktop.request() });
+                const { ticket } = await records('approve', { request: await desktop.request(), name: 'Clinic computer' });
                 await desktop.join(ticket);
                 here = await desktop.status();
                 if (!here.device || here.state === 'failed') throw new Error(here.problem || 'This computer could not be set up');

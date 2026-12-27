@@ -34,5 +34,5 @@ public() {
 check_logs | public
 bash "$HERE/install.sh" > "$LOG" 2>&1 || { tail -n 40 "$LOG" | public; exit 1; }
 # Only what says how the clinics fared.
-grep -E "Clinic '|NalamDesk host ready|stops at|could not|did not|not upgraded|not be restored" "$LOG" | public || true
+grep -E "Clinic '|NalamDesk host ready|Sealed records|sealed records|stops at|could not|did not|not upgraded|not be restored" "$LOG" | public || true
 [ "${1:-}" != --prove ] || bash "$HERE/prove-upgrades.sh"

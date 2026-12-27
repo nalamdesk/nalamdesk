@@ -6,6 +6,7 @@ import { hostname } from 'node:os';
 import * as path from 'node:path';
 import { getCloudServiceUrl } from '../../shared/runtime-config';
 import { PRIVACY_URL, TERMS_URL } from '../../shared/terms';
+import { buildIdentityPath, readBuildIdentityFile } from '../appVersionInfo';
 import { ElectronSafeStorageDeviceKeyStore } from '../services/DeviceKeyStore';
 import { loadConnector } from './connector';
 import { connectorHost } from './connector-host';
@@ -85,6 +86,7 @@ export function startSealed(service: string): void {
             if (!keep.on) app.quit();
         });
 
+        const stamped = readBuildIdentityFile(buildIdentityPath(app.getAppPath()));
         const connector = connectorHost({
             onHold: (held) => {
                 keep.hold(held);
@@ -98,8 +100,11 @@ export function startSealed(service: string): void {
             },
             dir: path.join(app.getPath('userData'), 'sealed-connector'),
             keyStore: new ElectronSafeStorageDeviceKeyStore(), service, name: hostname(), load: loadConnector, fetch: connectorSend,
-            // A source run, which this is, takes the addresses from its environment.
-            cloud: { relayUrl: getCloudServiceUrl('relay'), bookingUrl: getCloudServiceUrl('booking'), appVersion: app.getVersion() }
+            // A test installer carries its addresses; a source run takes them from its environment.
+            cloud: {
+                relayUrl: getCloudServiceUrl('relay', stamped), bookingUrl: getCloudServiceUrl('booking', stamped),
+                appVersion: app.getVersion()
+            }
         });
         /** Only this app's own pages may ask. */
         const offer = (action: string, work: (...args: any[]) => unknown) =>

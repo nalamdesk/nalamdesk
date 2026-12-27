@@ -21,6 +21,9 @@
 #   nalamdesk-host requests                do what clinic admins asked for; say what is offered
 #   nalamdesk-host signups [list | approve <request> | reject <request>]
 #                                          answer the sign-up page, and create approved clinics
+#   nalamdesk-host sealed-invite [--cancel <invitation>]
+#                                          make or take back an invitation to the sealed records trial
+#   nalamdesk-host sealed-delete <number>  remove a clinic that left the trial, for good
 #
 # Every clinic has its own recorded version (release and exact image), in
 # Parameter Store and in <DATA_ROOT>/versions/<clinic>.env, which its unit
@@ -28,7 +31,8 @@
 #
 # Internal, used by the systemd units and install.sh: prepare <clinic>, demo-prepare,
 # caddy-prepare, caddy-connect, caddy-refresh, fetch-image <image>, record-versions [<image>],
-# undo <clinic>, clean-up, request <clinic>, signup-setup, signup-prepare.
+# undo <clinic>, clean-up, request <clinic>, signup-setup, signup-prepare,
+# sealed-setup, sealed-prepare, sealed-check.
 set -euo pipefail
 umask 077
 
@@ -57,12 +61,19 @@ CLINIC_DISK=${CLINIC_DISK:-}
 CLINIC_RATE=${CLINIC_RATE:-300}
 # The server image runs as this user (desktop/packaging/server/Dockerfile).
 SERVER_UID=10001
+# The sealed records trial at sealed.<CLINIC_DOMAIN> (empty: none), for made-up
+# data only: a service that keeps what devices send, which it cannot read.
+SEALED=${SEALED:-}
+SEALED_IMAGE=${SEALED_IMAGE:-}
+# What it may fill, on a filesystem of its own.
+SEALED_DISK=${SEALED_DISK-4G}
 # The public demo clinic (empty: none). It has no data here, only a name.
 PUBLIC_DEMO=${PUBLIC_DEMO:-}
 # Caddy serves the demo only to requests carrying this, which CloudFront adds.
 DEMO_SECRET_FILE=${DEMO_SECRET_FILE:-/etc/nalamdesk/demo-origin-secret}
 
 CLINICS="$DATA_ROOT/clinics"
+SEALED_DIR="$DATA_ROOT/sealed"
 # Outside each clinic's own folder, so its container cannot change its version.
 VERSIONS="$DATA_ROOT/versions"
 # One per clinic while its version is being changed: what to put back if it fails.
@@ -148,8 +159,14 @@ build_image() {
 # A test host's own image is published to no registry: the deploy leaves it in
 # the account's private asset bucket (infra/clinics-stack.ts).
 load_image() {
-    [ -n "${SERVER_IMAGE_ARCHIVE:-}" ] && [ "$1" = "$SERVER_IMAGE" ] || return 1
-    "$AWS" s3 cp "$SERVER_IMAGE_ARCHIVE" - | "$DOCKER" load -q >/dev/null || return 1
+    local archive=""
+    if [ "$1" = "$SERVER_IMAGE" ]; then
+        archive=${SERVER_IMAGE_ARCHIVE:-}
+    elif [ "$1" = "$SEALED_IMAGE" ]; then
+        archive=${SEALED_IMAGE_ARCHIVE:-}
+    fi
+    [ -n "$archive" ] || return 1
+    "$AWS" s3 cp "$archive" - | "$DOCKER" load -q >/dev/null || return 1
     "$DOCKER" image inspect "$1" >/dev/null 2>&1
 }
 
@@ -322,6 +339,12 @@ write_caddyfile() {
             # published, so only the containers beside Caddy can reach it.
             printf '\nhttp://nd-caddy:8081 {\n\thandle /turnstile/v0/siteverify {\n\t\treverse_proxy https://challenges.cloudflare.com {\n\t\t\theader_up Host challenges.cloudflare.com\n\t\t}\n\t}\n\thandle {\n\t\trespond 404\n\t}\n}\n'
         fi
+        if [ -n "$SEALED" ]; then
+            # Limited by address, so that a stranger cannot use up a clinic's share.
+            # Streams are passed on as they arrive.
+            printf '\nsealed.%s {\n\trate_limit {\n\t\tzone nd-sealed {\n\t\t\tkey {remote_host}\n\t\t\tevents 1200\n\t\t\twindow 1m\n\t\t}\n\t}\n\treverse_proxy nd-sealed:3900 {\n\t\tflush_interval -1\n\t}\n}\n' \
+                "$CLINIC_DOMAIN"
+        fi
         # Without a public demo there is no CloudFront for sign-up to share.
         if [ -n "$SIGNUP" ] && [ -z "$PUBLIC_DEMO" ]; then
             printf '\nsignup.%s {\n' "$CLINIC_DOMAIN"
@@ -385,14 +408,18 @@ fetch_key() {
 # A filesystem of its own for each clinic, so one cannot fill the disk the
 # others write to. It is a sparse file, mounted again at boot through fstab.
 clinic_volume() {
-    local id=$1
-    local data="$CLINICS/$id" image="$DATA_ROOT/disks/$id.img"
+    own_volume "$CLINICS/$1" "$DATA_ROOT/disks/$1.img" "$CLINIC_DISK"
+}
+
+# own_volume <folder> <image file> <size>; without a size, just the folder.
+own_volume() {
+    local data=$1 image=$2 size=$3
     mkdir -p "$data"
-    [ -n "$CLINIC_DISK" ] || return 0
+    [ -n "$size" ] || return 0
     mountpoint -q "$data" && return 0
     mkdir -p "$DATA_ROOT/disks"
     if [ ! -f "$image" ]; then
-        truncate -s "$CLINIC_DISK" "$image.new"
+        truncate -s "$size" "$image.new"
         mkfs.xfs -q -f "$image.new"
         mv "$image.new" "$image"
     fi
@@ -418,6 +445,7 @@ cmd_add() {
     valid_id "$id"
     [ "$id" != "$PUBLIC_DEMO" ] || die "'$id' is the public demo clinic"
     [ "$id" != signup ] || die "'signup' is the sign-up page"
+    [ "$id" != sealed ] || die "'sealed' is the sealed records trial"
     local data="$CLINICS/$id"
     [ -e "$data" ] && die "clinic '$id' already exists on this host"
     if "$AWS" ssm get-parameter --name "$PARAMS/$id/vault-key" >/dev/null 2>&1; then
@@ -1174,9 +1202,10 @@ cmd_caddy_refresh() {
     local id
     [ -z "$PUBLIC_DEMO" ] || ensure_demo_network
     [ -z "$SIGNUP" ] || ensure_signup_network
+    [ -z "$SEALED" ] || ensure_sealed_network
     write_caddyfile
     for id in $(clinic_ids); do ensure_network "$id"; done
-    for id in $(clinic_ids) $PUBLIC_DEMO ${SIGNUP:+signup}; do connect_caddy "$id"; done
+    for id in $(clinic_ids) $PUBLIC_DEMO ${SIGNUP:+signup} ${SEALED:+sealed}; do connect_caddy "$id"; done
     reload_caddy
 }
 
@@ -1184,6 +1213,7 @@ cmd_caddy_prepare() {
     local id
     [ -z "$PUBLIC_DEMO" ] || ensure_demo_network
     [ -z "$SIGNUP" ] || ensure_signup_network
+    [ -z "$SEALED" ] || ensure_sealed_network
     write_caddyfile
     for id in $(clinic_ids); do ensure_network "$id"; done
     mkdir -p "$DATA_ROOT/caddy/data" "$DATA_ROOT/caddy/config"
@@ -1193,7 +1223,7 @@ cmd_caddy_prepare() {
 cmd_caddy_connect() {
     local id
     for _ in $(seq 1 30); do caddy_running && break; sleep 1; done
-    for id in $(clinic_ids) $PUBLIC_DEMO ${SIGNUP:+signup}; do connect_caddy "$id"; done
+    for id in $(clinic_ids) $PUBLIC_DEMO ${SIGNUP:+signup} ${SEALED:+sealed}; do connect_caddy "$id"; done
 }
 
 cmd_join_code() {
@@ -1235,7 +1265,156 @@ cmd_offsite() {
         [ ! -f "$UPGRADES/$id.state" ] || continue
         offsite_clinic "$id" || failed=1
     done
+    offsite_sealed || failed=1
     return "$failed"
+}
+
+# ----- Sealed records, on trial -------------------------------------------------
+#
+# One service for every clinic in the trial (desktop/src/server/sealed-journal).
+# Its container has no way out. What it keeps is sealed on the clinics' devices,
+# so the copy in S3 is as unreadable as the one here. Invitations are not copied.
+
+sealed_on() {
+    [ -n "$SEALED" ] || die "the sealed records trial is not on for this host"
+}
+
+# No route out: it only ever answers Caddy.
+ensure_sealed_network() {
+    "$DOCKER" network inspect nd-sealed >/dev/null 2>&1 || "$DOCKER" network create --internal nd-sealed >/dev/null
+}
+
+sealed_url() {
+    echo "https://sealed.$CLINIC_DOMAIN"
+}
+
+sealed_volume() {
+    own_volume "$SEALED_DIR/data" "$DATA_ROOT/disks/_sealed.img" "$SEALED_DISK"
+    "$CHOWN" "$SERVER_UID:$SERVER_UID" "$SEALED_DIR/data"
+    chmod 700 "$SEALED_DIR/data"
+}
+
+cmd_sealed_prepare() {
+    sealed_on
+    ensure_sealed_network
+    "$DOCKER" rm -f nd-sealed >/dev/null 2>&1 || true
+    sealed_volume
+}
+
+offsite_sealed() {
+    [ -n "$SEALED" ] && [ -d "$SEALED_DIR/data" ] || return 0
+    "$AWS" s3 sync "$SEALED_DIR/data/" "s3://$BACKUP_BUCKET/sealed/" \
+        --exclude '*.tmp' --exclude '.invites/*' --only-show-errors || return 1
+    # Snapshots and recoveries the service has dropped go from the copy too, and
+    # for good 7 days later. Saves are never dropped. Not from a disk that holds
+    # no clinic: it may be one that failed to mount.
+    # Nor before an earlier server's copy has been brought back whole.
+    [ -f "$SEALED_DIR/restored" ] && compgen -G "$SEALED_DIR/data/*/clinic.json" >/dev/null || return 0
+    "$AWS" s3 sync "$SEALED_DIR/data/" "s3://$BACKUP_BUCKET/sealed/" --delete \
+        --exclude '*' --include '*/snapshots/*' --include '*/recovery/*' --include '.recovery/*' \
+        --exclude '*.tmp' --only-show-errors
+}
+
+# A clinic that has asked to leave: from the disk now, and from the copies. Run
+# again, it finishes a removal that was cut short.
+cmd_sealed_delete() {
+    sealed_on
+    local clinic=${1:-} gone name
+    [[ "$clinic" =~ ^clinic-[0-9a-f]{16}$ ]] || die "give the clinic's number, as its devices show it"
+    gone=$(sealed_tool --erase "$clinic")
+    # The service keeps what it has read in memory.
+    systemctl restart nalamdesk-sealed.service
+    while read -r name; do
+        case "$name" in
+            */) "$AWS" s3 rm --recursive "s3://$BACKUP_BUCKET/sealed/$name" --only-show-errors ;;
+            .recovery/*) "$AWS" s3 rm "s3://$BACKUP_BUCKET/sealed/$name" --only-show-errors ;;
+        esac
+    done <<< "$gone"
+    if grep -qx not-on-disk <<< "$gone"; then
+        echo "The disk held no $clinic: check the number. Any copy of it in S3 is removed."
+    else
+        echo "Deleted $clinic. Its old copies in S3 are gone for good in 7 days."
+    fi
+}
+
+sealed_answers() {
+    "$DOCKER" exec nd-sealed node -e \
+        "fetch('http://127.0.0.1:3900/healthz').then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))" >/dev/null 2>&1
+}
+
+sealed_tool() {
+    "$DOCKER" exec nd-sealed node /opt/sealed/invite.js "$@"
+}
+
+# Starts the service, or takes up a newer one. install.sh runs it.
+cmd_sealed_setup() {
+    sealed_on
+    [ ! -e "$CLINICS/sealed" ] || die "'sealed' is a clinic on this host"
+    "$DOCKER" image inspect "$SEALED_IMAGE" >/dev/null 2>&1 || load_image "$SEALED_IMAGE" \
+        || die "cannot load the image $SEALED_IMAGE"
+    sealed_volume
+    # Once, on a new server: what an earlier one kept.
+    if [ ! -f "$SEALED_DIR/restored" ]; then
+        "$AWS" s3 sync "s3://$BACKUP_BUCKET/sealed/" "$SEALED_DIR/data/" --only-show-errors
+        "$CHOWN" -R "$SERVER_UID:$SERVER_UID" "$SEALED_DIR/data"
+        touch "$SEALED_DIR/restored"
+    fi
+    ensure_sealed_network
+    write_caddyfile
+    systemctl enable nalamdesk-sealed.service >/dev/null 2>&1
+    systemctl restart nalamdesk-sealed.service
+    for _ in $(seq 1 30); do sealed_answers && break; sleep 2; done
+    sealed_answers || die "the sealed records service did not answer; see: journalctl -u nalamdesk-sealed"
+    systemctl enable --now nalamdesk-sealed-check.timer >/dev/null 2>&1
+    connect_caddy sealed
+    reload_caddy
+    first_invitation || echo "nalamdesk-host: the first invitation was not stored" >&2
+    echo "Sealed records trial is at $(sealed_url)/app.html"
+}
+
+# So that whoever runs the trial finds one in Parameter Store, without a command.
+first_invitation() {
+    local name="$PARAMS/sealed/invite" file="$RUN_ROOT/sealed-invite"
+    "$AWS" ssm get-parameter --name "$name" >/dev/null 2>&1 && return 0
+    mkdir -p "$RUN_ROOT"
+    sealed_tool | tr -d '\n' > "$file"
+    [ -s "$file" ] || return 1
+    ssm_put "$name" "$file"
+    rm -f "$file"
+}
+
+cmd_sealed_invite() {
+    sealed_on
+    if [ $# = 0 ]; then
+        local invite
+        invite=$(sealed_tool)
+        echo "Invitation: $invite"
+        echo "Start a clinic with made-up data at $(sealed_url)/app.html"
+    elif [ "$1" = --cancel ] && [[ "${2:-}" =~ ^[A-Za-z0-9_-]{22}$ ]]; then
+        sealed_tool --cancel "$2"
+    else
+        die "usage: nalamdesk-host sealed-invite [--cancel <invitation>]"
+    fi
+}
+
+# Every few minutes: restarts a service that stopped answering, and says so once.
+cmd_sealed_check() {
+    sealed_on
+    local problem="" used flag="$RUN_ROOT/sealed.alerted"
+    used=$(df --output=pcent "$SEALED_DIR/data" | tail -n1 | tr -dc 0-9)
+    if ! sealed_answers; then
+        problem="the sealed records service does not answer, and was restarted"
+        systemctl restart nalamdesk-sealed.service || true
+    elif [ "${used:-0}" -ge "${SEALED_FULL_PERCENT:-80}" ]; then
+        problem="the disk of the sealed records is $used% full"
+    fi
+    if [ -z "$problem" ]; then
+        rm -f "$flag"
+        return 0
+    fi
+    [ ! -f "$flag" ] || return 0
+    mkdir -p "$RUN_ROOT"
+    if alert "$problem" "NalamDesk $STAGE: sealed records need a look"; then touch "$flag"; fi
 }
 
 # ----- Sign-up ------------------------------------------------------------------
@@ -1550,7 +1729,7 @@ $(signup_url)/a/$(approve_token "$rid")"
 
 reserved_id() {
     case "$1" in
-        admin | api | app | demo | help | login | mail | nalamdesk | ops | signin | signup | status | support | www) return 0 ;;
+        admin | api | app | demo | help | login | mail | nalamdesk | ops | sealed | signin | signup | status | support | www) return 0 ;;
         *) [ "$1" = "$PUBLIC_DEMO" ] ;;
     esac
 }
@@ -1721,7 +1900,12 @@ case "${1:-}" in
     fetch-image) shift; ensure_image "$1" ;;
     record-versions) shift; cmd_record_versions "$@" ;;
     signups) shift; cmd_signups "$@" ;;
+    sealed-setup) cmd_sealed_setup ;;
+    sealed-prepare) cmd_sealed_prepare ;;
+    sealed-check) cmd_sealed_check ;;
+    sealed-invite) shift; cmd_sealed_invite "$@" ;;
+    sealed-delete) shift; cmd_sealed_delete "$@" ;;
     signup-setup) cmd_signup_setup ;;
     signup-prepare) cmd_signup_prepare ;;
-    *) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

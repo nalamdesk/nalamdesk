@@ -1,0 +1,7 @@
+[Unit]
+Description=Check that the sealed records service answers
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/nalamdesk-host/nalamdesk-host sealed-check

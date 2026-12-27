@@ -141,6 +141,28 @@ describe('staff on a sealed device', () => {
         await expect(session.signIn('desk', 'my own words')).rejects.toThrow('Wrong username or password');
     });
 
+    it('lets only an administrator name the devices, and keeps the names in the records', async () => {
+        await session.signIn('doctor', admin.password);
+        const tablet = await device.addDevice('tablet', (await newDeviceKeys()).publicKeys);
+        expect(tablet).toBeDefined();
+        expect(await session.deviceNames()).toEqual({});
+
+        await session.nameDevice('desk', '  Front desk  ');
+        await expect(session.nameDevice('tablet', 'front DESK')).rejects.toThrow('already has that name');
+        await expect(session.nameDevice('tablet', '   ')).rejects.toThrow('Give the device a name');
+        await expect(session.nameDevice('stranger', 'Spare')).rejects.toThrow('not one of the clinic');
+        await session.nameDevice('tablet', 'Ward tablet');
+        expect(await session.deviceNames()).toEqual({ desk: 'Front desk', tablet: 'Ward tablet' });
+
+        // A removed device's name is free for the one that takes its place.
+        await device.removeDevice('tablet');
+        await session.nameDevice('desk', 'Ward tablet');
+        const audit = await session.call('getAuditLogs', []) as Array<{ action: string }>;
+        expect(audit.some((row) => row.action === 'DEVICE_NAMED')).toBe(true);
+
+        await session.signIn('desk', 'my own words').catch(() => undefined);
+    });
+
     it('signs in without the service, to read', async () => {
         online = false;
         try {

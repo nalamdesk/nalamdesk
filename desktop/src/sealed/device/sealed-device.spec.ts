@@ -147,17 +147,61 @@ describe('SealedDevice', () => {
         await expect(returning.open()).rejects.toThrow('old copy');
     });
 
-    it('notices a journal wound back behind what it has kept', async () => {
+    /** The service again, from a copy taken before the entries from `from` on. */
+    const restoreBefore = async (from: number) => {
+        await app.close();
+        const folder = (kind: string) => path.join(root, clinic.id, kind);
+        for (const kind of ['entries', 'snapshots']) {
+            for (const name of await fs.readdir(folder(kind))) if (Number(name) >= from) await fs.rm(path.join(folder(kind), name));
+        }
+        const port = Number(new URL(url).port);
+        app = createJournalServer(new Journal(journal, 300));
+        url = await app.listen({ port, host: '127.0.0.1' });
+    };
+
+    it('gives back what a journal restored from an older copy has lost, a removal included', async () => {
         const store = new MemoryStore();
         const a = await device('desk', store);
         await a.open();
-        await register(a, 'Later Removed', '9666600001');
+        await register(a, 'Before The Copy', '9666600001');
+        await register(a, 'After The Copy', '9666600003');
+        await a.removeDevice('doctor');
+        const seen = a.at;
         a.close();
-        await fs.rm(path.join(root, clinic.id, 'entries', '000000000001'));
-        await app.close();
-        app = createJournalServer(new Journal(journal));
-        url = await app.listen({ port: 0, host: '127.0.0.1' });
-        await expect((await device('desk', store)).open()).rejects.toThrow('old copy');
+        await restoreBefore(2);
+
+        const again = await device('desk', store);
+        await again.open();
+        expect(again.at).toEqual(seen);
+        expect(await found(again, '96666')).toHaveLength(2);
+        // The removal stands again: the removed device is turned away.
+        await expect((await device('doctor')).open()).rejects.toThrow('removed from the clinic');
+    });
+
+    it('gives back before saving, when the journal was restored while it was open', async () => {
+        const a = await device('desk');
+        await a.open();
+        await register(a, 'Lost And Found', '9666600004');
+        await restoreBefore(1);
+        await register(a, 'Saved After', '9666600005');
+        expect(a.at.n).toBe(2);
+        const b = await device('doctor');
+        await b.open();
+        expect(await found(b, '96666')).toHaveLength(2);
+    }, 15_000);
+
+    it('stops when others have saved over what the journal lost', async () => {
+        const store = new MemoryStore();
+        const a = await device('desk', store);
+        await a.open();
+        await register(a, 'Lost For Good', '9666600006');
+        a.close();
+        await restoreBefore(1);
+        const b = await device('doctor');
+        await b.open();
+        await register(b, 'Saved Instead', '9666600007');
+        await expect((await device('desk', store)).open()).rejects.toThrow(/does not follow|different history/);
+        expect(await found(b, '96666')).toEqual(['Saved Instead']);
     });
 
     it('opens offline after joining with a code older than the snapshot', async () => {
@@ -237,7 +281,9 @@ describe('SealedDevice', () => {
         expect(back.at).toEqual(a.at);
         expect((await back.fingerprint()).database).toBe((await a.fingerprint()).database);
         // The copy it keeps is now the newer one, with only the save after it.
-        expect((await store.load()).entries).toHaveLength(1);
+        const kept = await store.load();
+        const since = readHeader(kept.snapshot!).n;
+        expect(kept.entries.filter((entry) => readHeader(entry).n > since)).toHaveLength(1);
     });
 
     /** A device the clinic does not have yet, with its own new keys. */

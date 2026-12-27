@@ -1,0 +1,63 @@
+name: Try test installers
+
+# Temporary, on one branch only. Builds the Linux installers the way a test
+# build does and runs the sealed desktop tests on each. Publishes nothing.
+on:
+  push:
+    branches:
+      - claude/project-thread-8k1a3x
+    paths:
+      - '.github/workflows/try-installers.yml'
+
+permissions:
+  contents: read
+
+env:
+  NALAMDESK_RELAY_URL: ${{ vars.NALAMDESK_TEST_RELAY_URL || 'https://abdm-sandbox.cloud.nalamdesk.com' }}
+  NALAMDESK_BOOKING_API_URL: ${{ vars.NALAMDESK_TEST_BOOKING_API_URL }}
+  NALAMDESK_BACKUP_API_URL: ${{ vars.NALAMDESK_TEST_BACKUP_API_URL }}
+  NALAMDESK_BILLING_API_URL: ${{ vars.NALAMDESK_TEST_BILLING_API_URL }}
+  NALAMDESK_PUBLIC_RELEASE: 'false'
+  NALAMDESK_SEALED_INSTALLER: 'true'
+  NALAMDESK_BUILD_COMMIT: ${{ github.sha }}
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ./desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - run: npm run build
+      - run: npm run build:sealed
+      - run: npm run dist:linux -- --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-Linux
+          retention-days: 14
+          path: |
+            desktop/release/*.deb
+            desktop/release/*.AppImage
+      - name: Test the installed .deb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth
+          ls -lh release/*.deb release/*.AppImage
+          sudo apt-get install -y ./release/*.deb
+          app=$(find /opt -maxdepth 2 -type f -name nalamdesk-desktop | head -1)
+          echo "Installed at $app"
+          NALAMDESK_APP="$app" xvfb-run -a npx playwright test -c playwright.installed.config.ts --trace off
+      - name: Test the AppImage
+        if: always()
+        run: |
+          app=$(ls "$PWD"/release/*.AppImage | head -1)
+          chmod +x "$app"
+          APPIMAGE_EXTRACT_AND_RUN=1 NALAMDESK_APP="$app" xvfb-run -a npx playwright test -c playwright.installed.config.ts --trace off

@@ -14,6 +14,8 @@ import {
 type AbhaStep = 'lookup' | 'find' | 'enroll' | 'otp' | 'contact' | 'address' | 'card';
 type OtpMode = 'enroll' | 'login' | 'found';
 type ContactKind = 'mobile' | 'email';
+import { documentName, finishPrint, preparePrint } from '../shared/print/print';
+
 /** One screen of the phone flow. Enrolment and the card take two each. */
 type AbhaScreen = Exclude<AbhaStep, 'enroll'> | 'consent' | 'identity' | 'email';
 
@@ -730,6 +732,7 @@ export class AbhaModalComponent implements OnInit, OnDestroy, AfterViewChecked {
     ngOnDestroy(): void {
         clearInterval(this.resendTimer);
         this.destroyed = true;
+        finishPrint();
         this.keepDraft();
     }
 
@@ -1159,6 +1162,7 @@ export class AbhaModalComponent implements OnInit, OnDestroy, AfterViewChecked {
     }
 
     printCard(): void {
+        preparePrint(documentName('Health-ID', this.card?.name || this.card?.abhaAddress));
         window.print();
     }
 

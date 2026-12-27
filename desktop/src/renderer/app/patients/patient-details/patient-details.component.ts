@@ -1,4 +1,4 @@
-import { Component, NgZone, OnInit, Optional, inject } from '@angular/core';
+import { Component, NgZone, OnInit, OnDestroy, Optional, inject } from '@angular/core';
 import { CommonModule, DatePipe } from '@angular/common';
 import { FormsModule, ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -26,6 +26,7 @@ import { DialogDirective } from '../../shared/directives/dialog.directive';
 import { isSealedRecords } from '../../services/sealed-mode';
 import { PatientChartPhoneComponent } from './patient-chart-phone.component';
 import { isPhone } from '../../shared/phone';
+import { documentName, fileDate, finishPrint, preparePrint } from '../../shared/print/print';
 
 @Component({
     selector: 'app-patient-details',
@@ -1052,7 +1053,7 @@ import { isPhone } from '../../shared/phone';
     </div>
   `
 })
-export class PatientDetailsComponent implements OnInit {
+export class PatientDetailsComponent implements OnInit, OnDestroy {
     readonly sealed = isSealedRecords();
     readonly phone = isPhone;
     patientId!: number;
@@ -1631,6 +1632,10 @@ export class PatientDetailsComponent implements OnInit {
         });
     }
 
+    ngOnDestroy() {
+        finishPrint();
+    }
+
     ngOnInit() {
         void abdmAvailable(this.dataService).then((found) => this.ngZone.run(() => { this.hasAbdm = found; }));
         this.currentUser = this.authService.getUser();
@@ -1819,7 +1824,7 @@ export class PatientDetailsComponent implements OnInit {
     }
 
     printVisit() {
-        // Placeholder for printing logic
+        preparePrint(documentName('Visit', this.patient?.name, fileDate(this.selectedVisit?.date)));
         window.print();
     }
 

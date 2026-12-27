@@ -229,6 +229,7 @@ test('walks every screen on a sealed device with made-up details', async ({ page
         await visible(page.locator('#status'), MEDIUM);
         await expect.soft(page.locator('#status')).toHaveText('This browser is not part of a clinic.', { timeout: MEDIUM });
         await page.locator('#invite').fill(invitation());
+        await page.locator('#clinic-name').fill('Test Clinic');
         await page.locator('#admin-name').fill('Dr. Madeup');
         await page.locator('#admin-username').fill('doctor');
         await page.locator('#admin-password').fill(ADMIN_PASSWORD);

@@ -111,8 +111,9 @@ describe('Billing a finished visit', () => {
 
         expect(rows.map((row) => row.visit_id)).toEqual([billed, unbilled]);
         expect(rows[1]).toMatchObject({ suggested_fee: 300, fee_charged: false, invoices: [] });
-        expect(Object.keys(rows[0]).sort()).toEqual(['age', 'date', 'doctor_name', 'entered_in_error', 'fee_charged',
-            'gender', 'invoices', 'patient_id', 'patient_name', 'suggested_fee', 'visit_id']);
+        expect(Object.keys(rows[0]).sort()).toEqual(['age', 'clinic_address', 'clinic_name', 'clinic_phone', 'date', 'doctor_name',
+            'doctor_registration', 'entered_in_error', 'fee_charged', 'gender', 'invoices', 'mobile', 'mrn', 'patient_id',
+            'patient_name', 'suggested_fee', 'visit_id']);
         expect(JSON.stringify(rows)).not.toContain('Private');
         expect(() => service.getBillingVisits({ date: '2026-02-30' })).toThrow('real calendar day');
     });

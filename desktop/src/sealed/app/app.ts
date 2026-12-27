@@ -340,7 +340,9 @@ on('ask', ifAccepted(() => go(() => records.request('askToJoin', { kind: kind() 
 on('start', ifAccepted(() => go(async () => {
     const password = element<HTMLInputElement>('admin-password');
     const admin = { name: field('admin-name'), username: field('admin-username'), password: password.value };
-    const standing = await records.request('start', { origin, invite: field('invite'), kind: kind(), admin });
+    const clinicName = field('clinic-name').trim();
+    if (!clinicName) throw new Error('Give the clinic\u2019s name');
+    const standing = await records.request('start', { origin, invite: field('invite'), kind: kind(), admin, clinicName });
     password.value = '';
     return standing;
 }, 'Starting the clinic…')));

@@ -7,7 +7,7 @@ import { LoginLimiter } from '../../server/rate-limit';
 import type { TransportRequest, TransportResponse } from '../../shared/server-client';
 import { MIN_SUPPORTED_PROTOCOL, PROTOCOL_VERSION } from '../../shared/protocol';
 import { hex } from '../../shared/sealed/bytes';
-import type { StaffSession } from './staff';
+import { fingerprint, type StaffSession } from './staff';
 
 const SESSION_SECONDS = 8 * 60 * 60;
 const NOT_YET = 'Not available with sealed records yet';
@@ -30,21 +30,68 @@ const refusal = (error: any): TransportResponse => {
     return answer(REFUSALS[message] ?? 500, { error: message });
 };
 
-export function screensApi(staff: StaffSession, now: () => number = Date.now) {
-    const limiter = new LoginLimiter({ now });
-    /** Held by the page that signed in; a reload starts signed out. */
-    let token: string | null = null;
+/** A sign-in as it is kept for a reload: the refresh token only as a fingerprint. */
+export interface KeptSession {
+    refresh: string;
+    userId: number;
+    facilityId: number;
+    stamp: string;
+    expires: number;
+}
 
-    const session = () => {
-        token = hex(globalThis.crypto.getRandomValues(new Uint8Array(24)));
-        return { token, refreshToken: token, expiresIn: SESSION_SECONDS };
+export interface SessionKeeper {
+    load(): Promise<KeptSession | null>;
+    save(kept: KeptSession | null): Promise<void>;
+}
+
+const inMemory = (): SessionKeeper => {
+    let kept: KeptSession | null = null;
+    return { load: async () => kept, save: async (next) => { kept = next; } };
+};
+
+const random = () => hex(globalThis.crypto.getRandomValues(new Uint8Array(24)));
+
+export function screensApi(staff: StaffSession, now: () => number = Date.now, keeper: SessionKeeper = inMemory()) {
+    const limiter = new LoginLimiter({ now });
+    /**
+     * Held by the page that signed in. A reload loses them here, and the page's
+     * refresh token then brings the sign-in back from what the keeper has. Every
+     * refresh is checked against that, so a password reset from elsewhere ends
+     * the session here too.
+     */
+    let token: string | null = null;
+    let refreshToken: string | null = null;
+
+    const session = async () => {
+        token = random();
+        const { userId, facilityId } = staff.current!;
+        await keeper.save({
+            refresh: await fingerprint(refreshToken!), userId, facilityId,
+            stamp: await staff.stamp(), expires: now() + SESSION_SECONDS * 1000
+        });
+        return { token, refreshToken, expiresIn: SESSION_SECONDS };
     };
+
+    const end = async () => {
+        token = refreshToken = null;
+        await keeper.save(null);
+    };
+
+    async function refresh(presented: unknown): Promise<TransportResponse> {
+        const expired = () => answer(401, { error: 'SESSION_EXPIRED' });
+        if (typeof presented !== 'string' || !presented) return expired();
+        const kept = await keeper.load();
+        if (!kept || kept.expires <= now() || kept.refresh !== await fingerprint(presented)) return expired();
+        if (!await staff.restore(kept.userId, kept.facilityId, kept.stamp)) return expired();
+        refreshToken = presented;
+        return answer(200, await session());
+    }
 
     async function login(username: unknown, password: unknown): Promise<TransportResponse> {
         if (typeof username !== 'string' || typeof password !== 'string' || !username || !password) {
             return answer(400, { error: 'Invalid input' });
         }
-        token = null;
+        await end();
         const limited = limiter.check('device', username);
         if (!limited.allowed) {
             return answer(429, { error: 'TOO_MANY_ATTEMPTS', retryAfterSec: limited.retryAfterSec },
@@ -60,7 +107,8 @@ export function screensApi(staff: StaffSession, now: () => number = Date.now) {
             return answer(401, { error: 'Invalid credentials' });
         }
         limiter.recordSuccess('device', username);
-        return answer(200, { ...session(), ...await staff.profile() });
+        refreshToken = random();
+        return answer(200, { ...await session(), ...await staff.profile() });
     }
 
     async function route(method: string, path: string, body: any): Promise<TransportResponse> {
@@ -80,11 +128,13 @@ export function screensApi(staff: StaffSession, now: () => number = Date.now) {
             }
             case 'POST /api/auth/facility': {
                 const moved = await staff.switchFacility(Number(body?.facilityId));
-                return answer(200, { ...session(), ...moved });
+                return answer(200, { ...await session(), ...moved });
             }
             case 'POST /api/auth/password':
                 await staff.changeOwnPassword(String(body?.currentPassword ?? ''), String(body?.newPassword ?? ''));
-                return answer(200, { success: true });
+                // A token from before the new password is worth nothing afterwards.
+                refreshToken = random();
+                return answer(200, { success: true, ...await session() });
             default:
                 return answer(404, { error: NOT_YET });
         }
@@ -107,14 +157,11 @@ export function screensApi(staff: StaffSession, now: () => number = Date.now) {
             }
             if (request.method === 'POST' && path === '/api/auth/login') return await login(body?.username, body?.password);
 
+            if (request.method === 'POST' && path === '/api/auth/refresh') return await refresh(body?.refreshToken);
             const signedIn = !!token && !!staff.current;
-            if (request.method === 'POST' && path === '/api/auth/refresh') {
-                if (!signedIn || body?.refreshToken !== token) return answer(401, { error: 'SESSION_EXPIRED' });
-                return answer(200, session());
-            }
             if (!signedIn || request.headers['authorization'] !== `Bearer ${token}`) return answer(401, { error: 'UNAUTHORIZED' });
             if (request.method === 'POST' && path === '/api/auth/logout') {
-                token = null;
+                await end();
                 staff.signOut();
                 return answer(200, { success: true });
             }

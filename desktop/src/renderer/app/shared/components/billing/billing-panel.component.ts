@@ -136,7 +136,7 @@ export interface ChargeLine { description: string; quantity: number | null; rate
     </div>
 
     <app-payment-receipt *ngIf="showReceipt && receiptInvoice" [invoice]="receiptInvoice" [payment]="receiptPayment"
-                         [reprint]="receiptReprint" [patientName]="patientName" [clinicName]="clinicName" (closed)="showReceipt = false"></app-payment-receipt>
+                         [reprint]="receiptReprint" [visit]="visit" [patientName]="patientName" [clinicName]="clinicName" (closed)="showReceipt = false"></app-payment-receipt>
   `
 })
 export class BillingPanelComponent implements OnChanges {

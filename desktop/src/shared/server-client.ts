@@ -308,6 +308,8 @@ export class ServerClient {
         });
         const body = parseJson(res.body);
         if (res.status < 200 || res.status >= 300) throw new Error(errorOf(body, 'Server Error'));
+        // A new password can come with new tokens: sealed records gives them, a server keeps the session.
+        if (path === '/api/auth/password' && (body as any)?.token) this.storeTokens(body);
         return body as T;
     }
 

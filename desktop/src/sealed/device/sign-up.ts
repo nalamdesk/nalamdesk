@@ -38,12 +38,13 @@ export interface FirstAdmin {
 }
 
 /** The records of a clinic that has seen nobody yet, with its administrator. */
-async function emptyRecords(sqlite3: Sqlite3, admin: FirstAdmin): Promise<Uint8Array> {
+async function emptyRecords(sqlite3: Sqlite3, admin: FirstAdmin, clinicName?: string): Promise<Uint8Array> {
     const db = new BrowserDatabase(sqlite3);
     try {
         const records = new DatabaseService();
         records.setDb(db);
         await records.migrate({ skipBackup: true });
+        if (clinicName?.trim()) records.saveSettings({ clinic_name: clinicName.trim() });
         const { name, username, password } = admin;
         const added: any = await records.saveUser({ name, username, password, role: 'admin' });
         await records.setOwnPassword(Number(added.lastInsertRowid), password);
@@ -66,6 +67,8 @@ export interface NewClinic {
 
 export interface SignUpOptions extends NewClinic {
     admin: FirstAdmin;
+    /** What receipts and the other printouts are headed with. */
+    clinicName?: string;
 }
 
 export interface SignedUp {
@@ -80,7 +83,7 @@ export async function signUp(options: SignUpOptions): Promise<SignedUp> {
     const { sqlite3, admin } = options;
     if (!admin.name.trim() || !admin.username.trim()) throw new Error('Give the administrator a name and a username');
     assertPassword('admin', admin.password);
-    return startClinic(options, await emptyRecords(sqlite3, admin));
+    return startClinic(options, await emptyRecords(sqlite3, admin, options.clinicName));
 }
 
 export interface RestoreOptions extends NewClinic {

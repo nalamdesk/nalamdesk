@@ -4,7 +4,7 @@
 import '@angular/compiler';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { TestBed } from '@angular/core/testing';
-import { AbhaModalComponent, abhaAddressRules, abhaErrorMessage, isAbhaNumber } from './abha-modal.component';
+import { ABHA_RESEND_MAX, ABHA_RESEND_WAIT_S, AbhaModalComponent, abhaAddressRules, abhaErrorMessage, isAbhaNumber } from './abha-modal.component';
 import { DataService } from '../services/api.service';
 import { ABHA_DRAFT_TTL_MS, AbhaDraftService, clearAbhaDrafts } from './abha-draft.service';
 
@@ -528,6 +528,50 @@ describe('AbhaModalComponent', () => {
         expect(root.querySelector('[data-testid="abha-missing"]')?.textContent).toContain('I agree');
         expect(root.querySelector('[data-testid="abha-mobile"]')).toBeTruthy();
         TestBed.resetTestingModule();
+    });
+
+    it('walks back one screen at a time on phones, never past a created ID', () => {
+        component.step = 'enroll';
+        component.consentTerms = component.consentWorker = component.consentBeneficiary = true;
+        component.consentDeclarations = component.declarations.map(d => d.required);
+        expect(component.screen).toBe('consent');
+        component.consentRead = true;
+        expect(component.screen).toBe('identity');
+        component.back();
+        expect(component.screen).toBe('consent');
+        component.back();
+        expect(component.screen).toBe('lookup');
+        expect(component.canGoBack).toBe(false);
+
+        component.enrolled = { abhaAddress: 'asha@sbx', name: 'Asha', txnId: 't1' };
+        for (const step of ['contact', 'address', 'card'] as const) {
+            component.step = step;
+            expect(component.canGoBack).toBe(false);
+        }
+    });
+
+    it('sends a new code only after a minute, and twice at most (CRT_ABHA_106)', async () => {
+        vi.useFakeTimers();
+        mockDataService.invoke.mockResolvedValue({ txnId: 't1' });
+        component.verifiedAddress = 'asha@sbx';
+        await component.requestLoginOtp();
+        const sent = () => mockDataService.invoke.mock.calls.length;
+        expect(sent()).toBe(1);
+
+        await component.resend();
+        expect(sent()).toBe(1);
+
+        for (let i = 0; i < ABHA_RESEND_MAX; i++) {
+            vi.advanceTimersByTime(ABHA_RESEND_WAIT_S * 1000);
+            await component.resend();
+        }
+        expect(sent()).toBe(1 + ABHA_RESEND_MAX);
+
+        vi.advanceTimersByTime(ABHA_RESEND_WAIT_S * 1000);
+        await component.resend();
+        expect(sent()).toBe(1 + ABHA_RESEND_MAX);
+        component.ngOnDestroy();
+        vi.useRealTimers();
     });
 
     it('voids verification when the address is edited', () => {

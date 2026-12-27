@@ -85,7 +85,7 @@ import { LoadMoreComponent } from '../../shared/components/load-more/load-more.c
                 class="flex min-h-[54px] w-full items-center justify-between px-4 text-left text-base font-medium">
           {{ 'Show archived' | t }}<span *ngIf="showArchived" class="text-blue-700" aria-hidden="true">✓</span>
         </button>
-        <button type="button" (click)="menu = false; table.emit()" class="flex min-h-[54px] w-full items-center border-t border-gray-200 px-4 text-left text-base font-medium">{{ 'Show as table' | t }}</button>
+        <button type="button" (click)="menu = false; table.emit()" class="flex !min-h-[54px] w-full items-center border-t border-gray-200 px-4 text-left text-base font-medium">{{ 'Show as table' | t }}</button>
         <button *ngIf="canSelect && !selecting" type="button" (click)="menu = false; toggleSelect.emit()"
                 class="flex min-h-[54px] w-full items-center border-t border-gray-200 px-4 text-left text-base font-medium">{{ 'Select' | t }}</button>
       </div>

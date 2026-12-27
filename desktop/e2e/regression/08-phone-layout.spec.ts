@@ -78,6 +78,15 @@ test.describe('Phone layout', () => {
                     await page.getByTestId(`phone-tab-${tab}`).click();
                     await expect(page.getByTestId(`phone-tab-${tab}`)).toHaveAttribute('aria-selected', 'true');
                 }
+                await page.getByTestId('phone-tab-details').click();
+                await page.getByTestId('phone-link-abha').click();
+                const abha = page.getByRole('dialog', { name: 'Link health ID' });
+                await check(`health ID ${width}`, '[data-testid=abha-panel]');
+                await abha.getByTestId('abha-create-open').click();
+                await check(`health ID consent ${width}`, '[data-testid=abha-panel]');
+                await expect(abha.getByRole('button', { name: 'Continue' })).toBeInViewport();
+                await abha.getByRole('button', { name: 'Close' }).click();
+                await expect(abha).toHaveCount(0);
                 await open('#/queue');
                 await check(`queue ${width}`, 'app-queue');
                 await page.getByTestId('phone-next-patient').locator('button').first().click();

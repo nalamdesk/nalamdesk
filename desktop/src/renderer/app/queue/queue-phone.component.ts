@@ -115,9 +115,9 @@ import { NextPatientCardComponent } from './next-patient-card.component';
             {{ (action === 'vitals' ? 'Record vitals' : item.active_encounter_id ? 'Resume Consult' : 'Start Consult') | t }}
           </button>
         </div>
-        <button *ngIf="action !== 'vitals'" type="button" (click)="run(vitals)" data-testid="phone-sheet-vitals" class="flex min-h-[54px] w-full items-center border-t border-gray-200 px-4 text-left text-base font-medium">{{ 'Record vitals' | t }}</button>
-        <button type="button" (click)="run(triage)" class="flex min-h-[54px] w-full items-center border-t border-gray-200 px-4 text-left text-base font-medium">{{ 'Triage reassessment' | t }}</button>
-        <button type="button" (click)="run(chart)" class="flex min-h-[54px] w-full items-center border-t border-gray-200 px-4 text-left text-base font-medium">{{ 'Open chart' | t }}</button>
+        <button *ngIf="action !== 'vitals'" type="button" (click)="run(vitals)" data-testid="phone-sheet-vitals" class="flex !min-h-[54px] w-full items-center border-t border-gray-200 px-4 text-left text-base font-medium">{{ 'Record vitals' | t }}</button>
+        <button type="button" (click)="run(triage)" class="flex !min-h-[54px] w-full items-center border-t border-gray-200 px-4 text-left text-base font-medium">{{ 'Triage reassessment' | t }}</button>
+        <button type="button" (click)="run(chart)" class="flex !min-h-[54px] w-full items-center border-t border-gray-200 px-4 text-left text-base font-medium">{{ 'Open chart' | t }}</button>
         <button *ngIf="canRemove && item.status !== 'in-consult'" type="button" (click)="run(remove)"
                 class="flex min-h-[54px] w-full items-center border-t border-gray-200 px-4 text-left text-base font-medium text-red-700">{{ 'Remove from queue' | t }}</button>
       </div>
@@ -127,8 +127,8 @@ import { NextPatientCardComponent } from './next-patient-card.component';
     <div *ngIf="menu" appDialog (appDialogClose)="menu = false" class="fixed inset-0 z-50 flex items-end" [attr.aria-label]="'Queue options' | t">
       <div class="absolute inset-0 bg-black/50" (click)="menu = false"></div>
       <div class="relative w-full rounded-t-xl bg-white pb-[max(1rem,env(safe-area-inset-bottom))] pt-2">
-        <button type="button" (click)="menu = false; display.emit()" class="flex min-h-[54px] w-full items-center px-4 text-left text-base font-medium">{{ 'Waiting-room display' | t }}</button>
-        <button type="button" (click)="menu = false; table.emit()" class="flex min-h-[54px] w-full items-center border-t border-gray-200 px-4 text-left text-base font-medium">{{ 'Show as table' | t }}</button>
+        <button type="button" (click)="menu = false; display.emit()" class="flex !min-h-[54px] w-full items-center px-4 text-left text-base font-medium">{{ 'Waiting-room display' | t }}</button>
+        <button type="button" (click)="menu = false; table.emit()" class="flex !min-h-[54px] w-full items-center border-t border-gray-200 px-4 text-left text-base font-medium">{{ 'Show as table' | t }}</button>
       </div>
     </div>
   `

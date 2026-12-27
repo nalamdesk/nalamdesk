@@ -200,9 +200,9 @@ export type ChartTab = 'summary' | 'visits' | 'medicines' | 'labs' | 'bookings' 
     <div *ngIf="menu" appDialog (appDialogClose)="menu = false" class="fixed inset-0 z-50 flex items-end" [attr.aria-label]="'More actions' | t">
       <div class="absolute inset-0 bg-black/50" (click)="menu = false"></div>
       <div class="relative w-full rounded-t-xl bg-white pb-[max(1rem,env(safe-area-inset-bottom))] pt-2">
-        <button type="button" (click)="menu = false; chart.openEditModal()" class="flex min-h-[54px] w-full items-center px-4 text-left text-base font-medium">{{ 'Edit' | t }}</button>
-        <button *ngIf="treats" type="button" (click)="menu = false; chart.openMergeModal()" class="flex min-h-[54px] w-full items-center border-t border-gray-200 px-4 text-left text-base font-medium">{{ 'Merge' | t }}</button>
-        <button type="button" (click)="menu = false; chart.loadData()" class="flex min-h-[54px] w-full items-center border-t border-gray-200 px-4 text-left text-base font-medium">{{ 'Refresh' | t }}</button>
+        <button type="button" (click)="menu = false; chart.openEditModal()" class="flex !min-h-[54px] w-full items-center px-4 text-left text-base font-medium">{{ 'Edit' | t }}</button>
+        <button *ngIf="treats" type="button" (click)="menu = false; chart.openMergeModal()" class="flex !min-h-[54px] w-full items-center border-t border-gray-200 px-4 text-left text-base font-medium">{{ 'Merge' | t }}</button>
+        <button type="button" (click)="menu = false; chart.loadData()" class="flex !min-h-[54px] w-full items-center border-t border-gray-200 px-4 text-left text-base font-medium">{{ 'Refresh' | t }}</button>
         <button *ngIf="chart.patient?.active !== 0 && canArchive" type="button" (click)="menu = false; chart.askArchivePatient()"
                 class="flex min-h-[54px] w-full items-center border-t border-gray-200 px-4 text-left text-base font-medium text-red-700">{{ 'Archive chart' | t }}</button>
       </div>

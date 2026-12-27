@@ -1,10 +1,11 @@
-import { Component, EventEmitter, Input, OnDestroy, OnInit, Output } from '@angular/core';
+import { AfterViewChecked, Component, EventEmitter, Input, OnDestroy, OnInit, Output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { jsPDF } from 'jspdf';
 import { DataService } from '../services/api.service';
 import { DialogDirective } from '../shared/directives/dialog.directive';
 import { DialogService } from '../shared/services/dialog.service';
+import { isPhone } from '../shared/phone';
 import { AbhaDraftService } from './abha-draft.service';
 import {
     ABHA_DECLARATIONS, ABHA_TERMS_TEXT, ABHA_TERMS_TITLE, abhaBeneficiaryConfirmation, abhaWorkerConfirmation
@@ -13,6 +14,12 @@ import {
 type AbhaStep = 'lookup' | 'find' | 'enroll' | 'otp' | 'contact' | 'address' | 'card';
 type OtpMode = 'enroll' | 'login' | 'found';
 type ContactKind = 'mobile' | 'email';
+/** One screen of the phone flow. Enrolment and the card take two each. */
+type AbhaScreen = Exclude<AbhaStep, 'enroll'> | 'consent' | 'identity' | 'email';
+
+/** ABDM's resend rule (CRT_ABHA_106): after 60 seconds, twice at most. */
+export const ABHA_RESEND_WAIT_S = 60;
+export const ABHA_RESEND_MAX = 2;
 
 const NOT_FOUND_BY_MOBILE = 'ABHA details not found. We did not find any ABHA number linked to this mobile number. Please use an ABHA-linked mobile number.';
 
@@ -96,15 +103,30 @@ export function abhaErrorMessage(e: unknown, fallback: string): string {
                 display: none !important;
             }
         }
+
+        /* Phones: one step per screen, with controls a thumb can hit. */
+        @media screen and (max-width: 767px) {
+            input:not([type="checkbox"]):not([type="radio"]) { height: 3.125rem; font-size: 1.0625rem; padding-left: 0.875rem; }
+            input.abha-code { height: 4rem; font-size: 1.75rem !important; letter-spacing: 0.4em; }
+            input[type="checkbox"], input[type="radio"] { width: 1.25rem; height: 1.25rem; flex-shrink: 0; }
+            [data-testid="abha-terms"] { max-height: none; overflow: visible; border: 0; background: transparent; padding: 0; font-size: 0.875rem; line-height: 1.6; }
+            [data-testid="abha-consent"] { font-size: 0.875rem; line-height: 1.45; }
+            [data-testid="abha-consent"] label { min-height: 2.75rem; gap: 0.75rem; }
+            [data-testid="abha-code-via"] label { min-height: 2.75rem; }
+            [data-testid="abha-suggestions"] .btn { height: 2.75rem; min-height: 2.75rem; }
+            /* The desk's monospace fields read as code on a phone. */
+            input.font-mono, [data-testid="abha-suggestions"] .btn, [data-testid="abha-found"] .font-mono { font-family: inherit; }
+            [data-testid="abha-rules"] { font-size: 0.875rem; line-height: 1.6; }
+        }
     `],
     template: `
     <div appDialog [confirmDiscard]="false" (appDialogClose)="requestClose()"
-        class="fixed inset-0 z-50 flex items-center justify-center p-4 print-scope-abha" role="dialog" aria-modal="true" aria-label="Link health ID">
+        class="fixed inset-0 z-50 flex items-center justify-center p-4 max-md:p-0 print-scope-abha" role="dialog" aria-modal="true" aria-label="Link health ID">
       <!-- No click handler: a stray click must not end a setup half way. -->
       <div class="fixed inset-0 bg-black/50 no-print" data-testid="abha-backdrop"></div>
-      <div class="relative bg-white rounded-lg w-full max-w-md max-h-full overflow-y-auto shadow-lg border border-gray-200" data-testid="abha-panel">
+      <div class="relative bg-white rounded-lg w-full max-w-md max-h-full overflow-y-auto shadow-lg border border-gray-200 max-md:flex max-md:h-full max-md:max-w-none max-md:flex-col max-md:overflow-hidden max-md:rounded-none max-md:border-0" data-testid="abha-panel">
         <!-- Demo mode takes over the header, so the warning costs the form no height (#262). -->
-        <div class="px-6 py-4 border-b flex justify-between items-center no-print" [ngClass]="demo ? 'bg-amber-100 border-amber-300' : 'bg-gray-50'">
+        <div *ngIf="!phone()" class="px-6 py-4 border-b flex justify-between items-center no-print" [ngClass]="demo ? 'bg-amber-100 border-amber-300' : 'bg-gray-50'">
           <div *ngIf="!demo">
             <h3 class="text-lg font-bold text-gray-800">Health ID (ABHA)</h3>
             <p class="text-xs text-gray-500">Optional. Skipping changes nothing about this visit.</p>
@@ -118,8 +140,31 @@ export function abhaErrorMessage(e: unknown, fallback: string): string {
           </button>
         </div>
 
-        <div class="p-6 space-y-4">
+        <div *ngIf="phone()" class="no-print flex shrink-0 items-center gap-1 border-b px-2 py-1.5" [ngClass]="demo ? 'bg-amber-100 border-amber-300' : 'bg-white border-gray-200'">
+          <button *ngIf="canGoBack" type="button" (click)="back()" [disabled]="busy" class="flex h-11 w-11 shrink-0 items-center justify-center text-gray-900 disabled:opacity-40" aria-label="Back">
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="h-5 w-5"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" /></svg>
+          </button>
+          <div class="min-w-0 flex-1" [class.pl-2]="!canGoBack">
+            <div *ngIf="!demo">
+              <h3 class="truncate font-display text-base font-bold text-gray-900">Health ID (ABHA)</h3>
+              <p class="truncate text-xs text-gray-600">{{ patientName }}</p>
+            </div>
+            <div *ngIf="demo" role="alert" data-testid="abha-demo">
+              <h3 class="text-base font-bold text-amber-900">ABDM demo: this is not real</h3>
+              <p class="text-xs font-semibold text-amber-900">No health ID is checked or created with ABDM.</p>
+            </div>
+          </div>
+          <button type="button" (click)="requestClose()" [disabled]="busy" class="flex h-11 w-11 shrink-0 items-center justify-center text-gray-900 disabled:opacity-40" aria-label="Close">
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="h-5 w-5"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>
+          </button>
+        </div>
+
+        <div data-abha-body class="p-6 space-y-4 max-md:min-h-0 max-md:flex-1 max-md:overflow-y-auto max-md:p-4">
           <ng-container>
+          <div *ngIf="phone()" class="no-print">
+            <h2 class="font-display text-2xl font-bold leading-tight text-gray-900" data-testid="abha-title">{{ screenTitle }}</h2>
+            <p *ngIf="screenNote" class="mt-2 break-words text-[15px] leading-relaxed text-gray-600">{{ screenNote }}</p>
+          </div>
           <div *ngIf="mockHint" class="p-3 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 text-xs no-print">
             {{ mockHint }}
           </div>
@@ -132,7 +177,7 @@ export function abhaErrorMessage(e: unknown, fallback: string): string {
           <!-- Step 1: look up an existing address -->
           <div *ngIf="step === 'lookup'">
             <label class="block text-sm font-medium text-gray-700 mb-1">Health ID address or ABHA number</label>
-            <input [ngModel]="address" (ngModelChange)="onAddressInput($event)" placeholder="name@abdm, name@sbx, or 14-digit ABHA number"
+            <input [ngModel]="address" (ngModelChange)="onAddressInput($event)" [placeholder]="phone() ? 'name@abdm or 14 digits' : 'name@abdm, name@sbx, or 14-digit ABHA number'"
                 class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-blue-500 font-mono">
             <!-- An ABHA number can be verified with either code (VRFY_ABHA_101 / 201). -->
             <fieldset *ngIf="numberEntered" class="mt-3 text-sm text-gray-700" data-testid="abha-code-via">
@@ -140,7 +185,7 @@ export function abhaErrorMessage(e: unknown, fallback: string): string {
               <label class="flex items-center gap-2 mb-1"><input type="radio" name="abha-code-via" value="mobile" [(ngModel)]="codeVia"> ABHA-linked mobile</label>
               <label class="flex items-center gap-2"><input type="radio" name="abha-code-via" value="aadhaar" [(ngModel)]="codeVia"> Aadhaar-linked mobile</label>
             </fieldset>
-            <div class="mt-3 flex gap-2">
+            <div *ngIf="!phone()" class="mt-3 flex gap-2">
               <button (click)="lookup()" [disabled]="busy || !address.trim()" class="btn btn-primary btn-sm flex-1">
                 {{ busy ? 'Checking...' : 'Verify' }}
               </button>
@@ -149,21 +194,37 @@ export function abhaErrorMessage(e: unknown, fallback: string): string {
             <div *ngIf="foundName && demo" data-testid="abha-demo-found" class="mt-4 p-3 rounded-lg border border-amber-300 bg-amber-50 text-sm">
               <p class="font-bold text-amber-900">Not checked with ABDM</p>
               <p class="text-amber-800 text-xs mt-1">The address is saved as typed. Nobody has confirmed that it belongs to {{ patientName || 'this patient' }}.</p>
-              <button (click)="link('')" [disabled]="busy" class="btn btn-outline btn-sm mt-3 w-full">Save address without verifying</button>
-              <button (click)="requestLoginOtp()" [disabled]="busy" class="btn btn-ghost btn-sm mt-2 w-full">Try the login code (demo)</button>
+              <button *ngIf="!phone()" (click)="link('')" [disabled]="busy" class="btn btn-outline btn-sm mt-3 w-full">Save address without verifying</button>
+              <button *ngIf="!phone()" (click)="requestLoginOtp()" [disabled]="busy" class="btn btn-ghost btn-sm mt-2 w-full">Try the login code (demo)</button>
             </div>
             <div *ngIf="foundName && !demo" class="mt-4 p-3 rounded-lg border border-green-200 bg-green-50 text-sm">
               <p class="font-bold text-green-800">{{ foundName }}</p>
               <p class="text-green-700 text-xs mt-1">This health ID exists. Link it to {{ patientName || 'this patient' }}?</p>
-              <button (click)="link(foundName)" [disabled]="busy" class="btn btn-primary btn-sm mt-3 w-full">Link Health ID</button>
-              <button (click)="requestLoginOtp()" [disabled]="busy" class="btn btn-ghost btn-sm mt-2 w-full">
+              <button *ngIf="!phone()" (click)="link(foundName)" [disabled]="busy" class="btn btn-primary btn-sm mt-3 w-full">Link Health ID</button>
+              <button *ngIf="!phone()" (click)="requestLoginOtp()" [disabled]="busy" class="btn btn-ghost btn-sm mt-2 w-full">
                 {{ busy ? 'Sending...' : 'Verify with login code instead' }}
               </button>
             </div>
             <p *ngIf="lookupMiss" class="mt-3 text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3">
               No health ID found with that address. Check the spelling, or create a new one.
             </p>
-            <button (click)="openFind()" class="btn btn-ghost btn-sm mt-2 w-full" data-testid="abha-find-open">Forgot it? Find by mobile number</button>
+            <button *ngIf="!phone()" (click)="openFind()" class="btn btn-ghost btn-sm mt-2 w-full" data-testid="abha-find-open">Forgot it? Find by mobile number</button>
+            <div *ngIf="phone()" class="mt-6 border-t border-gray-200">
+              <button type="button" (click)="openFind()" class="flex !min-h-[4.5rem] w-full items-center gap-3 border-b border-gray-200 text-left" data-testid="abha-find-open">
+                <span class="min-w-0 flex-1">
+                  <span class="block text-base font-semibold text-gray-900">Find by mobile number</span>
+                  <span class="block text-sm text-gray-600">For a patient who has an ABHA but forgot it</span>
+                </span>
+                <span aria-hidden="true" class="text-xl text-gray-500">&rsaquo;</span>
+              </button>
+              <button type="button" (click)="step = 'enroll'" class="flex !min-h-[4.5rem] w-full items-center gap-3 border-b border-gray-200 text-left" data-testid="abha-create-open">
+                <span class="min-w-0 flex-1">
+                  <span class="block text-base font-semibold text-gray-900">Create a new ABHA</span>
+                  <span class="block text-sm text-gray-600">With the patient's Aadhaar and a code on their mobile</span>
+                </span>
+                <span aria-hidden="true" class="text-xl text-gray-500">&rsaquo;</span>
+              </button>
+            </div>
           </div>
 
           <!-- Find a forgotten ABHA by mobile: every match is listed, staff choose (VRFY_ABHA_302). -->
@@ -171,14 +232,14 @@ export function abhaErrorMessage(e: unknown, fallback: string): string {
             <label class="block text-sm font-medium text-gray-700 mb-1">ABHA-linked mobile number</label>
             <input [ngModel]="findMobile" (ngModelChange)="onFindMobileInput($event)" placeholder="10-digit mobile number" maxlength="14"
                 inputmode="numeric" data-testid="abha-find-mobile" class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-blue-500 font-mono">
-            <div class="mt-3 flex gap-2">
+            <div *ngIf="!phone()" class="mt-3 flex gap-2">
               <button (click)="findByMobile()" [disabled]="busy || !findMobile.trim()" class="btn btn-primary btn-sm flex-1">
                 {{ busy && !found.length ? 'Searching...' : 'Search' }}
               </button>
               <button (click)="step = 'lookup'" class="btn btn-ghost btn-sm">Back</button>
             </div>
             <fieldset *ngIf="found.length" class="mt-4 space-y-2" data-testid="abha-found">
-              <legend class="text-sm font-medium text-gray-700 mb-1">Choose the patient's ABHA</legend>
+              <legend class="text-sm font-medium text-gray-700 mb-1">{{ phone() ? found.length + ' found. ' : '' }}Choose the patient's ABHA</legend>
               <label *ngFor="let account of found" class="flex items-start gap-2 p-3 rounded-lg border cursor-pointer text-sm"
                   [ngClass]="foundChoice === account.index ? 'border-blue-500 bg-blue-50' : 'border-gray-200'">
                 <input type="radio" name="abha-found" [value]="account.index" [(ngModel)]="foundChoice" class="mt-1">
@@ -187,7 +248,7 @@ export function abhaErrorMessage(e: unknown, fallback: string): string {
                   <span class="block font-mono text-xs text-gray-500">{{ account.abhaNumber }} {{ account.abhaAddress }}</span>
                 </span>
               </label>
-              <button *ngIf="foundChoice !== null" (click)="requestFoundOtp()" [disabled]="busy" class="btn btn-primary btn-sm w-full">
+              <button *ngIf="foundChoice !== null && !phone()" (click)="requestFoundOtp()" [disabled]="busy" class="btn btn-primary btn-sm w-full">
                 {{ busy ? 'Sending...' : 'Send OTP' }}
               </button>
             </fieldset>
@@ -199,6 +260,7 @@ export function abhaErrorMessage(e: unknown, fallback: string): string {
 
           <!-- Step 2: enrollment details -->
           <div *ngIf="step === 'enroll'">
+            <ng-container *ngIf="!phone() || screen === 'consent'">
             <!-- ABHA consent (CRT_ABHA_102): shown word for word; nothing is sent until every box is in. -->
             <!-- Only the long terms text scrolls; every box to tick stays in view (#262). -->
             <div class="border rounded p-3 mb-2 bg-gray-50 text-xs text-gray-700 max-h-40 overflow-y-auto" data-testid="abha-terms">
@@ -221,28 +283,32 @@ export function abhaErrorMessage(e: unknown, fallback: string): string {
                 <input type="checkbox" [(ngModel)]="consentBeneficiary" class="mt-0.5"> <span>{{ beneficiaryConfirmation }}</span>
               </label>
             </div>
+            </ng-container>
+            <ng-container *ngIf="!phone() || screen === 'identity'">
             <label class="block text-sm font-medium text-gray-700 mb-1">Aadhaar number</label>
             <input [(ngModel)]="identifier" placeholder="12-digit Aadhaar number"
                 inputmode="numeric" class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-blue-500 font-mono">
+            <p *ngIf="phone()" class="mt-1 text-xs text-gray-500">Not stored by NalamDesk.</p>
             <label class="block text-sm font-medium text-gray-700 mb-1 mt-3">Mobile number <span class="text-red-600">*</span></label>
             <input [(ngModel)]="mobile" placeholder="10-digit mobile number" maxlength="14" data-testid="abha-mobile"
                 inputmode="numeric" class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-blue-500 font-mono">
             <p class="text-xs text-gray-500 mt-1">ABDM needs it to create the ABHA. Use the mobile linked to the patient's Aadhaar.</p>
-            <p *ngIf="enrolMissing" class="text-xs text-amber-700 mt-2" data-testid="abha-missing">{{ enrolMissing }}</p>
-            <div class="mt-3 flex gap-2">
+            <p *ngIf="enrolMissing && !phone()" class="text-xs text-amber-700 mt-2" data-testid="abha-missing">{{ enrolMissing }}</p>
+            <div *ngIf="!phone()" class="mt-3 flex gap-2">
               <button (click)="requestOtp()" [disabled]="busy || !!enrolMissing" class="btn btn-primary btn-sm flex-1">
                 {{ busy ? 'Sending...' : 'Send Code' }}
               </button>
               <button (click)="step = 'lookup'" class="btn btn-ghost btn-sm">Back</button>
             </div>
+            </ng-container>
           </div>
 
           <!-- Step 3: OTP code -->
           <div *ngIf="step === 'otp'">
-            <label class="block text-sm font-medium text-gray-700 mb-1">6-digit code</label>
+            <label class="block text-sm font-medium text-gray-700 mb-1">{{ phone() ? 'Code' : '6-digit code' }}</label>
             <input [(ngModel)]="otp" maxlength="6" inputmode="numeric" placeholder="Enter the code sent to the patient"
-                class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-blue-500 font-mono tracking-widest text-center text-lg">
-            <div class="mt-3 flex gap-2">
+                class="abha-code w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-blue-500 font-mono tracking-widest text-center text-lg">
+            <div *ngIf="!phone()" class="mt-3 flex gap-2">
               <button (click)="confirmOtp()" [disabled]="busy || otp.trim().length !== 6" class="btn btn-primary btn-sm flex-1">
                 {{ busy ? 'Verifying...' : (otpMode === 'enroll' ? 'Verify & Create ID' : 'Verify & Continue') }}
               </button>
@@ -252,14 +318,14 @@ export function abhaErrorMessage(e: unknown, fallback: string): string {
 
           <!-- After creation: the patient's own mobile, when it is not the Aadhaar one (CRT_ABHA_109). -->
           <div *ngIf="step === 'contact'">
-            <p class="text-sm text-gray-700 mb-3">The ABHA is created. This mobile number is not on it yet: verify it so the patient gets ABHA messages there.</p>
+            <p *ngIf="!phone()" class="text-sm text-gray-700 mb-3">The ABHA is created. This mobile number is not on it yet: verify it so the patient gets ABHA messages there.</p>
             <label class="block text-sm font-medium text-gray-700 mb-1">Mobile number</label>
             <input [ngModel]="contactValue" (ngModelChange)="onContactInput($event)" maxlength="14" inputmode="numeric" data-testid="abha-contact"
                 class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-blue-500 font-mono">
             <input *ngIf="contactTxn" [(ngModel)]="contactOtp" maxlength="6" inputmode="numeric" placeholder="6-digit code"
                 aria-label="Mobile verification code" data-testid="abha-contact-otp"
-                class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-blue-500 font-mono tracking-widest text-center text-lg mt-3">
-            <div class="mt-3 flex gap-2">
+                class="abha-code w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-blue-500 font-mono tracking-widest text-center text-lg mt-3">
+            <div *ngIf="!phone()" class="mt-3 flex gap-2">
               <button *ngIf="!contactTxn" (click)="sendContactOtp('mobile')" [disabled]="busy || !contactValue.trim()" class="btn btn-primary btn-sm flex-1">
                 {{ busy ? 'Sending...' : 'Send Code' }}
               </button>
@@ -272,7 +338,7 @@ export function abhaErrorMessage(e: unknown, fallback: string): string {
 
           <!-- After creation: choose the ABHA address (CRT_ABHA_112). -->
           <div *ngIf="step === 'address' && enrolled">
-            <p *ngIf="enrolled.abhaAddress" class="text-sm text-gray-700 mb-3">
+            <p *ngIf="enrolled.abhaAddress && !phone()" class="text-sm text-gray-700 mb-3">
               Current address: <span class="font-mono text-blue-700">{{ enrolled.abhaAddress }}</span>
             </p>
             <div *ngIf="suggestions.length" class="mb-3" data-testid="abha-suggestions">
@@ -296,7 +362,7 @@ export function abhaErrorMessage(e: unknown, fallback: string): string {
             <div *ngIf="addressTaken" class="mt-3 text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3" data-testid="abha-taken">
               ABHA address already exists. Type or pick a different one{{ enrolled.abhaAddress ? ', or keep the current address' : '' }}.
             </div>
-            <div class="mt-3 flex gap-2">
+            <div *ngIf="!phone()" class="mt-3 flex gap-2">
               <button (click)="useNewAddress()" [disabled]="busy || !addressValid" class="btn btn-primary btn-sm flex-1">
                 {{ busy ? 'Saving...' : 'Use this address' }}
               </button>
@@ -305,7 +371,48 @@ export function abhaErrorMessage(e: unknown, fallback: string): string {
           </div>
 
           <!-- Step 4: printable card -->
-          <div *ngIf="step === 'card' && card">
+          <div *ngIf="step === 'card' && card && phone()">
+            <ng-container *ngIf="screen === 'card'">
+              <div class="rounded-lg border border-gray-300 p-4">
+                <p *ngIf="demo" class="mb-2 text-xs font-bold uppercase tracking-widest text-amber-700">Demo card, not a real ABHA</p>
+                <p class="font-display text-xl font-bold text-gray-900">{{ card.name || patientName }}</p>
+                <p *ngIf="card.dateOfBirth || card.gender" class="text-sm text-gray-600">
+                  {{ card.dateOfBirth || '' }}{{ card.dateOfBirth && card.gender ? ', ' : '' }}{{ card.gender || '' }}
+                </p>
+                <ng-container *ngIf="card.abhaNumber">
+                  <p class="mt-3 text-sm text-gray-600">ABHA number</p>
+                  <p class="font-display text-xl font-bold text-gray-900" data-testid="abha-number">{{ card.abhaNumber }}</p>
+                </ng-container>
+                <p class="mt-3 text-sm text-gray-600">ABHA address</p>
+                <p class="break-all text-lg font-semibold text-gray-900">{{ card.abhaAddress }}</p>
+                <img *ngIf="card.imageBase64" [src]="'data:' + (card.mimeType || 'image/png') + ';base64,' + card.imageBase64"
+                     alt="Health ID card" class="mx-auto mt-4 max-h-48 rounded border border-gray-200">
+              </div>
+              <div *ngIf="!demo" class="no-print mt-3 grid grid-cols-2 gap-2">
+                <button type="button" (click)="downloadCard()" class="btn btn-outline h-11 min-h-11 border-gray-300">Save PDF</button>
+                <button type="button" (click)="printCard()" class="btn btn-outline h-11 min-h-11 border-gray-300">Print card</button>
+              </div>
+              <div *ngIf="enrolled" class="no-print mt-5 border-t border-gray-200" data-testid="abha-email">
+                <p *ngIf="emailVerified" class="mt-3 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-700">Email verified: {{ emailVerified }}</p>
+                <button *ngIf="!emailVerified" type="button" (click)="openEmail()" class="flex !min-h-[4.5rem] w-full items-center gap-3 border-b border-gray-200 text-left">
+                  <span class="min-w-0 flex-1">
+                    <span class="block text-base font-semibold text-gray-900">Verify an email</span>
+                    <span class="block text-sm text-gray-600">Optional</span>
+                  </span>
+                  <span aria-hidden="true" class="text-xl text-gray-500">&rsaquo;</span>
+                </button>
+              </div>
+            </ng-container>
+            <div *ngIf="screen === 'email'">
+              <label class="block text-sm font-medium text-gray-700 mb-1">Email</label>
+              <input [ngModel]="contactValue" (ngModelChange)="onContactInput($event)" type="email" placeholder="patient@example.com"
+                  class="w-full border p-2 rounded outline-none focus:ring-2 focus:ring-blue-500">
+              <input *ngIf="contactTxn" [(ngModel)]="contactOtp" maxlength="6" inputmode="numeric" placeholder="6-digit code" aria-label="Email verification code"
+                  class="abha-code mt-3 w-full border p-2 rounded text-center font-mono outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+          </div>
+
+          <div *ngIf="step === 'card' && card && !phone()">
             <div class="rounded-lg border border-gray-200 bg-gray-50 p-5 text-center">
               <p class="text-xs font-bold uppercase tracking-widest" [ngClass]="demo ? 'text-amber-700' : 'text-gray-500'">{{ demo ? 'Demo card, not a real ABHA' : 'Health ID Card' }}</p>
               <p class="text-xl font-bold text-gray-900 mt-2">{{ card.name || patientName }}</p>
@@ -344,14 +451,81 @@ export function abhaErrorMessage(e: unknown, fallback: string): string {
             </div>
           </div>
 
-          <p *ngIf="error" class="p-2 bg-red-100 text-red-700 rounded text-sm no-print">{{ error }}</p>
+          <p *ngIf="error && !phone()" class="p-2 bg-red-100 text-red-700 rounded text-sm no-print">{{ error }}</p>
+          </ng-container>
+        </div>
+
+        <!-- Phones: the step's main action stays at the bottom of the screen. -->
+        <div *ngIf="phone()" class="no-print shrink-0 border-t border-gray-200 bg-white px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]" data-testid="abha-footer">
+          <p *ngIf="error" role="alert" class="mb-3 rounded bg-red-100 p-2 text-sm text-red-700">{{ error }}</p>
+          <ng-container [ngSwitch]="screen">
+            <ng-container *ngSwitchCase="'lookup'">
+              <button *ngIf="!foundName" type="button" (click)="lookup()" [disabled]="busy || !address.trim()" class="btn btn-primary h-12 w-full text-base">{{ busy ? 'Checking...' : 'Verify' }}</button>
+              <ng-container *ngIf="foundName && !demo">
+                <button type="button" (click)="link(foundName)" [disabled]="busy" class="btn btn-primary h-12 w-full text-base">Link Health ID</button>
+                <button type="button" (click)="requestLoginOtp()" [disabled]="busy" class="btn btn-ghost mt-1 h-11 min-h-11 w-full text-[#1868db]">{{ busy ? 'Sending...' : 'Verify with login code instead' }}</button>
+              </ng-container>
+              <ng-container *ngIf="foundName && demo">
+                <button type="button" (click)="link('')" [disabled]="busy" class="btn btn-primary h-12 w-full text-base">Save address without verifying</button>
+                <button type="button" (click)="requestLoginOtp()" [disabled]="busy" class="btn btn-ghost mt-1 h-11 min-h-11 w-full text-[#1868db]">Try the login code (demo)</button>
+              </ng-container>
+            </ng-container>
+
+            <ng-container *ngSwitchCase="'find'">
+              <button *ngIf="!found.length" type="button" (click)="findByMobile()" [disabled]="busy || !findMobile.trim()" class="btn btn-primary h-12 w-full text-base">{{ busy ? 'Searching...' : 'Search' }}</button>
+              <button *ngIf="found.length" type="button" (click)="requestFoundOtp()" [disabled]="busy || foundChoice === null" class="btn btn-primary h-12 w-full text-base">{{ busy ? 'Sending...' : 'Send Code' }}</button>
+            </ng-container>
+
+            <ng-container *ngSwitchCase="'consent'">
+              <p *ngIf="!consentComplete" class="mb-2 text-sm text-gray-600" data-testid="abha-missing">Tick all {{ requiredTicks }} boxes to continue</p>
+              <button type="button" (click)="consentRead = true" [disabled]="!consentComplete" class="btn btn-primary h-12 w-full text-base">Continue</button>
+            </ng-container>
+
+            <ng-container *ngSwitchCase="'identity'">
+              <p *ngIf="enrolMissing" class="mb-2 text-sm text-gray-600" data-testid="abha-missing">{{ enrolMissing }}</p>
+              <button type="button" (click)="requestOtp()" [disabled]="busy || !!enrolMissing" class="btn btn-primary h-12 w-full text-base">{{ busy ? 'Sending...' : 'Send Code' }}</button>
+            </ng-container>
+
+            <ng-container *ngSwitchCase="'otp'">
+              <button type="button" (click)="confirmOtp()" [disabled]="busy || otp.trim().length !== 6" class="btn btn-primary h-12 w-full text-base">{{ busy ? 'Verifying...' : (otpMode === 'enroll' ? 'Verify & Create ID' : 'Verify & Continue') }}</button>
+              <ng-container *ngIf="resendPossible">
+                <p *ngIf="resends >= resendMax" class="mt-2 text-center text-sm text-gray-600" data-testid="abha-resend-over">Maximum OTP resend attempts reached. Please try again after 30 mins.</p>
+                <button *ngIf="resends < resendMax" type="button" (click)="resend()" [disabled]="busy || resendWait > 0" class="btn btn-ghost mt-1 h-11 min-h-11 w-full text-[#1868db] disabled:!bg-transparent disabled:!text-gray-500" data-testid="abha-resend">
+                  {{ resendWait > 0 ? 'Send a new code in ' + resendWait + 's' : 'Send a new code' }}
+                </button>
+              </ng-container>
+            </ng-container>
+
+            <ng-container *ngSwitchCase="'contact'">
+              <button *ngIf="!contactTxn" type="button" (click)="sendContactOtp('mobile')" [disabled]="busy || !contactValue.trim()" class="btn btn-primary h-12 w-full text-base">{{ busy ? 'Sending...' : 'Send Code' }}</button>
+              <button *ngIf="contactTxn" type="button" (click)="verifyContact('mobile')" [disabled]="busy || contactOtp.trim().length !== 6" class="btn btn-primary h-12 w-full text-base">{{ busy ? 'Verifying...' : 'Verify Mobile' }}</button>
+              <button type="button" (click)="openAddressStep()" [disabled]="busy" class="btn btn-ghost mt-1 h-11 min-h-11 w-full text-[#1868db]">Skip</button>
+            </ng-container>
+
+            <ng-container *ngSwitchCase="'address'">
+              <button type="button" (click)="useNewAddress()" [disabled]="busy || !addressValid" class="btn btn-primary h-12 w-full text-base">{{ busy ? 'Saving...' : 'Use this address' }}</button>
+              <button *ngIf="enrolled?.abhaAddress" type="button" (click)="keepAddress()" [disabled]="busy" class="btn btn-ghost mt-1 h-11 min-h-11 w-full text-[#1868db]">Keep current address</button>
+            </ng-container>
+
+            <ng-container *ngSwitchCase="'card'">
+              <button *ngIf="!linkedDone && !demo" type="button" (click)="link(card?.name || '')" [disabled]="busy" class="btn btn-primary h-12 w-full text-base">
+                <span class="truncate">Link to {{ patientName || 'patient' }}</span>
+              </button>
+              <button *ngIf="linkedDone || demo" type="button" (click)="requestClose()" [disabled]="busy" class="btn btn-primary h-12 w-full text-base">Done</button>
+            </ng-container>
+
+            <ng-container *ngSwitchCase="'email'">
+              <button *ngIf="!contactTxn" type="button" (click)="sendContactOtp('email')" [disabled]="busy || !contactValue.trim()" class="btn btn-primary h-12 w-full text-base">{{ busy ? 'Sending...' : 'Send Code' }}</button>
+              <button *ngIf="contactTxn" type="button" (click)="verifyContact('email')" [disabled]="busy || contactOtp.trim().length !== 6" class="btn btn-primary h-12 w-full text-base">{{ busy ? 'Verifying...' : 'Verify Email' }}</button>
+              <button type="button" (click)="back()" [disabled]="busy" class="btn btn-ghost mt-1 h-11 min-h-11 w-full text-[#1868db]">Skip</button>
+            </ng-container>
           </ng-container>
         </div>
       </div>
     </div>
   `
 })
-export class AbhaModalComponent implements OnInit, OnDestroy {
+export class AbhaModalComponent implements OnInit, OnDestroy, AfterViewChecked {
     @Input() patientId: number | null = null;
     @Input() patientName = '';
     /** The logged-in desk user, named in the healthcare worker's confirmation. */
@@ -359,6 +533,14 @@ export class AbhaModalComponent implements OnInit, OnDestroy {
     @Output() close = new EventEmitter<void>();
     @Output() linked = new EventEmitter<{ abhaAddress: string; abhaName: string }>();
 
+    readonly phone = isPhone;
+    readonly resendMax = ABHA_RESEND_MAX;
+    /** Phones show the consent first, then Aadhaar and mobile on their own screen. */
+    consentRead = false;
+    resends = 0;
+    resendWait = 0;
+    private resendTimer?: ReturnType<typeof setInterval>;
+    private shownScreen: AbhaScreen = 'lookup';
     step: AbhaStep = 'lookup';
     busy = false;
     error = '';
@@ -416,6 +598,94 @@ export class AbhaModalComponent implements OnInit, OnDestroy {
         private dialogs: DialogService
     ) { }
 
+    get screen(): AbhaScreen {
+        if (this.step === 'enroll') return this.consentRead && this.consentComplete ? 'identity' : 'consent';
+        if (this.step === 'card' && this.emailOpen && !this.emailVerified) return 'email';
+        return this.step;
+    }
+
+    get screenTitle(): string {
+        switch (this.screen) {
+            case 'lookup': return 'Link a health ID';
+            case 'find': return 'Find by mobile number';
+            case 'consent': return 'Read this with the patient';
+            case 'identity': return 'Aadhaar and mobile';
+            case 'otp': return 'Enter the 6-digit code';
+            case 'contact': return "Verify the patient's mobile";
+            case 'address': return 'Choose an ABHA address';
+            case 'card': return this.demo ? 'Demo card' : this.enrolled ? 'ABHA created' : 'Health ID verified';
+            case 'email': return 'Verify an email';
+        }
+    }
+
+    get screenNote(): string {
+        switch (this.screen) {
+            case 'lookup': return 'Optional. Skipping changes nothing about this visit.';
+            case 'otp': {
+                const aadhaar = this.otpMode === 'enroll' || (this.otpMode === 'login' && this.numberEntered && this.codeVia === 'aadhaar');
+                return `Sent to the patient's ${aadhaar ? 'Aadhaar' : 'ABHA'}-linked mobile. Only the newest code works.`;
+            }
+            case 'contact': return 'The ABHA is created. This number is not on it yet. Verify it so the patient gets ABHA messages there.';
+            case 'address': return `Easier to remember than the number.${this.enrolled?.abhaAddress ? ` Current: ${this.enrolled.abhaAddress}` : ''}`;
+            case 'card': return this.demo ? "This ID is made up. It is not saved to the patient's chart." : "Not on the patient's chart until you link it.";
+            case 'email': return 'Optional. The patient gets ABHA messages there too.';
+            default: return '';
+        }
+    }
+
+    get canGoBack(): boolean {
+        return ['find', 'consent', 'identity', 'otp', 'email'].includes(this.screen);
+    }
+
+    /** The phone header's Back: one screen, never past the point where an ID was created. */
+    back(): void {
+        if (this.busy) return;
+        this.error = '';
+        switch (this.screen) {
+            case 'find':
+            case 'consent': this.step = 'lookup'; break;
+            case 'identity': this.consentRead = false; break;
+            case 'otp': this.step = this.otpMode === 'login' ? 'lookup' : this.otpMode === 'found' ? 'find' : 'enroll'; break;
+            case 'email': this.emailOpen = false; break;
+        }
+    }
+
+    /** How many boxes the consent needs: "I agree", the required declarations and both confirmations. */
+    get requiredTicks(): number {
+        return 3 + ABHA_DECLARATIONS.filter((d) => d.required).length;
+    }
+
+    /** A new code needs what the first one was asked with; a resumed enrolment no longer has the Aadhaar number. */
+    get resendPossible(): boolean {
+        if (this.otpMode === 'enroll') return !this.enrolMissing;
+        if (this.otpMode === 'login') return !!this.verifiedAddress;
+        return this.foundChoice !== null;
+    }
+
+    async resend(): Promise<void> {
+        if (this.busy || this.resendWait > 0 || this.resends >= ABHA_RESEND_MAX || !this.resendPossible) return;
+        if (this.otpMode === 'enroll') await this.requestOtp();
+        else if (this.otpMode === 'login') await this.requestLoginOtp();
+        else await this.requestFoundOtp();
+        if (!this.error) this.resends++;
+    }
+
+    private startResendWait(): void {
+        clearInterval(this.resendTimer);
+        this.resendWait = ABHA_RESEND_WAIT_S;
+        this.resendTimer = setInterval(() => {
+            if (--this.resendWait <= 0) clearInterval(this.resendTimer);
+        }, 1000);
+    }
+
+    /** A new screen starts at its top, not where the last one was scrolled to. */
+    ngAfterViewChecked(): void {
+        if (this.screen === this.shownScreen) return;
+        this.shownScreen = this.screen;
+        const body = typeof document !== 'undefined' ? document.querySelector('[data-abha-body]') : null;
+        if (body) body.scrollTop = 0;
+    }
+
     /** True once stopping would lose something ABDM has already been asked to do. */
     get inProgress(): boolean {
         if (this.linkedDone) return false;
@@ -450,7 +720,7 @@ export class AbhaModalComponent implements OnInit, OnDestroy {
     startOver(): void {
         this.drafts.clear(this.draftPatientId, this.workerName);
         Object.assign(this, {
-            step: 'lookup', address: '', verifiedAddress: '', foundName: '', lookupMiss: false, codeVia: 'mobile',
+            step: 'lookup', consentRead: false, resends: 0, resendWait: 0, address: '', verifiedAddress: '', foundName: '', lookupMiss: false, codeVia: 'mobile',
             mobile: '', findMobile: '', found: [], foundChoice: null, findTxn: '', findMiss: false, txnId: '', otp: '',
             verifiedNumber: null, enrolled: null, contactValue: '', contactOtp: '', contactTxn: '', emailOpen: false,
             emailVerified: '', suggestions: [], newAddress: '', addressTaken: false, card: null, error: '', resumed: false
@@ -458,6 +728,7 @@ export class AbhaModalComponent implements OnInit, OnDestroy {
     }
 
     ngOnDestroy(): void {
+        clearInterval(this.resendTimer);
         this.destroyed = true;
         this.keepDraft();
     }
@@ -580,6 +851,7 @@ export class AbhaModalComponent implements OnInit, OnDestroy {
             this.otp = '';
             this.otpMode = 'enroll';
             this.step = 'otp';
+            this.startResendWait();
             this.noteMock(result);
         } catch (e) {
             this.error = abhaErrorMessage(e, 'Could not send the code.');
@@ -602,6 +874,7 @@ export class AbhaModalComponent implements OnInit, OnDestroy {
             this.otp = '';
             this.otpMode = 'login';
             this.step = 'otp';
+            this.startResendWait();
             this.noteMock(result);
         } catch (e) {
             this.error = abhaErrorMessage(e, 'Could not send the code.');
@@ -695,6 +968,7 @@ export class AbhaModalComponent implements OnInit, OnDestroy {
             this.otp = '';
             this.otpMode = 'found';
             this.step = 'otp';
+            this.startResendWait();
             this.noteMock(result);
         } catch (e) {
             this.error = abhaErrorMessage(e, 'Could not send the code.');

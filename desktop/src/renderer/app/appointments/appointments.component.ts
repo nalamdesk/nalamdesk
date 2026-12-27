@@ -151,10 +151,10 @@ const STATUS_LABELS: Record<string, string> = {
           <div class="px-4 pb-3 empty:hidden" *ngIf="canMessage(r)">
             <app-whatsapp-button [phone]="r.patient_mobile" [date]="r.date" [time]="r.time" [clinic]="clinicName"></app-whatsapp-button>
           </div>
-          <button type="button" *ngIf="canReschedule(r)" (click)="sheetAction('reschedule')" class="flex min-h-[54px] w-full items-center border-t border-gray-200 px-4 text-left text-base font-medium">Reschedule</button>
-          <button type="button" (click)="sheetAction('history')" class="flex min-h-[54px] w-full items-center border-t border-gray-200 px-4 text-left text-base font-medium">{{ expandedId === r.id ? 'Hide history' : 'View history' }}</button>
-          <button type="button" *ngIf="canNoShow(r)" (click)="sheetAction('no-show')" class="flex min-h-[54px] w-full items-center border-t border-gray-200 px-4 text-left text-base font-medium">Mark no-show</button>
-          <button type="button" *ngIf="canCancel(r)" (click)="sheetAction('cancel')" class="flex min-h-[54px] w-full items-center border-t border-gray-200 px-4 text-left text-base font-medium text-red-700">Cancel booking</button>
+          <button type="button" *ngIf="canReschedule(r)" (click)="sheetAction('reschedule')" class="flex !min-h-[54px] w-full items-center border-t border-gray-200 px-4 text-left text-base font-medium">Reschedule</button>
+          <button type="button" (click)="sheetAction('history')" class="flex !min-h-[54px] w-full items-center border-t border-gray-200 px-4 text-left text-base font-medium">{{ expandedId === r.id ? 'Hide history' : 'View history' }}</button>
+          <button type="button" *ngIf="canNoShow(r)" (click)="sheetAction('no-show')" class="flex !min-h-[54px] w-full items-center border-t border-gray-200 px-4 text-left text-base font-medium">Mark no-show</button>
+          <button type="button" *ngIf="canCancel(r)" (click)="sheetAction('cancel')" class="flex !min-h-[54px] w-full items-center border-t border-gray-200 px-4 text-left text-base font-medium text-red-700">Cancel booking</button>
         </div>
       </div>
 

@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Input, NgZone, OnInit, Output } from '@angular/core';
+import { Component, EventEmitter, Input, NgZone, OnChanges, OnInit, Output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router } from '@angular/router';
 import { DataService } from '../../services/api.service';
@@ -69,11 +69,12 @@ export function buildSetupSteps(f: SetupFacts): SetupStep[] {
     </div>
   `
 })
-export class SetupChecklistComponent implements OnInit {
+export class SetupChecklistComponent implements OnInit, OnChanges {
   static readonly DISMISSED_KEY = 'nd.setup-checklist.dismissed';
   @Input() patientCount = 0;
   @Output() hidden = new EventEmitter<void>();
   steps: SetupStep[] = [];
+  private facts: SetupFacts | null = null;
 
   constructor(
     private dataService: DataService,
@@ -92,25 +93,32 @@ export class SetupChecklistComponent implements OnInit {
     if (!dismissed) void this.load();
   }
 
+  ngOnChanges(): void {
+    if (!this.facts || !this.steps.length) return;
+    this.facts = { ...this.facts, patientCount: this.patientCount };
+    this.steps = buildSetupSteps(this.facts);
+  }
+
   async load(): Promise<void> {
-    const settle = async <T>(p: Promise<T>, fallback: T): Promise<T> => { try { return await p; } catch { return fallback; } };
-    const backupHealth = (window as any).electron?.backup?.getLocalBackupHealth
+    // Each source is called inside the try, so one that throws at once counts as failed too.
+    const settle = async <T>(source: () => Promise<T>, fallback: T): Promise<T> => { try { return await source(); } catch { return fallback; } };
+    const backupHealth = (): Promise<any> => (window as any).electron?.backup?.getLocalBackupHealth
       ? (window as any).electron.backup.getLocalBackupHealth()
       : this.dataService.invoke('backupGetHealth');
     const [settings, users, health, cloud] = await Promise.all([
-      settle(this.dataService.invoke<any>('getPublicSettings'), null),
-      settle(this.dataService.invoke<any[]>('getUsers'), [] as any[]),
-      settle(backupHealth as Promise<any>, null),
-      settle(this.cloud ? this.cloud.getStatus() : Promise.resolve(null), null)
+      settle(() => this.dataService.invoke<any>('getPublicSettings'), null),
+      settle(() => this.dataService.invoke<any[]>('getUsers'), [] as any[]),
+      settle(backupHealth, null),
+      settle(() => this.cloud ? this.cloud.getStatus() : Promise.resolve(null), null)
     ]);
-    const steps = buildSetupSteps({
+    const facts: SetupFacts = {
       clinicName: String(settings?.clinic_name || ''),
       doctorCount: (users || []).filter((u: any) => u?.role === 'doctor' && u?.active !== 0).length,
       patientCount: this.patientCount,
       lastBackupAt: health?.lastBackupAt ?? null,
       cloudPaired: cloud?.state === 'paired'
-    });
-    this.ngZone.run(() => { this.steps = steps; });
+    };
+    this.ngZone.run(() => { this.facts = facts; this.steps = buildSetupSteps(facts); });
   }
 
   go(step: SetupStep): void {

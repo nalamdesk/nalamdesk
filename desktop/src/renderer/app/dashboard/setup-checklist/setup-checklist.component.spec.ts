@@ -45,4 +45,14 @@ describe('SetupChecklistComponent', () => {
         c.go(c.steps[3]);
         expect(navigate).toHaveBeenCalledWith(['/settings'], { queryParams: { tab: 'backup' } });
     });
+
+    it('ticks the patient step when the count changes, and survives a source that throws at once', async () => {
+        const c = new SetupChecklistComponent({ invoke: vi.fn(() => { throw new Error('no bridge'); }) } as any,
+            { navigate: vi.fn() } as any, zone, undefined);
+        await c.load();
+        expect(c.steps).toHaveLength(5);
+        c.patientCount = 2;
+        c.ngOnChanges();
+        expect(c.steps.find((s) => s.id === 'patient')?.done).toBe(true);
+    });
 });

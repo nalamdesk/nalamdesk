@@ -1,0 +1,148 @@
+name: Try test installers
+
+# Temporary, on one branch only. Builds the Windows and Mac installers the way
+# a test build does, installs them and runs the sealed desktop tests on them,
+# then tries saving without internet in Firefox and WebKit. Publishes nothing.
+on:
+  push:
+    branches:
+      - claude/project-thread-8k1a3x
+    paths:
+      - '.github/workflows/try-installers.yml'
+
+permissions:
+  contents: read
+
+env:
+  NALAMDESK_RELAY_URL: ${{ vars.NALAMDESK_TEST_RELAY_URL || 'https://abdm-sandbox.cloud.nalamdesk.com' }}
+  NALAMDESK_BOOKING_API_URL: ${{ vars.NALAMDESK_TEST_BOOKING_API_URL }}
+  NALAMDESK_BACKUP_API_URL: ${{ vars.NALAMDESK_TEST_BACKUP_API_URL }}
+  NALAMDESK_BILLING_API_URL: ${{ vars.NALAMDESK_TEST_BILLING_API_URL }}
+  NALAMDESK_PUBLIC_RELEASE: 'false'
+  NALAMDESK_BUILD_COMMIT: ${{ github.sha }}
+
+jobs:
+  installer:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: ./desktop
+    env:
+      NALAMDESK_SEALED_INSTALLER: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - run: npm run build
+      - run: npm run build:sealed
+
+      - name: Build the installer (Windows)
+        if: runner.os == 'Windows'
+        run: npm run dist:win -- --publish never
+      - name: Build the installer (Mac, as a release does)
+        if: runner.os == 'macOS'
+        run: npm run dist:mac -- --publish never
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ runner.os }}
+          retention-days: 14
+          path: |
+            desktop/release/*.exe
+            desktop/release/*.dmg
+
+      - name: Install (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem release\*.exe | Select-Object -First 1
+          Write-Host "Installer: $($setup.Name) $([math]::Round($setup.Length / 1MB)) MB"
+          Get-AuthenticodeSignature $setup.FullName | Format-List Status, StatusMessage
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter NalamDesk.exe | Select-Object -First 1
+          if (-not $exe) { throw 'NalamDesk.exe was not installed' }
+          Write-Host "Installed at $($exe.FullName)"
+          "NALAMDESK_APP=$($exe.FullName)" >> $env:GITHUB_ENV
+          "NALAMDESK_APP_ASAR=$(Join-Path $exe.DirectoryName 'resources\app.asar')" >> $env:GITHUB_ENV
+
+      - name: Install (Mac)
+        if: runner.os == 'macOS'
+        run: |
+          uname -m
+          dmg=$(ls release/*.dmg | head -1)
+          echo "Installer: $dmg $(du -h "$dmg" | cut -f1)"
+          hdiutil attach "$dmg" -mountpoint /tmp/dmg -nobrowse
+          cp -R /tmp/dmg/NalamDesk.app /Applications/
+          hdiutil detach /tmp/dmg
+          echo "--- signature"
+          codesign -dv /Applications/NalamDesk.app 2>&1 || true
+          codesign --verify --deep --strict /Applications/NalamDesk.app 2>&1 && echo "signature verifies" || echo "signature does NOT verify"
+          spctl --assess --type execute -v /Applications/NalamDesk.app 2>&1 || true
+          echo "NALAMDESK_APP=/Applications/NalamDesk.app/Contents/MacOS/NalamDesk" >> "$GITHUB_ENV"
+          echo "NALAMDESK_APP_ASAR=/Applications/NalamDesk.app/Contents/Resources/app.asar" >> "$GITHUB_ENV"
+
+      - name: Test the installed app
+        id: installed
+        continue-on-error: true
+        run: npx playwright test -c playwright.installed.config.ts --trace off
+
+      # An unsigned app may not start on Apple silicon: try an ad-hoc signature.
+      - name: Rebuild with an ad-hoc signature and test again (Mac)
+        if: runner.os == 'macOS' && steps.installed.outcome == 'failure'
+        run: |
+          rm -rf release /Applications/NalamDesk.app
+          npx electron-builder --mac --publish never -c.mac.identity=-
+          hdiutil attach "$(ls release/*.dmg | head -1)" -mountpoint /tmp/dmg -nobrowse
+          cp -R /tmp/dmg/NalamDesk.app /Applications/
+          hdiutil detach /tmp/dmg
+          codesign --verify --deep --strict /Applications/NalamDesk.app && echo "signature verifies"
+          npx playwright test -c playwright.installed.config.ts --trace off
+
+      - name: Fail if the installed app failed
+        if: steps.installed.outcome == 'failure'
+        run: exit 1
+
+  offline:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: ./desktop
+    env:
+      NALAMDESK_SEALED_OFFLINE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - run: npm run build:sealed
+      - run: npm run build:main
+      - run: npx playwright install firefox webkit
+      - name: Internet cut, Firefox
+        if: always()
+        run: npx playwright test -c playwright.sealed.config.ts --project=firefox zz-offline --trace off
+      - name: Internet cut, WebKit
+        if: always()
+        run: npx playwright test -c playwright.sealed.config.ts --project=webkit zz-offline --trace off
+      - name: The other sealed tests, Firefox and WebKit
+        if: always()
+        run: npx playwright test -c playwright.sealed.config.ts --project=firefox --project=webkit clinic records screens booking all-screens --trace off
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: offline-screens
+          retention-days: 7
+          path: desktop/test-results/**/*.png

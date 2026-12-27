@@ -15,7 +15,7 @@ import { ID_PATTERN, readHeader } from '../../shared/sealed/envelope';
 import { COMMITMENT_BYTES, JOIN_NONCE_BYTES } from '../../shared/sealed/join';
 import { DEVICE_KEY_BYTES } from '../../shared/sealed/keys';
 import { headersFor } from '../../shared/sealed/page-headers';
-import { LOCATOR_PATTERN } from '../../shared/sealed/recovery';
+import { LOCATOR_PATTERN, RECOVERY_CODES } from '../../shared/sealed/recovery';
 import { importRoster, STAFF_DEVICE_NAME } from '../../shared/sealed/ticket';
 import { CLOCK_SKEW_SECONDS, frame, parseAuthorization, verifyRequest } from '../../shared/sealed/wire';
 import { Joins } from './joins';
@@ -25,8 +25,10 @@ export const MAX_ENTRY_BYTES = 32 * 1024 * 1024;
 export const MAX_SNAPSHOT_BYTES = 256 * 1024 * 1024;
 /** A clinic restored from an export arrives with all its records. Only someone invited gets this far. */
 const MAX_SIGN_UP_BYTES = 64 * 1024 * 1024;
-const MAX_RECOVERY_BYTES = 16 * 1024;
-const MAX_FIRST_DEVICES = 4;
+/** It carries a join code, which grows with every device removed. */
+const MAX_RECOVERY_BYTES = 256 * 1024;
+/** Three machines, and the devices that stand for the recovery codes. */
+const MAX_FIRST_DEVICES = 3 + RECOVERY_CODES;
 const MAX_JOIN_BYTES = 1024;
 /** A join code: a key for each device ever removed, and two public keys for each there has been. */
 const MAX_TICKET_BYTES = 256 * 1024;
@@ -355,12 +357,12 @@ function readSignUp(body: any) {
             throw fail();
         }
     };
-    const { clinic, devices, snapshot, recovery } = body ?? {};
+    const { clinic, devices, snapshot, recoveries } = body ?? {};
     if (typeof clinic !== 'string' || !ID_PATTERN.test(clinic)) throw fail();
     if (!devices || typeof devices !== 'object') throw fail();
     const entries = Object.entries(devices);
     if (!entries.length || entries.length > MAX_FIRST_DEVICES) throw fail();
-    if (typeof recovery?.locator !== 'string' || !LOCATOR_PATTERN.test(recovery.locator)) throw fail();
+    if (!Array.isArray(recoveries) || !recoveries.length || recoveries.length > RECOVERY_CODES) throw fail();
     return {
         clinic,
         devices: Object.fromEntries(entries.map(([id, key]) => {
@@ -369,6 +371,10 @@ function readSignUp(body: any) {
             return [id, decoded];
         })),
         snapshot: Buffer.from(bytes(snapshot, MAX_SIGN_UP_BYTES)),
-        recovery: { locator: recovery.locator, sealed: Buffer.from(bytes(recovery.sealed, MAX_RECOVERY_BYTES)) }
+        recoveries: recoveries.map((one: any) => {
+            if (typeof one?.device !== 'string' || !ID_PATTERN.test(one.device)) throw fail();
+            if (typeof one.locator !== 'string' || !LOCATOR_PATTERN.test(one.locator)) throw fail();
+            return { device: one.device, locator: one.locator, sealed: Buffer.from(bytes(one.sealed, MAX_RECOVERY_BYTES)) };
+        })
     };
 }

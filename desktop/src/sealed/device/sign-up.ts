@@ -1,5 +1,5 @@
 /**
- * Starting a clinic, and getting back into one with its recovery code. Both
+ * Starting a clinic, and getting back into one with a recovery code. Both
  * happen wholly on the device: the service is sent public keys, a sealed empty
  * database and a sealed recovery, none of which it can open.
  */
@@ -7,7 +7,9 @@ import { DatabaseService } from '../../main/services/DatabaseService';
 import { compress, hex, toBase64Url } from '../../shared/sealed/bytes';
 import { NO_ENTRY, seal } from '../../shared/sealed/envelope';
 import { CLINIC_KEY_BYTES } from '../../shared/sealed/keys';
-import { isRecoveryDevice, newRecoveryCode, openRecovery, RECOVERY_DEVICE_PREFIX, recoveryLocator, sealRecovery } from '../../shared/sealed/recovery';
+import {
+    isRecoveryDevice, newRecoveryCode, openRecovery, RECOVERY_CODES, RECOVERY_DEVICE_PREFIX, recoveryLocator, sealRecovery
+} from '../../shared/sealed/recovery';
 import { decodeTicket, encodeTicket, importClinicKey } from '../../shared/sealed/ticket';
 import { BrowserDatabase } from '../engine/database';
 import type { Sqlite3 } from '../engine/load-sqlite';
@@ -20,7 +22,9 @@ import { assertPassword } from './staff';
 
 const randomId = (prefix: string) => prefix + hex(globalThis.crypto.getRandomValues(new Uint8Array(8)));
 
-const REPLACED = 'That recovery code was replaced. Use the newest one.';
+const REPLACED = 'That recovery code was used or replaced. Use another one.';
+
+const recoveryDevices = (devices: Record<string, unknown>) => Object.keys(devices).filter(isRecoveryDevice);
 
 /** A recovery code for the recovery device `device`, and what to file under it. */
 async function sealFor(device: string, keys: Awaited<ReturnType<typeof newDeviceKeys>>, ticket: string) {
@@ -74,8 +78,8 @@ export interface SignUpOptions extends NewClinic {
 export interface SignedUp {
     /** What this device opens the clinic with. */
     ticket: string;
-    /** To be written down and kept away from the devices. Shown this once. */
-    recoveryCode: string;
+    /** To be kept away from the devices. Shown this once. */
+    recoveryCodes: string[];
 }
 
 /** A clinic that has seen nobody yet. */
@@ -94,7 +98,7 @@ export interface RestoreOptions extends NewClinic {
 
 /**
  * A clinic that starts out with the records in an export file. It is a new one:
- * new keys and a new recovery code, and the staff accounts that the file holds.
+ * new keys and new recovery codes, and the staff accounts that the file holds.
  */
 export async function restore(options: RestoreOptions): Promise<SignedUp> {
     const { sqlite3, file, password } = options;
@@ -125,66 +129,84 @@ async function startClinic(options: NewClinic, bytes: Uint8Array): Promise<Signe
     const { origin, invite, device } = options;
     const clinic = randomId('clinic-');
     const key = globalThis.crypto.getRandomValues(new Uint8Array(CLINIC_KEY_BYTES));
-    const recovery = await newDeviceKeys(true);
-    const recoveryDevice = randomId(RECOVERY_DEVICE_PREFIX);
-    const devices = { [device.id]: device.publicKeys, [recoveryDevice]: recovery.publicKeys };
+    const holders = await Promise.all(Array.from({ length: RECOVERY_CODES },
+        async () => ({ id: randomId(RECOVERY_DEVICE_PREFIX), keys: await newDeviceKeys(true) })));
+    const devices = Object.fromEntries([[device.id, device.publicKeys], ...holders.map(({ id, keys }) => [id, keys.publicKeys] as const)]);
     const ticket = encodeTicket({ clinic, keys: [key], devices, seen: { n: 0, head: NO_ENTRY } });
 
     const header = { v: 1 as const, c: clinic, k: 'snapshot' as const, n: 0, p: NO_ENTRY, d: device.id, e: 0, size: bytes.length };
     const snapshot = await seal(await importClinicKey(key), device.signingKey, header, await compress(bytes));
 
-    const { code: recoveryCode, locator, sealed } = await sealFor(recoveryDevice, recovery, ticket);
+    const made = await Promise.all(holders.map(async ({ id, keys }) => ({ device: id, ...await sealFor(id, keys, ticket) })));
 
     await sendSignUp(origin, invite, {
         clinic,
         devices: Object.fromEntries(Object.entries(devices).map(([id, publicKeys]) => [id, toBase64Url(publicKeys)])),
         snapshot: toBase64Url(snapshot),
-        recovery: { locator, sealed: toBase64Url(sealed) }
+        recoveries: made.map(({ device, locator, sealed }) => ({ device, locator, sealed: toBase64Url(sealed) }))
     }, options.fetch);
-    return { ticket, recoveryCode };
+    return { ticket, recoveryCodes: made.map(({ code }) => code) };
 }
 
-/** Refuses a code that is not this clinic's, or that has been replaced. */
+/** Refuses a code that is not this clinic's, or that no longer works. Returns its device. */
 export async function assertRecoveryCodeOf(clinic: string, current: Record<string, unknown>, origin: string, code: string,
-    send?: typeof fetch): Promise<void> {
+    send?: typeof fetch): Promise<string> {
     const held = await openRecovery(code, await fetchRecovery(origin, await recoveryLocator(code), send));
     if (decodeTicket(held.ticket).clinic !== clinic) throw new Error('That recovery code is for another clinic');
-    // The service drops a replaced one, and this holds if it brought it back.
+    // The service drops an ended one, and this holds if it brought it back.
     if (!Object.prototype.hasOwnProperty.call(current, held.device)) throw new Error(REPLACED);
+    return held.device;
+}
+
+/**
+ * A recovery code works once: ends the one that was used. The last one stays,
+ * since without it nothing would open the records once every device is lost.
+ */
+export async function endUsedRecovery(device: SealedDevice, used: string): Promise<void> {
+    const left = recoveryDevices(device.devices.current);
+    if (!left.includes(used) || left.length < 2) return;
+    await device.removeRecovery(used);
+    await device.run((records) => records.logAudit('RECOVERY_CODE_USED', 'users', null, null, 'A recovery code was used'));
 }
 
 export interface ReplaceRecoveryOptions {
     clinic: string;
     device: SealedDevice;
     journal: JournalClient;
-    /** Keeps the new code to be shown, before the old one is ended. */
-    keep: (code: string) => Promise<void>;
+    /** Keeps the new codes to be shown, before the old ones are ended. */
+    keep: (codes: string[]) => Promise<void>;
 }
 
 /**
- * A new recovery code, for when the paper is lost or has been seen. The old one
- * is ended only once the new one is filed, so there is always one that works.
- * What someone already copied with the old code stays readable to them; nothing
+ * New recovery codes, for when the page is lost or has been seen. The old ones
+ * are ended only once the new ones are filed, so there is always one that works.
+ * What someone already copied with an old code stays readable to them; nothing
  * saved afterwards is.
  */
-export async function replaceRecoveryCode({ clinic, device, journal, keep }: ReplaceRecoveryOptions): Promise<void> {
-    const keys = await newDeviceKeys(true);
-    const holder = randomId(RECOVERY_DEVICE_PREFIX);
-    const join = await device.addDevice(holder, keys.publicKeys);
-    const others = () => Object.keys(device.devices.current).filter((id) => isRecoveryDevice(id) && id !== holder);
+export async function replaceRecoveryCodes({ clinic, device, journal, keep }: ReplaceRecoveryOptions): Promise<void> {
+    const old = recoveryDevices(device.devices.current);
+    const added: string[] = [];
     try {
-        const { code, locator, sealed } = await sealFor(holder, keys, encodeTicket({ clinic, ...join }));
-        await journal.putRecovery(holder, locator, sealed);
-        await keep(code);
+        const codes: string[] = [];
+        for (let i = 0; i < RECOVERY_CODES; i++) {
+            const keys = await newDeviceKeys(true);
+            const holder = randomId(RECOVERY_DEVICE_PREFIX);
+            const join = await device.addDevice(holder, keys.publicKeys);
+            added.push(holder);
+            const { code, locator, sealed } = await sealFor(holder, keys, encodeTicket({ clinic, ...join }));
+            await journal.putRecovery(holder, locator, sealed);
+            codes.push(code);
+        }
+        await keep(codes);
     } catch (error) {
-        // A recovery device that no code opens is taken off again, if possible.
-        await device.removeRecovery(holder).catch(() => undefined);
+        // Recovery devices whose codes nobody was shown are taken off again, if possible.
+        await device.removeRecovery(...added).catch(() => undefined);
         throw error;
     }
     try {
-        for (const old of others()) await device.removeRecovery(old);
+        await device.removeRecovery(...old);
     } catch {
-        throw new Error('The new code is ready, but the old one still works. Press Replace again when the connection is back.');
+        throw new Error('The new codes are ready, but old ones still work. Replace them again when the connection is back.');
     }
 }
 
@@ -198,10 +220,11 @@ export interface RecoverOptions {
 }
 
 /**
- * Approves a new device on the strength of the recovery code, and returns its
- * join code. The other devices stay approved; remove any that are lost.
+ * Approves a new device on the strength of a recovery code, and returns its join
+ * code. The new device then ends the code with `endUsedRecovery`. The other
+ * devices stay approved; remove any that are lost.
  */
-export async function recover(options: RecoverOptions): Promise<string> {
+export async function recover(options: RecoverOptions): Promise<{ ticket: string; used: string }> {
     const { sqlite3, origin, code, device } = options;
     const held = await openRecovery(code, await fetchRecovery(origin, await recoveryLocator(code), options.fetch));
     const ticket = decodeTicket(held.ticket);
@@ -218,7 +241,7 @@ export async function recover(options: RecoverOptions): Promise<string> {
         });
         if (report.offline) throw new Unreachable();
         const join = await acting.addDevice(device.id, device.publicKeys);
-        return encodeTicket({ clinic: ticket.clinic, ...join });
+        return { ticket: encodeTicket({ clinic: ticket.clinic, ...join }), used: held.device };
     } finally {
         acting.close();
     }

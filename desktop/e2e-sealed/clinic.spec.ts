@@ -57,8 +57,8 @@ test('opens the clinic on a sealed device and registers a patient', async ({ pag
     page.on('pageerror', (error) => console.log(`[clinic] page error: ${error.message}`));
 
     await signInClinic(page);
-    const recoveryCode = (await page.locator('#recovery-code').textContent())!;
-    expect(recoveryCode).toMatch(/^(\w{4}-){6}\w{4}$/);
+    await expect(page.locator('#recovery-codes li')).toHaveCount(5);
+    await expect(page.locator('#recovery-codes li').first()).toHaveText(/^(\w{4}-){6}\w{4}$/);
 
     await page.getByRole('link', { name: 'Open the clinic', exact: true }).click();
     // This page has sign-in fields of the same names, so wait to be on the screens.

@@ -92,7 +92,7 @@ test('a request booked online appears on a second browser, which accepts it', as
     await first.locator('#accept-terms').check();
     await press(first, 'Start');
     await expect(status(first)).toHaveText('Open. Sign in.');
-    await press(first, 'I have written it down');
+    await press(first, 'I have saved them');
     await first.locator('#username').fill('doctor');
     await first.locator('#password').fill(PASSWORD);
     await press(first, 'Sign in');

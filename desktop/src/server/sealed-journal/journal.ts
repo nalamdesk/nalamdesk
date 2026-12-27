@@ -8,7 +8,7 @@ import { CallHeader, readCallHeader, verifyCall } from '../../shared/sealed/call
 import { changeDevices, Devices, epochOf } from '../../shared/sealed/devices';
 import { EnvelopeHeader, EnvelopeKind, NO_ENTRY, readHeader, Roster, verifySignature } from '../../shared/sealed/envelope';
 import { link, packStep, Position, Step, stepOf } from '../../shared/sealed/history';
-import { isRecoveryDevice, LOCATOR_PATTERN } from '../../shared/sealed/recovery';
+import { isRecoveryDevice, LOCATOR_PATTERN, RECOVERY_CODES } from '../../shared/sealed/recovery';
 import { importRoster } from '../../shared/sealed/ticket';
 import { Calls } from './calls';
 import { Refused } from './refused';
@@ -44,7 +44,8 @@ export interface SignUp {
     devices: Record<string, Uint8Array>;
     /** The records as they are at the start, sealed and signed by one of the devices. */
     snapshot: Uint8Array;
-    recovery: { locator: string; sealed: Uint8Array };
+    /** One sealed recovery for each recovery device on the list. */
+    recoveries: Array<{ device: string; locator: string; sealed: Uint8Array }>;
 }
 
 interface Waiter {
@@ -92,7 +93,7 @@ export class Journal {
      * Creates a clinic for the holder of an invitation. Sent again after a lost
      * reply, it succeeds again.
      */
-    async signUp({ invite, clinic, devices, snapshot, recovery }: SignUp): Promise<void> {
+    async signUp({ invite, clinic, devices, snapshot, recoveries }: SignUp): Promise<void> {
         let header;
         let roster: Roster;
         try {
@@ -105,15 +106,19 @@ export class Journal {
             !Object.prototype.hasOwnProperty.call(roster, header.d) || !await verifySignature(snapshot, roster[header.d])) {
             throw new Refused('The first copy of the records does not match the clinic', 400);
         }
-        const recoveryDevice = Object.keys(devices).filter(isRecoveryDevice);
-        if (recoveryDevice.length !== 1) throw new Refused('A clinic starts with one recovery', 400);
+        const holders = Object.keys(devices).filter(isRecoveryDevice);
+        if (!holders.length || holders.length > RECOVERY_CODES || holders.length !== recoveries.length ||
+            !holders.every((holder) => recoveries.some((one) => one.device === holder)) ||
+            new Set(recoveries.map((one) => one.locator)).size !== recoveries.length) {
+            throw new Refused('Each recovery code of a clinic has its own device', 400);
+        }
         // Checked before the invitation is spent on them.
         const existing = await this.store.devices(clinic);
         if (existing && !sameDevices(existing, devices)) throw new Refused('That clinic id is taken', 409);
         if (!await this.store.claimInvite(invite, clinic)) throw new Refused('That invitation has been used', 403);
-        // Sent again, the same recovery is already noted for the same device.
-        if (!await this.store.keepRecovery(clinic, recoveryDevice[0], recovery.locator, recovery.sealed)) {
-            throw new Refused('Make a new recovery code', 409);
+        // Sent again, each recovery is already noted for the same device.
+        for (const { device, locator, sealed } of recoveries) {
+            if (!await this.store.keepRecovery(clinic, device, locator, sealed)) throw new Refused('Make a new recovery code', 409);
         }
         // The clinic exists once its devices are on disk, so they go last.
         await this.store.addClinic(clinic, devices, snapshot);

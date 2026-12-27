@@ -21,7 +21,7 @@ export interface OpenRequest {
 export type Standing =
     | { state: 'none' }
     | { state: 'waiting'; device: string; request: string }
-    | { state: 'member'; device: string; recoveryCode?: string };
+    | { state: 'member'; device: string; recoveryCodes?: string[] };
 
 export interface DeviceList {
     /** The clinic's number on the service, which is all the service knows it by. */
@@ -66,14 +66,14 @@ export interface Operations {
     http: { arg: TransportRequest; result: TransportResponse };
     /** By a signed-in administrator, for someone else. */
     resetPassword: { arg: { username: string; temporary: string }; result: void };
-    /** For an administrator who forgot theirs, with the recovery code. */
+    /** For an administrator who forgot theirs, with a recovery code. */
     forgotPassword: { arg: { origin: string; code: string; username: string; password: string }; result: void };
     /** By an administrator: the whole records as a sealed file, and the access log as CSV. */
     exportRecords: { arg: { password: string }; result: Uint8Array };
     accessLog: { arg: undefined; result: string };
-    /** The recovery code is written down; stop keeping it. */
+    /** The recovery codes are saved; stop keeping them. */
     wroteDown: { arg: undefined; result: void };
-    /** By an administrator: a new recovery code, which `standing` then shows. */
+    /** By an administrator: new recovery codes, which `standing` then shows. */
     replaceRecovery: { arg: { password: string }; result: void };
     /** Approves the device behind a join request. */
     approve: { arg: { request: string; name: string }; result: { device: string; ticket: string; unnamed?: string } };

@@ -46,7 +46,7 @@ async function arrive(standing: Standing) {
     show('open-clinic', standing.state === 'member');
     show('member', standing.state === 'member' && !!role);
     show('sign-in', standing.state === 'member' && open && !role);
-    show('recovery', standing.state === 'member' && !!standing.recoveryCode);
+    show('recovery', standing.state === 'member' && !!standing.recoveryCodes);
     if (standing.state === 'none') status('This browser is not part of a clinic.');
     if (standing.state === 'waiting') {
         status(`Waiting to be approved as ${standing.device}.`);
@@ -54,7 +54,11 @@ async function arrive(standing: Standing) {
         await code('request-qr', standing.request);
     }
     if (standing.state !== 'member') return;
-    element('recovery-code').textContent = standing.recoveryCode ?? '';
+    element('recovery-codes').replaceChildren(...(standing.recoveryCodes ?? []).map((recoveryCode) => {
+        const item = document.createElement('li');
+        item.textContent = recoveryCode;
+        return item;
+    }));
     if (!open) {
         status('Opening…');
         const { offline } = await records.request('resume', { origin });
@@ -259,14 +263,14 @@ async function removeDevice(device: string, shown: string, button: HTMLButtonEle
 }
 
 async function replaceRecovery() {
-    status('Making a new code…');
+    status('Making new codes…');
     try {
         await records.request('replaceRecovery', { password: take('recovery-password') });
     } finally {
-        // Shown even if the old one could not be ended: the new one already works.
+        // Shown even if old ones could not be ended: the new ones already work.
         await arrive(await records.request('standing', undefined));
     }
-    status('Write down the new code. The old one no longer works.');
+    status('Save the new codes. The old ones no longer work.');
 }
 
 async function addPatient() {
@@ -365,7 +369,7 @@ on('join', () => {
 });
 on('wrote', async () => {
     await records.request('wroteDown', undefined);
-    element('recovery-code').textContent = '';
+    element('recovery-codes').replaceChildren();
     show('recovery', false);
 });
 on('add-patient', addPatient);

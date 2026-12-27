@@ -18,6 +18,26 @@ const REFUSALS: Readonly<Record<string, number>> = {
     FORBIDDEN: 403, NO_FACILITY_ACCESS: 403, ACCESS_DENIED: 404
 };
 
+/**
+ * What lets a reloaded page stay signed in. It is kept on the device; the token
+ * itself stays with the tab, so closing the tab ends the session.
+ */
+export interface KeptSession {
+    token: string;
+    password: string;
+    userId: number;
+    facilityId: number;
+    expiresAt: number;
+}
+
+export interface SessionKeep {
+    load(): Promise<KeptSession | null>;
+    save(session: KeptSession | null): Promise<void>;
+}
+
+const digest = async (text: string) =>
+    hex(new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))));
+
 const answer = (status: number, body: unknown, headers: Record<string, string> = {}): TransportResponse =>
     ({ status, headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body ?? null) });
 
@@ -30,13 +50,38 @@ const refusal = (error: any): TransportResponse => {
     return answer(REFUSALS[message] ?? 500, { error: message });
 };
 
-export function screensApi(staff: StaffSession, now: () => number = Date.now) {
+export function screensApi(staff: StaffSession, now: () => number = Date.now, keep?: SessionKeep) {
     const limiter = new LoginLimiter({ now });
-    /** Held by the page that signed in; a reload starts signed out. */
+    /** One secret per sign-in, held by the tab that signed in. */
     let token: string | null = null;
+    let resuming: Promise<void> | null = null;
 
-    const session = () => {
-        token = hex(globalThis.crypto.getRandomValues(new Uint8Array(24)));
+    /** Notes who is signed in, so that the same tab can carry on after a reload. */
+    async function remember(): Promise<void> {
+        const who = staff.current;
+        if (!keep || !token || !who) return;
+        await keep.save({
+            token: await digest(token), password: await digest(await staff.passwordStamp()), ...who,
+            expiresAt: now() + SESSION_SECONDS * 1000
+        });
+    }
+
+    async function takeUp(presented: string): Promise<void> {
+        const kept = await keep?.load();
+        if (!kept || kept.expiresAt <= now() || kept.token !== await digest(presented)) return;
+        if (await staff.resume(kept, async (stamp) => await digest(stamp) === kept.password)) token = presented;
+    }
+
+    /** After a reload this worker is new: the tab's own token signs it back in. */
+    async function resume(presented: unknown): Promise<void> {
+        if (token || typeof presented !== 'string' || !presented) return;
+        resuming ??= takeUp(presented).finally(() => { resuming = null; });
+        await resuming;
+    }
+
+    const session = async () => {
+        token ??= hex(globalThis.crypto.getRandomValues(new Uint8Array(24)));
+        await remember();
         return { token, refreshToken: token, expiresIn: SESSION_SECONDS };
     };
 
@@ -60,7 +105,7 @@ export function screensApi(staff: StaffSession, now: () => number = Date.now) {
             return answer(401, { error: 'Invalid credentials' });
         }
         limiter.recordSuccess('device', username);
-        return answer(200, { ...session(), ...await staff.profile() });
+        return answer(200, { ...await session(), ...await staff.profile() });
     }
 
     async function route(method: string, path: string, body: any): Promise<TransportResponse> {
@@ -80,10 +125,11 @@ export function screensApi(staff: StaffSession, now: () => number = Date.now) {
             }
             case 'POST /api/auth/facility': {
                 const moved = await staff.switchFacility(Number(body?.facilityId));
-                return answer(200, { ...session(), ...moved });
+                return answer(200, { ...await session(), ...moved });
             }
             case 'POST /api/auth/password':
                 await staff.changeOwnPassword(String(body?.currentPassword ?? ''), String(body?.newPassword ?? ''));
+                await remember();
                 return answer(200, { success: true });
             default:
                 return answer(404, { error: NOT_YET });
@@ -107,15 +153,18 @@ export function screensApi(staff: StaffSession, now: () => number = Date.now) {
             }
             if (request.method === 'POST' && path === '/api/auth/login') return await login(body?.username, body?.password);
 
+            const bearer = /^Bearer (.+)$/.exec(request.headers['authorization'] ?? '')?.[1];
+            await resume(path === '/api/auth/refresh' ? body?.refreshToken : bearer);
             const signedIn = !!token && !!staff.current;
             if (request.method === 'POST' && path === '/api/auth/refresh') {
                 if (!signedIn || body?.refreshToken !== token) return answer(401, { error: 'SESSION_EXPIRED' });
-                return answer(200, session());
+                return answer(200, await session());
             }
             if (!signedIn || request.headers['authorization'] !== `Bearer ${token}`) return answer(401, { error: 'UNAUTHORIZED' });
             if (request.method === 'POST' && path === '/api/auth/logout') {
                 token = null;
                 staff.signOut();
+                await keep?.save(null);
                 return answer(200, { success: true });
             }
             return await route(request.method, path, body);

@@ -662,7 +662,12 @@ export class DatabaseService {
     // ... (existing code)
 
     getPublicSettings(facilityId: number = currentFacilityId()) {
-        return this.settingsView(['clinic_name', 'doctor_name', 'logo_path', 'cloud_enabled', 'standards_mode'], facilityId);
+        const view: any = this.settingsView(['clinic_name', 'doctor_name', 'logo_path', 'cloud_enabled', 'standards_mode'], facilityId);
+        if (!view) return view;
+        // Printed at the head of receipts.
+        const contact: any = this.db.prepare('SELECT address AS clinic_address, phone AS clinic_phone FROM facilities WHERE id = ?')
+            .get(Number(facilityId) || DEFAULT_FACILITY_ID);
+        return { ...view, ...contact };
     }
 
     // RBAC

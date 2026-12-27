@@ -7,7 +7,7 @@ import { isRecoveryDevice } from '../../shared/sealed/recovery';
 import { decodeJoinRequest, decodeTicket, encodeJoinRequest, encodeTicket } from '../../shared/sealed/ticket';
 import { loadSqlite } from '../engine/load-sqlite';
 import { importBoxKey, importSigningKey } from '../device/device-keys';
-import { forgetIdentity, loadIdentity, newIdentity, updateIdentity } from '../device/identity';
+import { forgetIdentity, keepSession, loadIdentity, newIdentity, updateIdentity } from '../device/identity';
 import { assertRecoveryCodeOf, recover, replaceRecoveryCode, restore, signUp } from '../device/sign-up';
 import { JournalClient, JournalError } from '../device/journal-client';
 import { deleteDatabase, IndexedDbStore } from '../device/local-store';
@@ -164,7 +164,7 @@ async function resume(origin: string) {
     if (!me?.ticket) throw new Error('This browser does not belong to a clinic yet');
     const report = await openDevice({ origin, ticket: me.ticket, device: me.device, signingKey: me.signingKey, boxKey: me.boxKey });
     staff = new StaffSession(opened(), verify);
-    screens = screensApi(staff);
+    screens = screensApi(staff, Date.now, keepSession);
     return report;
 }
 
@@ -255,8 +255,8 @@ function run(request: Request): unknown {
         case 'approve': return approve(request.arg.request, request.arg.name);
         case 'nameDevice': return signedIn().nameDevice(request.arg.device, request.arg.name);
         case 'replaceRecovery': return newRecovery(request.arg.password);
-        case 'signIn': return signedIn().signIn(request.arg.username, request.arg.password, request.arg.newPassword);
-        case 'signOut': return signedIn().signOut();
+        case 'signIn': return keepSession.save(null).then(() => signedIn().signIn(request.arg.username, request.arg.password, request.arg.newPassword));
+        case 'signOut': return keepSession.save(null).then(() => signedIn().signOut());
         case 'http':
             if (!screens) throw new Error('The records are not open');
             return screens(request.arg);

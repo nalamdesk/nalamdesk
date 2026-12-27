@@ -12,7 +12,7 @@ import { loadSqlite } from '../engine/load-sqlite';
 import { newDeviceKeys } from './device-keys';
 import { JournalClient } from './journal-client';
 import { MemoryStore } from './local-store';
-import { screensApi } from './screens-api';
+import { KeptSession, screensApi, SessionKeep } from './screens-api';
 import { SealedDevice } from './sealed-device';
 import { signUp } from './sign-up';
 import { StaffSession } from './staff';
@@ -128,5 +128,52 @@ describe('what the screens ask, answered on the device', () => {
         expect(last.error).toBe('TOO_MANY_ATTEMPTS');
         const bare = await handle({ method: 'POST', path: '/api/ipc/getPatients', headers: {}, body: '[""]' });
         expect(bare.status).toBe(401);
+    });
+});
+
+describe('a reload of the page', () => {
+    let kept: KeptSession | null = null;
+    let clock = 0;
+    const keep: SessionKeep = { load: async () => kept, save: async (session) => { kept = session; } };
+    /** A new worker: nothing in memory, only what the device kept and the tab's token. */
+    const reload = () => {
+        handle = screensApi(new StaffSession(device, (hash, password) => argon2.verify(hash, password)), () => clock, keep);
+    };
+
+    it('stays signed in, with the same tab only', async () => {
+        reload();
+        const tab = client();
+        expect(await tab.login('doctor', admin.password)).toMatchObject({ ok: true });
+        expect(kept).not.toBeNull();
+        reload();
+        expect(await tab.invoke<any[]>('getPatients', [''])).toHaveLength(1);
+        reload();
+        await expect(client().invoke('getPatients', [''])).rejects.toThrow();
+        const forged = await handle({ method: 'POST', path: '/api/ipc/getPatients', headers: { authorization: 'Bearer 00' }, body: '[""]' });
+        expect(forged.status).toBe(401);
+    });
+
+    it('asks for the password again once signed out, expired or changed', async () => {
+        reload();
+        const tab = client();
+        await tab.login('doctor', admin.password);
+        await tab.logout();
+        expect(kept).toBeNull();
+
+        await tab.login('doctor', admin.password);
+        clock += 8 * 60 * 60 * 1000 + 1;
+        reload();
+        await expect(tab.invoke('getPatients', [''])).rejects.toThrow();
+
+        await tab.login('doctor', admin.password);
+        const desk = client();
+        await desk.login('desk', 'temporary-2');
+        const before = { ...kept! };
+        await desk.call('POST', '/api/auth/password', { currentPassword: 'temporary-2', newPassword: 'chosen words' });
+        reload();
+        expect(await desk.invoke<any>('getPublicSettings', [])).toBeDefined();
+        kept = before;
+        reload();
+        await expect(desk.invoke('getPublicSettings', [])).rejects.toThrow();
     });
 });

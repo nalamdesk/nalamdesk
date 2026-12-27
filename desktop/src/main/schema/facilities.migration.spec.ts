@@ -84,7 +84,7 @@ describe('migration v51: organisations and facilities (#195)', () => {
         });
         expect(service.getPublicSettings()).toEqual({
             clinic_name: 'Sunrise Clinic', doctor_name: 'Dr. Asha', logo_path: '/logo.png', cloud_enabled: 0,
-            standards_mode: 'india_abdm'
+            standards_mode: 'india_abdm', clinic_address: null, clinic_phone: null
         });
     });
 

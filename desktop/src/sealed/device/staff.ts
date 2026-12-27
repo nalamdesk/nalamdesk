@@ -112,6 +112,32 @@ export class StaffSession {
         this.who = null;
     }
 
+    /** What changes when the signed-in account's password does. */
+    async passwordStamp(): Promise<string> {
+        return this.device.run((records) => String(this.accountOf(records, this.who!.userId)?.password ?? ''));
+    }
+
+    /**
+     * For a reload: signs the same account back in, if it may still sign in to
+     * that facility and its password is the one it signed in with.
+     */
+    async resume(who: { userId: number; facilityId: number }, samePassword: (stamp: string) => Promise<boolean>): Promise<boolean> {
+        const stamp = await this.device.run((records) => {
+            const account = this.accountOf(records, who.userId);
+            const there = account && records.getUserFacilities(who.userId).some((facility) => facility.id === who.facilityId);
+            return there ? String(account.password) : null;
+        });
+        if (stamp === null || !await samePassword(stamp)) return false;
+        this.who = { userId: who.userId, facilityId: who.facilityId };
+        return true;
+    }
+
+    private accountOf(records: DatabaseService, userId: number): any {
+        const user: any = records.getUsers().find((one: any) => Number(one.id) === userId);
+        const own: any = user && records.getUserByUsername(user.username);
+        return own && own.active !== 0 ? own : undefined;
+    }
+
     get current(): { userId: number; facilityId: number } | null {
         return this.who && { ...this.who };
     }

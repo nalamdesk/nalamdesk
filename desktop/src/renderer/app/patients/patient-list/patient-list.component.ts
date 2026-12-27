@@ -22,14 +22,23 @@ import { I18nService } from '../../i18n/i18n.service';
 import { ToastService } from '../../shared/services/toast.service';
 import { queuedMessage } from '../../shared/services/queue-messages';
 import { DialogDirective } from '../../shared/directives/dialog.directive';
+import { PatientListPhoneComponent } from './patient-list-phone.component';
+import { isPhone } from '../../shared/phone';
 
 @Component({
   selector: 'app-patient-list',
   standalone: true,
-  imports: [CommonModule, FormsModule, ReactiveFormsModule, DatePickerComponent, SharedTableComponent, ViewToggleComponent, ReasonDialogComponent, TranslatePipe, DialogDirective, LoadMoreComponent],
+  imports: [CommonModule, FormsModule, ReactiveFormsModule, DatePickerComponent, SharedTableComponent, ViewToggleComponent, ReasonDialogComponent, TranslatePipe, DialogDirective, LoadMoreComponent, PatientListPhoneComponent],
   template: `
-    <div class="h-full bg-gray-100 p-4 md:p-6 flex flex-col overflow-y-auto">
-      <div class="w-full">
+    <div class="h-full bg-gray-100 flex flex-col overflow-y-auto" [ngClass]="phone() ? 'p-0' : 'p-4 md:p-6'">
+      <app-patient-list-phone *ngIf="phone()"
+        [patients]="gridData" [total]="totalPatients" [loading]="loading" [searchQuery]="searchQuery" [showArchived]="showArchived"
+        [canSelect]="isAdmin" [selecting]="cardSelectMode" [selected]="selectedPatients"
+        (search)="searchQuery = $event; onSearch()" (add)="openAddModal()" (tap)="onCardTap($event)" (enqueue)="addToQueue($event)"
+        (restore)="unarchivePatient($event)" (archived)="toggleArchived()" (table)="setMobileView('grid')"
+        (toggleSelect)="toggleCardSelectMode()" (deleteSelected)="deleteSelectedPatients()" (more)="loadMore()"></app-patient-list-phone>
+
+      <div class="w-full" *ngIf="!phone()">
         <div class="flex flex-wrap items-center gap-2 mb-4 md:mb-6">
           <h1 class="grow-[999] md:grow-0 md:mr-auto text-2xl font-bold text-gray-800">{{ 'Patients' | t }}</h1>
           <button (click)="openAddModal()" class="grow md:grow-0 md:order-last bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 transition shadow-sm">
@@ -83,63 +92,6 @@ import { DialogDirective } from '../../shared/directives/dialog.directive';
                   </button>
               </div>
            </app-shared-table>
-        </div>
-        <!-- Compact cards for narrow viewports: server-filtered gridData, same actions -->
-        <div class="max-h-[calc(100vh-280px)] min-h-[200px] overflow-y-auto space-y-2 pb-4" [ngClass]="mobileView === 'cards' ? 'block md:hidden' : 'hidden'">
-          <div *ngIf="isAdmin" class="flex items-center justify-between px-1">
-            <button (click)="toggleCardSelectMode()" class="text-xs font-semibold text-blue-600 hover:text-blue-800">
-              {{ cardSelectMode ? 'Cancel' : 'Select' }}
-            </button>
-            <span *ngIf="cardSelectMode" class="text-xs text-gray-500">{{ selectedPatients.length }} selected</span>
-          </div>
-          <div *ngIf="gridData.length === 0" class="text-center text-sm text-gray-600 py-8">{{ 'No patients found' | t }}</div>
-          <div *ngFor="let p of gridData" (click)="onCardTap(p)"
-               class="bg-white rounded-lg border border-gray-200 p-3 shadow-sm"
-               [ngClass]="isCardSelected(p) ? 'ring-2 ring-blue-500 border-blue-500' : ''">
-            <div class="flex items-center gap-3">
-              <div *ngIf="cardSelectMode" class="shrink-0 w-5 h-5 rounded border flex items-center justify-center"
-                   [ngClass]="isCardSelected(p) ? 'bg-blue-600 border-blue-600 text-white' : 'border-gray-300 bg-white'">
-                <svg *ngIf="isCardSelected(p)" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="3" stroke="currentColor" class="w-3.5 h-3.5"><path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5" /></svg>
-              </div>
-              <div class="w-10 h-10 rounded-full bg-neutral text-neutral-content flex items-center justify-center font-bold shrink-0">
-                {{ (p.name || '?').charAt(0).toUpperCase() }}
-              </div>
-              <div class="min-w-0 flex-1">
-                <div class="font-bold text-gray-800 truncate">{{ p.name }}</div>
-                <div class="text-xs text-gray-500">{{ p.mobile }} · {{ p.age }} / {{ p.gender }}</div>
-              </div>
-              <span *ngIf="p.inQueue" class="badge badge-sm badge-primary shrink-0">{{ 'In Queue' | t }}</span>
-            </div>
-            <div *ngIf="!cardSelectMode" class="mt-2.5 flex items-center gap-2">
-              <button (click)="$event.stopPropagation(); addToQueue(p)" [disabled]="p.inQueue"
-                      class="btn btn-sm flex-1"
-                      [ngClass]="p.inQueue ? 'btn-ghost text-gray-500' : 'btn-primary'">
-                {{ (p.inQueue ? 'In Queue' : 'Add to Queue') | t }}
-              </button>
-              <button (click)="$event.stopPropagation(); editPatient(p)" class="btn btn-sm btn-ghost border border-gray-200">{{ 'Edit' | t }}</button>
-              <div class="relative" (keydown.escape)="openCardMenu = null">
-                <button type="button" (click)="$event.stopPropagation(); openCardMenu = openCardMenu === p.id ? null : p.id"
-                        class="btn btn-sm btn-ghost btn-square border border-gray-200" aria-haspopup="true" [attr.aria-expanded]="openCardMenu === p.id"
-                        [attr.aria-label]="('More actions' | t) + ' ' + p.name" data-testid="patient-more">
-                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
-                </button>
-                <ng-container *ngIf="openCardMenu === p.id">
-                  <div class="fixed inset-0 z-30" (click)="$event.stopPropagation(); openCardMenu = null"></div>
-                  <div class="absolute right-0 top-full z-40 mt-1 w-44 rounded-lg border border-gray-200 bg-white p-1 shadow-lg">
-                    <button *ngIf="p?.active !== 0" type="button" (click)="$event.stopPropagation(); openCardMenu = null; askArchive(p)"
-                            class="w-full rounded px-3 py-2.5 text-left text-sm font-medium text-amber-700 hover:bg-amber-50">{{ 'Archive' | t }}</button>
-                    <button *ngIf="p?.active === 0" type="button" (click)="$event.stopPropagation(); openCardMenu = null; unarchivePatient(p)"
-                            class="w-full rounded px-3 py-2.5 text-left text-sm font-medium text-emerald-700 hover:bg-emerald-50">{{ 'Restore' | t }}</button>
-                  </div>
-                </ng-container>
-              </div>
-            </div>
-            <div *ngIf="p?.active === 0" class="mt-1.5 text-[11px] max-md:text-xs text-gray-500">Archived<span *ngIf="p?.archive_reason"> · {{ p.archive_reason }}</span></div>
-          </div>
-          <div *ngIf="cardSelectMode && selectedPatients.length > 0" class="sticky bottom-0 flex items-center gap-2 bg-white border border-gray-200 rounded-lg p-2 shadow-lg">
-            <button (click)="deleteSelectedPatients()" class="btn btn-sm btn-error flex-1 text-white">Delete ({{ selectedPatients.length }})</button>
-            <button (click)="toggleCardSelectMode()" class="btn btn-sm btn-ghost border border-gray-200">Done</button>
-          </div>
         </div>
       </div>
 
@@ -386,7 +338,6 @@ export class PatientListComponent implements OnInit {
   @ViewChild('nameField') set nameField(field: ElementRef<HTMLInputElement> | undefined) {
     field?.nativeElement.focus();
   }
-  openCardMenu: number | null = null;
   // Narrow-viewport layout override; desktop always uses the grid.
   mobileView: CompactView = 'cards';
   private static readonly MOBILE_VIEW_KEY = 'nalamdesk.patients.mobileView';
@@ -618,6 +569,13 @@ export class PatientListComponent implements OnInit {
     return Math.abs(ageDate.getUTCFullYear() - 1970);
   }
 
+  @ViewChild(PatientListPhoneComponent) private phoneList?: PatientListPhoneComponent;
+
+  /** A phone draws its own list, unless the table was chosen from its options. */
+  phone(): boolean {
+    return isPhone() && this.mobileView === 'cards';
+  }
+
   ngOnInit() {
     this.mobileView = restoreCompactView(PatientListComponent.MOBILE_VIEW_KEY);
     this.currentUser = this.authService.getUser();
@@ -630,7 +588,7 @@ export class PatientListComponent implements OnInit {
         setTimeout(() => this.openAddModal());
       }
       if (params['focus']) {
-        setTimeout(() => this.searchBox?.nativeElement.focus());
+        setTimeout(() => this.phoneList ? this.phoneList.focusSearch() : this.searchBox?.nativeElement.focus());
       }
       if (params['editId']) {
         const id = Number(params['editId']);

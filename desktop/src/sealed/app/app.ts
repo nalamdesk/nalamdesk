@@ -39,6 +39,8 @@ async function code(canvas: string, text: string) {
     }
 }
 
+const CODE_STILL_LIVE = 'The recovery code you used still works until NalamDesk next opens with a connection.';
+
 /** Shows the screen for where this browser stands, opening the records if it can. */
 async function arrive(standing: Standing) {
     show('none', standing.state === 'none');
@@ -46,7 +48,7 @@ async function arrive(standing: Standing) {
     show('open-clinic', standing.state === 'member');
     show('member', standing.state === 'member' && !!role);
     show('sign-in', standing.state === 'member' && open && !role);
-    show('recovery', standing.state === 'member' && !!standing.recoveryCode);
+    show('recovery', standing.state === 'member' && !!standing.recoveryCodes);
     if (standing.state === 'none') status('This browser is not part of a clinic.');
     if (standing.state === 'waiting') {
         status(`Waiting to be approved as ${standing.device}.`);
@@ -54,14 +56,20 @@ async function arrive(standing: Standing) {
         await code('request-qr', standing.request);
     }
     if (standing.state !== 'member') return;
-    element('recovery-code').textContent = standing.recoveryCode ?? '';
+    element('recovery-codes').replaceChildren(...(standing.recoveryCodes ?? []).map((recoveryCode) => {
+        const item = document.createElement('li');
+        item.textContent = recoveryCode;
+        return item;
+    }));
     if (!open) {
         status('Opening…');
         const { offline } = await records.request('resume', { origin });
         open = true;
         show('sign-in');
         const without = __SEALED_OFFLINE__ ? 'saves stay on this device until it is back' : 'saves will not work';
-        status(offline ? `Open, without the service: ${without}. Sign in.` : 'Open. Sign in.');
+        const { usedCodeLive } = await records.request('standing', undefined) as { usedCodeLive?: boolean };
+        const opened = offline ? `Open, without the service: ${without}. Sign in.` : 'Open. Sign in.';
+        status(usedCodeLive ? `${opened} ${CODE_STILL_LIVE}` : opened);
     }
 }
 
@@ -112,9 +120,9 @@ async function resetPassword() {
 async function forgotPassword() {
     status('Checking the code…');
     const password = element<HTMLInputElement>('reset-admin-password').value;
-    await records.request('forgotPassword', { origin, code: field('reset-code'), username: field('reset-admin'), password });
+    const { codeEnded } = await records.request('forgotPassword', { origin, code: field('reset-code'), username: field('reset-admin'), password });
     for (const id of ['reset-code', 'reset-admin', 'reset-admin-password']) take(id);
-    status('The new password is set. Sign in with it.');
+    status(`The new password is set. Sign in with it.${codeEnded ? '' : ` ${CODE_STILL_LIVE}`}`);
 }
 
 /** Hands the browser a file to keep. */
@@ -259,14 +267,14 @@ async function removeDevice(device: string, shown: string, button: HTMLButtonEle
 }
 
 async function replaceRecovery() {
-    status('Making a new code…');
+    status('Making new codes…');
     try {
         await records.request('replaceRecovery', { password: take('recovery-password') });
     } finally {
-        // Shown even if the old one could not be ended: the new one already works.
+        // Shown even if old ones could not be ended: the new ones already work.
         await arrive(await records.request('standing', undefined));
     }
-    status('Write down the new code. The old one no longer works.');
+    status('Save the new codes. The old ones no longer work.');
 }
 
 async function addPatient() {
@@ -340,7 +348,9 @@ on('ask', ifAccepted(() => go(() => records.request('askToJoin', { kind: kind() 
 on('start', ifAccepted(() => go(async () => {
     const password = element<HTMLInputElement>('admin-password');
     const admin = { name: field('admin-name'), username: field('admin-username'), password: password.value };
-    const standing = await records.request('start', { origin, invite: field('invite'), kind: kind(), admin });
+    const clinicName = field('clinic-name').trim();
+    if (!clinicName) throw new Error('Give the clinic\u2019s name');
+    const standing = await records.request('start', { origin, invite: field('invite'), kind: kind(), admin, clinicName });
     password.value = '';
     return standing;
 }, 'Starting the clinic…')));
@@ -363,7 +373,7 @@ on('join', () => {
 });
 on('wrote', async () => {
     await records.request('wroteDown', undefined);
-    element('recovery-code').textContent = '';
+    element('recovery-codes').replaceChildren();
     show('recovery', false);
 });
 on('add-patient', addPatient);

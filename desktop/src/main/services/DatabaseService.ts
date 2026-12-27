@@ -2803,8 +2803,10 @@ export class DatabaseService {
         }
         const rows = this.db.prepare(`
             SELECT v.id AS visit_id, v.date, v.status, v.amount_paid, p.id AS patient_id, p.name AS patient_name,
-                   p.age, p.gender, u.name AS doctor_name
+                   p.age, p.gender, p.mrn, p.mobile, u.name AS doctor_name, u.license_number AS doctor_registration,
+                   f.name AS clinic_name, f.address AS clinic_address, f.phone AS clinic_phone
             FROM visits v
+            LEFT JOIN facilities f ON f.id = v.facility_id
             JOIN patients p ON p.id = v.patient_id
             LEFT JOIN users u ON u.id = v.doctor_id
             WHERE ${where} AND v.facility_id = ?

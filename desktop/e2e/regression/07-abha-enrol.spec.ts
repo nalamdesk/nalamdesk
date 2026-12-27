@@ -173,6 +173,11 @@ test.describe.serial('ABHA steps after creation, and search by mobile', () => {
         await ctx?.close();
     });
 
+    test('a click outside leaves the dialog open', async () => {
+        await ctx.window.mouse.click(5, 5);
+        await expect(dialog()).toBeVisible();
+    });
+
     test('every ABHA on a mobile is listed and none is picked for the desk', async () => {
         await dialog().locator('[data-testid="abha-find-open"]').click();
         await dialog().locator('[data-testid="abha-find-mobile"]').fill('123');
@@ -230,6 +235,19 @@ test.describe.serial('ABHA steps after creation, and search by mobile', () => {
         await use.click();
         await expect(dialog().locator('[data-testid="abha-taken"]')).toContainText('ABHA address already exists.');
         await shot('3-address');
+
+        // Closed part way: it asks, and the chart offers the way back to the same step.
+        await dialog().locator('button[aria-label="Close"]').click();
+        await expect(ctx.window.getByRole('button', { name: 'Close setup' })).toBeVisible();
+        await ctx.window.waitForTimeout(500); // the confirmation fades in
+        await shot('5-confirm');
+        await ctx.window.getByRole('button', { name: 'Close setup' }).click();
+        await expect(dialog()).toHaveCount(0);
+        await shot('6-chart');
+        await ctx.window.getByRole('button', { name: 'Finish setup' }).click();
+        await expect(dialog().locator('[data-testid="abha-resumed"]')).toBeVisible();
+        await expect(dialog().locator('[data-testid="abha-new-address"]')).toBeVisible();
+        await shot('7-resumed');
         await dialog().locator('[data-testid="abha-suggestions"] button').first().click();
         await use.click();
 

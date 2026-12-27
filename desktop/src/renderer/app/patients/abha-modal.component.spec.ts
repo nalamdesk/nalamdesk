@@ -4,18 +4,114 @@
 import '@angular/compiler';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { TestBed } from '@angular/core/testing';
-import { AbhaModalComponent, abhaAddressRules, abhaErrorMessage, isAbhaNumber } from './abha-modal.component';
+import { ABHA_RESEND_MAX, ABHA_RESEND_WAIT_S, AbhaModalComponent, abhaAddressRules, abhaErrorMessage, isAbhaNumber } from './abha-modal.component';
 import { DataService } from '../services/api.service';
+import { ABHA_DRAFT_TTL_MS, AbhaDraftService, clearAbhaDrafts } from './abha-draft.service';
 
 describe('AbhaModalComponent', () => {
     let component: AbhaModalComponent;
     let mockDataService: any;
+    let drafts: AbhaDraftService;
+    let dialogs: any;
 
     beforeEach(() => {
         mockDataService = { invoke: vi.fn() };
-        component = new AbhaModalComponent(mockDataService);
+        clearAbhaDrafts();
+        drafts = new AbhaDraftService();
+        dialogs = { open: vi.fn().mockResolvedValue(true) };
+        component = new AbhaModalComponent(mockDataService, drafts, dialogs);
         component.patientId = 7;
         component.patientName = 'Asha';
+    });
+
+    /** The same patient's dialog, opened again after being closed. */
+    async function reopen(patientId = 7): Promise<AbhaModalComponent> {
+        const next = new AbhaModalComponent(mockDataService, drafts, dialogs);
+        next.patientId = patientId;
+        next.patientName = 'Asha';
+        await next.ngOnInit();
+        return next;
+    }
+
+    it('closes part way only when confirmed, then carries on without Aadhaar or codes', async () => {
+        mockDataService.invoke.mockResolvedValue(null);
+        const closed: unknown[] = [];
+        component.close.subscribe(() => closed.push(true));
+        await component.ngOnInit();
+        component.enrolled = { abhaAddress: 'asha@sbx', name: 'Asha', txnId: 't1' };
+        component.step = 'card';
+        component.card = { abhaAddress: 'asha@sbx', name: 'Asha' };
+        component.identifier = '234123412341';
+        component.otp = '482916';
+        component.contactOtp = '135790';
+
+        dialogs.open.mockResolvedValueOnce(false);
+        await component.requestClose();
+        expect(closed).toHaveLength(0);
+        expect(dialogs.open.mock.calls[0][0].message).toContain('not linked to Asha yet');
+
+        await component.requestClose();
+        expect(closed).toHaveLength(1);
+        component.ngOnDestroy();
+        expect(JSON.stringify(drafts.get(7, ''))).not.toMatch(/234123412341|482916|135790/);
+
+        const next = await reopen();
+        expect(next.resumed).toBe(true);
+        expect(next.step).toBe('card');
+        expect(next.enrolled?.txnId).toBe('t1');
+        expect(next.identifier).toBe('');
+        expect(next.otp).toBe('');
+        expect((await reopen(8)).step).toBe('lookup');
+
+        next.startOver();
+        expect(next.step).toBe('lookup');
+        expect(drafts.get(7, '')).toBeNull();
+    });
+
+    it('forgets kept places on sign-out, also from a dialog still open', async () => {
+        mockDataService.invoke.mockResolvedValue(null);
+        await component.ngOnInit();
+        component.step = 'otp';
+        component.ngOnDestroy();
+        const open = await reopen();
+        clearAbhaDrafts();
+        open.ngOnDestroy();
+        expect((await reopen()).step).toBe('lookup');
+    });
+
+    it('drops a kept place after half an hour', async () => {
+        mockDataService.invoke.mockResolvedValue(null);
+        vi.useFakeTimers();
+        await component.ngOnInit();
+        component.step = 'otp';
+        component.ngOnDestroy();
+        vi.advanceTimersByTime(ABHA_DRAFT_TTL_MS);
+        expect((await reopen()).step).toBe('lookup');
+        vi.useRealTimers();
+    });
+
+    it('keeps the new ID when the page is left while ABDM is creating it', async () => {
+        let answer!: (value: unknown) => void;
+        mockDataService.invoke.mockImplementation((method: string) => method === 'abdmAbhaConfirmOtp'
+            ? new Promise((resolve) => { answer = resolve; }) : Promise.resolve(null));
+        await component.ngOnInit();
+        component.step = 'otp';
+        component.otp = '482916';
+        const done = component.confirmOtp();
+        await component.requestClose();
+        expect(dialogs.open).not.toHaveBeenCalled();
+        component.ngOnDestroy();
+        answer({ abhaAddress: 'asha@sbx', name: 'Asha', txnId: 't1', verifyMobile: true });
+        await done;
+        expect((await reopen()).step).toBe('contact');
+    });
+
+    it('closes an untouched dialog without asking', async () => {
+        const closed: unknown[] = [];
+        component.close.subscribe(() => closed.push(true));
+        await component.requestClose();
+        expect(closed).toHaveLength(1);
+        expect(dialogs.open).not.toHaveBeenCalled();
     });
 
     it('verifies an address and links it on confirmation', async () => {
@@ -434,6 +530,50 @@ describe('AbhaModalComponent', () => {
         TestBed.resetTestingModule();
     });
 
+    it('walks back one screen at a time on phones, never past a created ID', () => {
+        component.step = 'enroll';
+        component.consentTerms = component.consentWorker = component.consentBeneficiary = true;
+        component.consentDeclarations = component.declarations.map(d => d.required);
+        expect(component.screen).toBe('consent');
+        component.consentRead = true;
+        expect(component.screen).toBe('identity');
+        component.back();
+        expect(component.screen).toBe('consent');
+        component.back();
+        expect(component.screen).toBe('lookup');
+        expect(component.canGoBack).toBe(false);
+
+        component.enrolled = { abhaAddress: 'asha@sbx', name: 'Asha', txnId: 't1' };
+        for (const step of ['contact', 'address', 'card'] as const) {
+            component.step = step;
+            expect(component.canGoBack).toBe(false);
+        }
+    });
+
+    it('sends a new code only after a minute, and twice at most (CRT_ABHA_106)', async () => {
+        vi.useFakeTimers();
+        mockDataService.invoke.mockResolvedValue({ txnId: 't1' });
+        component.verifiedAddress = 'asha@sbx';
+        await component.requestLoginOtp();
+        const sent = () => mockDataService.invoke.mock.calls.length;
+        expect(sent()).toBe(1);
+
+        await component.resend();
+        expect(sent()).toBe(1);
+
+        for (let i = 0; i < ABHA_RESEND_MAX; i++) {
+            vi.advanceTimersByTime(ABHA_RESEND_WAIT_S * 1000);
+            await component.resend();
+        }
+        expect(sent()).toBe(1 + ABHA_RESEND_MAX);
+
+        vi.advanceTimersByTime(ABHA_RESEND_WAIT_S * 1000);
+        await component.resend();
+        expect(sent()).toBe(1 + ABHA_RESEND_MAX);
+        component.ngOnDestroy();
+        vi.useRealTimers();
+    });
+
     it('voids verification when the address is edited', () => {
         component.verifiedAddress = 'x@sbx';
         component.foundName = 'X';
@@ -587,7 +727,7 @@ describe('abhaErrorMessage', () => {
 
     it('shows the friendly message in the dialog when verifying fails upstream', async () => {
         const mockDataService: any = { invoke: vi.fn().mockRejectedValue(ipc('ABDM request rejected (HTTP 504). Aadhaar Gateway is unavailable [ABDM-1206]')) };
-        const component = new AbhaModalComponent(mockDataService);
+        const component = new AbhaModalComponent(mockDataService, new AbhaDraftService(), {} as any);
         component.patientId = 7;
         component.txnId = 'txn';
         component.otp = '123456';
@@ -608,7 +748,7 @@ describe('ABHA number in the lookup box', () => {
 
     it('sends a login code for an ABHA number instead of searching addresses', async () => {
         const mockDataService: any = { invoke: vi.fn().mockResolvedValue({ txnId: 'txn-9', mock: false }) };
-        const component = new AbhaModalComponent(mockDataService);
+        const component = new AbhaModalComponent(mockDataService, new AbhaDraftService(), {} as any);
         component.patientId = 7;
         component.address = '91-1234-5678-9012';
         await component.lookup();
@@ -623,7 +763,7 @@ describe('ABHA number in the lookup box', () => {
 
     it('still searches when an address is typed', async () => {
         const mockDataService: any = { invoke: vi.fn().mockResolvedValue({ exists: true, name: 'Asha', mock: false }) };
-        const component = new AbhaModalComponent(mockDataService);
+        const component = new AbhaModalComponent(mockDataService, new AbhaDraftService(), {} as any);
         component.address = 'asha.worker@sbx';
         await component.lookup();
         expect(mockDataService.invoke).toHaveBeenCalledWith('abdmAbhaLookup', { abhaAddress: 'asha.worker@sbx' });

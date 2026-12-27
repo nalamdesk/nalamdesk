@@ -69,6 +69,50 @@ export async function fetchRecovery(origin: string, locator: string, send: typeo
     return read(await unsigned(send, `${origin}/v1/recovery/${locator}`, { method: 'GET' }));
 }
 
+/** A new device's calls, before it has any device of the organisation behind it. */
+export interface JoinState {
+    approver?: { device: string; publicKeys: string; nonce: string };
+    /** The join code, sealed to the new device. */
+    ticket?: string;
+}
+
+const json = (method: string, body: object): RequestInit =>
+    ({ method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+export async function askToJoin(origin: string, organisation: string, asking: { device: string; publicKeys: string; commitment: string },
+    send: typeof fetch = fetch): Promise<{ request: string; clinic: string }> {
+    return (await unsigned(send, `${origin}/v1/organisations/${organisation}/joins`, json('POST', asking))).json();
+}
+
+/** Every request about a join names the organisation, so that it can be routed to where the join is held. */
+const joinUrl = (origin: string, organisation: string, request: string) =>
+    `${origin}/v1/organisations/${organisation}/joins/${request}`;
+
+export async function readJoin(origin: string, organisation: string, request: string, send: typeof fetch = fetch): Promise<JoinState> {
+    return (await unsigned(send, joinUrl(origin, organisation, request), { method: 'GET' })).json();
+}
+
+export async function revealJoinNonce(origin: string, organisation: string, request: string, nonce: string,
+    send: typeof fetch = fetch): Promise<void> {
+    await unsigned(send, `${joinUrl(origin, organisation, request)}/nonce`, json('PUT', { nonce }));
+}
+
+export async function endJoin(origin: string, organisation: string, request: string, send: typeof fetch = fetch): Promise<void> {
+    await unsigned(send, joinUrl(origin, organisation, request), { method: 'DELETE' });
+}
+
+/** A new device as the organisation's devices see it waiting. */
+export interface WaitingJoin {
+    request: string;
+    device: string;
+    publicKeys: string;
+    commitment: string;
+    /** The device that has taken it up, if any. */
+    approver?: string;
+    /** What the commitment was to, once revealed. */
+    nonce?: string;
+}
+
 export class JournalClient {
     /** Seconds to add to this device's clock to match the journal's. */
     private clockOffset = 0;
@@ -126,6 +170,29 @@ export class JournalClient {
         await this.expect(this.send('PUT', `recovery/${locator}?device=${holder}`, sealed));
     }
 
+    /** The clinic's Organisation ID, made the first time it is asked for. */
+    async organisation(): Promise<string> {
+        const response = await this.expect(this.send('POST', 'organisation'));
+        return (await response.json()).organisation;
+    }
+
+    async joins(): Promise<WaitingJoin[]> {
+        return (await this.expect(this.send('GET', 'joins'))).json();
+    }
+
+    async reviewJoin(request: string, nonce: string): Promise<void> {
+        const body = new TextEncoder().encode(JSON.stringify({ nonce }));
+        await this.expect(this.send('PUT', `joins/${request}/review`, body, undefined, false, 'application/json'));
+    }
+
+    async answerJoin(request: string, ticket: Uint8Array): Promise<void> {
+        await this.expect(this.send('PUT', `joins/${request}/ticket`, ticket));
+    }
+
+    async refuseJoin(request: string): Promise<void> {
+        await this.expect(this.send('DELETE', `joins/${request}`));
+    }
+
     /** A response that stays open and carries each new entry. */
     live(after: number, signal: AbortSignal): Promise<Response> {
         return this.expect(this.send('GET', `live?after=${after}`, undefined, signal));
@@ -156,12 +223,13 @@ export class JournalClient {
         return response;
     }
 
-    private async send(method: string, target: string, body?: Uint8Array, signal?: AbortSignal | null, retried = false): Promise<Response> {
+    private async send(method: string, target: string, body?: Uint8Array, signal?: AbortSignal | null, retried = false,
+        type = OCTETS): Promise<Response> {
         const { origin, clinic, device, signingKey } = this.options;
         const url = `/v1/clinics/${clinic}/${target}`;
         const time = this.now();
         const headers: Record<string, string> = { authorization: await signRequest(signingKey, { method, url, device, time }) };
-        if (body) headers['content-type'] = OCTETS;
+        if (body) headers['content-type'] = type;
         let response: Response;
         try {
             response = await (this.options.fetch ?? fetch)(origin + url, {
@@ -177,7 +245,7 @@ export class JournalClient {
             const said = /^Clock (\d+)$/.exec((await response.clone().json().catch(() => ({}))).error ?? '');
             if (said) {
                 this.clockOffset = Number(said[1]) - Math.floor(Date.now() / 1000);
-                return this.send(method, target, body, signal, true);
+                return this.send(method, target, body, signal, true, type);
             }
         }
         return response;

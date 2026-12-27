@@ -1,3 +1,4 @@
+import { isPhone } from '../../shared/phone';
 import { MainLayoutComponent } from './main-layout.component';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { Subject } from 'rxjs';
@@ -279,5 +280,61 @@ describe('MainLayoutComponent', () => {
                 dialog.remove();
             }
         });
+    });
+
+    it('shows the phone tab bar except in a consultation', () => {
+        expect(component.showBottomNav).toBe(true);
+        mockRouter.url = '/visit/4';
+        expect(component.showBottomNav).toBe(false);
+        mockRouter.url = '/visits';
+        expect(component.showBottomNav).toBe(true);
+    });
+
+    it('hides the tab bar while the keyboard is up, and keeps it for other controls', () => {
+        vi.useFakeTimers();
+        const input = Object.assign(document.createElement('input'), { type: 'text' });
+        const next = document.createElement('textarea');
+        const checkbox = Object.assign(document.createElement('input'), { type: 'checkbox' });
+        document.body.append(input, next, checkbox);
+        const leave = () => { component.onFocusOut(); vi.runAllTimers(); };
+
+        input.focus();
+        component.onFocusIn({ target: input } as unknown as Event);
+        expect(component.showBottomNav).toBe(false);
+        // Focus is read after it settles, whatever the event said was next.
+        next.focus();
+        leave();
+        expect(component.showBottomNav).toBe(false);
+        // The focused field goes away, as when its dialog closes.
+        next.remove();
+        leave();
+        expect(component.showBottomNav).toBe(true);
+        component.onFocusIn({ target: checkbox } as unknown as Event);
+        expect(component.showBottomNav).toBe(true);
+
+        input.remove();
+        checkbox.remove();
+        vi.useRealTimers();
+    });
+
+    it('closes an open side menu on Escape', () => {
+        component.drawerCheckbox = { nativeElement: { checked: true } } as any;
+        component.onDrawerToggle(true);
+        component.onShortcut({ key: 'Escape', preventDefault: vi.fn() } as unknown as KeyboardEvent);
+        expect([component.drawerCheckbox.nativeElement.checked, component.menuOpen]).toEqual([false, false]);
+    });
+
+    it('leaves the shared header off phone pages that have their own heading', () => {
+        const on = (url: string, phone: boolean) => {
+            mockRouter.url = url;
+            isPhone.set(phone);
+            return component.ownHeading;
+        };
+        expect(on('/patients/4', true)).toBe(true);
+        expect(on('/more', true)).toBe(true);
+        expect(on('/settings', true)).toBe(false);
+        expect(on('/queue-history', true)).toBe(false);
+        expect(on('/queue', false)).toBe(false);
+        isPhone.set(false);
     });
 });

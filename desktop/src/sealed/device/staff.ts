@@ -8,6 +8,7 @@ import type { DatabaseService } from '../../main/services/DatabaseService';
 import { chooseFacility } from '../../main/services/FacilitySession';
 import { ALLOWED_IPC_METHODS } from '../../shared/access';
 import { abdmSettingsPatch, abdmSettingsView } from '../../shared/abdm-config';
+import { hex } from '../../shared/sealed/bytes';
 import { invokeDbMethod } from '../../shared/ipc-db-args';
 import { EXPORT_PASSWORD_MIN, sealExport } from './export-file';
 import type { SealedDevice } from './sealed-device';
@@ -52,6 +53,15 @@ function activeUser(records: DatabaseService, username: string): any {
     const user: any = records.getUserByUsername(username);
     if (!user || user.active === 0) throw new Error(`There is no account ${username}`);
     return user;
+}
+
+function accountOf(records: DatabaseService, userId: number): any {
+    const user: any = records.getUsers().find((one: any) => Number(one.id) === userId);
+    return user && records.getUserByUsername(user.username);
+}
+
+export async function fingerprint(text: string): Promise<string> {
+    return hex(new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))));
 }
 
 /** Quoted, and never read by a spreadsheet as a formula. */
@@ -110,6 +120,29 @@ export class StaffSession {
 
     signOut() {
         this.who = null;
+    }
+
+    /** Changes with the password, which ends what was kept for a reload. */
+    async stamp(): Promise<string> {
+        return this.device.run(async (records) => {
+            this.roleIn(records);
+            return fingerprint(accountOf(records, this.who!.userId)?.password ?? '');
+        });
+    }
+
+    /**
+     * Signs the same person back in after the page was reloaded. The caller has
+     * checked that the page holds their session; this checks that the account
+     * may still be used as it was.
+     */
+    async restore(userId: number, facilityId: number, stamp: string): Promise<boolean> {
+        const stands = await this.device.run(async (records) => {
+            const account = accountOf(records, userId);
+            return !!account && account.active !== 0
+                && !!records.getFacilityRole(userId, facilityId) && await fingerprint(account.password) === stamp;
+        });
+        if (stands) this.who = { userId, facilityId };
+        return stands;
     }
 
     get current(): { userId: number; facilityId: number } | null {
@@ -264,7 +297,7 @@ export class StaffSession {
             const user = activeUser(records, username);
             if (Number(user.org_admin) !== 1) throw new Error('That account is not an administrator');
             await records.setOwnPassword(user.id, password);
-            records.logAudit('PASSWORD_RESET', 'users', user.id, user.id, 'Replaced with the recovery code');
+            records.logAudit('PASSWORD_RESET', 'users', user.id, user.id, 'Replaced with a recovery code');
         });
     }
 
@@ -323,7 +356,7 @@ export class StaffSession {
     }
 
     async noteRecoveryReplaced(): Promise<void> {
-        await this.device.run((records) => this.logAsAdmin(records, 'RECOVERY_CODE_REPLACED', 'Replaced the recovery code'));
+        await this.device.run((records) => this.logAsAdmin(records, 'RECOVERY_CODE_REPLACED', 'Replaced the recovery codes'));
     }
 
     /** The clinic computer chosen for ABDM and online booking, and whether it has since been removed. */

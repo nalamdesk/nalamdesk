@@ -82,6 +82,7 @@
     },
     "mac": {
       "target": "dmg",
+      "icon": "build/icon.png",
       "category": "public.app-category.medical"
     },
     "directories": {
@@ -92,7 +93,8 @@
       "dist/**/*",
       "!dist/sealed-tools/**",
       "package.json",
-      "build-identity.json"
+      "build-identity.json",
+      "build/icon.png"
     ]
   },
   "dependencies": {

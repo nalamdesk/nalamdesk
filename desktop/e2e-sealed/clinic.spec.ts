@@ -39,6 +39,7 @@ async function signInClinic(page: Page) {
     await page.goto(`${origin}/app.html`);
     await expect(page.locator('#status')).toHaveText('This browser is not part of a clinic.');
     await page.locator('#invite').fill(invitation());
+    await page.locator('#clinic-name').fill('Test Clinic');
     await page.locator('#admin-name').fill('Dr. Test');
     await page.locator('#admin-username').fill('doctor');
     await page.locator('#admin-password').fill(PASSWORD);
@@ -56,8 +57,8 @@ test('opens the clinic on a sealed device and registers a patient', async ({ pag
     page.on('pageerror', (error) => console.log(`[clinic] page error: ${error.message}`));
 
     await signInClinic(page);
-    const recoveryCode = (await page.locator('#recovery-code').textContent())!;
-    expect(recoveryCode).toMatch(/^(\w{4}-){6}\w{4}$/);
+    await expect(page.locator('#recovery-codes li')).toHaveCount(5);
+    await expect(page.locator('#recovery-codes li').first()).toHaveText(/^(\w{4}-){6}\w{4}$/);
 
     await page.getByRole('link', { name: 'Open the clinic', exact: true }).click();
     // This page has sign-in fields of the same names, so wait to be on the screens.
@@ -81,5 +82,10 @@ test('opens the clinic on a sealed device and registers a patient', async ({ pag
     await expect(dialog).toBeHidden();
 
     await expect(page.locator(`.ag-row:has-text("${patient.name}")`)).toBeVisible();
+
+    // A reload starts a new worker, and the same person stays signed in.
+    await page.reload();
+    await expect(page.locator(`.ag-row:has-text("${patient.name}")`)).toBeVisible();
+    await expect(page.locator('#username')).toHaveCount(0);
     expect(violations).toEqual([]);
 });

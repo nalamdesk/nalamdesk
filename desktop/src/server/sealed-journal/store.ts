@@ -5,21 +5,24 @@
  *     entries/<n>        sealed saves, numbered from 1, never rewritten
  *     snapshots/<n>      sealed copies of the database as of entry n
  *     recovery/<device>  where the recovery of that recovery device is filed
+ *     organisation       the Organisation ID that staff find the clinic by
  *
  * Beside the clinics, under names no clinic can take:
  *
  *     .invites/<hash>         an invitation to sign up one clinic
  *     .invites/<hash>.used    the clinic that used it
  *     .recovery/<locator>     a clinic's recovery, sealed under its code
+ *     .organisations/<id>     the clinic with that Organisation ID
  *
  * A file is complete and on disk before it takes its name, so a crash leaves
  * either the whole entry or none of it.
  */
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { fromBase64Url, toBase64Url } from '../../shared/sealed/bytes';
 import { ID_PATTERN } from '../../shared/sealed/envelope';
+import { ORGANISATION_PATTERN } from '../../shared/sealed/join';
 import { DEVICE_KEY_BYTES } from '../../shared/sealed/keys';
 import { LOCATOR_PATTERN } from '../../shared/sealed/recovery';
 
@@ -110,8 +113,52 @@ export class JournalStore {
             await fs.rm(this.recoveryFile(locator), { force: true });
             gone.push(`.recovery/${locator}`);
         }
+        const organisation = found ? await this.read(this.folder(clinic, 'organisation')) : null;
+        if (organisation && ORGANISATION_PATTERN.test(organisation)) {
+            await fs.rm(this.organisationFile(organisation), { force: true });
+            gone.push(`.organisations/${organisation}`);
+        }
         await fs.rm(folder, { recursive: true, force: true });
         return { found, gone: [...gone, `${clinic}/`] };
+    }
+
+    /** The clinic with that Organisation ID, or null. */
+    async clinicWith(organisation: string): Promise<string | null> {
+        return ORGANISATION_PATTERN.test(organisation) ? this.read(this.organisationFile(organisation)) : null;
+    }
+
+    /** A clinic's Organisation ID: made when first asked for, then kept for good. */
+    async organisationOf(clinic: string): Promise<string> {
+        const mine = this.folder(clinic, 'organisation');
+        await fs.mkdir(path.join(this.root, '.organisations'), { recursive: true });
+        for (;;) {
+            const kept = await this.read(mine);
+            if (kept) {
+                // In case a copy brought back the clinic without it.
+                await this.writeNew(this.organisationFile(kept), Buffer.from(clinic));
+                return kept;
+            }
+            const made = String(randomInt(100_000_000_000, 1_000_000_000_000));
+            // Claimed first, so that no two clinics are given one.
+            if (!await this.writeNew(this.organisationFile(made), Buffer.from(clinic))) continue;
+            if (await this.writeNew(mine, Buffer.from(made))) return made;
+            // Another request for this clinic got there first.
+            await fs.rm(this.organisationFile(made), { force: true });
+        }
+    }
+
+    private organisationFile(organisation: string) {
+        if (!ORGANISATION_PATTERN.test(organisation)) throw new Error('Not an Organisation ID');
+        return path.join(this.root, '.organisations', organisation);
+    }
+
+    private async read(file: string): Promise<string | null> {
+        try {
+            return await fs.readFile(file, 'utf8');
+        } catch (error) {
+            if (isMissing(error)) return null;
+            throw error;
+        }
     }
 
     writable(): Promise<boolean> {

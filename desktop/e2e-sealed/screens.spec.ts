@@ -59,6 +59,7 @@ const press = (page: Page, name: string) => page.getByRole('button', { name, exa
 test('starts a clinic, joins a second device by its codes, recovers on a third, and removes one', async ({ browser }) => {
     const first = await machine(browser, 'first');
     await first.getByLabel('Invitation', { exact: true }).fill(invitation());
+    await first.locator('#clinic-name').fill('Test Clinic');
     await first.locator('#admin-name').fill('Dr. Test');
     await first.locator('#admin-username').fill('doctor');
     await first.locator('#admin-password').fill(ADMIN);
@@ -67,10 +68,12 @@ test('starts a clinic, joins a second device by its codes, recovers on a third, 
     await first.locator('#accept-terms').check();
     await press(first, 'Start');
     await expect(status(first)).toHaveText('Open. Sign in.');
-    const recoveryCode = (await first.locator('#recovery-code').textContent())!;
-    expect(recoveryCode).toMatch(/^(\w{4}-){6}\w{4}$/);
+    const shown = first.locator('#recovery-codes li');
+    await expect(shown).toHaveCount(5);
+    const codes = await shown.allTextContents();
+    for (const code of codes) expect(code).toMatch(/^(\w{4}-){6}\w{4}$/);
 
-    // The code stays on the screen until it is said to be written down. The
+    // The codes stay on the screen until they are said to be saved. The
     // service is slow to answer here, so that the button is pressed while the
     // records are still opening: the press must not be lost.
     await first.context().route('**/v1/clinics/**', async (route) => {
@@ -78,8 +81,8 @@ test('starts a clinic, joins a second device by its codes, recovers on a third, 
         await route.continue().catch(() => undefined);
     });
     await first.reload();
-    await expect(first.locator('#recovery-code')).toHaveText(recoveryCode);
-    await press(first, 'I have written it down');
+    await expect(shown).toHaveText(codes);
+    await press(first, 'I have saved them');
     await expect(first.locator('#recovery')).toBeHidden();
     await first.context().unrouteAll({ behavior: 'ignoreErrors' });
     await first.reload();
@@ -127,16 +130,16 @@ test('starts a clinic, joins a second device by its codes, recovers on a third, 
 
     const third = await machine(browser, 'third');
     await third.locator('#accept-terms').check();
-    await third.getByLabel('Recovery code', { exact: true }).fill(recoveryCode.toLowerCase());
+    await third.getByLabel('Recovery code', { exact: true }).fill(codes[0].toLowerCase());
     await press(third, 'Open with the code');
     await expect(status(third)).toHaveText('Open. Sign in.');
     await signIn(third, 'doctor', ADMIN);
     await expect(third.locator('#patients')).toHaveText('1');
 
-    // A forgotten administrator password is replaced with the recovery code.
+    // A forgotten administrator password is replaced with another code: each works once.
     await press(third, 'Sign out');
     await third.getByText('The administrator forgot their password').click();
-    await third.locator('#reset-code').fill(recoveryCode);
+    await third.locator('#reset-code').fill(codes[1]);
     await third.locator('#reset-admin').fill('doctor');
     await third.locator('#reset-admin-password').fill('another long made-up one');
     await press(third, 'Set the new password');
@@ -164,8 +167,8 @@ test('starts a clinic, joins a second device by its codes, recovers on a third, 
     await fourth.locator('#restore-file').setInputFiles(await exported.path());
     await fourth.locator('#restore-password').fill('a long export password');
     await press(fourth, 'Start from the file');
-    await expect(fourth.locator('#recovery-code')).not.toHaveText('');
-    await expect(fourth.locator('#recovery-code')).not.toHaveText(recoveryCode);
+    await expect(fourth.locator('#recovery-codes li')).toHaveCount(5);
+    for (const code of await fourth.locator('#recovery-codes li').allTextContents()) expect(codes).not.toContain(code);
     await expect(status(fourth)).toHaveText('Open. Sign in.');
     await signIn(fourth, 'doctor', 'another long made-up one');
     await expect(fourth.locator('#patients')).toHaveText('1');
@@ -188,4 +191,29 @@ test('starts a clinic, joins a second device by its codes, recovers on a third, 
     // Says why, should the sign-in be refused.
     await expect(status(third)).toHaveText('Signed in.');
     await expect(third.locator('#patients')).toHaveText('1');
+});
+
+test('says why the screens cannot open in a second tab, and recovers when the first closes', async ({ browser }) => {
+    const first = await machine(browser, 'first-tab');
+    await first.getByLabel('Invitation', { exact: true }).fill(invitation());
+    await first.locator('#clinic-name').fill('Test Clinic');
+    await first.locator('#admin-name').fill('Dr. Test');
+    await first.locator('#admin-username').fill('doctor');
+    await first.locator('#admin-password').fill(ADMIN);
+    await first.locator('#accept-terms').check();
+    await press(first, 'Start');
+    await expect(status(first)).toHaveText('Open. Sign in.');
+
+    const second = await first.context().newPage();
+    await second.goto(`${origin}/screens/#/login`);
+    const banner = second.getByTestId('connection-banner');
+    await expect(banner).toContainText('NalamDesk is already open in another tab on this device');
+
+    await first.close();
+    // The retries back off to half a minute apart.
+    await expect(banner).toBeHidden({ timeout: 45_000 });
+    await second.locator('#username').fill('doctor');
+    await second.locator('#password').fill(ADMIN);
+    await press(second, 'Login');
+    await expect(second).toHaveURL(/dashboard/);
 });

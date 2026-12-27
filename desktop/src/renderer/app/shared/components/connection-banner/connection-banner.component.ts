@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { Router } from '@angular/router';
 import { ServerConnectionService } from '../../../services/server-connection.service';
 import { AuthService } from '../../../services/auth.service';
+import { sealedProblem } from '../../../services/sealed-mode';
 import type { ConnectionState } from '../../../../../shared/server-client';
 
 export interface BannerView {
@@ -12,9 +13,13 @@ export interface BannerView {
 }
 
 /** What the banner says for a connection state; null hides it. */
-export function bannerFor(state: ConnectionState, isAppClient: boolean): BannerView | null {
+export function bannerFor(state: ConnectionState, isAppClient: boolean, recordsProblem: string | null = null): BannerView | null {
   switch (state.kind) {
     case 'unreachable':
+      // Sealed records have no server to wait for: the records on this device did not open.
+      if (recordsProblem) {
+        return { tone: 'warning', title: 'Cannot open the clinic’s records', detail: `${recordsProblem.replace(/\.$/, '')}. Trying again.` };
+      }
       return {
         tone: 'warning',
         title: 'Cannot reach the NalamDesk Server',
@@ -86,6 +91,6 @@ export class ConnectionBannerComponent {
   }
 
   view(): BannerView | null {
-    return this.active ? bannerFor(this.server.state(), this.server.isAppClient) : null;
+    return this.active ? bannerFor(this.server.state(), this.server.isAppClient, sealedProblem()) : null;
   }
 }

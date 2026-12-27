@@ -298,14 +298,25 @@ describe('sealed journal', () => {
         }
     });
 
+    it('gives a clinic one Organisation ID, however many ask at once', async () => {
+        await store.createClinic('clinic-new', {});
+        const ids = await Promise.all(Array.from({ length: 8 }, () => store.organisationOf('clinic-new')));
+        expect(new Set(ids).size).toBe(1);
+        expect(await fs.readdir(path.join(root, '.organisations'))).toEqual([ids[0]]);
+    });
+
     it('removes a clinic and its recovery for good, and no other', async () => {
         await store.createClinic('clinic-gone', {});
         await store.createClinic('clinic-stays', {});
         const [gone, stays] = ['A'.repeat(22), 'B'.repeat(22)];
         await store.keepRecovery('clinic-gone', 'recovery-1', gone, new Uint8Array([1]));
         await store.keepRecovery('clinic-stays', 'recovery-2', stays, new Uint8Array([2]));
-        expect(await store.eraseClinic('clinic-gone')).toEqual({ found: true, gone: [`.recovery/${gone}`, 'clinic-gone/'] });
+        const [theirs, others] = [await store.organisationOf('clinic-gone'), await store.organisationOf('clinic-stays')];
+        expect(await store.eraseClinic('clinic-gone')).toEqual(
+            { found: true, gone: [`.recovery/${gone}`, `.organisations/${theirs}`, 'clinic-gone/'] });
         expect(await store.recovery(gone)).toBeNull();
+        expect(await store.clinicWith(theirs)).toBeNull();
+        expect(await store.clinicWith(others)).toBe('clinic-stays');
         expect(await store.recovery(stays)).not.toBeNull();
         expect(await fs.readdir(root)).not.toContain('clinic-gone');
         expect(await fs.readdir(root)).toContain('clinic-stays');

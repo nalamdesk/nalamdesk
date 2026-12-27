@@ -43,7 +43,9 @@ case "$1" in
   inspect)
     case "$*" in
       *Health*) echo healthy ;;
-      *Running*) echo true ;;
+      *State.Status*) cat "$STUB_DIR/status" 2>/dev/null || echo running ;;
+      *Running*nd-caddy*) echo true ;;
+      *Running*) [ -f "$STUB_DIR/status" ] && echo false || echo true ;;
       *Config.Image*) cat "$STUB_DIR/running-ref" 2>/dev/null || exit 1 ;;
       *.Image*) echo sha256:abc ;;
     esac ;;
@@ -62,11 +64,13 @@ case "$1" in
         fi ;;
       *invite.js*--cancel*) echo "Cancelled." ;;
       *"invite.js --erase clinic-0000000000000000") echo not-on-disk; echo "clinic-0000000000000000/" ;;
-      *invite.js*--erase*) echo ".recovery/aaaa"; echo "\${@: -1}/" ;;
+      *invite.js*--erase*) echo ".recovery/aaaa"; echo ".organisations/100000000000"; echo "\${@: -1}/" ;;
       *invite.js*) echo "AAAAAAAAAAAAAAAAAAAAAA" ;;
       *healthz*) [ -f "$STUB_DIR/sealed-down" ] && exit 1; exit 0 ;;
       *" backup") [ -f "$STUB_DIR/no-backup" ] || [ -f "$STUB_DIR/down" ] && exit 1 ;;
       *"/api/server/hello"*)
+        # "slow-start": nothing answers the first time it is asked.
+        [ -f "$STUB_DIR/slow-start" ] && rm "$STUB_DIR/slow-start" && exit 1
         # "down": the clinic as it is now serves nothing, until it has another image.
         [ -f "$STUB_DIR/down" ] && [ "\${2%-check}" = "$2" ] && grep -q "$(cat "$STUB_DIR/down")" "$DATA_DIR/versions/\${2#nd-}.env" && exit 1
         # A container answers with its image's release, unless that image is broken.

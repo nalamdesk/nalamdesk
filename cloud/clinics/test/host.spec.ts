@@ -281,6 +281,7 @@ describe('nalamdesk-host', () => {
             expect(log()).toContain(`docker exec nd-sealed node /opt/sealed/invite.js --erase ${clinic}`);
             expect(log()).toContain('systemctl restart nalamdesk-sealed.service');
             expect(log()).toContain('aws s3 rm s3://backups/sealed/.recovery/aaaa --only-show-errors');
+            expect(log()).toContain('aws s3 rm s3://backups/sealed/.organisations/100000000000 --only-show-errors');
             expect(log()).toContain(`aws s3 rm --recursive s3://backups/sealed/${clinic}/ --only-show-errors`);
             fs.writeFileSync(path.join(dir, 'log'), '');
             for (const wrong of ['', '..', 'clinic-1', `${clinic}/..`]) expect(run('sealed-delete', wrong).status).not.toBe(0);
@@ -688,6 +689,31 @@ describe('a check that fails without saying why', () => {
         fs.writeFileSync(path.join(dir, 'log'), '');
         expect(run('upgrade', 'sunrise', 'v0.0.16').status).toBe(1);
         expect(log()).toMatch(/docker inspect -f check failed: .*exit=.*oom=.* nd-sunrise-check/);
+    });
+});
+
+describe('waiting for a new version to answer', () => {
+    beforeEach(() => {
+        fs.appendFileSync(path.join(dir, 'host.env'), `CLINIC_DISK=1M\nFSTAB=${dir}/fstab\n`);
+        fs.writeFileSync(path.join(dir, 'fstab'), '');
+        expect(run('add', 'sunrise', 'Sunrise Clinic').status).toBe(0);
+        offer({ version: 'v0.0.16' });
+        fs.mkdirSync(path.join(dir, 'srv', 'clinics', 'sunrise', 'backups'), { recursive: true });
+        env['ANSWER_SECONDS'] = '10';
+    });
+
+    it('waits for a container that is created but not started yet', () => {
+        fs.writeFileSync(path.join(dir, 'stubs', 'status'), 'created\n');
+        fs.writeFileSync(path.join(dir, 'stubs', 'slow-start'), '');
+        expect(run('upgrade', 'sunrise', 'v0.0.16').status).toBe(0);
+    });
+
+    it('stops waiting for a container that has exited', () => {
+        fs.writeFileSync(path.join(dir, 'stubs', 'status'), 'exited\n');
+        fs.writeFileSync(path.join(dir, 'stubs', 'broken-check'), digest(`${IMAGES}:v0.0.16`));
+        const started = Date.now();
+        expect(run('upgrade', 'sunrise', 'v0.0.16').status).toBe(1);
+        expect(Date.now() - started).toBeLessThan(8000);
     });
 });
 

@@ -70,16 +70,36 @@ test.describe('Phone layout', () => {
                 await expect(page.locator('#pf-name')).toBeFocused();
                 await check(`registration ${width}`, '[role=dialog]');
                 await page.locator('[role=dialog] button[aria-label="Close"]').click();
+                await open('#/dashboard');
+                await check(`home ${width}`, 'app-home-phone');
                 await open('#/patients/1');
-                await check(`chart header ${width}`, 'app-patient-details > div > div:first-child');
+                await check(`chart header ${width}`, 'app-patient-chart-phone header > div');
+                for (const tab of ['visits', 'medicines', 'bookings', 'details', 'summary']) {
+                    await page.getByTestId(`phone-tab-${tab}`).click();
+                    await expect(page.getByTestId(`phone-tab-${tab}`)).toHaveAttribute('aria-selected', 'true');
+                }
+                await page.getByTestId('phone-tab-details').click();
+                await page.getByTestId('phone-link-abha').click();
+                const abha = page.getByRole('dialog', { name: 'Link health ID' });
+                await check(`health ID ${width}`, '[data-testid=abha-panel]');
+                await abha.getByTestId('abha-create-open').click();
+                await check(`health ID consent ${width}`, '[data-testid=abha-panel]');
+                await expect(abha.getByRole('button', { name: 'Continue' })).toBeInViewport();
+                await abha.getByRole('button', { name: 'Close' }).click();
+                await expect(abha).toHaveCount(0);
                 await open('#/queue');
                 await check(`queue ${width}`, 'app-queue');
-                await page.locator('app-queue button[aria-label^="More actions"]:visible').first().click();
-                await page.getByRole('menuitem').nth(1).click();
+                await page.getByTestId('phone-next-patient').locator('button').first().click();
+                await check(`queue actions ${width}`, '[data-testid=phone-queue-sheet]');
+                await page.getByTestId('phone-sheet-vitals').click();
                 await check(`vitals ${width}`, 'app-vitals-form');
                 await page.locator('app-vitals-form button[aria-label="Close"]').click();
                 await open('#/visits');
                 await check(`visits ${width}`, 'app-visit-list');
+                await open('#/appointments');
+                await check(`appointments ${width}`, 'app-appointments');
+                await open('#/more');
+                await check(`more ${width}`, 'app-more [data-testid=more-pages] ~ div');
                 await open('#/settings');
                 await page.locator('app-settings button.md\\:hidden, app-settings .md\\:hidden button').first().click();
                 await page.locator('app-settings button:has(span:text-is("Users"))').click();
@@ -90,6 +110,30 @@ test.describe('Phone layout', () => {
         });
     }
 
+    test('the bottom bar reaches the main pages with one tap', async () => {
+        const page = ctx.window;
+        await logout(page);
+        await page.evaluate(() => localStorage.setItem('nd.language', 'en'));
+        await page.reload();
+        await loginViaUI(page, 'admin', ADMIN_PASSWORD);
+        await page.setViewportSize({ width: 360, height: 640 });
+        for (const [tab, hash] of [['queue', '#/queue'], ['patients', '#/patients'], ['appointments', '#/appointments'], ['dashboard', '#/dashboard']]) {
+            await page.getByTestId(`tab-${tab}`).click();
+            await expect(page).toHaveURL(new RegExp(`${hash}$`));
+            await expect(page.getByTestId(`tab-${tab}`)).toHaveAttribute('aria-current', 'page');
+        }
+        // More is a page of everything else, so the header needs no menu button.
+        await page.getByTestId('tab-more').click();
+        await expect(page).toHaveURL(/#\/more$/);
+        await expect(page.getByTestId('tab-more')).toHaveAttribute('aria-current', 'page');
+        await page.getByTestId('more-pages').locator('a[href$="/visits"]').click();
+        await expect(page).toHaveURL(/#\/visits$/);
+        await expect(page.getByLabel('open sidebar')).toBeHidden();
+
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await expect(page.getByTestId('tab-queue')).toBeHidden();
+    });
+
     test('a receptionist can register a walk-in at 360x640', async () => {
         const page = ctx.window;
         await logout(page);
@@ -98,7 +142,7 @@ test.describe('Phone layout', () => {
         await loginViaUI(page, 'reg_reception', STAFF_PASSWORD);
         await page.setViewportSize({ width: 360, height: 640 });
         await open('#/patients');
-        await page.getByRole('button', { name: '+ Add Patient' }).click();
+        await page.getByTestId('phone-add-patient').click();
         await page.locator('#pf-name').fill('Walk In');
         await page.locator('#pf-mobile').fill('9000000003');
         await page.locator('#pf-age').fill('33');
@@ -109,15 +153,17 @@ test.describe('Phone layout', () => {
         await page.getByRole('button', { name: 'Save & Add to Queue' }).click();
         await expect(page.locator('#pf-name')).toBeHidden({ timeout: 15000 });
 
-        // Archive moved off the card into its More menu; the reason is still asked.
-        await page.getByTestId('patient-more').first().click();
-        await page.locator('app-patient-list').getByRole('button', { name: 'Archive', exact: true }).click();
-        await expect(page.locator('app-reason-dialog')).toContainText('Archive chart');
-        await page.locator('app-reason-dialog').getByRole('button', { name: 'Cancel' }).click();
+        // Archive is in the chart's More menu; the reason is still asked.
+        await page.getByTestId('phone-patient-row').first().locator('button').first().click();
+        await page.getByTestId('phone-chart-more').click();
+        await page.getByRole('button', { name: 'Archive chart' }).click();
+        const reason = page.locator('app-reason-dialog').filter({ hasText: 'Archive' });
+        await expect(reason.getByRole('button', { name: 'Cancel' })).toBeVisible();
+        await reason.getByRole('button', { name: 'Cancel' }).click();
 
         // The desktop app never offers to install itself, even at a phone's width.
-        await page.locator('.navbar .dropdown [role=button]').last().click();
-        await expect(page.getByText('Take a product tour')).toBeVisible();
+        await page.getByTestId('tab-more').click();
+        await expect(page.getByRole('button', { name: 'Take a product tour' })).toBeVisible();
         await expect(page.getByTestId('install-menu')).toHaveCount(0);
         await page.setViewportSize({ width: 1440, height: 900 });
     });

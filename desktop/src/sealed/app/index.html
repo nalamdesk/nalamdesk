@@ -30,6 +30,7 @@
 
         <h2>Start a new clinic</h2>
         <p><label>Invitation <input id="invite" autocomplete="off" spellcheck="false"></label></p>
+        <p><label>Clinic name, as receipts should print it <input id="clinic-name" autocomplete="organization" maxlength="120"></label></p>
         <p><label>Your name <input id="admin-name" autocomplete="name"></label></p>
         <p><label>Username <input id="admin-username" autocomplete="username" autocapitalize="off"></label></p>
         <p><label>Password, 12 characters or more <input id="admin-password" type="password" autocomplete="new-password"></label></p>
@@ -37,7 +38,7 @@
 
         <details>
             <summary>Start a clinic from an export file</summary>
-            <p>It gets the file's records and staff accounts, new keys and a new recovery code.</p>
+            <p>It gets the file's records and staff accounts, new keys and new recovery codes.</p>
             <p><label>Invitation for the new clinic <input id="restore-invite" autocomplete="off" spellcheck="false"></label></p>
             <p><label>Export file <input id="restore-file" type="file" accept=".ndexport"></label></p>
             <p><label>The file's password <input id="restore-password" type="password" autocomplete="off"></label></p>
@@ -59,10 +60,10 @@
     </section>
 
     <section id="recovery" hidden>
-        <h2>Write down the recovery code</h2>
-        <p>It opens the records if every device is lost. Anyone who has it can read them, so keep it locked away, apart from the devices. It is not shown again.</p>
-        <p id="recovery-code" class="code"></p>
-        <p><button id="wrote">I have written it down</button></p>
+        <h2>Keep your recovery codes safe</h2>
+        <p>Any one of them opens the records if every device is lost, and each works once. Anyone who has one can read them, so keep them locked away, apart from the devices. They are not shown again.</p>
+        <ol id="recovery-codes" class="code"></ol>
+        <p><button id="wrote">I have saved them</button></p>
     </section>
 
     <section id="removed" hidden>
@@ -115,10 +116,10 @@
         <p><label>New temporary password <input id="reset-password" type="password" autocomplete="new-password"></label></p>
         <p><button id="reset">Reset the password</button></p>
 
-        <h2>Recovery code</h2>
-        <p>If the paper is lost, or someone else has seen it, make a new one. The old one stops working. What someone already copied with it stays readable to them.</p>
+        <h2>Recovery codes</h2>
+        <p>If the codes are lost or running low, or someone else has seen them, make new ones. The old ones stop working. What someone already copied with one stays readable to them.</p>
         <p><label>Your password <input id="recovery-password" type="password" autocomplete="current-password"></label></p>
-        <p><button id="replace-recovery">Replace the recovery code</button></p>
+        <p><button id="replace-recovery">Make new recovery codes</button></p>
 
         <h2>Keep a copy</h2>
         <p>The clinic's own copy, for keeping away from the devices. Only you hold it: we cannot make one for you.</p>

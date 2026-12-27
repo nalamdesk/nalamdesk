@@ -690,7 +690,11 @@ wait_answer() {
             2>/dev/null || true)
         [ "$got" = "$want" ] && return 0
         [ "$got" = unknown ] && ! older_than "$LAST_UNNAMED" "$want" && return 0
-        [ "$("$DOCKER" inspect -f '{{.State.Running}}' "$container" 2>/dev/null || true)" != "false" ] || break
+        # Stopped for good. One that is only created has yet to start: systemd
+        # returns before "docker run" has started it.
+        case "$("$DOCKER" inspect -f '{{.State.Status}}' "$container" 2>/dev/null || true)" in
+            exited | dead) break ;;
+        esac
         sleep 1
     done
     echo "nalamdesk-host: $container did not answer as $want (${got:-no answer})" >&2
@@ -1327,7 +1331,7 @@ cmd_sealed_delete() {
     while read -r name; do
         case "$name" in
             */) "$AWS" s3 rm --recursive "s3://$BACKUP_BUCKET/sealed/$name" --only-show-errors ;;
-            .recovery/*) "$AWS" s3 rm "s3://$BACKUP_BUCKET/sealed/$name" --only-show-errors ;;
+            .recovery/* | .organisations/*) "$AWS" s3 rm "s3://$BACKUP_BUCKET/sealed/$name" --only-show-errors ;;
         esac
     done <<< "$gone"
     if grep -qx not-on-disk <<< "$gone"; then

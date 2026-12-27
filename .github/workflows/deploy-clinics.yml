@@ -168,6 +168,7 @@ jobs:
           build-args: |
             NALAMDESK_BUILD_COMMIT=${{ github.sha }}
             NALAMDESK_RELAY_URL=${{ vars.NALAMDESK_TEST_RELAY_URL || 'https://abdm-sandbox.cloud.nalamdesk.com' }}
+            NALAMDESK_BOOKING_API_URL=${{ vars.NALAMDESK_TEST_BOOKING_API_URL || 'https://book-sandbox.cloud.nalamdesk.com' }}
           cache-from: type=gha,scope=server-arm64
 
       - name: Compress the test server image

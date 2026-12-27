@@ -3,9 +3,9 @@ import Shot from '../components/Shot.astro';
 import Site from '../layouts/Site.astro';
 import { demo } from '../lib/links';
 
-const title = 'NalamDesk, the private clinic desk that works without internet';
+const title = 'NalamDesk, the clinic desk that works even without internet';
 const description =
-  'Practice desk for clinics and small hospitals. Patient records are encrypted on your own computers, and we hold no key to them. Works without internet.';
+  'Practice desk for clinics and small hospitals. Registration to printed prescription on one computer, or every computer on your own server. Records stay encrypted on hardware you control.';
 const h2 = 'font-display text-[clamp(30px,3.4vw,44px)] font-extrabold leading-[1.08] tracking-[-0.025em] text-balance';
 const h3 = 'font-display text-[24px] font-extrabold leading-tight tracking-[-0.02em]';
 const wrap = 'mx-auto w-full max-w-[1200px] px-5 md:px-6';
@@ -31,8 +31,8 @@ const privacy = [
 <Site title={title} description={description}>
   <section class="pt-11 text-center md:pt-[72px]">
     <div class={wrap}>
-      <h1 class="mx-auto max-w-[20ch] font-display text-[clamp(40px,5vw,68px)] font-extrabold leading-[1.08] tracking-[-0.025em] text-balance">Patient records only your clinic can open</h1>
-      <p class="mx-auto mt-5 max-w-[56ch] text-balance text-xl text-slate2">Encrypted on your own computers. Works without internet. Free and open source.</p>
+      <h1 class="mx-auto max-w-[20ch] font-display text-[clamp(40px,5vw,68px)] font-extrabold leading-[1.08] tracking-[-0.025em] text-balance">The clinic desk that works even without internet</h1>
+      <p class="mt-5 text-xl text-slate2">Queue, prescriptions and billing. Free and open source.</p>
       <div class="mt-7 flex flex-col justify-center gap-3 md:flex-row">
         <a href={demo} class="btn">Try the demo</a>
         <a href="/download/" class="btn btn-outline">Download the beta</a>

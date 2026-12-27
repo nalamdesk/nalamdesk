@@ -1,6 +1,6 @@
 # NalamDesk 🏥
 
-**NalamDesk** is a private, offline-first clinic desk. Patient records are encrypted on the clinic's own computers, and optional cloud backup is zero knowledge: only the clinic's recovery code opens it.
+**NalamDesk** is a privacy-focused Medical Practice Management System that works offline-first (Desktop) with optional Cloud Sync.
 
 ## Privacy by design
 

@@ -4,8 +4,8 @@ import { repo } from '../lib/links';
 
 const steps = [
   { title: 'Your computer or server', detail: 'The database is fully encrypted.' },
-  { title: 'Cloud backup, optional', detail: 'Encrypted before it leaves you.' },
-  { title: 'Your recovery code', detail: 'Only this opens the copy.' },
+  { title: 'Optional cloud backup', detail: 'Encrypted before it leaves your computer. Desktop app only.' },
+  { title: 'Your recovery code', detail: 'Only this code opens the copy. We do not have it.' },
 ];
 const seen = [
   { where: 'Your own computers', locked: 'Everything', visible: 'Update checks, but nothing from your records' },
@@ -37,15 +37,16 @@ const h2 = 'text-[clamp(26px,2.8vw,36px)] font-extrabold leading-[1.12] tracking
 
 <Detail
   title="Security and backup, NalamDesk"
-  description="Your clinic holds the keys. What NalamDesk can and cannot see, how records are encrypted, and who can do what."
-  heading="Your clinic holds the keys"
+  description="How NalamDesk encrypts records, what cloud backup stores, and who can see what."
+  heading="Your records stay on hardware you control"
   intro="On your own computers and in cloud backup, NalamDesk cannot open your patients’ records."
 >
-  <ol class="grid list-none gap-3 rounded-2xl bg-cobalt-soft p-5 md:grid-cols-3 md:gap-6 md:p-8">
-    {steps.map(({ title, detail }) => (
-      <li class="rounded-2xl border border-line bg-white p-5 text-center">
-        <h2 class="text-[20px] font-bold leading-tight text-ink">{title}</h2>
-        <p class="mx-auto mt-2 text-[15px]">{detail}</p>
+  <ol class="grid list-none gap-4 p-0 md:grid-cols-3 md:gap-6">
+    {steps.map(({ title, detail }, index) => (
+      <li class="rounded-2xl border border-line bg-white p-6">
+        <span class="grid size-10 place-items-center rounded-full bg-cobalt-soft font-display text-[18px] font-bold text-cobalt-dark">{index + 1}</span>
+        <h2 class="mt-5 text-[20px] font-bold leading-tight text-ink">{title}</h2>
+        <p class="mt-2">{detail}</p>
       </li>
     ))}
   </ol>
@@ -76,8 +77,8 @@ const h2 = 'text-[clamp(26px,2.8vw,36px)] font-extrabold leading-[1.12] tracking
   </div>
 
   <div class="mt-14 rounded-2xl border border-line border-t-[3px] border-t-cobalt bg-white p-6 md:mt-[88px] md:p-8">
-    <h2 class={h2}>No one can reset your keys</h2>
-    <p class="mt-3">There is no password reset. If you lose the computer and the recovery code, nobody can open your backups, including us. Keep the code somewhere safe.</p>
+    <h2 class={h2}>There is no password reset</h2>
+    <p class="mt-3">The recovery code from setup and the admin password restore a backup. Store both securely. We hold no key, so we cannot recover them for you.</p>
   </div>
 
   <div class="mt-6 grid gap-6 md:grid-cols-2">

@@ -1,7 +1,7 @@
 {
   "name": "NalamDesk",
   "short_name": "NalamDesk",
-  "description": "The private clinic desk that works without internet.",
+  "description": "The clinic desk that works even without internet.",
   "start_url": "/",
   "display": "browser",
   "background_color": "#ffffff",

@@ -43,6 +43,7 @@ const rows: { heading: string; text: string; shot: string; size: [number, number
 const features = [
   {
     title: 'Private by design',
+    wide: true,
     text: 'Records are encrypted on your own hardware. <a href="/security/">We hold no key</a>.',
     icon: 'M6 11h12a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2zM8 11V7a4 4 0 0 1 8 0v4',
   },
@@ -65,6 +66,11 @@ const features = [
     title: 'Daily backup',
     text: `A <a href="${backupDocs}">local backup</a> every day, kept for 30 days.`,
     icon: 'M21 5a9 3 0 0 0-18 0v14a9 3 0 0 0 18 0V5M3 12a9 3 0 0 0 18 0',
+  },
+  {
+    title: 'Themes',
+    text: 'Light, dark and high contrast.',
+    icon: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41',
   },
   {
     title: 'Automatic updates',
@@ -97,8 +103,8 @@ const features = [
   <div class="mt-14 border-t border-line pt-10 md:mt-[88px]">
     <h2 class={h2}>Built in</h2>
     <div class="mt-6 grid gap-6 md:grid-cols-3">
-      {features.map(({ title, text, icon }) => (
-        <div class="rounded-2xl border border-line bg-white p-6">
+      {features.map(({ title, text, icon, wide }) => (
+        <div class:list={['rounded-2xl border border-line bg-white p-6', wide && 'border-t-[3px] border-t-cobalt md:col-span-3']}>
           <span class="grid size-10 place-items-center rounded-xl bg-cobalt-soft text-cobalt">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={icon} /></svg>
           </span>

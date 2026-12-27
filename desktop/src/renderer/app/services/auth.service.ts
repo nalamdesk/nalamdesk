@@ -1,6 +1,7 @@
 import { Injectable, Optional } from '@angular/core';
 import { ServerConnectionService } from './server-connection.service';
 import { logoutLandingHref } from '../../../shared/hash-app-path';
+import { clearAbhaDrafts } from '../patients/abha-draft.service';
 
 /** What a server's refusal means to the person who asked. */
 const ACCOUNT_REFUSALS: Readonly<Record<string, string>> = {
@@ -164,6 +165,8 @@ export class AuthService {
         }
         localStorage.removeItem(this.tokenKey);
         this.userStore.removeItem(this.userKey);
+        // Sign-out only changes the hash, so what is in memory has to be dropped.
+        clearAbhaDrafts();
         navigate(logoutLandingHref(window.location.href));
     }
 
@@ -171,6 +174,7 @@ export class AuthService {
     forgetSession(): void {
         localStorage.removeItem(this.tokenKey);
         this.userStore.removeItem(this.userKey);
+        clearAbhaDrafts();
     }
 
     getUser() {

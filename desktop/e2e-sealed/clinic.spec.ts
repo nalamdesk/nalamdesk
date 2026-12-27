@@ -3,6 +3,7 @@ import { ChildProcess, execFileSync, spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { setUpAndEnter } from './helpers';
 
 const desktop = path.join(__dirname, '..');
 const PORT = 3914;
@@ -35,19 +36,6 @@ const patient = {
     gender: 'Female'
 };
 
-async function signInClinic(page: Page) {
-    await page.goto(`${origin}/app.html`);
-    await expect(page.locator('#status')).toHaveText('This browser is not part of a clinic.');
-    await page.locator('#invite').fill(invitation());
-    await page.locator('#clinic-name').fill('Test Clinic');
-    await page.locator('#admin-name').fill('Dr. Test');
-    await page.locator('#admin-username').fill('doctor');
-    await page.locator('#admin-password').fill(PASSWORD);
-    await page.locator('#accept-terms').check();
-    await page.getByRole('button', { name: 'Start', exact: true }).click();
-    await expect(page.locator('#status')).toHaveText('Open. Sign in.');
-}
-
 test('opens the clinic on a sealed device and registers a patient', async ({ page }) => {
     const violations: string[] = [];
     page.on('console', (message) => {
@@ -56,17 +44,9 @@ test('opens the clinic on a sealed device and registers a patient', async ({ pag
     });
     page.on('pageerror', (error) => console.log(`[clinic] page error: ${error.message}`));
 
-    await signInClinic(page);
-    await expect(page.locator('#recovery-codes li')).toHaveCount(5);
-    await expect(page.locator('#recovery-codes li').first()).toHaveText(/^(\w{4}-){6}\w{4}$/);
-
-    await page.getByRole('link', { name: 'Open the clinic', exact: true }).click();
-    // This page has sign-in fields of the same names, so wait to be on the screens.
-    await page.waitForURL(/\/screens\//);
-    await expect(page.locator('#username')).toBeVisible();
-    await page.locator('#username').fill('doctor');
-    await page.locator('#password').fill(PASSWORD);
-    await page.getByRole('button', { name: 'Login', exact: true }).click();
+    await page.goto(`${origin}/app.html`);
+    // From the set-up page straight into NalamDesk, without typing the password again.
+    await setUpAndEnter(page, invitation(), 'doctor', PASSWORD);
 
     await page.getByRole('link', { name: 'Patients', exact: true }).first().click();
     await expect(page.getByRole('heading', { name: 'Patients', exact: true })).toBeVisible();

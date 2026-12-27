@@ -1,3 +1,5 @@
+import type { SealedSettings } from '../../../shared/sealed/devices-screen';
+
 /** The sealed records bridge marks the page before Angular starts. */
 export function isSealedRecords(): boolean {
   return !!(globalThis as { nalamdeskSealed?: unknown }).nalamdeskSealed;
@@ -9,3 +11,8 @@ export function sealedProblem(): string | null {
 }
 
 export const SEALED_NOT_AVAILABLE = 'Not available with sealed records yet';
+
+/** The Devices page's way to the sealed records; undefined in the ordinary app. */
+export function sealedSettings(): SealedSettings | undefined {
+  return (globalThis as { nalamdeskSealed?: { settings?: SealedSettings } }).nalamdeskSealed?.settings;
+}

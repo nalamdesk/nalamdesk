@@ -10,6 +10,7 @@ import { FacilityService, roleLabel } from '../services/facility.service';
 import { TranslatePipe } from '../i18n/t.pipe';
 import { LanguagePickerComponent } from '../i18n/language-picker.component';
 import { LegalLinksComponent } from '../shared/components/legal-links.component';
+import { isSealedRecords } from '../services/sealed-mode';
 
 const JOIN_ERRORS: Record<string, string> = {
   INVALID_CODE: 'That join code is not valid or has expired. Ask an admin for a new one.',
@@ -176,6 +177,12 @@ function defaultBrowserName(): string {
                  </div>
             </div>
         </div>
+        @if (sealed) {
+          <p class="mt-4 rounded-md border border-emerald-700 bg-emerald-950/60 px-3 py-2 text-center text-xs text-emerald-200" data-testid="login-sealed">
+            <strong>End-to-end encrypted. Zero knowledge.</strong><br>Only your own devices can open your records.
+          </p>
+          <p class="mt-2 text-center text-xs"><a href="/app.html?reset" class="text-gray-400 underline hover:text-blue-400">Administrator forgot their password?</a></p>
+        }
         <div class="mt-4 border-t border-gray-700 pt-3 text-center text-xs text-gray-400" data-testid="login-terms">
           <p>{{ 'By using NalamDesk you accept these terms.' | t }}</p>
           <p class="mt-1"><app-legal-links></app-legal-links></p>
@@ -194,6 +201,7 @@ export class LoginComponent implements OnInit {
   vaultNotice = '';
   private pendingRoute = '/dashboard';
   isElectron = !!(globalThis as any).electron;
+  readonly sealed = isSealedRecords();
   /** Browser client on a server that only accepts joined computers. */
   needsJoin = false;
   joinCode = '';

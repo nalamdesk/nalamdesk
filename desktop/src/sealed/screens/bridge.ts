@@ -5,9 +5,11 @@
 import type { ServerTransport, TransportRequest, TransportResponse } from '../../shared/server-client';
 import { topicsForMethod } from '../../server/events';
 import type { ClinicComputer, DesktopConnector } from '../../shared/sealed/connector';
+import type { SealedSettings } from '../../shared/sealed/devices-screen';
 import { RecordsClient } from '../worker/records-client';
 import { apartText } from '../offline/banner';
-import { clinicComputer } from './clinic-computer';
+import { type AskRecords, clinicComputer } from './clinic-computer';
+import { sealedSettings } from './settings-bridge';
 
 const records = new RecordsClient('/records.worker.js');
 const streams = new Set<(text: string) => void>();
@@ -119,10 +121,12 @@ const transport: ServerTransport = {
 
 // Only the desktop app gives its pages a connector of their own.
 const desktop = (globalThis as { nalamdeskConnector?: DesktopConnector }).nalamdeskConnector;
-const chooser = clinicComputer(async (op, arg) => {
+const ask: AskRecords = async (op, arg) => {
     await ready();
     return records.request(op, arg);
-}, desktop);
+};
+const chooser = clinicComputer(ask, desktop);
+const settings = sealedSettings(ask, () => publish('resync', {}));
 // This page's own choice changes what the other cards show, and no other device's save tells it.
 const changed = <T>(work: Promise<T>) => work.finally(() => publish('resync', {}));
 const computer: ClinicComputer = {
@@ -131,7 +135,7 @@ const computer: ClinicComputer = {
     remove: () => changed(chooser.remove())
 };
 
-(globalThis as { nalamdeskSealed?: { transport: ServerTransport; computer: ClinicComputer; problem(): string | null } })
-    .nalamdeskSealed = { transport, computer, problem: () => problem };
+(globalThis as { nalamdeskSealed?: { transport: ServerTransport; computer: ClinicComputer; settings: SealedSettings; problem(): string | null } })
+    .nalamdeskSealed = { transport, computer, settings, problem: () => problem };
 // Now, so that the records are opening while the screens load. A failure is noted above.
 void ready().catch(() => undefined);

@@ -2,11 +2,13 @@
  * Runs the records code off the page's thread. The clinic's key and the
  * database live here and nowhere else in the page.
  */
-import { toBase64Url } from '../../shared/sealed/bytes';
+import type { SealedDevicesView, WaitingDevice } from '../../shared/sealed/devices-screen';
+import { readOrganisationId } from '../../shared/sealed/join';
 import { isRecoveryDevice } from '../../shared/sealed/recovery';
-import { decodeJoinRequest, decodeTicket, encodeJoinRequest, encodeTicket } from '../../shared/sealed/ticket';
+import { decodeJoinRequest, decodeTicket, encodeTicket, STAFF_DEVICE_NAME } from '../../shared/sealed/ticket';
 import { loadSqlite } from '../engine/load-sqlite';
 import { importBoxKey, importSigningKey } from '../device/device-keys';
+import { JoinAttempt, JoinReview } from '../device/join';
 import { forgetIdentity, loadIdentity, newIdentity, updateIdentity, sessionKeeper } from '../device/identity';
 import { assertRecoveryCodeOf, endUsedRecoveries, recover, replaceRecoveryCodes, restore, signUp } from '../device/sign-up';
 import { JournalClient, JournalError } from '../device/journal-client';
@@ -110,8 +112,7 @@ const opened = () => {
 
 async function standing(): Promise<Standing> {
     const me = await loadIdentity();
-    if (!me) return { state: 'none' };
-    if (!me.ticket) return { state: 'waiting', device: me.device, request: encodeJoinRequest(me) };
+    if (!me?.ticket) return { state: 'none' };
     return { state: 'member', device: me.device, recoveryCodes: me.recoveryCodes, usedCodeLive: !!me.usedRecoveries?.length };
 }
 
@@ -141,13 +142,46 @@ async function startFromFile({ origin, invite, kind, file, password }: Operation
     return standing();
 }
 
-async function join(code: string) {
+/** A request to be let in. Its keys are kept only once it is allowed, so a reload asks again. */
+let joining: {
+    attempt: JoinAttempt;
+    keep: (details: { ticket: string; organisation: string }) => Promise<void>;
+    organisation: string;
+    number?: string;
+    ticket?: string;
+} | null = null;
+
+async function cancelJoin() {
+    await joining?.attempt.cancel();
+    joining = null;
+}
+
+async function askJoin({ origin, organisation, kind }: Operations['askJoin']['arg']) {
     await notYet();
-    const me = await loadIdentity();
-    if (!me) throw new Error('Ask to join first');
-    const listed = decodeTicket(code).devices[me.device];
-    if (!listed || toBase64Url(listed) !== toBase64Url(me.publicKeys)) throw new Error('That join code was made for another device');
-    await updateIdentity({ ticket: code });
+    await cancelJoin();
+    const id = readOrganisationId(organisation);
+    const { identity, keep } = await newIdentity(kind);
+    const attempt = await JoinAttempt.ask({
+        origin, organisation: id, device: { device: identity.device, publicKeys: identity.publicKeys, boxKey: identity.boxKey }
+    });
+    joining = { attempt, keep, organisation: id };
+}
+
+async function checkJoin() {
+    if (!joining) throw new Error('Ask again');
+    if (!joining.ticket) {
+        const found = await joining.attempt.check();
+        if (found.state === 'compare') joining.number = found.number;
+        if (found.state === 'allowed') joining.ticket = found.ticket;
+    }
+    return { number: joining.number ?? null, allowed: !!joining.ticket };
+}
+
+async function finishJoin() {
+    await notYet();
+    if (!joining?.ticket) throw new Error('No administrator has allowed this device yet');
+    await joining.keep({ ticket: joining.ticket, organisation: joining.organisation });
+    joining = null;
     return standing();
 }
 
@@ -236,6 +270,91 @@ async function devices(): Promise<DeviceList> {
     return { clinic, self: opened().id, current: real(current), removed: real(former), names: await signedIn().deviceNames() };
 }
 
+/** This device's way to the service, outside the records it holds open. */
+async function asMember() {
+    const me = (await loadIdentity())!;
+    const { clinic } = decodeTicket(me.ticket!);
+    const journal = new JournalClient({ origin: scope.location.origin, clinic, device: me.device, signingKey: me.signingKey });
+    return { me, clinic, journal };
+}
+
+/** Not a secret, and shown before anyone has signed in, so it asks for no sign-in. */
+async function organisation(): Promise<string> {
+    const { me, journal } = await asMember();
+    if (me.organisation) return me.organisation;
+    const id = await journal.organisation();
+    await updateIdentity({ organisation: id });
+    return id;
+}
+
+async function devicesView(): Promise<SealedDevicesView> {
+    const role = await signedIn().role();
+    const id = await organisation();
+    const names = await signedIn().deviceNames();
+    const self = opened().id;
+    const current = Object.keys(opened().devices.current);
+    const { clinic } = decodeTicket((await loadIdentity())!.ticket!);
+    const at = await opened().checkCode();
+    return {
+        support: { clinic, save: at.n, check: at.code },
+        organisation: id,
+        devices: current.filter((one) => !isRecoveryDevice(one)).sort((a, b) => Number(b === self) - Number(a === self) || a.localeCompare(b))
+            .map((one) => ({ device: one, name: names[one] ?? null, self: one === self })),
+        recoveryCodes: current.filter(isRecoveryDevice).length,
+        newCodes: role === 'admin' ? (await loadIdentity())!.recoveryCodes : undefined
+    };
+}
+
+/** New devices this one has taken up, until it answers them. */
+const reviews = new Map<string, JoinReview>();
+
+async function waitingJoins(): Promise<WaitingDevice[]> {
+    await signedIn().requireAdmin();
+    const { journal } = await asMember();
+    return (await journal.joins())
+        // One that another screen has taken up is that screen's to answer.
+        .filter((one) => STAFF_DEVICE_NAME.test(one.device) && (!one.approver || reviews.has(one.request)))
+        .map(({ request, device }) => ({ request, device }));
+}
+
+async function reviewJoin(request: string): Promise<void> {
+    await signedIn().requireAdmin();
+    if (reviews.has(request)) return;
+    const { me, clinic, journal } = await asMember();
+    const waiting = (await journal.joins()).find((one) => one.request === request);
+    if (!waiting) throw new Error('The new device stopped waiting');
+    reviews.set(request, await JoinReview.start(
+        { journal, clinic, me: { device: me.device, publicKeys: me.publicKeys, signingKey: me.signingKey } }, waiting));
+}
+
+const reviewOf = (request: string) => {
+    const review = reviews.get(request);
+    if (!review) throw new Error('Ask again on the new device');
+    return review;
+};
+
+async function joinNumberOf(request: string) {
+    await signedIn().requireAdmin();
+    return reviewOf(request).number();
+}
+
+async function allowJoin(request: string, name: string) {
+    await signedIn().requireAdmin();
+    const device = await reviewOf(request).allow(opened());
+    reviews.delete(request);
+    await signedIn().noteDeviceAllowed(device);
+    // The device is allowed whether or not the name is taken.
+    const unnamed = name.trim() ? await signedIn().nameDevice(device, name).then(() => undefined, (error) => String(error.message)) : undefined;
+    return { unnamed };
+}
+
+async function refuseJoin(request: string) {
+    await signedIn().requireAdmin();
+    const review = reviews.get(request);
+    reviews.delete(request);
+    await (review ? review.refuse() : (await asMember()).journal.refuseJoin(request));
+}
+
 /** Only once the service has said this device is out: nothing else can bring its keys back. */
 async function forget() {
     const me = await loadIdentity();
@@ -261,10 +380,10 @@ function run(request: Request): unknown {
         case 'restore': return startFromFile(request.arg);
         case 'exportRecords': return signedIn().exportRecords(request.arg.password);
         case 'accessLog': return signedIn().accessLog();
-        case 'askToJoin': return notYet()
-            .then(async () => { if (!await loadIdentity()) await (await newIdentity(request.arg.kind)).keep(); })
-            .then(standing);
-        case 'join': return join(request.arg.ticket.trim());
+        case 'askJoin': return askJoin(request.arg);
+        case 'checkJoin': return checkJoin();
+        case 'finishJoin': return finishJoin();
+        case 'cancelJoin': return cancelJoin();
         case 'recover': return recoverHere(request.arg);
         case 'resume': return resume(request.arg.origin);
         case 'forget': return forget();
@@ -285,6 +404,13 @@ function run(request: Request): unknown {
         case 'chooseConnector': return signedIn().chooseConnector(request.arg.device, request.arg.label);
         case 'removeConnector': return signedIn().removeConnector();
         case 'devices': return devices();
+        case 'organisation': return organisation();
+        case 'devicesView': return devicesView();
+        case 'waitingJoins': return waitingJoins();
+        case 'reviewJoin': return reviewJoin(request.arg.request);
+        case 'joinNumber': return joinNumberOf(request.arg.request);
+        case 'allowJoin': return allowJoin(request.arg.request, request.arg.name);
+        case 'refuseJoin': return refuseJoin(request.arg.request);
         case 'checkCode': return opened().checkCode();
         case 'apart': return opened().apart;
         case 'review': return signedIn().review();

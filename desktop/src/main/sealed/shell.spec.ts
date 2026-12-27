@@ -73,6 +73,13 @@ describe('the sealed address', () => {
         expect((await get('/screens/index.html')).headers.get('content-security-policy')).toContain("base-uri 'self'");
     });
 
+    it('serves the screens again where a reload asks for them', async () => {
+        // The router turns `/screens/index.html#/dashboard` into `/screens/#/dashboard`.
+        const page = await get('/screens/');
+        expect(page.status).toBe(200);
+        expect(page.headers.get('content-security-policy')).toContain("base-uri 'self'");
+    });
+
     it('passes requests to the service with only what it reads', async () => {
         const reply = await get('/v1/clinics/c1/entries?after=7', {
             method: 'POST', body: new Uint8Array([1, 2]),

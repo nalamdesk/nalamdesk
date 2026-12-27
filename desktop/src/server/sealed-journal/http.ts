@@ -1,20 +1,24 @@
 /**
  * The journal over HTTP. Every request about a clinic is signed by one of its
  * approved devices; an unknown clinic and a bad signature get the same answer.
- * The two without a signature: signing up, which needs an invitation, and
- * fetching a sealed recovery, which needs the name only its code gives.
+ * Those without a signature: signing up, which needs an invitation; fetching a
+ * sealed recovery, which needs the name only its code gives; and a new device
+ * asking to be allowed in, which needs the Organisation ID and gets nothing
+ * until a device of that organisation answers.
  */
 import { relative, resolve } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import Fastify, { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { concatBytes, fromBase64Url } from '../../shared/sealed/bytes';
+import { concatBytes, fromBase64Url, toBase64Url } from '../../shared/sealed/bytes';
 import { MAX_CALL_BYTES, MAX_REPLY_BYTES } from '../../shared/sealed/calls';
 import { ID_PATTERN, readHeader } from '../../shared/sealed/envelope';
+import { COMMITMENT_BYTES, JOIN_NONCE_BYTES } from '../../shared/sealed/join';
 import { DEVICE_KEY_BYTES } from '../../shared/sealed/keys';
 import { headersFor } from '../../shared/sealed/page-headers';
 import { LOCATOR_PATTERN } from '../../shared/sealed/recovery';
-import { importRoster } from '../../shared/sealed/ticket';
+import { importRoster, STAFF_DEVICE_NAME } from '../../shared/sealed/ticket';
 import { CLOCK_SKEW_SECONDS, frame, parseAuthorization, verifyRequest } from '../../shared/sealed/wire';
+import { Joins } from './joins';
 import { Journal, Refused } from './journal';
 
 export const MAX_ENTRY_BYTES = 32 * 1024 * 1024;
@@ -23,6 +27,9 @@ export const MAX_SNAPSHOT_BYTES = 256 * 1024 * 1024;
 const MAX_SIGN_UP_BYTES = 64 * 1024 * 1024;
 const MAX_RECOVERY_BYTES = 16 * 1024;
 const MAX_FIRST_DEVICES = 4;
+const MAX_JOIN_BYTES = 1024;
+/** A join code: a key for each device ever removed, and two public keys for each there has been. */
+const MAX_TICKET_BYTES = 256 * 1024;
 const HEARTBEAT_MS = 25_000;
 const MAX_LISTENERS = 100;
 /** A busy clinic saves a few times a second at most; this stops a device that has run away. */
@@ -41,6 +48,7 @@ export interface JournalServerOptions {
 export function createJournalServer(journal: Journal, options: JournalServerOptions = {}): FastifyInstance {
     const now = options.now ?? Date.now;
     const app = Fastify({ logger: false, forceCloseConnections: true });
+    const joins = new Joins(now);
     app.addContentTypeParser(OCTETS, { parseAs: 'buffer' }, (_request, body, done) => done(null, body));
 
     if (options.webRoot) {
@@ -137,6 +145,58 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
         const sealed = await journal.recovery((request.params as { locator: string }).locator);
         if (!sealed) throw new Refused('No clinic has that recovery code', 404);
         return reply.type(OCTETS).header('cache-control', 'no-store').send(sealed);
+    });
+
+    const requestName = (request: FastifyRequest) => (request.params as { request: string }).request;
+    const organisationName = (request: FastifyRequest) => (request.params as { organisation: string }).organisation;
+
+    app.post('/v1/organisations/:organisation/joins', { bodyLimit: MAX_JOIN_BYTES }, async (request, reply) => {
+        const asking = readJoinRequest(request.body);
+        const clinic = await journal.clinicWith(organisationName(request));
+        if (!clinic) throw new Refused('No organisation has that ID. Check it with your administrator.', 404);
+        if (Object.prototype.hasOwnProperty.call(clinic.devices.current, asking.device) ||
+            Object.prototype.hasOwnProperty.call(clinic.devices.former, asking.device)) {
+            throw new Refused('This device has been added before. Clear it, then ask again.', 409);
+        }
+        return reply.status(201).header('cache-control', 'no-store')
+            .send({ request: joins.ask(clinic.id, organisationName(request), asking), clinic: clinic.id });
+    });
+
+    app.get('/v1/organisations/:organisation/joins/:request', async (request, reply) =>
+        reply.header('cache-control', 'no-store').send(joins.state(organisationName(request), requestName(request))));
+
+    app.put('/v1/organisations/:organisation/joins/:request/nonce', { bodyLimit: MAX_JOIN_BYTES }, async (request, reply) => {
+        joins.reveal(organisationName(request), requestName(request), readValue((request.body as any)?.nonce, JOIN_NONCE_BYTES));
+        return reply.status(204).send();
+    });
+
+    app.delete('/v1/organisations/:organisation/joins/:request', async (request, reply) => {
+        joins.end(organisationName(request), requestName(request));
+        return reply.status(204).send();
+    });
+
+    app.post('/v1/clinics/:clinic/organisation', { onRequest }, async (request, reply) =>
+        reply.send({ organisation: await journal.organisationOf(caller(request).clinic) }));
+
+    app.get('/v1/clinics/:clinic/joins', { onRequest }, async (request, reply) =>
+        reply.header('cache-control', 'no-store').send(joins.list(caller(request).clinic.id)));
+
+    app.put('/v1/clinics/:clinic/joins/:request/review', { onRequest, bodyLimit: MAX_JOIN_BYTES }, async (request, reply) => {
+        const { clinic, device } = caller(request);
+        const nonce = readValue((request.body as any)?.nonce, JOIN_NONCE_BYTES);
+        joins.review(clinic.id, requestName(request), { device, publicKeys: toBase64Url(clinic.devices.current[device]), nonce });
+        return reply.status(204).send();
+    });
+
+    app.put('/v1/clinics/:clinic/joins/:request/ticket', { onRequest, bodyLimit: MAX_TICKET_BYTES }, async (request, reply) => {
+        const { clinic, device } = caller(request);
+        joins.answer(clinic.id, requestName(request), device, body(request));
+        return reply.status(204).send();
+    });
+
+    app.delete('/v1/clinics/:clinic/joins/:request', { onRequest }, async (request, reply) => {
+        joins.refuse(caller(request).clinic.id, requestName(request));
+        return reply.status(204).send();
     });
 
     app.put('/v1/clinics/:clinic/recovery/:locator', { onRequest, bodyLimit: MAX_RECOVERY_BYTES }, async (request, reply) => {
@@ -264,6 +324,25 @@ function openStream(reply: FastifyReply) {
         stream.write(new Uint8Array(4));
     };
     return { stream, send, started };
+}
+
+/** `length` bytes written as base64url, or a refusal. */
+function readValue(value: unknown, length: number): string {
+    const fail = () => new Refused('Not a request to join', 400);
+    if (typeof value !== 'string' || value.length > length * 2) throw fail();
+    try {
+        if (fromBase64Url(value).length !== length) throw fail();
+    } catch {
+        throw fail();
+    }
+    return value;
+}
+
+/** A new device's request, checked for shape. */
+function readJoinRequest(body: any) {
+    const { device, publicKeys, commitment } = body ?? {};
+    if (typeof device !== 'string' || !STAFF_DEVICE_NAME.test(device)) throw new Refused('Not a request to join', 400);
+    return { device, publicKeys: readValue(publicKeys, DEVICE_KEY_BYTES), commitment: readValue(commitment, COMMITMENT_BYTES) };
 }
 
 /** The body of a sign-up, checked for shape. */

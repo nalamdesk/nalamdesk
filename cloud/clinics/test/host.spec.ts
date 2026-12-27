@@ -281,6 +281,7 @@ describe('nalamdesk-host', () => {
             expect(log()).toContain(`docker exec nd-sealed node /opt/sealed/invite.js --erase ${clinic}`);
             expect(log()).toContain('systemctl restart nalamdesk-sealed.service');
             expect(log()).toContain('aws s3 rm s3://backups/sealed/.recovery/aaaa --only-show-errors');
+            expect(log()).toContain('aws s3 rm s3://backups/sealed/.organisations/100000000000 --only-show-errors');
             expect(log()).toContain(`aws s3 rm --recursive s3://backups/sealed/${clinic}/ --only-show-errors`);
             fs.writeFileSync(path.join(dir, 'log'), '');
             for (const wrong of ['', '..', 'clinic-1', `${clinic}/..`]) expect(run('sealed-delete', wrong).status).not.toBe(0);

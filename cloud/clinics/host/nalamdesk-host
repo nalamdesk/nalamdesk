@@ -1331,7 +1331,7 @@ cmd_sealed_delete() {
     while read -r name; do
         case "$name" in
             */) "$AWS" s3 rm --recursive "s3://$BACKUP_BUCKET/sealed/$name" --only-show-errors ;;
-            .recovery/*) "$AWS" s3 rm "s3://$BACKUP_BUCKET/sealed/$name" --only-show-errors ;;
+            .recovery/* | .organisations/*) "$AWS" s3 rm "s3://$BACKUP_BUCKET/sealed/$name" --only-show-errors ;;
         esac
     done <<< "$gone"
     if grep -qx not-on-disk <<< "$gone"; then

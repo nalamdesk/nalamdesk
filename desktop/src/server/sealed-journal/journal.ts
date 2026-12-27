@@ -345,6 +345,16 @@ export class Journal {
         return this.store.latestSnapshot(clinic.id);
     }
 
+    organisationOf(clinic: Clinic) {
+        return this.store.organisationOf(clinic.id);
+    }
+
+    /** The clinic with that Organisation ID, or null. */
+    async clinicWith(organisation: string): Promise<Clinic | null> {
+        const id = await this.store.clinicWith(organisation);
+        return id ? this.clinic(id) : null;
+    }
+
     hasInvite(invite: string) {
         return this.store.hasInvite(invite);
     }

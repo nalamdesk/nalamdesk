@@ -82,6 +82,10 @@ export async function importRoster(devices: Record<string, Uint8Array>): Promise
     return roster;
 }
 
+/** The names devices give themselves. Nothing else may be approved: a `recovery-` one would be hidden from the list. */
+export const STAFF_DEVICE_NAME = /^(phone|tablet|computer)-[0-9a-f]{6}$/;
+const DEVICE_NAME = /^(phone|tablet|computer|connector)-[0-9a-f]{6}$/;
+
 /** What a new device shows a device already approved: its name and public keys. */
 export interface JoinRequest {
     device: string;
@@ -101,7 +105,7 @@ export function decodeJoinRequest(text: string): JoinRequest {
     try {
         const { device, keys } = JSON.parse(new TextDecoder().decode(fromBase64Url(text.slice(REQUEST_PREFIX.length))));
         const publicKeys = fromBase64Url(keys);
-        if (typeof device !== 'string' || !ID_PATTERN.test(device) || publicKeys.length !== DEVICE_KEY_BYTES) throw fail();
+        if (typeof device !== 'string' || !DEVICE_NAME.test(device) || publicKeys.length !== DEVICE_KEY_BYTES) throw fail();
         return { device, publicKeys };
     } catch {
         throw fail();

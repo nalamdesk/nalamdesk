@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>NalamDesk sealed records check</title>
+    <link rel="icon" href="logo.png">
+    <link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="shell">
+    <div class="brand"><span class="mark"><img src="logo.png" alt=""></span>NalamDesk</div>
+    <p class="warning">Made-up records only. Never enter a real patient here.</p>
+
+    <main class="card">
+        <section>
+            <h1>Sealed records check</h1>
+            <p class="muted">A test of one device, with made-up records.</p>
+
+            <h2>1. Open the records</h2>
+            <div class="row"><button id="open">Open</button></div>
+
+            <h2>2. Save ten patients</h2>
+            <div class="row"><button id="save" disabled>Save ten</button></div>
+
+            <h2>3. Close the browser while saving</h2>
+            <p>Press the button, then close the browser completely after a few saves. Open this link again, press Open, then press Check.</p>
+            <div class="row"><button id="loop" disabled>Save until closed</button><button id="verify" class="ghost" disabled>Check</button></div>
+
+            <h2>Results</h2>
+            <p id="status" role="status">Not open.</p>
+            <div class="row"><button id="copy" class="ghost">Copy results</button></div>
+            <pre id="results"></pre>
+        </section>
+    </main>
+</div>
+<script type="module" src="check.js"></script>
+</body>
+</html>

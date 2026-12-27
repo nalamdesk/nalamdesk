@@ -39,7 +39,7 @@ export function encodeTicket(ticket: ClinicTicket): string {
 }
 
 export function decodeTicket(text: string): ClinicTicket {
-    const fail = () => new SealedError('This is not a clinic join code');
+    const fail = () => new SealedError('This is not a join code for an organisation');
     if (!text.startsWith(PREFIX)) throw fail();
     let data: any;
     try {

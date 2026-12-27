@@ -136,7 +136,7 @@ export async function unseal(
 ): Promise<{ header: EnvelopeHeader; plain: Uint8Array }> {
     const parts = split(envelope);
     const { header } = parts;
-    if (header.c !== expected.c) throw new SealedError('This belongs to another clinic');
+    if (header.c !== expected.c) throw new SealedError('This belongs to another organisation');
     if (header.k !== expected.k) throw new SealedError(`Expected ${expected.k}, got ${header.k}`);
     if (!Object.prototype.hasOwnProperty.call(roster, header.d)) throw new SealedError(`Device ${header.d} is not approved`);
     if (!await globalThis.crypto.subtle.verify('Ed25519', roster[header.d], parts.signature, parts.signed)) {

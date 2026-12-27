@@ -50,7 +50,7 @@ describe('sealed envelopes', () => {
 
     it('refuses another clinic, another kind, an unapproved device and a forged signature', async () => {
         const sealed = (over: Partial<EnvelopeHeader>, by = signing, using = key) => seal(using, by, header(over), text('x'));
-        await expect(open(await sealed({ c: 'clinic-2' }))).rejects.toThrow('another clinic');
+        await expect(open(await sealed({ c: 'clinic-2' }))).rejects.toThrow('another organisation');
         await expect(open(await sealed({ k: 'snapshot', size: 4096 }))).rejects.toThrow('Expected entry');
         await expect(open(await sealed({ d: 'phone' }))).rejects.toThrow('not approved');
         await expect(open(await sealed({ d: 'constructor' }))).rejects.toThrow('not approved');

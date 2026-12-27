@@ -56,6 +56,8 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
 
     if (options.webRoot) {
         const root = resolve(options.webRoot);
+        // The bare address is the way in, with whatever it was asked with.
+        app.get('/', (request, reply) => reply.redirect(`/app.html${request.url.slice(1)}`));
         app.register(fastifyStatic, {
             root,
             setHeaders: (response, file) => {
@@ -79,7 +81,7 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
         const minute = Math.floor(now() / 60_000);
         const seen = counts.get(clinic);
         if (seen?.minute !== minute) counts.set(clinic, { minute, requests: 1 });
-        else if (++seen.requests > perMinute) throw new Refused('Too many requests from this clinic. Try again in a minute.', 429);
+        else if (++seen.requests > perMinute) throw new Refused('Too many requests from this organisation. Try again in a minute.', 429);
     };
 
     app.get('/healthz', async (_request, reply) => {
@@ -103,7 +105,7 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
         // Said only to the removed device itself, so that it can stop.
         if (clinic && auth && has(clinic.devices.former) &&
             await signedBy((await importRoster({ former: clinic.devices.former[auth.device] }))['former'])) {
-            throw new Refused('This device was removed from the clinic', 403);
+            throw new Refused('This device was removed from the organisation', 403);
         }
         throw new Refused('Not an approved device', 401);
     };
@@ -146,7 +148,7 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
 
     app.get('/v1/recovery/:locator', async (request, reply) => {
         const sealed = await journal.recovery((request.params as { locator: string }).locator);
-        if (!sealed) throw new Refused('No clinic has that recovery code', 404);
+        if (!sealed) throw new Refused('No organisation has that recovery code', 404);
         return reply.type(OCTETS).header('cache-control', 'no-store').send(sealed);
     });
 
@@ -258,7 +260,7 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
     app.get('/v1/clinics/:clinic/live', { onRequest }, async (request, reply) => {
         const { clinic, device } = caller(request);
         const from = after(request);
-        if (clinic.listeners.size >= MAX_LISTENERS) throw new Refused('Too many connections for this clinic', 429);
+        if (clinic.listeners.size >= MAX_LISTENERS) throw new Refused('Too many connections for this organisation', 429);
         const { stream, send, started } = openStream(reply);
         // Listening before reading what was missed loses nothing; a device skips repeats.
         const stop = journal.listen(clinic, { device, send, drop: () => stream.destroy() });

@@ -75,7 +75,7 @@ export async function acceptJoinCode(dir: string, keyStore: KeyWrapper, code: st
     const found = await read(dir, keyStore);
     if (!found) throw new Error('Ask to join first');
     const { device, publicKeys, secrets } = found;
-    if (secrets.ticket) throw new Error('This computer already belongs to a clinic');
+    if (secrets.ticket) throw new Error('This computer already belongs to an organisation');
     const listed = decodeTicket(code.trim()).devices[device];
     if (!listed || toBase64Url(listed) !== toBase64Url(publicKeys)) throw new Error('That join code was made for another device');
     await keep(dir, keyStore, device, publicKeys, { ...secrets, ticket: code.trim() });

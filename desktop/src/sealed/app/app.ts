@@ -118,7 +118,7 @@ async function organisationId(): Promise<string> {
             status('');
             return organisation;
         } catch (error: any) {
-            if (String(error.message).includes('removed from the clinic')) throw error;
+            if (String(error.message).includes('removed from the organisation')) throw error;
             status('Your Organisation ID has not arrived yet. Check the internet connection.', true);
             await new Promise((resolve) => setTimeout(resolve, 3000));
         }
@@ -262,7 +262,7 @@ async function resetPassword() {
 
 /** A removed device can be cleared, and can then ask to join afresh. */
 function stopped(message: string) {
-    if (message.includes('removed from the clinic')) {
+    if (message.includes('removed from the organisation')) {
         status('');
         view('removed');
     } else {
@@ -277,7 +277,7 @@ function queue(work: () => Promise<unknown>) {
         try {
             await work();
         } catch (error: any) {
-            if (String(error.message).includes('removed from the clinic')) stopped(error.message);
+            if (String(error.message).includes('removed from the organisation')) stopped(error.message);
             else status(error.message, true);
         }
     });

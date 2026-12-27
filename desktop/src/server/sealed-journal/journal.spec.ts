@@ -238,6 +238,16 @@ describe('sealed journal', () => {
             .toThrow('whole number');
     });
 
+    it('sends the bare address to the sign-in page, with its invitation', async () => {
+        await app.close();
+        app = createJournalServer(new Journal(new JournalStore(root), 300), { webRoot: root });
+        url = await app.listen({ port: 0, host: '127.0.0.1' });
+        for (const [asked, sent] of [['/', '/app.html'], ['/?invite=abc', '/app.html?invite=abc']]) {
+            const answer = await fetch(`${url}${asked}`, { redirect: 'manual' });
+            expect([answer.status, answer.headers.get('location')]).toEqual([302, sent]);
+        }
+    });
+
     it('stops a clinic whose saves fill its space, and keeps what it has', async () => {
         const first = await entry('desk', 1, NO_ENTRY);
         await app.close();

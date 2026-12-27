@@ -1,6 +1,6 @@
 /**
  * The desktop app's hold on its connector: at most one, opened at start when
- * this computer has one, and forgotten once it is removed from the clinic.
+ * this computer has one, and forgotten once it is removed from the organisation.
  */
 import { rm } from 'node:fs/promises';
 import {
@@ -8,7 +8,7 @@ import {
     type ConnectorCloud, type ConnectorDevice, type ConnectorModule, type ConnectorStatus, type DesktopConnector, type KeyWrapper
 } from '../../shared/sealed/connector';
 
-const REMOVED = 'This device was removed from the clinic';
+const REMOVED = 'This device was removed from the organisation';
 /** A connector that could not open, offline at start or the like, is tried again. */
 const RETRY_MS = 60000;
 

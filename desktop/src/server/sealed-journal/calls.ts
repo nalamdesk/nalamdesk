@@ -74,12 +74,12 @@ export class Calls {
         call.settle(reply);
     }
 
-    /** The device was removed from the clinic. */
+    /** The device was removed from the organisation. */
     drop(device: string) {
         this.streams.get(device)?.end();
         this.streams.delete(device);
         for (const call of this.waiting.values()) {
-            if (call.from === device) call.settle(new Refused('This device was removed from the clinic', 403));
+            if (call.from === device) call.settle(new Refused('This device was removed from the organisation', 403));
             else if (call.to === device) call.settle(notConnected());
         }
     }

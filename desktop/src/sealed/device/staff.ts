@@ -333,7 +333,7 @@ export class StaffSession {
         if (!name) throw new Error('Give the device a name');
         await this.device.run((records) => {
             if (this.roleIn(records) !== 'admin') throw new Error('Only an administrator can do that');
-            if (!this.approved(device)) throw new Error('That device is not one of the clinic\u2019s');
+            if (!this.approved(device)) throw new Error('That device is not one of the organisation\u2019s');
             const { userId } = this.who!;
             // So that the right one can be told apart when removing a device.
             const taken = Object.entries(records.getSealedDeviceNames())

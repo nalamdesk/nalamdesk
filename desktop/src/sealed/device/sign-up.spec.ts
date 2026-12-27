@@ -157,7 +157,7 @@ describe('recovery codes', () => {
         for (const mobile of ['9111100000', '9222200000', '9333300000']) expect(await found(b, mobile)).toHaveLength(1);
         await b.removeDevice('desk');
         await register(b, 'Patient on the new one', '9444400000');
-        await expect(register(a, 'Too late', '9555500000')).rejects.toThrow('removed from the clinic');
+        await expect(register(a, 'Too late', '9555500000')).rejects.toThrow('removed from the organisation');
 
         // The same paper, a third time over.
         const third = await newDevice('spare');
@@ -170,7 +170,7 @@ describe('recovery codes', () => {
         const other = await newClinic();
         const { clinic, devices } = decodeTicket(mine.ticket);
         await assertRecoveryCodeOf(clinic, devices, url, mine.recoveryCode);
-        await expect(assertRecoveryCodeOf(clinic, devices, url, other.recoveryCode)).rejects.toThrow('another clinic');
+        await expect(assertRecoveryCodeOf(clinic, devices, url, other.recoveryCode)).rejects.toThrow('another organisation');
     });
 
     const clientOf = (clinic: string, device: Awaited<ReturnType<typeof newDevice>>) =>
@@ -189,7 +189,7 @@ describe('recovery codes', () => {
         const { sealed: b } = await comeBack('new-laptop', recoveryCodes[2]);
         expect(recoveryIds(b)).toHaveLength(4);
         expect((await recoveries()).sort()).toEqual(await filed(recoveryCodes.filter((_, i) => i !== 2)));
-        await expect(comeBack('again', recoveryCodes[2])).rejects.toThrow('No clinic has that recovery code');
+        await expect(comeBack('again', recoveryCodes[2])).rejects.toThrow('No organisation has that recovery code');
         await register(b, 'Meena Testcase', '9222200000');
         b.close();
 
@@ -242,7 +242,7 @@ describe('recovery codes', () => {
         await register(a, 'Meena Testcase', '9222200000');
 
         const next = await newDevice('new-laptop');
-        await expect(recover({ sqlite3, origin: url, code: recoveryCodes[0], device: next })).rejects.toThrow('No clinic has that recovery code');
+        await expect(recover({ sqlite3, origin: url, code: recoveryCodes[0], device: next })).rejects.toThrow('No organisation has that recovery code');
         const b = await open(next, (await recover({ sqlite3, origin: url, code: shown[3], device: next })).ticket);
         expect(await found(b, '9222200000')).toHaveLength(1);
         await assertRecoveryCodeOf(clinic, a.devices.current, url, shown[0]);
@@ -308,7 +308,7 @@ describe('recovery codes', () => {
         await expect(recover({ sqlite3, origin: url, code: slip, device, fetch: ask })).rejects.toThrow('not a recovery code');
         expect(ask).not.toHaveBeenCalled();
         const other = await formatRecoveryCode(new Uint8Array(16).fill(5));
-        await expect(recover({ sqlite3, origin: url, code: other, device })).rejects.toThrow('No clinic has that recovery code');
+        await expect(recover({ sqlite3, origin: url, code: other, device })).rejects.toThrow('No organisation has that recovery code');
     });
 
     it('reads back what it prints, and forgives look-alike letters', async () => {

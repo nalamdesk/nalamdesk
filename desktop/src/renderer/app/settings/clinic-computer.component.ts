@@ -62,7 +62,7 @@ export class ClinicComputerComponent implements OnInit {
   get warning(): string {
     const { chosen, here } = this.status ?? { chosen: null, here: null };
     if (!chosen) return '';
-    if (chosen.removed) return 'It was removed from the clinic. Choose another.';
+    if (chosen.removed) return 'It was removed from the organisation. Choose another.';
     if (!this.isThis) return '';
     if (here!.state === 'failed') return here!.problem || 'This computer is not working as the clinic computer. Set it up again.';
     if (here!.state === 'offline') return 'It cannot reach the service at the moment.';
@@ -97,7 +97,7 @@ export class ClinicComputerComponent implements OnInit {
   async remove() {
     const confirmed = await this.dialog.open({
       title: 'Stop using the clinic computer?',
-      message: `${this.status!.chosen!.label} stops doing ABDM and online booking and is removed from the clinic's devices.`,
+      message: `${this.status!.chosen!.label} stops doing ABDM and online booking and is removed from the organisation's devices.`,
       type: 'confirm',
       confirmText: 'Stop using it',
       cancelText: 'Cancel'

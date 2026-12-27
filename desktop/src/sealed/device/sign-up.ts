@@ -152,7 +152,7 @@ async function startClinic(options: NewClinic, bytes: Uint8Array): Promise<Signe
 export async function assertRecoveryCodeOf(clinic: string, current: Record<string, unknown>, origin: string, code: string,
     send?: typeof fetch): Promise<string> {
     const held = await openRecovery(code, await fetchRecovery(origin, await recoveryLocator(code), send));
-    if (decodeTicket(held.ticket).clinic !== clinic) throw new Error('That recovery code is for another clinic');
+    if (decodeTicket(held.ticket).clinic !== clinic) throw new Error('That recovery code is for another organisation');
     // The service drops an ended one, and this holds if it brought it back.
     if (!Object.prototype.hasOwnProperty.call(current, held.device)) throw new Error(REPLACED);
     return held.device;

@@ -71,6 +71,9 @@ export function receiptFileName(invoice: any, payment: any, patientName: string,
               <span class="border-t border-gray-400 pt-1 px-6 whitespace-nowrap">Authorised signature</span>
             </footer>
           </div>
+          <p *ngIf="settings && !(clinicName || settings.clinic_name)" class="receipt-actions relative mt-6 text-xs text-amber-800">
+            No clinic name yet. An administrator can add it in Settings &gt; General.
+          </p>
           <div class="receipt-actions relative flex justify-end gap-2 mt-6">
             <button type="button" (click)="closed.emit()" data-dialog-initial class="px-4 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded border">Close</button>
             <button type="button" (click)="print()" class="px-4 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700">Print</button>

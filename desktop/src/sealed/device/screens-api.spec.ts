@@ -187,3 +187,13 @@ describe('a reload of the page', () => {
         await expect(desk.invoke('getPublicSettings', [])).rejects.toThrow();
     });
 });
+
+describe('the clinic details a receipt is headed with', () => {
+    it('are the ones saved in Settings', async () => {
+        handle = screensApi(new StaffSession(device, (hash, password) => argon2.verify(hash, password)));
+        const tab = client();
+        await tab.login('doctor', admin.password);
+        await tab.invoke('saveSettings', [{ clinic_name: 'Made-up Clinic' }]);
+        expect(await tab.invoke<any>('getPublicSettings', [])).toMatchObject({ clinic_name: 'Made-up Clinic' });
+    });
+});

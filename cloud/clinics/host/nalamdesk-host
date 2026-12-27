@@ -1271,11 +1271,16 @@ local_backups() {
 }
 
 offsite_clinic() {
-    local old
+    local old stored
     [ -d "$CLINICS/$1/backups" ] || return 0
     "$AWS" s3 sync "$CLINICS/$1/backups/" "s3://$BACKUP_BUCKET/clinics/$1/" \
         --exclude '*' --include '*.ndbackup' --only-show-errors || return 1
-    local_backups "$1" | tail -n +$((CLINIC_LOCAL_BACKUPS + 1)) | while IFS= read -r old; do rm -f -- "$old"; done
+    local_backups "$1" | tail -n +$((CLINIC_LOCAL_BACKUPS + 1)) | while IFS= read -r old; do
+        # Removed only when S3 answers for it at the same size.
+        stored=$("$AWS" s3api head-object --bucket "$BACKUP_BUCKET" --key "clinics/$1/${old##*/}" \
+            --query ContentLength --output text </dev/null) || continue
+        [ "$stored" != "$(stat -c %s "$old")" ] || rm -f -- "$old"
+    done
 }
 
 cmd_offsite() {

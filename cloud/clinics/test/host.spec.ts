@@ -171,8 +171,10 @@ describe('nalamdesk-host', () => {
         expect(run('offsite').status).not.toBe(0);
         expect(fs.readdirSync(backups)).toHaveLength(10);
         fs.writeFileSync(aws, working);
+        // Nor one that S3 does not answer for.
+        fs.writeFileSync(path.join(dir, 'stubs', 'not-in-s3'), 'day-2.ndbackup\n');
         expect(run('offsite').status).toBe(0);
-        expect(fs.readdirSync(backups).sort()).toEqual([10, 4, 5, 6, 7, 8, 9].map((day) => `day-${day}.ndbackup`));
+        expect(fs.readdirSync(backups).sort()).toEqual([10, 2, 4, 5, 6, 7, 8, 9].map((day) => `day-${day}.ndbackup`));
     });
 
     it('restores a clinic on a new host from S3 and Parameter Store', () => {

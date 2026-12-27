@@ -125,10 +125,13 @@ test('sets up an organisation, lets a second device in, comes back with a code o
     await press(fourth, 'I have saved them');
     await signInToScreens(fourth, 'doctor', 'another long made-up one');
 
+    // A computer that is off cannot say it has followed a removal, so it is marked.
+    await first.context().close();
     const phone = third.getByTestId('sealed-device').filter({ hasText: 'Front phone' });
     await phone.getByRole('button', { name: 'Remove Front phone', exact: true }).click();
     await third.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click();
     await expect(phone).toHaveCount(0);
+    await expect(third.getByTestId('device-behind')).toHaveCount(1);
     await second.goto(`${origin}/app.html`);
     await expect(second.getByRole('heading', { name: 'This device was removed' })).toBeVisible();
     await press(second, 'Clear this device');

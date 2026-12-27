@@ -8,6 +8,8 @@ export interface SealedDeviceRow {
     /** What staff call it, where they have given it a name. */
     name: string | null;
     self: boolean;
+    /** Not yet known to have followed the last removal of a device or recovery code. */
+    behind: boolean;
 }
 
 export interface SealedDevicesView {

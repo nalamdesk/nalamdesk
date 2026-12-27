@@ -155,6 +155,26 @@ describe('nalamdesk-host', () => {
         expect(log()).toContain(`aws s3 sync ${dir}/srv/clinics/sunrise/backups/ s3://backups/clinics/sunrise/ --exclude * --include *.ndbackup --only-show-errors`);
     });
 
+    it('keeps only the newest backups on a clinic\'s disk, once S3 has them', () => {
+        run('add', 'sunrise', 'Sunrise Clinic');
+        const backups = path.join(dir, 'srv', 'clinics', 'sunrise', 'backups');
+        fs.mkdirSync(backups);
+        for (let day = 1; day <= 10; day++) {
+            const file = path.join(backups, `day-${day}.ndbackup`);
+            fs.writeFileSync(file, 'sealed');
+            fs.utimesSync(file, day * 86_400, day * 86_400);
+        }
+        // Nothing goes while the copy to S3 fails.
+        const aws = path.join(dir, 'bin', 'aws');
+        const working = fs.readFileSync(aws, 'utf8');
+        fs.writeFileSync(aws, '#!/bin/sh\nexit 1\n');
+        expect(run('offsite').status).not.toBe(0);
+        expect(fs.readdirSync(backups)).toHaveLength(10);
+        fs.writeFileSync(aws, working);
+        expect(run('offsite').status).toBe(0);
+        expect(fs.readdirSync(backups).sort()).toEqual([10, 4, 5, 6, 7, 8, 9].map((day) => `day-${day}.ndbackup`));
+    });
+
     it('restores a clinic on a new host from S3 and Parameter Store', () => {
         run('add', 'sunrise', 'Sunrise Clinic');
         fs.rmSync(path.join(dir, 'srv'), { recursive: true });

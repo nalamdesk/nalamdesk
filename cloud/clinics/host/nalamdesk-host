@@ -817,6 +817,10 @@ change_version() {
     # A clinic that is down cannot make one, and may need another version to come
     # back. The copy of its disk still holds everything.
     local was_answering=yes
+    # Old backups can fill the clinic's disk, leaving no room for this one.
+    if [ -d "$CLINICS/$id/backups" ] && [ "$(local_backups "$id" | wc -l)" -gt "$CLINIC_LOCAL_BACKUPS" ]; then
+        offsite_clinic "$id" || true
+    fi
     if "$DOCKER" exec "nd-$id" nalamdesk-server backup >/dev/null; then
         offsite_clinic "$id" || die "the backup of '$id' did not reach S3, so it was not changed"
     elif answering "$id"; then
@@ -1257,10 +1261,21 @@ cmd_list() {
 }
 
 # The server writes a daily encrypted .ndbackup to <data>/backups; it opens only with the clinic's recovery code.
+# A clinic's disk is small and the app keeps 30 days of them on it, so once S3
+# holds them all only the newest stay here.
+CLINIC_LOCAL_BACKUPS=7
+
+# Newest first.
+local_backups() {
+    find "$CLINICS/$1/backups" -maxdepth 1 -type f -name '*.ndbackup' -printf '%T@ %p\n' 2>/dev/null | sort -rn | cut -d' ' -f2-
+}
+
 offsite_clinic() {
+    local old
     [ -d "$CLINICS/$1/backups" ] || return 0
     "$AWS" s3 sync "$CLINICS/$1/backups/" "s3://$BACKUP_BUCKET/clinics/$1/" \
-        --exclude '*' --include '*.ndbackup' --only-show-errors
+        --exclude '*' --include '*.ndbackup' --only-show-errors || return 1
+    local_backups "$1" | tail -n +$((CLINIC_LOCAL_BACKUPS + 1)) | while IFS= read -r old; do rm -f -- "$old"; done
 }
 
 cmd_offsite() {

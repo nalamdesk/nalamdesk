@@ -109,7 +109,7 @@ function isTextEntry(target: EventTarget | null): boolean {
            <app-tour-overlay></app-tour-overlay>
         </main>
 
-        <app-bottom-nav *ngIf="showBottomNav" [queueCount]="queueCount" [menuOpen]="menuOpen" (menu)="openMenu()"></app-bottom-nav>
+        <app-bottom-nav *ngIf="showBottomNav" [queueCount]="queueCount" [menuOpen]="menuOpen" (menu)="toggleMenu()"></app-bottom-nav>
       </div> 
       
       <!-- Sidebar -->
@@ -317,17 +317,19 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
     this.typing = isTextEntry(event.target);
   }
 
-  @HostListener('document:focusout', ['$event'])
-  onFocusOut(event: FocusEvent): void {
-    // Moving from one field to the next keeps the keyboard up.
-    this.typing = isTextEntry(event.relatedTarget);
+  @HostListener('document:focusout')
+  onFocusOut(): void {
+    // Read once focus has settled: the event can name no next element while a
+    // field still ends up focused, and the bar must not move under a tap.
+    setTimeout(() => { this.typing = isTextEntry(document.activeElement); });
   }
 
-  openMenu(): void {
+  /** More opens the menu, and closes it again when it is already showing. */
+  toggleMenu(): void {
     const toggle = this.drawerCheckbox?.nativeElement;
     if (!toggle) return;
-    toggle.checked = true;
-    this.menuOpen = true;
+    toggle.checked = !this.menuOpen;
+    this.menuOpen = toggle.checked;
   }
 
   onDrawerToggle(open: boolean): void {

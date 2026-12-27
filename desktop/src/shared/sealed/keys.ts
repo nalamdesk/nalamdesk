@@ -77,6 +77,6 @@ export async function unwrapKey(wrapped: Uint8Array, privateKey: CryptoKey, devi
         if (key.byteLength !== CLINIC_KEY_BYTES) throw new Error('not a key');
         return new Uint8Array(key);
     } catch {
-        throw new SealedError('The new clinic key cannot be opened on this device');
+        throw new SealedError('The new organisation key cannot be opened on this device');
     }
 }

@@ -120,7 +120,7 @@ async function standing(): Promise<Standing> {
 }
 
 const notYet = async () => {
-    if ((await loadIdentity())?.ticket) throw new Error('This browser already belongs to a clinic');
+    if ((await loadIdentity())?.ticket) throw new Error('This browser already belongs to an organisation');
 };
 
 async function start({ origin, invite, kind, admin, clinicName }: Operations['start']['arg']) {
@@ -198,7 +198,7 @@ async function recoverHere({ origin, code, kind }: Operations['recover']['arg'])
 
 async function resume(origin: string) {
     const me = await loadIdentity();
-    if (!me?.ticket) throw new Error('This browser does not belong to a clinic yet');
+    if (!me?.ticket) throw new Error('This browser does not belong to an organisation yet');
     const report = await openDevice({ origin, ticket: me.ticket, device: me.device, signingKey: me.signingKey, boxKey: me.boxKey });
     staff = new StaffSession(opened(), verify);
     screens = screensApi(staff, Date.now, sessionKeeper);
@@ -365,7 +365,7 @@ async function forget() {
     const { clinic } = decodeTicket(me.ticket);
     const journal = new JournalClient({ origin: scope.location.origin, clinic, device: me.device, signingKey: me.signingKey });
     const removed = await journal.entry(1).then(() => false, (error) => error instanceof JournalError && error.status === 403);
-    if (!removed) throw new Error('This device still belongs to the clinic');
+    if (!removed) throw new Error('This device still belongs to the organisation');
     device?.close();
     device = null;
     staff = null;

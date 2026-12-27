@@ -33,7 +33,7 @@ async function main() {
     const ticket = encodeTicket({ clinic: clinic.id, keys: [clinic.key], devices: clinic.devices, seen: clinic.seen });
     for (const device of devices) {
         const link = encodeCheckLink({ device, signingKey: clinic.signingKeys[device], boxKey: clinic.boxKeys[device], ticket });
-        log(`\n${device}:\n${origin}/#${link}`);
+        log(`\n${device}:\n${origin}/check.html#${link}`);
     }
 }
 

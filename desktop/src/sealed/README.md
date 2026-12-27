@@ -53,7 +53,8 @@ a recovery code.
     NALAMDESK_SEALED_RECORDS=1 NALAMDESK_SEALED_DATA=/tmp/journal \
         NALAMDESK_SEALED_WEB=dist/sealed-web npm run sealed:journal
 
-Open one of the printed links, or go to `/app.html` and start an empty clinic
+Open one of the printed links, which go to the check page (`/check.html`), or go
+to `/app.html` (the bare address leads there) and start an empty organisation
 with an invitation (see below). A browser opens sealed records only over HTTPS
 or on `localhost`, so a phone needs the journal behind a TLS proxy. Making the
 two-year clinic takes a few minutes; `--patients` and `--visits` make it

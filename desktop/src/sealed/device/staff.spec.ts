@@ -150,7 +150,7 @@ describe('staff on a sealed device', () => {
         await session.nameDevice('desk', '  Front desk  ');
         await expect(session.nameDevice('tablet', 'front DESK')).rejects.toThrow('already has that name');
         await expect(session.nameDevice('tablet', '   ')).rejects.toThrow('Give the device a name');
-        await expect(session.nameDevice('stranger', 'Spare')).rejects.toThrow('not one of the clinic');
+        await expect(session.nameDevice('stranger', 'Spare')).rejects.toThrow('not one of the organisation');
         await session.nameDevice('tablet', 'Ward tablet');
         expect(await session.deviceNames()).toEqual({ desk: 'Front desk', tablet: 'Ward tablet' });
 

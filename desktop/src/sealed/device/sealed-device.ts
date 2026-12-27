@@ -105,7 +105,7 @@ class Unconfirmed extends Error {
     }
 }
 
-const REMOVED = 'This device was removed from the clinic';
+const REMOVED = 'This device was removed from the organisation';
 /** Said when the records are ahead of this page's code, which reloading replaces. */
 export { OUTDATED, UPDATE_NEEDS_SERVICE };
 
@@ -192,7 +192,7 @@ export class SealedDevice {
 
     private cipher(epoch: number): Promise<CryptoKey> {
         const raw = this.keys[epoch];
-        if (!raw) throw new SealedError(`This device does not have the clinic key number ${epoch + 1}`);
+        if (!raw) throw new SealedError(`This device does not have the organisation key number ${epoch + 1}`);
         let key = this.ciphers.get(raw);
         if (!key) this.ciphers.set(raw, key = importClinicKey(raw));
         return key;
@@ -206,7 +206,7 @@ export class SealedDevice {
         try {
             wrapped = fromBase64Url(JSON.parse(new TextDecoder().decode(body)).keys[device]);
         } catch {
-            throw new SealedError('The change of devices brought no new clinic key for this one');
+            throw new SealedError('The change of devices brought no new organisation key for this one');
         }
         this.keys[epoch] = await unwrapKey(wrapped, boxKey, devices.current[device], { clinic, epoch });
         return { epoch, wrapped };
@@ -242,7 +242,7 @@ export class SealedDevice {
                 let envelope = stored.snapshot;
                 if (!envelope) {
                     envelope = await this.options.journal.snapshot();
-                    if (!envelope) throw new Error('This clinic has no records to open yet');
+                    if (!envelope) throw new Error('This organisation has no records to open yet');
                     lap('download');
                 }
                 await this.attach(envelope, stored.snapshot ? 'local' : 'journal');
@@ -660,7 +660,7 @@ export class SealedDevice {
         const reached = newer ? await this.assertExtends(snapshot) : this.known;
         // What the service offers as an old copy must come from a device still approved.
         const signers = from === 'local' ? { ...reached.former, ...reached.current } : reached.current;
-        if (newer && claimed.e !== epochOf(reached)) throw new SealedError('The snapshot is sealed with an old clinic key');
+        if (newer && claimed.e !== epochOf(reached)) throw new SealedError('The snapshot is sealed with an old organisation key');
         const { header, plain } = await unseal(await this.cipher(claimed.e), await this.signer(claimed.d, signers), envelope, { c: clinic, k: 'snapshot' });
         const bytes = await decompress(plain, header.size!);
         if (bytes.length !== header.size) throw new SealedError('The snapshot is cut short');
@@ -771,7 +771,7 @@ export class SealedDevice {
         // use. Up to there the history itself vouches.
         const fresh = next.n > this.known.n;
         const signers = fresh ? this.known.current : { ...this.known.former, ...this.known.current };
-        if (fresh && e !== epochOf(this.known)) throw new SealedError(`Entry ${next.n} is sealed with an old clinic key`);
+        if (fresh && e !== epochOf(this.known)) throw new SealedError(`Entry ${next.n} is sealed with an old organisation key`);
         const { plain } = await unseal(await this.cipher(e), await this.signer(d, signers), envelope, { c: this.options.clinic, k: 'entry' });
         const reached = fresh && r ? await this.changed(this.known, r, d, plain) : this.known;
         if (!r) {

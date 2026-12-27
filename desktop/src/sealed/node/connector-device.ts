@@ -21,7 +21,7 @@ export async function openConnector(options: ConnectorOptions): Promise<Connecto
     let cloud: ReturnType<typeof connectorCloud> | null = null;
     const refresh = () => void cloud?.refresh().catch((error) => console.warn('[sealed] the clinic computer could not read the records', error));
     const me = await loadIdentity(options.dir, options.keyStore);
-    if (!me?.ticket) throw new Error('This computer does not belong to a clinic yet');
+    if (!me?.ticket) throw new Error('This computer does not belong to an organisation yet');
     const { clinic, seen, keys, devices, former } = decodeTicket(me.ticket);
     const device = new SealedDevice({
         sqlite3: await loadSqlite(), clinic, device: me.device, signingKey: me.signingKey, boxKey: me.boxKey,

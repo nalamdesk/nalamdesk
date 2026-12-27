@@ -99,7 +99,7 @@ async function build() {
         }
     });
     await esbuild.build({ ...browser, entryPoints: [path.join(source, 'check', 'check.ts')], outfile: path.join(web, 'check.js') });
-    for (const file of ['index.html', 'check.css']) fs.copyFileSync(path.join(source, 'check', file), path.join(web, file));
+    fs.copyFileSync(path.join(source, 'check', 'check.html'), path.join(web, 'check.html'));
     await esbuild.build({ ...browser, entryPoints: [path.join(source, 'app', 'app.ts')], outfile: path.join(web, 'app.js'),
         define: { __SEALED_OFFLINE__: String(process.env.NALAMDESK_SEALED_OFFLINE === '1') } });
     fs.copyFileSync(path.join(source, 'app', 'index.html'), path.join(web, 'app.html'));

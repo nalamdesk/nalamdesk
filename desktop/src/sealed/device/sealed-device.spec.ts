@@ -175,7 +175,7 @@ describe('SealedDevice', () => {
         expect(again.at).toEqual(seen);
         expect(await found(again, '96666')).toHaveLength(2);
         // The removal stands again: the removed device is turned away.
-        await expect((await device('doctor')).open()).rejects.toThrow('removed from the clinic');
+        await expect((await device('doctor')).open()).rejects.toThrow('removed from the organisation');
     });
 
     it('gives back before saving, when the journal was restored while it was open', async () => {
@@ -328,11 +328,11 @@ describe('SealedDevice', () => {
         await a.removeDevice('doctor');
         expect(a.devices.former['doctor']).toBeDefined();
 
-        await expect(register(b, 'Too Late', '9123400004')).rejects.toThrow('removed from the clinic');
-        await expect(b.call('getPatients', [''], desk)).rejects.toThrow('removed from the clinic');
+        await expect(register(b, 'Too Late', '9123400004')).rejects.toThrow('removed from the organisation');
+        await expect(b.call('getPatients', [''], desk)).rejects.toThrow('removed from the organisation');
         expect(await found(a, '91234')).toEqual(['Before Removal']);
         const again = await device('doctor', store);
-        await expect(again.open()).rejects.toThrow('removed from the clinic');
+        await expect(again.open()).rejects.toThrow('removed from the organisation');
     });
 
     it('moves the others to a new clinic key, which the removed one cannot get', async () => {

@@ -13,6 +13,9 @@ body { margin: 0; background: #eef2f6; color: var(--ink); font: 16px/1.5 'Inter 
 .card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 1.5rem; }
 @media (min-width: 30rem) { .card { padding: 2rem; } }
 .card section, .card form { display: flex; flex-direction: column; gap: 1.1rem; }
+h2 { margin: 0; font-size: 1rem; }
+pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.8rem; }
+pre:empty { display: none; }
 h1 { margin: 0; font: 700 1.5rem/1.25 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', sans-serif; }
 p { margin: 0; }
 .muted, .hint { color: var(--muted); }

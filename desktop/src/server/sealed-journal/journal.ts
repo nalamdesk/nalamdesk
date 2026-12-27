@@ -199,7 +199,7 @@ export class Journal {
         }
         if (header.c !== clinic.id || header.from !== from || header.to !== to) throw new Refused('The header does not match the request', 400);
         // It may have been removed while the call was arriving.
-        if (!Object.prototype.hasOwnProperty.call(clinic.roster, from)) throw new Refused('This device was removed from the clinic', 403);
+        if (!Object.prototype.hasOwnProperty.call(clinic.roster, from)) throw new Refused('This device was removed from the organisation', 403);
         if (!await verifyCall(envelope, clinic.roster[from])) throw new Refused('The signature does not match', 400);
         return header;
     }
@@ -209,7 +209,7 @@ export class Journal {
         const header = await this.checkCall(clinic, envelope, from, to);
         // Asked again with nothing awaited before the call waits, so that a
         // removal either is seen here or ends the waiting call.
-        if (!Object.prototype.hasOwnProperty.call(clinic.devices.current, from)) throw new Refused('This device was removed from the clinic', 403);
+        if (!Object.prototype.hasOwnProperty.call(clinic.devices.current, from)) throw new Refused('This device was removed from the organisation', 403);
         return clinic.calls.place(header, envelope, left);
     }
 
@@ -277,10 +277,10 @@ export class Journal {
     private async take(clinic: Clinic, header: EnvelopeHeader, envelope: Uint8Array): Promise<'stored' | 'taken'> {
         const last = clinic.steps.length;
         if (header.n !== last + 1 || header.p !== clinic.heads[last]) return 'taken';
-        if (header.e !== clinic.epochs[last]) throw new Refused('That is not the clinic key now in use', 400);
+        if (header.e !== clinic.epochs[last]) throw new Refused('That is not the organisation key now in use', 400);
         await this.assertAllowed(clinic, header);
         if (clinic.bytes + envelope.length > this.clinicBytes) {
-            throw new Refused('This clinic has used all its space on the service. Contact support.', 507);
+            throw new Refused('This organisation has used all its space on the service. Contact support.', 507);
         }
         if (!await this.store.addEntry(clinic.id, header.n, envelope)) return 'taken';
         await this.extend(clinic, envelope);
@@ -297,7 +297,7 @@ export class Journal {
     /** Checked in turn with the writes: the sender may have just been removed. */
     private async assertAllowed(clinic: Clinic, header: EnvelopeHeader) {
         if (!Object.prototype.hasOwnProperty.call(clinic.devices.current, header.d)) {
-            throw new Refused('This device was removed from the clinic', 403);
+            throw new Refused('This device was removed from the organisation', 403);
         }
         if (!header.r) return;
         try {
@@ -349,7 +349,7 @@ export class Journal {
         const header = await this.check(clinic, envelope, 'snapshot', device);
         if (header.n > clinic.steps.length) throw new Refused('The snapshot is ahead of the journal', 409);
         if (header.p !== clinic.heads[header.n]) throw new Refused('The snapshot is of a different history', 409);
-        if (header.e !== clinic.epochs[header.n]) throw new Refused('That is not the clinic key then in use', 400);
+        if (header.e !== clinic.epochs[header.n]) throw new Refused('That is not the organisation key then in use', 400);
         await this.store.addSnapshot(clinic.id, header.n, envelope);
     }
 
@@ -377,7 +377,7 @@ export class Journal {
         // In turn with the writes, so that the device is not removed meanwhile.
         const work = clinic.tail.then(async () => {
             if (!isRecoveryDevice(holder) || !Object.prototype.hasOwnProperty.call(clinic.devices.current, holder)) {
-                throw new Refused('That is not a recovery device of this clinic', 400);
+                throw new Refused('That is not a recovery device of this organisation', 400);
             }
             if (!await this.store.keepRecovery(clinic.id, holder, locator, sealed)) {
                 throw new Refused('Make a new recovery code', 409);

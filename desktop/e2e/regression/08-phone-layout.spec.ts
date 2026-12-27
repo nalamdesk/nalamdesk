@@ -90,6 +90,30 @@ test.describe('Phone layout', () => {
         });
     }
 
+    test('the bottom bar reaches the main pages with one tap', async () => {
+        const page = ctx.window;
+        await logout(page);
+        await page.evaluate(() => localStorage.setItem('nd.language', 'en'));
+        await page.reload();
+        await loginViaUI(page, 'admin', ADMIN_PASSWORD);
+        await page.setViewportSize({ width: 360, height: 640 });
+        for (const [tab, hash] of [['queue', '#/queue'], ['patients', '#/patients'], ['appointments', '#/appointments'], ['dashboard', '#/dashboard']]) {
+            await page.getByTestId(`tab-${tab}`).click();
+            await expect(page).toHaveURL(new RegExp(`${hash}$`));
+            await expect(page.getByTestId(`tab-${tab}`)).toHaveAttribute('aria-current', 'page');
+        }
+        // More opens the full menu, which the header no longer needs a button for.
+        await expect(page.getByLabel('open sidebar')).toBeHidden();
+        await page.getByTestId('tab-more').click();
+        await expect(page.getByTestId('tab-more')).toHaveAttribute('aria-expanded', 'true');
+        await page.locator('.drawer-side a[href$="/visits"]').click();
+        await expect(page).toHaveURL(/#\/visits$/);
+        await expect(page.getByTestId('tab-more')).toHaveAttribute('aria-expanded', 'false');
+
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await expect(page.getByTestId('tab-queue')).toBeHidden();
+    });
+
     test('a receptionist can register a walk-in at 360x640', async () => {
         const page = ctx.window;
         await logout(page);

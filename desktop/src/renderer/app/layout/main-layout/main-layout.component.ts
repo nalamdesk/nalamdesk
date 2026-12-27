@@ -20,14 +20,23 @@ import { LanguagePickerComponent } from '../../i18n/language-picker.component';
 import { InstallService } from '../../shared/services/install.service';
 import { InstallHelpComponent } from '../../shared/components/install-help/install-help.component';
 import { DialogDirective } from '../../shared/directives/dialog.directive';
+import { BottomNavComponent } from '../bottom-nav/bottom-nav.component';
+
+/** Whether focusing this element brings up a phone's keyboard. */
+function isTextEntry(target: EventTarget | null): boolean {
+  const el = target as HTMLInputElement | null;
+  if (!el?.tagName) return false;
+  if (el.tagName === 'TEXTAREA' || el.isContentEditable) return true;
+  return el.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'file', 'color', 'date', 'time'].includes(el.type);
+}
 
 @Component({
   selector: 'app-main-layout',
   standalone: true,
-  imports: [CommonModule, RouterOutlet, RouterModule, TourOverlayComponent, FacilitySwitcherComponent, TranslatePipe, LanguagePickerComponent, InstallHelpComponent, DialogDirective],
+  imports: [CommonModule, RouterOutlet, RouterModule, TourOverlayComponent, FacilitySwitcherComponent, TranslatePipe, LanguagePickerComponent, InstallHelpComponent, DialogDirective, BottomNavComponent],
   template: `
     <div class="drawer lg:drawer-open font-sans">
-      <input #drawerCheckbox id="main-drawer" type="checkbox" class="drawer-toggle" />
+      <input #drawerCheckbox id="main-drawer" type="checkbox" class="drawer-toggle" (change)="onDrawerToggle(drawerCheckbox.checked)" />
       
       <div class="drawer-content flex flex-col min-h-screen bg-gray-100">
         <!-- Window Title Bar Spacer REMOVED to fix white space issue -->
@@ -35,7 +44,8 @@ import { DialogDirective } from '../../shared/directives/dialog.directive';
 
         <!-- Header -->
         <div class="navbar bg-white shadow-sm sticky top-0 z-30 h-16 border-b border-gray-200">
-          <div class="flex-none lg:hidden">
+          <!-- Phones have More in the bottom bar; the button returns where the bar is hidden. -->
+          <div class="flex-none lg:hidden" [class.max-md:hidden]="showBottomNav">
             <label for="main-drawer" aria-label="open sidebar" class="btn btn-square btn-ghost">
               <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" class="inline-block w-6 h-6 stroke-current"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path></svg>
             </label>
@@ -98,6 +108,8 @@ import { DialogDirective } from '../../shared/directives/dialog.directive';
            <router-outlet></router-outlet>
            <app-tour-overlay></app-tour-overlay>
         </main>
+
+        <app-bottom-nav *ngIf="showBottomNav" [queueCount]="queueCount" [menuOpen]="menuOpen" (menu)="toggleMenu()"></app-bottom-nav>
       </div> 
       
       <!-- Sidebar -->
@@ -285,6 +297,46 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
   private routerSub?: Subscription;
 
   @ViewChild('drawerCheckbox') drawerCheckbox!: ElementRef<HTMLInputElement>;
+  @ViewChild(BottomNavComponent) private bottomNav?: BottomNavComponent;
+
+  /** The side menu is showing over the page (below 1024px). */
+  menuOpen = false;
+  /** A text field has focus, so a phone's keyboard is up. */
+  private typing = false;
+
+  /**
+   * Not in a consultation, which has its own action bar at the bottom, and not
+   * over the on-screen keyboard, where it would take the room being typed in.
+   */
+  get showBottomNav(): boolean {
+    return !this.typing && !(this.router.url || '').startsWith('/visit/');
+  }
+
+  @HostListener('document:focusin', ['$event'])
+  onFocusIn(event: Event): void {
+    this.typing = isTextEntry(event.target);
+  }
+
+  @HostListener('document:focusout')
+  onFocusOut(): void {
+    // Read once focus has settled: the event can name no next element while a
+    // field still ends up focused, and the bar must not move under a tap.
+    setTimeout(() => { this.typing = isTextEntry(document.activeElement); });
+  }
+
+  /** More opens the menu, and closes it again when it is already showing. */
+  toggleMenu(): void {
+    const toggle = this.drawerCheckbox?.nativeElement;
+    if (!toggle) return;
+    toggle.checked = !this.menuOpen;
+    this.menuOpen = toggle.checked;
+  }
+
+  onDrawerToggle(open: boolean): void {
+    this.menuOpen = open;
+    // Closed by tapping outside: back to where it was opened from.
+    if (!open) this.bottomNav?.focusMore();
+  }
 
   constructor(
     public router: Router,
@@ -313,6 +365,12 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
 
   @HostListener('document:keydown', ['$event'])
   onShortcut(event: KeyboardEvent): void {
+    if (event.key === 'Escape' && this.menuOpen) {
+      event.preventDefault?.();
+      this.closeDrawer();
+      this.bottomNav?.focusMore();
+      return;
+    }
     if (event.key === 'Escape' && this.showShortcuts) {
       // Claimed, so a dialog underneath stays open.
       event.preventDefault?.();
@@ -444,6 +502,7 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
   }
 
   closeDrawer() {
+    this.menuOpen = false;
     if (this.drawerCheckbox && this.drawerCheckbox.nativeElement.checked) {
       this.drawerCheckbox.nativeElement.checked = false;
     }

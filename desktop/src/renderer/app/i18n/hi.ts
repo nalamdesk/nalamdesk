@@ -319,5 +319,8 @@ export const HI: Record<string, string> = {
     'Could not open WhatsApp': 'व्हाट्सऐप नहीं खुल सका',
     'Check that this computer has a web browser, then try again.': 'जाँचें कि इस कंप्यूटर में वेब ब्राउज़र है, फिर दोबारा कोशिश करें।',
     'Showing {shown} of {total}': '{total} में से {shown} दिख रहे हैं',
-    'Load more': 'और दिखाएँ'
+    'Load more': 'और दिखाएँ',
+    'Home': 'होम',
+    'Main': 'मुख्य',
+    '{count} in queue': 'कतार में {count}'
 };

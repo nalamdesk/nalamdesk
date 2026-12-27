@@ -280,4 +280,53 @@ describe('MainLayoutComponent', () => {
             }
         });
     });
+
+    it('shows the phone tab bar except in a consultation', () => {
+        expect(component.showBottomNav).toBe(true);
+        mockRouter.url = '/visit/4';
+        expect(component.showBottomNav).toBe(false);
+        mockRouter.url = '/visits';
+        expect(component.showBottomNav).toBe(true);
+    });
+
+    it('hides the tab bar while the keyboard is up, and keeps it for other controls', () => {
+        vi.useFakeTimers();
+        const input = Object.assign(document.createElement('input'), { type: 'text' });
+        const next = document.createElement('textarea');
+        const checkbox = Object.assign(document.createElement('input'), { type: 'checkbox' });
+        document.body.append(input, next, checkbox);
+        const leave = () => { component.onFocusOut(); vi.runAllTimers(); };
+
+        input.focus();
+        component.onFocusIn({ target: input } as unknown as Event);
+        expect(component.showBottomNav).toBe(false);
+        // Focus is read after it settles, whatever the event said was next.
+        next.focus();
+        leave();
+        expect(component.showBottomNav).toBe(false);
+        // The focused field goes away, as when its dialog closes.
+        next.remove();
+        leave();
+        expect(component.showBottomNav).toBe(true);
+        component.onFocusIn({ target: checkbox } as unknown as Event);
+        expect(component.showBottomNav).toBe(true);
+
+        input.remove();
+        checkbox.remove();
+        vi.useRealTimers();
+    });
+
+    it('opens the full menu from More and closes it from More or Escape', () => {
+        component.drawerCheckbox = { nativeElement: { checked: false } } as any;
+        const open = () => component.drawerCheckbox.nativeElement.checked;
+
+        component.toggleMenu();
+        expect([open(), component.menuOpen]).toEqual([true, true]);
+        component.toggleMenu();
+        expect([open(), component.menuOpen]).toEqual([false, false]);
+
+        component.toggleMenu();
+        component.onShortcut({ key: 'Escape', preventDefault: vi.fn() } as unknown as KeyboardEvent);
+        expect([open(), component.menuOpen]).toEqual([false, false]);
+    });
 });

@@ -343,7 +343,8 @@ runs short.
 
 The test image is built with the repository variable
 `NALAMDESK_TEST_RELAY_URL` (the sandbox relay when unset), so a test clinic can
-pair with that relay for ABDM. Online booking stays off.
+pair with that relay for ABDM, and with `NALAMDESK_TEST_BOOKING_API_URL` (the
+sandbox booking site when unset) for online booking.
 
 ### Sealed records trial
 

@@ -172,3 +172,29 @@ describe('reloading the page', () => {
         expect(answered.status).toBe(401);
     });
 });
+
+describe('a kept sign-in and passwords', () => {
+    it('gets new tokens with a new password, and leaves the old refresh token worthless', async () => {
+        let kept: any = null;
+        const keeper = { load: async () => kept, save: async (next: any) => { kept = next; } };
+        const verify = (hash: string, password: string) => argon2.verify(hash, password);
+        let tokens: SessionTokens | null = null;
+        let page = screensApi(new StaffSession(device, verify), Date.now, keeper);
+        const browser = new ServerClient({
+            transport: { request: (request) => page(request), stream: async () => ({ status: 200 }) },
+            tokens: { get: () => tokens, set: (next) => { tokens = next; } }
+        });
+        const person = { name: 'Nila', username: 'nila', password: 'the first password here', role: 'receptionist' };
+        await browser.login('doctor', admin.password);
+        await browser.invoke('saveUser', [person]);
+        await browser.login('nila', person.password);
+        const before = tokens!.refreshToken;
+        await browser.call('POST', '/api/auth/password', { currentPassword: person.password, newPassword: 'the second password here' });
+        expect(tokens!.refreshToken).not.toBe(before);
+
+        page = screensApi(new StaffSession(device, verify), Date.now, keeper);
+        const refresh = (refreshToken?: string) => page({ method: 'POST', path: '/api/auth/refresh', headers: {}, body: JSON.stringify({ refreshToken }) });
+        expect((await refresh(before)).status).toBe(401);
+        expect((await refresh(tokens!.refreshToken)).status).toBe(200);
+    });
+});

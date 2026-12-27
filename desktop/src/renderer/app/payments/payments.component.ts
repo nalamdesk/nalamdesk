@@ -6,7 +6,7 @@ import { ServerConnectionService } from '../services/server-connection.service';
 import { DialogService } from '../shared/services/dialog.service';
 import { DialogDirective } from '../shared/directives/dialog.directive';
 import { PaymentReceiptComponent } from '../shared/components/billing/payment-receipt.component';
-import { documentName, preparePrint } from '../shared/print/print';
+import { documentName, finishPrint, preparePrint } from '../shared/print/print';
 import { STATE_CLASSES, STATE_LABELS, BillingSummary, billingSummary, dbTime, localDay, rupees } from '../shared/components/billing/billing-state';
 import { TranslatePipe } from '../i18n/t.pipe';
 import { PaymentDeskComponent } from './payment-desk.component';
@@ -195,6 +195,7 @@ export class PaymentsComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     if (this.timer) clearInterval(this.timer);
     this.serverEvents?.unsubscribe();
+    finishPrint();
   }
 
   setDay(day: string): void {

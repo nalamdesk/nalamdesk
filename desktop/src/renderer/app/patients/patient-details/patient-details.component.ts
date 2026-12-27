@@ -1,4 +1,4 @@
-import { Component, NgZone, OnInit, Optional, inject } from '@angular/core';
+import { Component, NgZone, OnInit, OnDestroy, Optional, inject } from '@angular/core';
 import { CommonModule, DatePipe } from '@angular/common';
 import { FormsModule, ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -26,7 +26,7 @@ import { DialogDirective } from '../../shared/directives/dialog.directive';
 import { isSealedRecords } from '../../services/sealed-mode';
 import { PatientChartPhoneComponent } from './patient-chart-phone.component';
 import { isPhone } from '../../shared/phone';
-import { documentName, fileDate, preparePrint } from '../../shared/print/print';
+import { documentName, fileDate, finishPrint, preparePrint } from '../../shared/print/print';
 
 @Component({
     selector: 'app-patient-details',
@@ -1053,7 +1053,7 @@ import { documentName, fileDate, preparePrint } from '../../shared/print/print';
     </div>
   `
 })
-export class PatientDetailsComponent implements OnInit {
+export class PatientDetailsComponent implements OnInit, OnDestroy {
     readonly sealed = isSealedRecords();
     readonly phone = isPhone;
     patientId!: number;
@@ -1630,6 +1630,10 @@ export class PatientDetailsComponent implements OnInit {
             end_date: [''],
             notes: ['']
         });
+    }
+
+    ngOnDestroy() {
+        finishPrint();
     }
 
     ngOnInit() {

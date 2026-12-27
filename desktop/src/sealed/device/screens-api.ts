@@ -55,7 +55,9 @@ export function screensApi(staff: StaffSession, now: () => number = Date.now, ke
     const limiter = new LoginLimiter({ now });
     /**
      * Held by the page that signed in. A reload loses them here, and the page's
-     * refresh token then brings the sign-in back from what the keeper has.
+     * refresh token then brings the sign-in back from what the keeper has. Every
+     * refresh is checked against that, so a password reset from elsewhere ends
+     * the session here too.
      */
     let token: string | null = null;
     let refreshToken: string | null = null;
@@ -78,7 +80,6 @@ export function screensApi(staff: StaffSession, now: () => number = Date.now, ke
     async function refresh(presented: unknown): Promise<TransportResponse> {
         const expired = () => answer(401, { error: 'SESSION_EXPIRED' });
         if (typeof presented !== 'string' || !presented) return expired();
-        if (token && staff.current) return presented === refreshToken ? answer(200, await session()) : expired();
         const kept = await keeper.load();
         if (!kept || kept.expires <= now() || kept.refresh !== await fingerprint(presented)) return expired();
         if (!await staff.restore(kept.userId, kept.facilityId, kept.stamp)) return expired();
@@ -131,9 +132,9 @@ export function screensApi(staff: StaffSession, now: () => number = Date.now, ke
             }
             case 'POST /api/auth/password':
                 await staff.changeOwnPassword(String(body?.currentPassword ?? ''), String(body?.newPassword ?? ''));
-                // The new password's sign-in is the one to come back to.
-                await session();
-                return answer(200, { success: true });
+                // A token from before the new password is worth nothing afterwards.
+                refreshToken = random();
+                return answer(200, { success: true, ...await session() });
             default:
                 return answer(404, { error: NOT_YET });
         }

@@ -1,8 +1,11 @@
-import { Component, EventEmitter, Input, Output } from '@angular/core';
+import { Component, EventEmitter, Input, OnDestroy, OnInit, Output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { jsPDF } from 'jspdf';
 import { DataService } from '../services/api.service';
+import { DialogDirective } from '../shared/directives/dialog.directive';
+import { DialogService } from '../shared/services/dialog.service';
+import { AbhaDraftService } from './abha-draft.service';
 import {
     ABHA_DECLARATIONS, ABHA_TERMS_TEXT, ABHA_TERMS_TITLE, abhaBeneficiaryConfirmation, abhaWorkerConfirmation
 } from '../../../shared/abha-consent';
@@ -12,6 +15,16 @@ type OtpMode = 'enroll' | 'login' | 'found';
 type ContactKind = 'mobile' | 'email';
 
 const NOT_FOUND_BY_MOBILE = 'ABHA details not found. We did not find any ABHA number linked to this mobile number. Please use an ABHA-linked mobile number.';
+
+/**
+ * What survives closing the dialog part way. Listed one by one so that the
+ * Aadhaar number and the codes (identifier, otp, contactOtp) stay out.
+ */
+const DRAFT_FIELDS = [
+    'step', 'demo', 'mockHint', 'address', 'verifiedAddress', 'foundName', 'codeVia', 'mobile',
+    'findMobile', 'found', 'foundChoice', 'findTxn', 'txnId', 'otpMode', 'verifiedNumber', 'enrolled',
+    'contactValue', 'contactTxn', 'emailOpen', 'emailVerified', 'suggestions', 'newAddress', 'card'
+] as const;
 
 /** NHA's rules for a chosen ABHA address (CRT_ABHA_112), checked on the whole address. */
 export function abhaAddressRules(local: string, suffix: string): { text: string; met: boolean }[] {
@@ -56,11 +69,13 @@ export function abhaErrorMessage(e: unknown, fallback: string): string {
  * Health ID (ABHA) linking modal: verify an existing address, enroll with an
  * OTP code, and show a printable card. Strictly voluntary: the modal only
  * opens from the explicit Link button and every path can be closed untouched.
+ * A click outside never closes it, and closing part way asks first and keeps
+ * the place (see AbhaDraftService).
  */
 @Component({
     selector: 'app-abha-modal',
     standalone: true,
-    imports: [CommonModule, FormsModule],
+    imports: [CommonModule, FormsModule, DialogDirective],
     styles: [`
         @media print {
             /* Print only the health ID card, never the dialog chrome. */
@@ -83,8 +98,10 @@ export function abhaErrorMessage(e: unknown, fallback: string): string {
         }
     `],
     template: `
-    <div class="fixed inset-0 z-50 flex items-center justify-center p-4 print-scope-abha" role="dialog" aria-modal="true" aria-label="Link health ID">
-      <div class="fixed inset-0 bg-black/50 no-print" (click)="close.emit()"></div>
+    <div appDialog [confirmDiscard]="false" (appDialogClose)="requestClose()"
+        class="fixed inset-0 z-50 flex items-center justify-center p-4 print-scope-abha" role="dialog" aria-modal="true" aria-label="Link health ID">
+      <!-- No click handler: a stray click must not end a setup half way. -->
+      <div class="fixed inset-0 bg-black/50 no-print" data-testid="abha-backdrop"></div>
       <div class="relative bg-white rounded-lg w-full max-w-md max-h-full overflow-y-auto shadow-lg border border-gray-200" data-testid="abha-panel">
         <!-- Demo mode takes over the header, so the warning costs the form no height (#262). -->
         <div class="px-6 py-4 border-b flex justify-between items-center no-print" [ngClass]="demo ? 'bg-amber-100 border-amber-300' : 'bg-gray-50'">
@@ -96,7 +113,7 @@ export function abhaErrorMessage(e: unknown, fallback: string): string {
             <h3 class="text-lg font-bold text-amber-900">ABDM demo: this is not real</h3>
             <p class="text-xs font-semibold text-amber-900">No health ID is checked or created with ABDM.</p>
           </div>
-          <button (click)="close.emit()" class="text-gray-500 hover:text-gray-600" aria-label="Close">
+          <button (click)="requestClose()" [disabled]="busy" class="text-gray-500 hover:text-gray-600 disabled:opacity-40" aria-label="Close">
             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>
           </button>
         </div>
@@ -105,6 +122,11 @@ export function abhaErrorMessage(e: unknown, fallback: string): string {
           <ng-container>
           <div *ngIf="mockHint" class="p-3 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 text-xs no-print">
             {{ mockHint }}
+          </div>
+
+          <div *ngIf="resumed" class="p-3 rounded-lg border border-blue-200 bg-blue-50 text-blue-900 text-xs flex items-center justify-between gap-2 no-print" data-testid="abha-resumed">
+            <span>Carrying on from where you stopped.</span>
+            <button (click)="startOver()" [disabled]="busy" class="btn btn-ghost btn-sm">Start over</button>
           </div>
 
           <!-- Step 1: look up an existing address -->
@@ -300,7 +322,7 @@ export function abhaErrorMessage(e: unknown, fallback: string): string {
               <button *ngIf="!linkedDone && !demo" (click)="link(card.name)" [disabled]="busy" class="btn btn-primary btn-sm flex-1">Link to Patient</button>
               <button *ngIf="!demo" (click)="printCard()" class="btn btn-outline btn-sm flex-1">Print Card</button>
               <button *ngIf="!demo" (click)="downloadCard()" class="btn btn-outline btn-sm flex-1">Save PDF</button>
-              <button (click)="close.emit()" class="btn btn-ghost btn-sm">Done</button>
+              <button (click)="requestClose()" [disabled]="busy" class="btn btn-ghost btn-sm">Done</button>
             </div>
             <!-- Email on the new ABHA; optional. -->
             <div *ngIf="enrolled" class="mt-4 border-t pt-3 no-print" data-testid="abha-email">
@@ -329,7 +351,7 @@ export function abhaErrorMessage(e: unknown, fallback: string): string {
     </div>
   `
 })
-export class AbhaModalComponent {
+export class AbhaModalComponent implements OnInit, OnDestroy {
     @Input() patientId: number | null = null;
     @Input() patientName = '';
     /** The logged-in desk user, named in the healthcare worker's confirmation. */
@@ -381,10 +403,84 @@ export class AbhaModalComponent {
     addressTaken = false;
     card: { abhaNumber?: string; abhaAddress: string; name: string; gender?: string; dateOfBirth?: string; imageBase64?: string; mimeType?: string } | null = null;
 
-    constructor(private dataService: DataService) { }
+    /** Set when this dialog opened on a setup that was closed part way. */
+    resumed = false;
+    private draftPatientId: number | null = null;
+    private closing = false;
+    private destroyed = false;
+
+    constructor(
+        private dataService: DataService,
+        private drafts: AbhaDraftService,
+        private dialogs: DialogService
+    ) { }
+
+    /** True once stopping would lose something ABDM has already been asked to do. */
+    get inProgress(): boolean {
+        if (this.linkedDone) return false;
+        if (this.step === 'otp' || this.step === 'contact' || this.step === 'address') return true;
+        // A demo card can never be linked, so nothing is left to do on it.
+        return this.step === 'card' && !this.demo;
+    }
+
+    /** The X, Done and Escape. Asks first when something would be left unfinished. */
+    async requestClose(): Promise<void> {
+        // A request in flight finishes (or times out) before the dialog can go.
+        if (this.busy || this.closing) return;
+        const typed = this.step === 'enroll' && !!(this.identifier || this.mobile || this.consentTerms);
+        if (this.inProgress || typed) {
+            this.closing = true;
+            const who = this.patientName || 'this patient';
+            const sure = await this.dialogs.open({
+                title: typed ? 'Discard what you typed?' : 'Close health ID setup?',
+                message: typed
+                    ? 'The form starts empty next time. Aadhaar numbers are never kept.'
+                    : `${this.step === 'card' || this.enrolled ? `The health ID is not linked to ${who} yet. ` : ''}Open it again within 30 minutes to carry on. Signing out or closing the app loses your place.`,
+                type: 'confirm',
+                confirmText: typed ? 'Discard' : 'Close setup',
+                cancelText: 'Keep going'
+            });
+            this.closing = false;
+            if (!sure) return;
+        }
+        this.close.emit();
+    }
+
+    startOver(): void {
+        this.drafts.clear(this.draftPatientId, this.workerName);
+        Object.assign(this, {
+            step: 'lookup', address: '', verifiedAddress: '', foundName: '', lookupMiss: false, codeVia: 'mobile',
+            mobile: '', findMobile: '', found: [], foundChoice: null, findTxn: '', findMiss: false, txnId: '', otp: '',
+            verifiedNumber: null, enrolled: null, contactValue: '', contactOtp: '', contactTxn: '', emailOpen: false,
+            emailVerified: '', suggestions: [], newAddress: '', addressTaken: false, card: null, error: '', resumed: false
+        });
+    }
+
+    ngOnDestroy(): void {
+        this.destroyed = true;
+        this.keepDraft();
+    }
+
+    private keepDraft(): void {
+        if (!this.inProgress) {
+            this.drafts.clear(this.draftPatientId, this.workerName);
+            return;
+        }
+        this.drafts.save(this.draftPatientId, this.workerName,
+            Object.fromEntries(DRAFT_FIELDS.map((field) => [field, (this as any)[field]])));
+    }
+
+    private restoreDraft(): void {
+        this.draftPatientId = this.patientId;
+        const draft = this.drafts.get<object>(this.patientId, this.workerName);
+        if (!draft) return;
+        Object.assign(this, draft);
+        this.resumed = true;
+    }
 
     /** Demo mode is announced before the desk types anything, not after an answer. */
     async ngOnInit(): Promise<void> {
+        this.restoreDraft();
         try {
             const config = await this.dataService.invoke<any>('abdmGetConfig');
             if (config?.mock) this.demo = true;
@@ -542,6 +638,8 @@ export class AbhaModalComponent {
             this.error = abhaErrorMessage(e, 'Verification failed.');
         } finally {
             this.busy = false;
+            // Left the page while ABDM was creating the ID: keep its answer.
+            if (this.destroyed) this.keepDraft();
         }
     }
 

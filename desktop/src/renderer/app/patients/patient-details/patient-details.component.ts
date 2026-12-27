@@ -11,6 +11,7 @@ import { DoctorPickService, SOLE_PRACTITIONER_REASON } from '../../shared/servic
 import { DatePickerComponent } from '../../shared/components/date-picker/date-picker.component';
 import { SharedTableComponent } from '../../shared/components/table/table.component';
 import { AbhaModalComponent } from '../abha-modal.component';
+import { AbhaDraftService } from '../abha-draft.service';
 import { abdmAvailable } from '../../services/abdm-availability';
 import { buildOpConsultRecord } from '../../../../shared/fhir/serializer';
 import { deriveAge } from '../../../../shared/patient-age';
@@ -130,7 +131,7 @@ import { isSealedRecords } from '../../services/sealed-mode';
                           {{ profileService?.mode() === 'international' ? (patient?.mrn || '—') : (patient?.abha_address || 'No health ID linked') }}
                         </span>
                         <button *ngIf="hasAbdm && profileService?.mode() !== 'international'" class="text-blue-600 hover:underline font-medium text-xs shrink-0" (click)="showAbhaModal = true">
-                            {{ patient?.abha_address ? 'Manage' : 'Link Health ID' }}
+                            {{ abhaUnfinished ? 'Finish setup' : patient?.abha_address ? 'Manage' : 'Link Health ID' }}
                         </button>
                     </div>
                     <div class="flex items-center gap-3 text-sm text-gray-600">
@@ -1272,6 +1273,11 @@ export class PatientDetailsComponent implements OnInit {
     reasonConfirmText = 'Confirm';
     private pendingReasonAction: { kind: 'archive-patient' | 'visit' | 'allergy' | 'condition' | 'medication'; id: number } | null = null;
 
+    /** A health ID setup for this patient was closed part way. */
+    get abhaUnfinished(): boolean {
+        return !!this.abhaDrafts?.get(this.patientId, this.currentUser?.name || this.currentUser?.username || '');
+    }
+
     onAbhaLinked(link: { abhaAddress: string; abhaName: string }): void {
         if (this.patient) {
             this.patient = { ...this.patient, abha_address: link.abhaAddress, abha_name: link.abhaName };
@@ -1505,7 +1511,8 @@ export class PatientDetailsComponent implements OnInit {
         private authService: AuthService,
         private dialogService: DialogService,
         @Optional() readonly doctorPick?: DoctorPickService,
-        @Optional() readonly profileService?: PracticeProfileService
+        @Optional() readonly profileService?: PracticeProfileService,
+        @Optional() private readonly abhaDrafts?: AbhaDraftService
     ) {
         this.initForm();
         this.initClinicalForms();

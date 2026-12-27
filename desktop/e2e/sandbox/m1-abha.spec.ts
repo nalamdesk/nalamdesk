@@ -63,8 +63,20 @@ test.describe('M1 ABHA on the ABDM sandbox (manual)', () => {
         await w.locator(`.ag-row:has-text("${PATIENT}")`).first().click();
     }
 
-    /** The profile button reads "Manage" once the patient has a health ID. */
-    const openHealthId = () => w.getByRole('button', { name: /^(Link Health ID|Manage)$/ }).first().click();
+    /** The profile button reads "Manage" once the patient has a health ID. Each step starts from the first screen. */
+    const openHealthId = async () => {
+        await w.getByRole('button', { name: /^(Link Health ID|Manage|Finish setup)$/ }).first().click();
+        const startOver = dialog().getByRole('button', { name: 'Start over' });
+        if (await startOver.isVisible()) await startOver.click();
+    };
+
+    /** Closing part way asks first. */
+    const closeHealthId = async () => {
+        await dialog().locator('button[aria-label="Close"]').click();
+        const confirm = w.getByRole('button', { name: 'Close setup' });
+        if (await confirm.waitFor({ timeout: 2_000 }).then(() => true, () => false)) await confirm.click();
+        await expect(dialog()).toHaveCount(0);
+    };
 
     /** The card image ABDM sent must show; an error instead fails at once. */
     async function expectCardImage(step: string) {
@@ -358,7 +370,7 @@ test.describe('M1 ABHA on the ABDM sandbox (manual)', () => {
         await expect(codeInput().or(failure())).toBeVisible({ timeout: 60_000 });
         if (await failure().isVisible()) await failAfterInspect('A4 login code', await failure().innerText());
         await expectWrongCodeRefused('A4 login', 'Verify & Continue');
-        await dialog().locator('button[aria-label="Close"]').click();
+        await closeHealthId();
         say('PASS A4 (login): a wrong code gives an error and no card');
     });
 

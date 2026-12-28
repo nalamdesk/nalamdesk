@@ -171,9 +171,10 @@ jobs:
         run: |
           invalid=$(aws ssm get-parameters --names "/nalamdesk/$STAGE/booking/phone-pepper" "/nalamdesk/$STAGE/booking/web-acl-arn" --query 'InvalidParameters' --output text)
           # The test stage's distribution is not on CloudFront's Free plan, so it has no web ACL to keep attached.
-          if [ "$STAGE" = "sandbox" ] && [ "$invalid" = "/nalamdesk/sandbox/booking/web-acl-arn" ]; then
+          acl="/nalamdesk/sandbox/booking/web-acl-arn"
+          if [ "$STAGE" = "sandbox" ] && [[ "$invalid" == *"$acl"* ]]; then
             echo "BOOKING_OFF_PLAN=true" >> "$GITHUB_ENV"
-            exit 0
+            invalid=$(echo "${invalid/"$acl"/}" | xargs)
           fi
           if [ -n "$invalid" ] && [ "$invalid" != "None" ]; then
             echo "::error::Create these Parameter Store values first (docs/architecture/cloud-relay.md, NalamBook): $invalid"

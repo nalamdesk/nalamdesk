@@ -319,6 +319,7 @@ per account, from a computer with admin credentials for it.
    | `AWS_DEPLOY_ROLE_ARN` | secret | That stage's role ARN from step 2 |
    | `NALAMDESK_BUDGET_EMAIL` | secret | Where budget and IoT alarm emails go |
    | `NALAMDESK_HOSTED_ZONE_ID` | variable, optional | Existing Route 53 zone ID |
+   | `NALAMDESK_OPS_DOMAIN_PREFIX` | variable, optional | Ops sign-in domain, if `nalamdesk-ops-<stage>` is taken |
 
    Limit `production` to the `master` branch, and `sandbox` to `develop` and
    `master`.

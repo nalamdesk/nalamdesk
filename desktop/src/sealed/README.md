@@ -66,6 +66,9 @@ sign a longer message with Ed25519. Safari uses Apple's own library instead.
 
 The hosted trial for made-up data is described in
 `docs/architecture/clinic-hosting.md` (its image is `packaging/sealed/Dockerfile`).
+The hosted service writes each save to S3 before it confirms it
+(`NALAMDESK_SEALED_BUCKET`; without it, as above, the disk is all there is).
+
 The service limits each clinic's space (`NALAMDESK_SEALED_CLINIC_BYTES`, 1 GB)
 and requests a minute (`NALAMDESK_SEALED_CLINIC_REQUESTS`, 3000), and answers
 `/healthz` while it can write. The space limit is on saves: the two copies of
@@ -119,6 +122,20 @@ goes on from the saves. The service lets go of a part a day after the last copy
 or device that needed it. The records may grow to 2 GB, of which no more than
 343 MB has been tried. The organisation's own downloaded copy is still made in
 memory.
+
+## Clearing old saves
+
+A save is cleared away once both copies the service keeps are whole and cover
+it, at least 1,000 saves are newer, and it is a week old (`CLEARING` in
+`journal.ts`). What stays is its step in the history, 33 bytes, so that a device
+can still check a history that runs past it, and every save that changes the
+list of devices. A device that was away past the cleared ones is told so (410),
+takes the newest copy and goes on from there. Clearing happens when a copy
+arrives.
+
+For the outside review: the service cannot read a copy, so it cannot tell a good
+one from a broken one that a faulty device signed. S3 keeps what was cleared for
+7 days more.
 
 ## Adding and removing devices
 
@@ -398,8 +415,9 @@ cryptography, which the outside security review must weigh.
 
 ## A service restored from an older copy
 
-The service's disk is copied every hour, so a restore can lose the last saves.
-A device that has them gives them back when it next connects, and the service
+With the copy in S3 written as each save arrives, a new server has every save
+that was confirmed. A disk restored from a snapshot, or a service run without
+S3, can still be behind. A device that has saves it lacks gives them back when it next connects, and the service
 checks each one as it did the first time: who signed it, and that it follows
 the one before. A device keeps the last 200 saves for this, even after folding
 them into its own snapshot.

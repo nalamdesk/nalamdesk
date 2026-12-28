@@ -10,7 +10,7 @@ import { DatabaseService } from '../../main/services/DatabaseService';
 import { auditContext } from '../../main/services/AuditContext';
 import { invokeDbMethod } from '../../shared/ipc-db-args';
 import type { RequestContext } from '../../shared/request-context';
-import { compress, concatBytes, decompress, fromBase64Url, SealedError, sha256, sha256Hex, toBase64Url } from '../../shared/sealed/bytes';
+import { compress, concatBytes, decompress, fromBase64Url, hex, SealedError, sha256, sha256Hex, toBase64Url } from '../../shared/sealed/bytes';
 import { changeDevices, Devices, epochOf } from '../../shared/sealed/devices';
 import { CLINIC_KEY_BYTES, fileKey, keyHeld, unwrapKey, wrapKey } from '../../shared/sealed/keys';
 import { isRecoveryDevice } from '../../shared/sealed/recovery';
@@ -165,6 +165,8 @@ async function partsOf(header: EnvelopeHeader, list?: Uint8Array): Promise<strin
 }
 
 const isRemoval = (error: unknown) => error instanceof JournalError && error.status === 403;
+/** The saves asked for were cleared away: a newer copy of the records holds what they did. */
+const isCleared = (error: unknown) => error instanceof JournalError && error.status === 410;
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -716,6 +718,8 @@ export class SealedDevice {
             const before = this.position.n;
             for (const entry of outcome.missed) await this.receive(entry);
             for (const entry of await journal.turn(this.position.n)) await this.receive(entry);
+            // Nothing sent, perhaps because the saves since were cleared away.
+            if (this.position.n === before) await this.catchUp();
             // Refused with nothing to catch up on: the journal may have been wound back.
             if (this.position.n === before) await this.assertJournalHoldsOurs();
         } catch (error) {
@@ -958,6 +962,8 @@ export class SealedDevice {
             if (!steps.length) break;
             for (const step of steps.slice(0, snapshot.n - position.n)) {
                 position = await link(position, step);
+                // One of this device's own unanswered saves may be among those passed over.
+                if (this.mayPart) this.see(hex(step.digest));
                 if (step.changesDevices) reached = await this.changeAt(position.n, step.digest, reached);
             }
         }
@@ -1047,7 +1053,11 @@ export class SealedDevice {
     }
 
     private async remember(envelope: Uint8Array) {
-        this.seenEntries.add(await sha256Hex(envelope));
+        this.see(await sha256Hex(envelope));
+    }
+
+    private see(hash: string) {
+        this.seenEntries.add(hash);
         if (this.seenEntries.size > SEEN_KEPT) this.seenEntries.delete(this.seenEntries.values().next().value!);
     }
 
@@ -1072,7 +1082,17 @@ export class SealedDevice {
     private async catchUp() {
         for (;;) {
             const before = this.position.n;
-            const entries = await this.options.journal.entriesAfter(before);
+            let entries: Uint8Array[];
+            try {
+                entries = await this.options.journal.entriesAfter(before);
+            } catch (error) {
+                if (!isCleared(error)) throw error;
+                const copy = await this.options.journal.snapshot(before);
+                if (!copy) throw error;
+                await this.attach(copy, 'journal');
+                await this.keepCopy(copy);
+                continue;
+            }
             if (!entries.length) return;
             for (const entry of entries) {
                 if (readHeader(entry).n === this.position.n + 1) await this.apply(entry);
@@ -1168,12 +1188,25 @@ export class SealedDevice {
                 }
             } catch (error) {
                 if (error instanceof SealedError || isRemoval(error)) this.raise((error as Error).message);
+                else if (isCleared(error)) await this.jump();
             } finally {
                 clearTimeout(quiet);
             }
             if (!this.closed && !this.alarm) await pause(wait);
             wait = Math.min(wait * 2, 30_000);
         }
+    }
+
+    /** Away so long that the saves since were cleared away. */
+    private jump(): Promise<void> {
+        return this.exclusively(async () => {
+            if (this.cutOff) await this.rejoinNow();
+            else await this.catchUp();
+            this.options.onChange?.();
+        }).catch((error) => {
+            if (error instanceof SealedError) this.raise(error.message);
+            else console.warn('[sealed] could not catch up', error);
+        });
     }
 
     private accept(envelope: Uint8Array) {

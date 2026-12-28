@@ -7,12 +7,17 @@ Wants=nalamdesk-imds-block.service
 [Service]
 EnvironmentFile=/etc/nalamdesk/host.env
 ExecStartPre=/opt/nalamdesk-host/nalamdesk-host sealed-prepare
-# It keeps only what devices send, sealed, and its network has no way out.
+# It keeps only what devices send, sealed. Its network has no way out: Caddy
+# passes its requests on to the copy in S3, signed with a key that reaches only
+# that copy.
 ExecStart=/usr/bin/docker run --rm --name nd-sealed --network nd-sealed \
     --memory 768m --memory-swap 768m --cpus 0.5 --pids-limit 128 --user 10001:10001 \
     --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:size=16m \
     --log-opt max-size=10m --log-opt max-file=3 \
     -v ${DATA_ROOT}/sealed/data:/var/lib/sealed \
+    -v /run/nalamdesk/sealed:/run/sealed:ro \
+    -e NALAMDESK_SEALED_BUCKET=${BACKUP_BUCKET} -e NALAMDESK_SEALED_REGION=${AWS_DEFAULT_REGION} \
+    -e NALAMDESK_SEALED_CREDENTIALS=/run/sealed/credentials.json -e NALAMDESK_SEALED_S3_VIA=http://nd-caddy:8082 \
     -e NALAMDESK_SEALED_RECORDS=1 -e NALAMDESK_MAILBOX_URL=${SEALED_MAILBOX_URL} \
     ${SEALED_IMAGE}
 ExecStop=/usr/bin/docker stop -t 10 nd-sealed

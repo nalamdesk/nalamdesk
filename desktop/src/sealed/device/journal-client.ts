@@ -149,6 +149,8 @@ export class JournalClient {
     async append(envelope: Uint8Array, after: number): Promise<AppendResult> {
         const response = await this.send('POST', `entries?after=${after}`, envelope);
         if (response.status === 201) return { stored: true };
+        // It does not know whether the save is kept: the same one is sent again.
+        if (response.status === 503) throw new Unreachable();
         if (response.status === 409) return { stored: false, missed: readFrames(await read(response)) };
         throw await refusal(response);
     }

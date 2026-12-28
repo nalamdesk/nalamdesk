@@ -92,6 +92,10 @@ if [ "$1 $2" = "ssm get-parameter" ]; then
   [ -f "$STUB_DIR/param\${name//\\//_}" ] || { echo "An error occurred (ParameterNotFound)" >&2; exit 254; }
   cat "$STUB_DIR/param\${name//\\//_}"; exit 0
 fi
+if [ "$1 $2" = "sts assume-role" ]; then
+  [ -f "$STUB_DIR/no-role" ] && exit 254
+  echo '{"Credentials":{"AccessKeyId":"k","SecretAccessKey":"s","SessionToken":"t"}}'; exit 0
+fi
 if [ "$1 $2" = "s3api list-objects-v2" ]; then
   if [[ "$*" == *--delimiter* ]]; then
     if [ -f "$STUB_DIR/s3-clinic" ]; then echo "clinics/$(cat "$STUB_DIR/s3-clinic")/"; else echo None; fi

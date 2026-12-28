@@ -2,14 +2,18 @@
  * Puts each clinic's sealed saves in one order. It holds no clinic key: it
  * reads only an envelope's header, and checks that an approved device signed it
  * and that it follows the entry before.
+ *
+ * A save that two whole copies of the records cover is cleared away after a
+ * while. Its step in the history stays, so that a device can still check a
+ * history that runs past it, and so do the saves that change the devices.
  */
-import { concatBytes, SealedError, sha256Hex } from '../../shared/sealed/bytes';
+import { concatBytes, SealedError, sha256, sha256Hex } from '../../shared/sealed/bytes';
 import { CallHeader, readCallHeader, verifyCall } from '../../shared/sealed/calls';
 import { changeDevices, Devices, epochOf } from '../../shared/sealed/devices';
 import { type ListedFile, versionOf } from '../../shared/sealed/files';
 import { EnvelopeHeader, EnvelopeKind, NO_ENTRY, readHeader, Roster, verifySignature } from '../../shared/sealed/envelope';
 import { blocksIn, unpackNames } from '../../shared/sealed/parts';
-import { link, packStep, Position, Step, stepOf } from '../../shared/sealed/history';
+import { link, packStep, Position, Step, STEP_BYTES, stepOf, unpackSteps } from '../../shared/sealed/history';
 import { isRecoveryDevice, LOCATOR_PATTERN, RECOVERY_CODES } from '../../shared/sealed/recovery';
 import { importRoster } from '../../shared/sealed/ticket';
 import { Calls } from './calls';
@@ -37,6 +41,18 @@ export const PARTS_BYTES = 1024 * 1024 * 1024;
 /** What its files may take, apart from its saves, and how many there may be. */
 export const FILES_BYTES = 512 * 1024 * 1024;
 const MAX_FILES = 5000;
+
+/** When saves covered by two whole copies of the records are cleared away. */
+export const CLEARING = {
+    /** This many of the newest stay, whatever the copies cover. */
+    keepNewest: 1000,
+    /** And every save younger than this. */
+    minAgeMs: 7 * 24 * 60 * 60 * 1000,
+    /** Cleared for one new copy at most, which the device that sent it waits for. */
+    atOnce: 1000
+};
+const REMOVED_AT_ONCE = 16;
+const CLEARED = 'Those saves were cleared away. Open a newer copy of the records.';
 
 export interface Listener {
     device: string;
@@ -68,6 +84,8 @@ interface Clinic {
     roster: Roster;
     /** Each entry's step in the history; entry n is at n - 1. */
     steps: Uint8Array[];
+    /** Entries up to this one may be gone, but for those that change the devices. */
+    cleared: number;
     /** The head after each number of entries, from none. */
     heads: string[];
     /** Which clinic key was in use after each number of entries, from none. */
@@ -99,7 +117,8 @@ export class Journal {
     private readonly clinics = new Map<string, Promise<Clinic | null>>();
 
     constructor(private readonly store: JournalStore, private readonly turnMs = TURN_MS, private readonly callWaitMs?: number,
-        private readonly clinicBytes = CLINIC_BYTES, private readonly filesBytes = FILES_BYTES, private readonly partsBytes = PARTS_BYTES) { }
+        private readonly clinicBytes = CLINIC_BYTES, private readonly filesBytes = FILES_BYTES, private readonly partsBytes = PARTS_BYTES,
+        private readonly clearing = CLEARING) { }
 
     /** Whether the folder the journal lives in can be written. */
     healthy(): Promise<boolean> {
@@ -163,12 +182,23 @@ export class Journal {
     private async load(id: string): Promise<Clinic | null> {
         const devices = await this.store.devices(id);
         if (!devices) return null;
-        const last = await this.store.lastEntry(id);
+        const cleared = unpackSteps(await this.store.clearedSteps(id, STEP_BYTES));
+        const last = await this.store.lastEntry(id, cleared.length);
         const clinic: Clinic = {
             id, devices: { current: devices, former: {} }, roster: await importRoster(devices), steps: [], heads: [NO_ENTRY], epochs: [0], bytes: 0,
+            cleared: cleared.length,
             tail: Promise.resolve(), fileTail: Promise.resolve(), partTail: Promise.resolve(), partBytes: null, listeners: new Set(), waiting: [], holder: null, calls: new Calls(this.callWaitMs)
         };
-        for (let n = 1; n <= last; n++) await this.extend(clinic, await this.store.entry(id, n));
+        for (const [i, step] of cleared.entries()) {
+            if (step.changesDevices) await this.extend(clinic, await this.store.entry(id, i + 1));
+            else await this.extendStep(clinic, step);
+        }
+        // Still on disk if a clearing was cut short.
+        for (const n of await this.store.entryNumbers(id)) {
+            if (n > cleared.length || cleared[n - 1].changesDevices) continue;
+            clinic.bytes += (await this.store.entryStat(id, n))?.bytes ?? 0;
+        }
+        for (let n = cleared.length + 1; n <= last; n++) await this.extend(clinic, await this.store.entry(id, n));
         // In case the service stopped between a removal and this, or a copy brought one back.
         for (const device of Object.keys(clinic.devices.former).filter(isRecoveryDevice)) {
             await this.store.dropRecovery(id, device);
@@ -182,13 +212,16 @@ export class Journal {
             clinic.devices = changeDevices(clinic.devices, r, d);
             clinic.roster = await importRoster(clinic.devices.current);
         }
-        const step: Step = await stepOf(envelope);
+        await this.extendStep(clinic, await stepOf(envelope));
+        clinic.bytes += envelope.length;
+    }
+
+    private async extendStep(clinic: Clinic, step: Step) {
         const before: Position = { n: clinic.steps.length, head: clinic.heads[clinic.steps.length] };
         const after = await link(before, step);
         clinic.heads.push(after.head);
         clinic.epochs.push(epochOf(clinic.devices));
         clinic.steps.push(packStep(step));
-        clinic.bytes += envelope.length;
     }
 
     /** Cuts off a device that may no longer save. */
@@ -286,8 +319,9 @@ export class Journal {
         return result;
     }
 
+    /** Told by the history's step, which outlives the entry. */
     private async held(clinic: Clinic, n: number, envelope: Uint8Array): Promise<'stored' | 'taken'> {
-        return (await this.store.entry(clinic.id, n)).equals(envelope) ? 'stored' : 'taken';
+        return Buffer.from(clinic.steps[n - 1].subarray(1)).equals(await sha256(envelope)) ? 'stored' : 'taken';
     }
 
     /** Stores a signed entry if it is the next one. To be run in line. */
@@ -299,7 +333,29 @@ export class Journal {
         if (clinic.bytes + envelope.length > this.clinicBytes) {
             throw new Refused('This organisation has used all its space on the service. Contact support.', 507);
         }
-        if (!await this.store.addEntry(clinic.id, header.n, envelope)) return 'taken';
+        if (!await this.store.addEntry(clinic.id, header.n, envelope)) {
+            await this.adopt(clinic);
+            return 'taken';
+        }
+        await this.follow(clinic, header, envelope);
+        return 'stored';
+    }
+
+    /**
+     * Takes up entries that the store holds and this journal does not: ones
+     * that reached the copy in S3 without an answer coming back, or that
+     * another copy of the service stored.
+     */
+    private async adopt(clinic: Clinic) {
+        for (;;) {
+            const envelope = await this.store.entryIfThere(clinic.id, clinic.steps.length + 1);
+            if (!envelope) return;
+            await this.follow(clinic, readHeader(envelope), envelope);
+        }
+    }
+
+    /** Moves on by an entry now stored, and tells the devices. */
+    private async follow(clinic: Clinic, header: EnvelopeHeader, envelope: Uint8Array) {
         await this.extend(clinic, envelope);
         if (header.r) this.cutOff(clinic);
         if (header.r && 'remove' in header.r && isRecoveryDevice(header.r.remove)) {
@@ -308,7 +364,6 @@ export class Journal {
                 .catch((error) => console.error('[journal] a replaced recovery was not dropped', error));
         }
         for (const listener of clinic.listeners) listener.send(envelope);
-        return 'stored';
     }
 
     /** Checked in turn with the writes: the sender may have just been removed. */
@@ -325,16 +380,32 @@ export class Journal {
         }
     }
 
-    /** The entries after `after`, oldest first; fewer than all when they are large. */
+    /**
+     * The entries after `after`, oldest first; fewer than all when they are
+     * large, or when one further on was cleared away. Refused when the first
+     * of them was.
+     */
     async entriesAfter(clinic: Clinic, after: number, limit = Infinity): Promise<Uint8Array[]> {
         const entries: Uint8Array[] = [];
         let bytes = 0;
         for (let n = after + 1; n <= clinic.steps.length && bytes < PAGE_BYTES && entries.length < limit; n++) {
-            const entry = await this.store.entry(clinic.id, n);
+            const entry = n <= clinic.cleared ? await this.store.entryIfThere(clinic.id, n) : await this.store.entry(clinic.id, n);
+            if (!entry) {
+                if (!entries.length) throw new Refused(CLEARED, 410);
+                break;
+            }
             entries.push(entry);
             bytes += entry.length;
         }
         return entries;
+    }
+
+    /** As `entriesAfter`, but none where they were cleared away: the device asks again and is told. */
+    async entriesMissed(clinic: Clinic, after: number): Promise<Uint8Array[]> {
+        return this.entriesAfter(clinic, after).catch((error) => {
+            if (error instanceof Refused && error.status === 410) return [];
+            throw error;
+        });
     }
 
     /** The history's steps after entry `after`, 33 bytes each. */
@@ -373,7 +444,43 @@ export class Journal {
             if (list && (await this.store.missingParts(clinic.id, unpackNames(list))).length) throw new Refused('Some of its parts are missing', 409);
             await this.store.addSnapshot(clinic.id, header.n, envelope, list);
             clinic.partBytes = await this.store.tidyParts(clinic.id);
+            // The copy is kept whether or not this goes through; the next one tries again.
+            await this.clearOld(clinic).catch((error) => console.error('[journal] old saves were not cleared', error));
         });
+    }
+
+    /** Clears away saves that both copies kept cover, if they are old and not among the newest. */
+    private async clearOld(clinic: Clinic) {
+        const covered: number[] = [];
+        for await (const { envelope, list } of this.store.snapshots(clinic.id)) {
+            const header = readHeader(envelope);
+            if (header.parts && (!list || !await isListOf(header, list) ||
+                (await this.store.missingParts(clinic.id, unpackNames(list))).length)) return;
+            covered.push(header.n);
+        }
+        if (covered.length < 2) return;
+        const { keepNewest, minAgeMs, atOnce } = this.clearing;
+        const upTo = Math.min(...covered, clinic.steps.length - keepNewest, clinic.cleared + atOnce);
+        let to = clinic.cleared;
+        while (to < upTo) {
+            const entry = await this.store.entryStat(clinic.id, to + 1);
+            if (!entry || Date.now() - entry.writtenAt < minAgeMs) break;
+            to++;
+        }
+        if (to > clinic.cleared) {
+            // Their steps are filed before any of them goes.
+            await this.store.addClearedSteps(clinic.id, to, concatBytes(clinic.steps.slice(clinic.cleared, to)));
+            clinic.cleared = to;
+        }
+        // Also what an earlier try left behind.
+        const gone = (await this.store.entryNumbers(clinic.id)).filter((n) => n <= clinic.cleared && clinic.steps[n - 1][0] === 0);
+        for (let at = 0; at < gone.length; at += REMOVED_AT_ONCE) {
+            await Promise.all(gone.slice(at, at + REMOVED_AT_ONCE).map(async (n) => {
+                const entry = await this.store.entryStat(clinic.id, n);
+                await this.store.removeEntry(clinic.id, n);
+                clinic.bytes -= entry?.bytes ?? 0;
+            }));
+        }
     }
 
     /** The newest copy that is whole: one restored from a backup may lack parts. */

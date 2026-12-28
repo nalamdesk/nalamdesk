@@ -9,10 +9,17 @@
  * NALAMDESK_MAILBOX_URL is where the relay's links to large mail lead. It
  * listens for plain HTTP on this computer; put TLS in front of it, which a
  * browser also needs before it will open sealed records.
+ *
+ * With NALAMDESK_SEALED_BUCKET (and NALAMDESK_SEALED_REGION) every save reaches
+ * S3 before a device is told it is saved. NALAMDESK_SEALED_CREDENTIALS names a
+ * file with the answer of `aws sts assume-role`, and without it the usual AWS
+ * variables are read. NALAMDESK_SEALED_S3_VIA sends the requests to a proxy,
+ * for a service with no way out.
  */
 import * as path from 'node:path';
 import { CLINIC_REQUESTS_PER_MINUTE, createJournalServer } from './http';
 import { CLINIC_BYTES, Journal } from './journal';
+import { credentialsFrom, S3Offsite, S3Options } from './offsite';
 import { JournalStore } from './store';
 
 export function readSettings(env: NodeJS.ProcessEnv) {
@@ -30,16 +37,25 @@ export function readSettings(env: NodeJS.ProcessEnv) {
     };
     const cloud = ['NALAMDESK_RELAY_URL', 'NALAMDESK_BOOKING_API_URL', 'NALAMDESK_MAILBOX_URL']
         .map((name) => env[name]).filter((url) => !!url).map((url) => new URL(url!).origin);
+    let s3: S3Options | undefined;
+    if (env['NALAMDESK_SEALED_BUCKET']) {
+        const region = env['NALAMDESK_SEALED_REGION'];
+        if (!region) throw new Error('Set NALAMDESK_SEALED_REGION to the region of the bucket');
+        s3 = {
+            bucket: env['NALAMDESK_SEALED_BUCKET'], region, prefix: 'sealed/',
+            via: env['NALAMDESK_SEALED_S3_VIA'] || undefined, credentials: credentialsFrom(env)
+        };
+    }
     return {
-        cloud, data, port, host: env['NALAMDESK_SEALED_HOST'] ?? '127.0.0.1', webRoot: env['NALAMDESK_SEALED_WEB'] || undefined,
+        s3, cloud, data, port, host: env['NALAMDESK_SEALED_HOST'] ?? '127.0.0.1', webRoot: env['NALAMDESK_SEALED_WEB'] || undefined,
         clinicBytes: limit('NALAMDESK_SEALED_CLINIC_BYTES', CLINIC_BYTES),
         perMinute: limit('NALAMDESK_SEALED_CLINIC_REQUESTS', CLINIC_REQUESTS_PER_MINUTE)
     };
 }
 
 export async function start(env: NodeJS.ProcessEnv = process.env) {
-    const { cloud, data, port, host, webRoot, clinicBytes, perMinute } = readSettings(env);
-    const journal = new Journal(new JournalStore(data), undefined, undefined, clinicBytes);
+    const { s3, cloud, data, port, host, webRoot, clinicBytes, perMinute } = readSettings(env);
+    const journal = new Journal(new JournalStore(data, s3 && new S3Offsite(s3)), undefined, undefined, clinicBytes);
     const app = createJournalServer(journal, { webRoot: webRoot && path.resolve(webRoot), cloud, perMinute });
     const address = await app.listen({ port, host });
     console.log(`[journal] listening on ${address}`);

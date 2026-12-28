@@ -24,6 +24,7 @@
 #   nalamdesk-host sealed-invite [--cancel <invitation>]
 #                                          make or take back an invitation to the sealed records trial
 #   nalamdesk-host sealed-delete <number>  remove a clinic that left the trial, for good
+#   nalamdesk-host sealed-credentials      renew the sealed records' access to their copy in S3
 #
 # Every clinic has its own recorded version (release and exact image), in
 # Parameter Store and in <DATA_ROOT>/versions/<clinic>.env, which its unit
@@ -32,7 +33,7 @@
 # Internal, used by the systemd units and install.sh: prepare <clinic>, demo-prepare,
 # caddy-prepare, caddy-connect, caddy-refresh, fetch-image <image>, record-versions [<image>],
 # undo <clinic>, clean-up, request <clinic>, signup-setup, signup-prepare,
-# sealed-setup, sealed-prepare, sealed-check.
+# sealed-setup, sealed-prepare, sealed-check, sealed-credentials.
 set -euo pipefail
 umask 077
 
@@ -74,6 +75,12 @@ DEMO_SECRET_FILE=${DEMO_SECRET_FILE:-/etc/nalamdesk/demo-origin-secret}
 
 CLINICS="$DATA_ROOT/clinics"
 SEALED_DIR="$DATA_ROOT/sealed"
+# What the service's role in SEALED_STORE_ROLE may touch, and where its
+# temporary key is written for it.
+SEALED_RUN="$RUN_ROOT/sealed"
+# Caddy passes requests on this port to the copy in S3, and nowhere else: the
+# service has no way out of its own.
+SEALED_S3_PORT=8082
 # Outside each clinic's own folder, so its container cannot change its version.
 VERSIONS="$DATA_ROOT/versions"
 # One per clinic while its version is being changed: what to put back if it fails.
@@ -342,6 +349,11 @@ write_caddyfile() {
             printf '\nhttp://nd-caddy:8081 {\n\thandle /turnstile/v0/siteverify {\n\t\treverse_proxy https://challenges.cloudflare.com {\n\t\t\theader_up Host challenges.cloudflare.com\n\t\t}\n\t}\n\thandle {\n\t\trespond 404\n\t}\n}\n'
         fi
         if [ -n "$SEALED" ]; then
+            local store="$BACKUP_BUCKET.s3.$AWS_DEFAULT_REGION.amazonaws.com"
+            # Not published. Without the service's signature S3 refuses, so a
+            # clinic's container gets nothing here.
+            printf '\nhttp://nd-caddy:%s {\n\thandle /sealed/* {\n\t\treverse_proxy https://%s {\n\t\t\theader_up Host %s\n\t\t}\n\t}\n\thandle {\n\t\trespond 404\n\t}\n}\n' \
+                "$SEALED_S3_PORT" "$store" "$store"
             # Limited by address, so that a stranger cannot use up a clinic's share.
             # Streams are passed on as they arrive.
             printf '\nsealed.%s {\n\trate_limit {\n\t\tzone nd-sealed {\n\t\t\tkey {remote_host}\n\t\t\tevents 1200\n\t\t\twindow 1m\n\t\t}\n\t}\n\treverse_proxy nd-sealed:3900 {\n\t\tflush_interval -1\n\t}\n}\n' \
@@ -1291,7 +1303,6 @@ cmd_offsite() {
         [ ! -f "$UPGRADES/$id.state" ] || continue
         offsite_clinic "$id" || failed=1
     done
-    offsite_sealed || failed=1
     return "$failed"
 }
 
@@ -1322,25 +1333,37 @@ sealed_volume() {
     chmod 700 "$SEALED_DIR/data"
 }
 
+# An hour is the most a role taken from the host's role lasts; a timer renews it.
+sealed_credentials() {
+    : "${SEALED_STORE_ROLE:?SEALED_STORE_ROLE is not set in $CONFIG}"
+    mkdir -p "$SEALED_RUN"
+    local new="$SEALED_RUN/.credentials.new"
+    rm -f "$new"
+    "$AWS" sts assume-role --role-arn "$SEALED_STORE_ROLE" --role-session-name nalamdesk-sealed \
+        --duration-seconds 3600 --output json > "$new"
+    "$CHOWN" "$SERVER_UID:$SERVER_UID" "$SEALED_RUN" "$new"
+    chmod 400 "$new"
+    mv -f "$new" "$SEALED_RUN/credentials.json"
+}
+
 cmd_sealed_prepare() {
     sealed_on
     ensure_sealed_network
     "$DOCKER" rm -f nd-sealed >/dev/null 2>&1 || true
     sealed_volume
+    sealed_credentials
 }
 
-offsite_sealed() {
-    [ -n "$SEALED" ] && [ -d "$SEALED_DIR/data" ] || return 0
+# The service writes each save to S3 itself, before it answers. A server set up
+# before it did has saves S3 may lack: they are copied once, with nothing being
+# saved meanwhile.
+sealed_copy_once() {
+    [ ! -f "$SEALED_DIR/copied" ] || return 0
+    systemctl stop nalamdesk-sealed.service >/dev/null 2>&1 || true
     "$AWS" s3 sync "$SEALED_DIR/data/" "s3://$BACKUP_BUCKET/sealed/" \
-        --exclude '*.tmp' --exclude '.invites/*' --exclude '*/files/*' --only-show-errors || return 1
-    # Snapshots and recoveries the service has dropped go from the copy too, and
-    # for good 7 days later. Saves are never dropped. Not from a disk that holds
-    # no clinic: it may be one that failed to mount.
-    # Nor before an earlier server's copy has been brought back whole.
-    [ -f "$SEALED_DIR/restored" ] && compgen -G "$SEALED_DIR/data/*/clinic.json" >/dev/null || return 0
-    "$AWS" s3 sync "$SEALED_DIR/data/" "s3://$BACKUP_BUCKET/sealed/" --delete \
-        --exclude '*' --include '*/snapshots/*' --include '*/recovery/*' --include '.recovery/*' \
-        --exclude '*.tmp' --only-show-errors
+        --exclude '*.tmp' --exclude '.invites/*' --exclude '*/files/*' --only-show-errors \
+        || die "the sealed records could not be copied to S3, and the service is not started"
+    touch "$SEALED_DIR/copied"
 }
 
 # A clinic that has asked to leave: from the disk now, and from the copies. Run
@@ -1387,13 +1410,14 @@ cmd_sealed_setup() {
         "$CHOWN" -R "$SERVER_UID:$SERVER_UID" "$SEALED_DIR/data"
         touch "$SEALED_DIR/restored"
     fi
+    sealed_copy_once
     ensure_sealed_network
     write_caddyfile
     systemctl enable nalamdesk-sealed.service >/dev/null 2>&1
     systemctl restart nalamdesk-sealed.service
     for _ in $(seq 1 30); do sealed_answers && break; sleep 2; done
     sealed_answers || die "the sealed records service did not answer; see: journalctl -u nalamdesk-sealed"
-    systemctl enable --now nalamdesk-sealed-check.timer >/dev/null 2>&1
+    systemctl enable --now nalamdesk-sealed-check.timer nalamdesk-sealed-credentials.timer >/dev/null 2>&1
     connect_caddy sealed
     reload_caddy
     first_invitation || echo "nalamdesk-host: the first invitation was not stored" >&2
@@ -1433,6 +1457,8 @@ cmd_sealed_check() {
     if ! sealed_answers; then
         problem="the sealed records service does not answer, and was restarted"
         systemctl restart nalamdesk-sealed.service || true
+    elif [ -z "$(find "$SEALED_RUN/credentials.json" -mmin -45 2>/dev/null)" ]; then
+        problem="the sealed records' access to S3 was not renewed, so saves will soon be refused"
     elif [ "${used:-0}" -ge "${SEALED_FULL_PERCENT:-80}" ]; then
         problem="the disk of the sealed records is $used% full"
     fi
@@ -1997,6 +2023,7 @@ case "${1:-}" in
     signups) shift; cmd_signups "$@" ;;
     sealed-setup) cmd_sealed_setup ;;
     sealed-prepare) cmd_sealed_prepare ;;
+    sealed-credentials) sealed_on && sealed_credentials ;;
     sealed-check) cmd_sealed_check ;;
     sealed-invite) shift; cmd_sealed_invite "$@" ;;
     sealed-delete) shift; cmd_sealed_delete "$@" ;;

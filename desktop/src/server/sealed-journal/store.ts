@@ -3,6 +3,7 @@
  *
  *     clinic.json        the approved devices' public keys
  *     entries/<n>        sealed saves, numbered from 1, never rewritten
+ *     history/<n>        the history's steps of saves since cleared away, up to save n
  *     snapshots/<n>      sealed copies of the database as of entry n
  *     snapshots/<n>.list the parts of a copy sent in parts
  *     snapshots/parts/   those parts, each under its name, shared by the copies
@@ -19,6 +20,10 @@
  *
  * A file is complete and on disk before it takes its name, so a crash leaves
  * either the whole entry or none of it.
+ *
+ * With a copy in S3 (`offsite.ts`), under the same names, a file is there
+ * before it is here, and is removed there first. Invitations and the devices'
+ * files stay here only.
  */
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
@@ -30,6 +35,7 @@ import { FILE_NAME_PATTERN } from '../../shared/sealed/files';
 import { PART_PATTERN, unpackNames } from '../../shared/sealed/parts';
 import { DEVICE_KEY_BYTES } from '../../shared/sealed/keys';
 import { LOCATOR_PATTERN } from '../../shared/sealed/recovery';
+import type { Offsite } from './offsite';
 
 const SNAPSHOTS_KEPT = 2;
 /** A part that no copy names may belong to one still being sent, or being fetched, for this long. */
@@ -43,8 +49,22 @@ const safeId = (device: string) => {
     return device;
 };
 
+/** Invitations, and files that a patient's consent can end, are not copied. */
+const isCopied = (name: string) => !name.startsWith('.invites/') && !/^[^/]+\/files\//.test(name);
+
 export class JournalStore {
-    constructor(private readonly root: string) { }
+    constructor(private readonly root: string, private readonly offsite?: Offsite) { }
+
+    private nameIn(file: string) {
+        return path.relative(this.root, file).split(path.sep).join('/');
+    }
+
+    /** From the copy first, so that nothing removed here comes back from there. */
+    private async remove(file: string): Promise<void> {
+        const name = this.nameIn(file);
+        if (this.offsite && isCopied(name)) await this.offsite.remove(name);
+        await fs.rm(file, { force: true });
+    }
 
     private folder(clinic: string, ...rest: string[]) {
         if (!ID_PATTERN.test(clinic)) throw new Error('Not a clinic id');
@@ -150,7 +170,7 @@ export class JournalStore {
             if (!await this.writeNew(this.organisationFile(made), Buffer.from(clinic))) continue;
             if (await this.writeNew(mine, Buffer.from(made))) return made;
             // Another request for this clinic got there first.
-            await fs.rm(this.organisationFile(made), { force: true });
+            await this.remove(this.organisationFile(made));
         }
     }
 
@@ -209,7 +229,7 @@ export class JournalStore {
         // The note first: a sealed recovery that nothing names could never be dropped.
         if (!await this.writeNew(note, Buffer.from(locator))) return false;
         if (await this.addRecovery(locator, sealed)) return true;
-        await fs.rm(note, { force: true });
+        await this.remove(note);
         return false;
     }
 
@@ -223,8 +243,8 @@ export class JournalStore {
             if (isMissing(error)) return;
             throw error;
         }
-        await fs.rm(this.recoveryFile(locator), { force: true });
-        await fs.rm(note, { force: true });
+        await this.remove(this.recoveryFile(locator));
+        await this.remove(note);
     }
 
     async recovery(locator: string): Promise<Buffer | null> {
@@ -255,13 +275,66 @@ export class JournalStore {
         }
     }
 
-    /** The number of the last entry. Refuses a journal with a hole in it. */
-    async lastEntry(clinic: string): Promise<number> {
-        const numbers = await this.numbers(clinic, 'entries');
+    /**
+     * The number of the last entry, where the steps of those up to `cleared`
+     * are kept apart. Refuses a journal with a hole after that.
+     */
+    async lastEntry(clinic: string, cleared = 0): Promise<number> {
+        const numbers = (await this.numbers(clinic, 'entries')).filter((n) => n > cleared);
         numbers.forEach((n, i) => {
-            if (n !== i + 1) throw new Error(`The journal of ${clinic} is missing entry ${i + 1}`);
+            if (n !== cleared + i + 1) throw new Error(`The journal of ${clinic} is missing entry ${cleared + i + 1}`);
         });
-        return numbers.length;
+        return cleared + numbers.length;
+    }
+
+    /** The entries still here, oldest first. */
+    entryNumbers(clinic: string): Promise<number[]> {
+        return this.numbers(clinic, 'entries');
+    }
+
+    entryIfThere(clinic: string, n: number): Promise<Buffer | null> {
+        return this.readIfThere(this.folder(clinic, 'entries', nameOf(n)));
+    }
+
+    /** What an entry takes and when it was written, or null. */
+    async entryStat(clinic: string, n: number): Promise<{ bytes: number; writtenAt: number } | null> {
+        try {
+            const { size, mtimeMs } = await fs.stat(this.folder(clinic, 'entries', nameOf(n)));
+            return { bytes: size, writtenAt: mtimeMs };
+        } catch (error) {
+            if (isMissing(error)) return null;
+            throw error;
+        }
+    }
+
+    removeEntry(clinic: string, n: number): Promise<void> {
+        return this.remove(this.folder(clinic, 'entries', nameOf(n)));
+    }
+
+    /** The steps of the entries cleared away: `stepBytes` each, from entry 1. */
+    async clearedSteps(clinic: string, stepBytes: number): Promise<Buffer> {
+        const folder = this.folder(clinic, 'history');
+        const names = await fs.readdir(folder).catch((error) => {
+            if (isMissing(error)) return [] as string[];
+            throw error;
+        });
+        const chunks: Buffer[] = [];
+        let bytes = 0;
+        for (const name of names.filter((one) => numberOf(one) !== null).sort()) {
+            const chunk = await fs.readFile(path.join(folder, name));
+            bytes += chunk.length;
+            if (bytes !== numberOf(name)! * stepBytes) throw new Error(`The history of ${clinic} has a gap before ${numberOf(name)}`);
+            chunks.push(chunk);
+        }
+        return Buffer.concat(chunks);
+    }
+
+    /** Keeps the steps of the entries after the last chunk, up to entry `to`. */
+    async addClearedSteps(clinic: string, to: number, steps: Uint8Array): Promise<void> {
+        const file = this.folder(clinic, 'history', nameOf(to));
+        if (!await this.writeNew(file, steps) && !(await fs.readFile(file)).equals(steps)) {
+            throw new Error(`The history of ${clinic} up to ${to} is filed differently`);
+        }
     }
 
     entry(clinic: string, n: number): Promise<Buffer> {
@@ -288,8 +361,13 @@ export class JournalStore {
         await this.writeNew(this.folder(clinic, 'snapshots', nameOf(n)), envelope);
         const numbers = await this.numbers(clinic, 'snapshots');
         for (const old of numbers.slice(0, -SNAPSHOTS_KEPT)) {
-            await fs.rm(this.folder(clinic, 'snapshots', nameOf(old)), { force: true });
-            await fs.rm(this.listFile(clinic, old), { force: true });
+            // What stays behind is tried again with the next copy.
+            try {
+                await this.remove(this.listFile(clinic, old));
+                await this.remove(this.folder(clinic, 'snapshots', nameOf(old)));
+            } catch (error) {
+                console.error('[journal] an old copy was not removed', (error as Error).message);
+            }
         }
     }
 
@@ -329,8 +407,9 @@ export class JournalStore {
         let bytes = 0;
         for (const name of names) {
             const { size, mtimeMs } = await fs.stat(path.join(folder, name));
-            if (!named.has(name) && Date.now() - mtimeMs >= keptMs) await fs.rm(path.join(folder, name), { force: true });
-            else bytes += size;
+            if (!named.has(name) && Date.now() - mtimeMs >= keptMs &&
+                await this.remove(path.join(folder, name)).then(() => true, () => false)) continue;
+            bytes += size;
         }
         return bytes;
     }
@@ -398,12 +477,35 @@ export class JournalStore {
     }
 
     private async numbers(clinic: string, kind: 'entries' | 'snapshots'): Promise<number[]> {
-        const names = await fs.readdir(this.folder(clinic, kind));
+        // A server restored from S3 has no folder for what there is none of yet.
+        const names = await fs.readdir(this.folder(clinic, kind)).catch((error) => {
+            if (isMissing(error)) return [] as string[];
+            throw error;
+        });
         return names.map(numberOf).filter((n): n is number => n !== null).sort((a, b) => a - b);
     }
 
-    /** Writes a file that must not exist yet. False when it does. */
+    /**
+     * Writes a file that must not exist yet. False when it does, or when the
+     * copy in S3 holds other contents under that name, which are then kept
+     * here too.
+     */
     private async writeNew(file: string, contents: Uint8Array): Promise<boolean> {
+        const name = this.nameIn(file);
+        if (!this.offsite || !isCopied(name)) return this.writeHere(file, contents);
+        // Said without asking S3, so that two devices after one number cost nothing.
+        const here = await this.readIfThere(file);
+        if (here) return false;
+        const there = await this.offsite.create(name, contents);
+        if (there) {
+            await this.writeHere(file, there);
+            return false;
+        }
+        return await this.writeHere(file, contents) || (await fs.readFile(file)).equals(contents);
+    }
+
+    private async writeHere(file: string, contents: Uint8Array): Promise<boolean> {
+        await fs.mkdir(path.dirname(file), { recursive: true });
         const temporary = await this.writeTemporary(file, contents);
         try {
             // Unlike a rename, a link never replaces what is there.

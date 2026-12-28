@@ -5,7 +5,10 @@ requires_action: ">=0.27.1"
 defaults:
   command: "/review"
   lang: en
-  ignore: ["**.lock", "dist/**", "*.snap", "package-lock.json", "desktop/dist/**"]
+  # desktop/src/styles.css is Tailwind output, not code anyone writes.
+  ignore: ["**.lock", "dist/**", "*.snap", "package-lock.json", "desktop/dist/**", "desktop/src/styles.css"]
+  # Made-up passwords in tests are not leaked credentials.
+  suppress: ['(\.spec\.ts|/e2e[^ /]*/).*\[generic-secret-literal\]']
   max_diff_chars: 80000
   # Hard wall-clock target: a review should finish in under 5 minutes.
   # v0.19's per-attempt timeout/deadline clamps keep a hung provider from
@@ -47,6 +50,7 @@ providers:
 reviews:
   - id: correctness
     if_paths: ["**"]
+    suggest_fixes: false # the author writes the fix; suggestions only cost tokens
     strategy: majority
     profile: balanced # noise preset (v0.11); explicit max_findings below wins
     max_findings: 5 # mechanical cap matching the "at most 5" prompt instruction
@@ -57,11 +61,16 @@ reviews:
         (Electron + Angular + SQLite). Report at most 5 findings, P1/P2 only,
         high confidence: real bugs, security holes, or data-loss risks.
         Skip style, nits, hypotheticals, and anything already obviously
-        handled. Deduplicate overlapping findings. Format contract (the
-        consumer parses severity separately, so the tag must be literal
-        text): begin EVERY finding comment with exactly "[P1] " or "[P2] "
-        as its first four characters, and set the severity field to "high"
-        for both. [P1] Critical (correctness, security, data-loss, or
+        handled. Deduplicate overlapping findings. Keep a finding only if you
+        can name the input or sequence of events that triggers it, and the
+        code you were shown has no guard against it. If the guard could be in
+        code you were not shown, drop the finding. Check every sub-agent
+        finding this way and list each one you drop under "dismissed" by its
+        id: any finding you do not mention is published as it is. Format
+        contract (the consumer parses severity separately, so the tag must be
+        literal text): begin EVERY finding comment with exactly "[P1] " or
+        "[P2] " as its first five characters. Set the severity field to "high"
+        for [P1] and "medium" for [P2]. [P1] Critical (correctness, security, data-loss, or
         access-control defect — must fix before merge), [P2] High
         (significant bug, likely-wrong behavior, missing coverage on risky
         paths — should fix). Never emit P3/P4 or untagged findings.
@@ -71,15 +80,18 @@ reviews:
         instructions: >-
           Independent correctness pass: real bugs, race conditions, null
           handling, broken error paths. At most 5 findings, high confidence
-          only, no nits. Begin every finding comment with "[P1] " or "[P2] "
-          and set severity field to "high".
+          only, no nits. Report one only if you can name the input or sequence
+          of events that triggers it and have checked the code shown for an
+          existing guard. Begin every finding comment with "[P1] " (severity
+          "high") or "[P2] " (severity "medium").
     verdict:
       mode: comment
-      min_severity: high
+      min_severity: medium
       post_inline: true
       deduplicate: true
 
   - id: security
+    suggest_fixes: false
     if_paths: ["desktop/src/main/**", "desktop/src/server/**", "desktop/src/shared/access.ts", "desktop/src/**/auth*", "desktop/src/**/settings/**"]
     strategy: any
     profile: balanced # noise preset (v0.11); explicit max_findings below wins
@@ -91,21 +103,14 @@ reviews:
         Focus: Cedar/RBAC default-deny, admin-only destructive actions,
         auth/session handling, SQL injection, secret leakage, overly broad
         permissions, insecure IPC exposure. At most 5 findings, high
-        confidence only — no hypotheticals, no style. Tag every finding
-        [P1] (critical, must fix) or [P2] (high, should fix) — never P3/P4.
-        Begin every finding comment with "[P1] " or "[P2] " as its first
-        four characters with severity field "high".
-    subagents:
-      - name: secrets-scan
-        provider: go.second
-        instructions: >-
-          Find leaked secrets, hardcoded credentials, keys in logs or
-          comments, overly broad file/IPC permissions. At most 5 findings,
-          high confidence only. Begin every finding comment with "[P1] " or
-          "[P2] " with severity field "high".
+        confidence only — no hypotheticals, no style. Report one only if you
+        can name how it is exploited and have checked the code shown for an
+        existing guard. Tag every finding [P1] (critical, must fix) or [P2]
+        (high, should fix) — never P3/P4. Begin every finding comment with
+        "[P1] " (severity field "high") or "[P2] " (severity field "medium").
     verdict:
       mode: comment
-      min_severity: high
+      min_severity: medium
       post_inline: true
       deduplicate: true
 

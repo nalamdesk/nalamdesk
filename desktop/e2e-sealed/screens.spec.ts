@@ -182,7 +182,11 @@ test('sets up from the link in the email, and starts from a page that stays in t
 
     await press(page, 'Load demo data');
     await page.getByRole('dialog').getByRole('button', { name: 'Load demo data', exact: true }).click();
-    await press(page, 'Remove demo data');
+    // A refusal opens a dialog of its own, whose words say why.
+    const loaded = page.getByRole('button', { name: 'Remove demo data', exact: true });
+    await expect(loaded.or(page.getByRole('dialog').filter({ hasText: 'Load failed' })).first()).toBeVisible({ timeout: 60_000 });
+    expect(await page.getByRole('dialog').allInnerTexts()).toEqual([]);
+    await loaded.click();
     await page.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Load demo data', exact: true })).toBeVisible();
 

@@ -19,7 +19,7 @@ Nothing in the desktop app, the server or the web app uses this yet.
 
 `npm run test:browser-engine` runs the main specs with every in-memory database
 on the browser engine. Specs that share a database file between connections
-stay on Node's engine, because a browser holds its one database in memory.
+stay on Node's engine, because a browser's database is one file with one user.
 
 ## The screens
 
@@ -70,6 +70,24 @@ The service limits each clinic's space (`NALAMDESK_SEALED_CLINIC_BYTES`, 1 GB)
 and requests a minute (`NALAMDESK_SEALED_CLINIC_REQUESTS`, 3000), and answers
 `/healthz` while it can write. The space limit is on saves: the two snapshots
 kept for a clinic come on top, at most 256 MiB each.
+
+## The database on a device
+
+A browser keeps the database as a file of its own (`engine/disk-file.ts` on the
+origin private file system, `device/browser-disks.ts`) and reads pages as the
+screens need them, so a large organisation does not have to fit in memory. Each
+page is sealed on its own (ChaCha20-Poly1305) under a random key of that copy,
+and the key is kept sealed with the organisation's. Saves are written to a log
+first, every 50 saves or 4 MB, so a crash at any point leaves a copy that is
+whole; the saves since are replayed from the ones the device keeps. A page that
+cannot be read makes the next opening fetch the records again.
+
+Where the browser has no such files (some private windows) or the device has no
+room, the database is held in memory and a sealed copy kept in IndexedDB. The
+clinic computer always holds it in memory. With 256,000 visits
+(343 MB) in Chromium, opening again takes 0.2 s and 190 MB, against 1.3 s and
+860 MB in memory. The first screen that goes through every visit then takes
+about 2 s more, once.
 
 ## Adding and removing devices
 

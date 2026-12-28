@@ -7,6 +7,7 @@ import { Journal } from '../../server/sealed-journal/journal';
 import { JournalStore } from '../../server/sealed-journal/store';
 import { loadSqlite, Sqlite3 } from '../engine/load-sqlite';
 import { addDevice, madeUpClinic, MadeUpClinic } from '../testing/made-up-clinic';
+import { memoryDisks } from '../testing/memory-disks';
 import { MemoryStore } from './local-store';
 
 let sqlite3: Sqlite3;
@@ -49,7 +50,10 @@ afterEach(async () => {
     await fs.rm(root, { recursive: true, force: true });
 });
 
-async function device(id: string, to = line(), store = new MemoryStore(), seen = clinic.seen) {
+/** Set for each run of the specs: the database held in memory, or kept on the device's disk. */
+let newStore: () => MemoryStore;
+
+async function device(id: string, to = line(), store = newStore(), seen = clinic.seen) {
     const sealed = await addDevice(sqlite3, clinic, id, { origin: url, store, seen, fetch: to.fetch, offline: true, rejoinEvery: 3_600_000 });
     opened.push(sealed);
     await sealed.open();
@@ -65,7 +69,12 @@ const queue = (on: Sealed, patient: number) => on.run((records) => records.addTo
 const read = <T>(on: Sealed, sql: string, ...args: unknown[]) => on.run((records) => (records as any).db.prepare(sql).all(...args) as T[]);
 const names = async (on: Sealed) => (await read<{ name: string }>(on, `SELECT name FROM patients WHERE mobile LIKE '955%' ORDER BY name`)).map((row) => row.name);
 
-describe('SealedDevice saving apart', () => {
+describe.each([
+    { kept: 'in memory', make: () => new MemoryStore() },
+    { kept: 'on its disk', make: () => new MemoryStore(memoryDisks()) }
+])('SealedDevice saving apart with its database $kept', ({ make }) => {
+    beforeEach(() => { newStore = make; });
+
     it('goes on saving without the service, and joins what others saved meanwhile', async () => {
         const toRoom = line();
         const desk = await device('desk');
@@ -94,7 +103,7 @@ describe('SealedDevice saving apart', () => {
 
     it('keeps waiting saves across a restart, sealed', async () => {
         const to = line();
-        const store = new MemoryStore();
+        const store = newStore();
         const first = await device('doctor', to, store);
         to.state.up = false;
         await register(first, 'Kept Waiting', '9550000003');

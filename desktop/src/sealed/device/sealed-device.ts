@@ -20,15 +20,16 @@ import { assertAgrees, assertReaches, checkCode, follow, Position, link } from '
 import { applyChanges, packChanges } from '../../shared/sealed/pages';
 import { FrameReader } from '../../shared/sealed/wire';
 import { BrowserDatabase } from '../engine/database';
+import { DiskFile } from '../engine/disk-file';
 import { Ids, USED_UP } from '../offline/ids';
 import { join, Refusal } from '../offline/join';
 import { Change, openWaiting, sealWaiting, Waiting } from '../offline/waiting';
 import type { Sqlite3 } from '../engine/load-sqlite';
-import type { PageChanges } from '../engine/page-file';
+import type { PageChanges, PageFile } from '../engine/page-file';
 import { CALLS_AT_ONCE } from '../../shared/sealed/calls';
 import { AnswerOptions, answerCalls, askDevice, atOnce, CallContext, CallHandler } from './calls';
 import { JournalClient, JournalError, Unreachable } from './journal-client';
-import type { Anchor, DeviceStore } from './local-store';
+import type { Anchor, DeviceStore, Stored } from './local-store';
 
 /** The device that stores an entry whose number divides by this publishes a snapshot. */
 const SNAPSHOT_EVERY = 500;
@@ -36,6 +37,14 @@ const SNAPSHOT_EVERY = 500;
 const JUMP_AFTER = 1000;
 /** More kept entries than this and the device folds them into its own snapshot. */
 const KEPT_ENTRIES = 200;
+/**
+ * A database kept on the disk is brought up to date once this many entries, or
+ * this much of it, have changed. Until then they are replayed when it opens.
+ */
+const SETTLE_EVERY = 50;
+const SETTLE_BYTES = 4 * 1024 * 1024;
+/** What the key of the database on this device's disk is sealed for. */
+const DISK = 'database on this device';
 const ATTEMPTS = 20;
 /** How often a device with saves of its own tries to join them. */
 const REJOIN_MS = 15_000;
@@ -134,6 +143,8 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 export class SealedDevice {
     private readonly records = new DatabaseService();
     private db: BrowserDatabase | null = null;
+    /** The database's file when it is on this device's disk, and the entry it has reached there. */
+    private disk: { file: DiskFile; n: number } | null = null;
     private position: Position = { n: 0, head: '' };
     private known: Anchor;
     private readonly imported = new WeakMap<Uint8Array, Promise<CryptoKey>>();
@@ -242,15 +253,20 @@ export class SealedDevice {
                     }
                 }
                 lap('readLocal');
-                let envelope = stored.snapshot;
-                if (!envelope) {
-                    envelope = await this.options.journal.snapshot();
-                    if (!envelope) throw new Error('This organisation has no records to open yet');
-                    lap('download');
+                const onDisk = await this.openDisk(stored);
+                const local = onDisk || !!stored.snapshot;
+                if (!onDisk) {
+                    let envelope = stored.snapshot;
+                    if (!envelope) {
+                        envelope = await this.options.journal.snapshot();
+                        if (!envelope) throw new Error('This organisation has no records to open yet');
+                        lap('download');
+                    }
+                    await this.attach(envelope, local ? 'local' : 'journal');
+                    if (!local) await this.keepCopy(envelope);
                 }
-                await this.attach(envelope, stored.snapshot ? 'local' : 'journal');
                 lap('open');
-                if (!stored.snapshot) await this.options.store.putSnapshot(envelope, this.known);
+                const since = this.position.n;
                 for (const entry of stored.entries) {
                     if (readHeader(entry).n === this.position.n + 1) await this.apply(entry, false);
                 }
@@ -258,7 +274,7 @@ export class SealedDevice {
                 lap('replay');
                 let offline = false;
                 try {
-                    if (stored.snapshot) await this.jumpAhead();
+                    if (local) await this.jumpAhead();
                     await this.catchUp();
                     await this.assertJournalHoldsOurs();
                 } catch (error) {
@@ -272,7 +288,6 @@ export class SealedDevice {
                     await this.upgrade();
                     lap('upgrade');
                 }
-                const since = stored.snapshot ? readHeader(stored.snapshot).n : 0;
                 if (stored.entries.filter((entry) => readHeader(entry).n > since).length > KEPT_ENTRIES) await this.keepSnapshot();
                 // Only now, so that what is kept holds nothing of the waiting saves.
                 if (this.mayPart) {
@@ -288,6 +303,7 @@ export class SealedDevice {
             } catch (error) {
                 this.db?.close();
                 this.db = null;
+                this.disk = null;
                 throw error;
             }
         });
@@ -660,6 +676,7 @@ export class SealedDevice {
             }
             this.known = { ...this.position, current, former, wraps };
             await this.keep(envelope);
+            await this.settle();
             const every = this.options.snapshotEvery ?? SNAPSHOT_EVERY;
             if (this.position.n % every === 0) void this.publishSnapshot().catch((error) => console.warn('[sealed] snapshot not published', error));
             return true;
@@ -721,13 +738,81 @@ export class SealedDevice {
         this.assertStillApproved(this.known);
 
         this.db?.close();
-        this.db = new BrowserDatabase(this.options.sqlite3, { bytes, cacheMb: this.options.cacheMb });
+        this.db = null;
+        this.install(await this.place(bytes, snapshot), snapshot);
+    }
+
+    private install(source: { bytes: Uint8Array } | { file: PageFile }, at: Position) {
+        this.db = new BrowserDatabase(this.options.sqlite3, { ...source, cacheMb: this.options.cacheMb });
         // An older copy is fine: the saves after it, or `upgrade`, bring it on.
         assertUnderstood(this.db);
         this.records.setDb(this.db);
         this.applied = [];
         this.countIds();
-        this.position = snapshot;
+        this.position = at;
+    }
+
+    /** Puts a database just opened on this device's disk, where there is one with room for it. */
+    private async place(bytes: Uint8Array, at: Position): Promise<{ bytes: Uint8Array } | { file: PageFile }> {
+        this.disk = null;
+        const { disk } = this.options.store;
+        if (!disk) return { bytes };
+        try {
+            const key = globalThis.crypto.getRandomValues(new Uint8Array(32));
+            // Both before the database itself, so that it never outruns them.
+            await disk.putDiskKey(await this.sealFile(DISK, key), this.known);
+            const file = DiskFile.create(disk.disks, key, bytes, JSON.stringify(at));
+            await disk.putSettled(at.n, this.known);
+            this.disk = { file, n: at.n };
+            return { file };
+        } catch (error) {
+            // Gives the room back, and leaves nothing older to open by mistake.
+            for (const part of [...disk.disks.logs, disk.disks.pages]) part.truncate(0);
+            console.warn('[sealed] the records are held in memory on this device', error);
+            return { bytes };
+        }
+    }
+
+    /** Opens the database on this device's disk. False when there is none that can be used. */
+    private async openDisk({ diskKey }: Stored): Promise<boolean> {
+        const { disk } = this.options.store;
+        if (!disk || !diskKey) return false;
+        let file: DiskFile | null;
+        try {
+            file = DiskFile.open(disk.disks, await this.unsealFile(DISK, diskKey));
+        } catch (error) {
+            console.warn('[sealed] the copy on this device cannot be opened, and is fetched again', error);
+            return false;
+        }
+        if (!file) return false;
+        const at: Position = JSON.parse(file.point);
+        assertAgrees(at, this.known);
+        this.assertStillApproved(this.known);
+        this.disk = { file, n: at.n };
+        this.install({ file }, at);
+        return true;
+    }
+
+    /** Brings the database on the disk up to date, when there is enough to make it worthwhile. */
+    private async settle(now = false) {
+        // What is not in the history yet stays off the disk.
+        if (!this.disk || this.applied.length) return;
+        const { file, n } = this.disk;
+        if (!now && this.position.n - n < SETTLE_EVERY && file.unsettled < SETTLE_BYTES) return;
+        try {
+            file.settle(JSON.stringify(this.position));
+            this.disk.n = this.position.n;
+            await this.options.store.disk!.putSettled(this.position.n, this.known);
+        } catch (error) {
+            // Nothing is lost: the entries are kept, and it is tried again.
+            console.warn('[sealed] could not bring the copy on this device up to date', error);
+        }
+    }
+
+    /** Keeps a snapshot for the next time these records are opened here. */
+    private async keepCopy(envelope: Uint8Array) {
+        if (this.disk) await this.settle(true);
+        else await this.options.store.putSnapshot(envelope, this.known);
     }
 
     /** Takes a newer copy from the journal when that is quicker than catching up. */
@@ -735,7 +820,7 @@ export class SealedDevice {
         const envelope = await this.options.journal.snapshot(this.position.n + (this.options.jumpAfter ?? JUMP_AFTER));
         if (!envelope) return;
         await this.attach(envelope, 'journal');
-        await this.options.store.putSnapshot(envelope, this.known);
+        await this.keepCopy(envelope);
     }
 
     /**
@@ -835,6 +920,7 @@ export class SealedDevice {
         if (fresh) this.known = { ...reached, ...next };
         if (this.mayPart) await this.remember(envelope);
         if (store) await this.keep(envelope);
+        await this.settle();
     }
 
     private async remember(envelope: Uint8Array) {
@@ -881,7 +967,8 @@ export class SealedDevice {
     }
 
     private async keepSnapshot() {
-        await this.options.store.putSnapshot(await this.packSnapshot(), this.known);
+        if (this.disk) await this.settle(true);
+        else await this.options.store.putSnapshot(await this.packSnapshot(), this.known);
     }
 
     /** Gives the journal a fresh copy, so that new devices have less to replay. */
@@ -890,7 +977,7 @@ export class SealedDevice {
             if (this.cutOff) return;
             const envelope = await this.packSnapshot();
             await this.options.journal.putSnapshot(envelope);
-            await this.options.store.putSnapshot(envelope, this.known);
+            await this.keepCopy(envelope);
         });
     }
 
@@ -1009,10 +1096,14 @@ export class SealedDevice {
 
     async openFile(purpose: string, sealed: Uint8Array): Promise<Uint8Array> {
         if (sealed.length < 32) throw new Error('The file is cut short');
+        // Sealed after a removal that this device has yet to hear of.
+        if (new DataView(sealed.slice(0, 4).buffer).getUint32(0) > this.epoch) await this.reach(this.at.n + 1);
+        return this.unsealFile(purpose, sealed);
+    }
+
+    private async unsealFile(purpose: string, sealed: Uint8Array): Promise<Uint8Array> {
         const head = sealed.slice(0, 4);
         const epoch = new DataView(head.buffer).getUint32(0);
-        // Sealed after a removal that this device has yet to hear of.
-        if (epoch > this.epoch) await this.reach(this.at.n + 1);
         const key = await this.fileKey(purpose, epoch);
         return new Uint8Array(await globalThis.crypto.subtle.decrypt(
             { name: 'AES-GCM', iv: sealed.slice(4, 16), additionalData: head }, key, sealed.slice(16)));
@@ -1036,6 +1127,7 @@ export class SealedDevice {
         this.answering?.abort();
         this.db?.close();
         this.db = null;
+        this.disk = null;
         this.options.store.close();
     }
 

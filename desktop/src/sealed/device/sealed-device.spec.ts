@@ -10,6 +10,7 @@ import { MIGRATIONS } from '../../main/schema/migrations';
 import { MemoryStore } from './local-store';
 import { readHeader, unseal } from '../../shared/sealed/envelope';
 import { importClinicKey, importRoster } from '../../shared/sealed/ticket';
+import { memoryDisks } from '../testing/memory-disks';
 import { addDevice, madeUpClinic, MadeUpClinic, madeUpDevice } from '../testing/made-up-clinic';
 
 let sqlite3: Sqlite3;
@@ -20,6 +21,8 @@ let journal: JournalStore;
 let clinic: MadeUpClinic;
 let online = true;
 const opened: Array<{ close(): void }> = [];
+/** Set for each run of the specs: the database held in memory, or kept on the device's disk. */
+let newStore: () => MemoryStore;
 
 const fetchOrFail: typeof fetch = (input, init) => online ? fetch(input, init) : Promise.reject(new TypeError('offline'));
 
@@ -43,7 +46,7 @@ afterEach(async () => {
     await fs.rm(root, { recursive: true, force: true });
 });
 
-async function device(id: string, store = new MemoryStore(), seen = clinic.seen, snapshotEvery?: number, jumpAfter?: number) {
+async function device(id: string, store = newStore(), seen = clinic.seen, snapshotEvery?: number, jumpAfter?: number) {
     const sealed = await addDevice(sqlite3, clinic, id, { origin: url, store, seen, fetch: fetchOrFail, snapshotEvery, jumpAfter });
     opened.push(sealed);
     return sealed;
@@ -55,7 +58,12 @@ const register = (on: Awaited<ReturnType<typeof device>>, name: string, mobile: 
 const found = async (on: Awaited<ReturnType<typeof device>>, mobile: string) =>
     ((await on.call('getPatients', [mobile], desk)) as any[]).map((p) => p.name);
 
-describe('SealedDevice', () => {
+describe.each([
+    { kept: 'in memory', make: () => new MemoryStore() },
+    { kept: 'on its disk', make: () => new MemoryStore(memoryDisks()) }
+])('SealedDevice with its database $kept', ({ make }) => {
+    beforeEach(() => { newStore = make; });
+
     it('saves through the journal, and another device sees it', async () => {
         const a = await device('desk');
         const b = await device('doctor');
@@ -94,7 +102,7 @@ describe('SealedDevice', () => {
         for (let i = 0; i < 4; i++) saves.push(register(a, `Desk ${i}`, `922220000${i}`), register(b, `Doctor ${i}`, `933330000${i}`));
         await Promise.all(saves);
         await a.call('getPatients', ['9'], desk);
-        const c = await device('desk', new MemoryStore(), a.at.n > b.at.n ? a.at : b.at);
+        const c = await device('desk', newStore(), a.at.n > b.at.n ? a.at : b.at);
         await c.open();
         const patients = (await c.call('getPatients', ['Desk'], desk)) as any[];
         expect(patients).toHaveLength(4);
@@ -104,7 +112,7 @@ describe('SealedDevice', () => {
     });
 
     it('opens again from what it kept, and reads without the internet', async () => {
-        const store = new MemoryStore();
+        const store = newStore();
         const first = await device('desk', store);
         await first.open();
         await register(first, 'Kept Locally', '9444400000');
@@ -129,7 +137,7 @@ describe('SealedDevice', () => {
     }, 15_000);
 
     it('refuses an old copy: on a new device from its join code, and on one that saw further', async () => {
-        const store = new MemoryStore();
+        const store = newStore();
         const a = await device('desk', store);
         await a.open();
         await register(a, 'Later Removed', '9666600000');
@@ -140,10 +148,10 @@ describe('SealedDevice', () => {
         app = createJournalServer(new Journal(journal));
         url = await app.listen({ port: 0, host: '127.0.0.1' });
 
-        const joining = await device('doctor', new MemoryStore(), seen);
+        const joining = await device('doctor', newStore(), seen);
         await expect(joining.open()).rejects.toThrow('old copy');
         await expect(joining.call('getPatients', [''], desk)).rejects.toThrow('not open');
-        const returning = await device('desk', Object.assign(new MemoryStore(), { known: { ...seen, current: clinic.devices, former: {}, wraps: {} } }));
+        const returning = await device('desk', Object.assign(newStore(), { known: { ...seen, current: clinic.devices, former: {}, wraps: {} } }));
         await expect(returning.open()).rejects.toThrow('old copy');
     });
 
@@ -160,7 +168,7 @@ describe('SealedDevice', () => {
     };
 
     it('gives back what a journal restored from an older copy has lost, a removal included', async () => {
-        const store = new MemoryStore();
+        const store = newStore();
         const a = await device('desk', store);
         await a.open();
         await register(a, 'Before The Copy', '9666600001');
@@ -191,7 +199,7 @@ describe('SealedDevice', () => {
     }, 15_000);
 
     it('stops when others have saved over what the journal lost', async () => {
-        const store = new MemoryStore();
+        const store = newStore();
         const a = await device('desk', store);
         await a.open();
         await register(a, 'Lost For Good', '9666600006');
@@ -205,11 +213,11 @@ describe('SealedDevice', () => {
     });
 
     it('opens offline after joining with a code older than the snapshot', async () => {
-        const a = await device('desk', new MemoryStore(), clinic.seen, 1);
+        const a = await device('desk', newStore(), clinic.seen, 1);
         await a.open();
         await register(a, 'In Snapshot', '9666600002');
         await a.fingerprint();
-        const store = new MemoryStore();
+        const store = newStore();
         const joining = await device('doctor', store);
         await joining.open();
         joining.close();
@@ -234,14 +242,14 @@ describe('SealedDevice', () => {
     });
 
     it('joins with an old code by checking hashes, not by fetching every save', async () => {
-        const a = await device('desk', new MemoryStore(), clinic.seen, 4);
+        const a = await device('desk', newStore(), clinic.seen, 4);
         await a.open();
         for (let i = 1; i <= 4; i++) await register(a, `Save ${i}`, `900000000${i}`);
         await a.fingerprint(); // the publish queued after the fourth save has run
 
         const asked: string[] = [];
         const watched: typeof fetch = (input, init) => (asked.push(String(input).split('/').pop()!), fetch(input, init));
-        const b = await addDevice(sqlite3, clinic, 'doctor', { origin: url, store: new MemoryStore(), seen: clinic.seen, fetch: watched });
+        const b = await addDevice(sqlite3, clinic, 'doctor', { origin: url, store: newStore(), seen: clinic.seen, fetch: watched });
         opened.push(b);
         await b.open();
         expect(b.at).toEqual(a.at);
@@ -251,7 +259,7 @@ describe('SealedDevice', () => {
     });
 
     it('refuses a snapshot that the journal\'s entries do not lead to', async () => {
-        const a = await device('desk', new MemoryStore(), clinic.seen, 2);
+        const a = await device('desk', newStore(), clinic.seen, 2);
         await a.open();
         await register(a, 'One', '9000000011');
         await register(a, 'Two', '9000000012');
@@ -267,11 +275,11 @@ describe('SealedDevice', () => {
     });
 
     it('takes the newer copy when it returns far behind', async () => {
-        const store = new MemoryStore();
+        const store = newStore();
         const away = await device('doctor', store);
         await away.open();
         away.close();
-        const a = await device('desk', new MemoryStore(), clinic.seen, 3);
+        const a = await device('desk', newStore(), clinic.seen, 3);
         await a.open();
         for (let i = 1; i <= 4; i++) await register(a, `Away ${i}`, `900000002${i}`);
         await a.fingerprint();
@@ -282,8 +290,8 @@ describe('SealedDevice', () => {
         expect((await back.fingerprint()).database).toBe((await a.fingerprint()).database);
         // The copy it keeps is now the newer one, with only the save after it.
         const kept = await store.load();
-        const since = readHeader(kept.snapshot!).n;
-        expect(kept.entries.filter((entry) => readHeader(entry).n > since)).toHaveLength(1);
+        if (store.disk) expect(kept.snapshot).toBeNull();
+        else expect(kept.entries.filter((entry) => readHeader(entry).n > readHeader(kept.snapshot!).n)).toHaveLength(1);
     });
 
     /** A device the clinic does not have yet, with its own new keys. */
@@ -297,7 +305,7 @@ describe('SealedDevice', () => {
     type Code = Awaited<ReturnType<Awaited<ReturnType<typeof device>>['addDevice']>>;
 
     async function join(id: string, code: Code,
-        store = new MemoryStore()) {
+        store = newStore()) {
         const sealed = await addDevice(sqlite3, clinic, id, { origin: url, store, fetch: fetchOrFail, ...code });
         opened.push(sealed);
         return sealed;
@@ -319,7 +327,7 @@ describe('SealedDevice', () => {
     });
 
     it('stops a removed device at once, and keeps what it saved before', async () => {
-        const store = new MemoryStore();
+        const store = newStore();
         const a = await device('desk');
         const b = await device('doctor', store);
         await a.open();
@@ -375,7 +383,7 @@ describe('SealedDevice', () => {
     });
 
     it('keeps a device marked when the service hides a removal from it', async () => {
-        const store = new MemoryStore();
+        const store = newStore();
         const a = await device('desk');
         const b = await device('doctor', store);
         await a.open();
@@ -404,7 +412,7 @@ describe('SealedDevice', () => {
     });
 
     it('moves the others to a new clinic key, which the removed one cannot get', async () => {
-        const kept = new MemoryStore();
+        const kept = newStore();
         const a = await device('desk');
         const b = await device('doctor');
         await a.open();
@@ -466,14 +474,14 @@ describe('SealedDevice', () => {
     });
 
     it('publishes snapshots that a later device opens from', async () => {
-        const a = await device('desk', new MemoryStore(), clinic.seen, 2);
+        const a = await device('desk', newStore(), clinic.seen, 2);
         await a.open();
         await register(a, 'One', '9888800001');
         await register(a, 'Two', '9888800002');
         await register(a, 'Three', '9888800003');
         await a.fingerprint(); // the publish queued after the second save has run
 
-        const b = await device('doctor', new MemoryStore(), clinic.seen); // an older join code
+        const b = await device('doctor', newStore(), clinic.seen); // an older join code
         await b.open();
         expect(await found(b, '98888')).toHaveLength(3);
         expect(b.at).toEqual(a.at);
@@ -494,7 +502,7 @@ describe('SealedDevice', () => {
             await a.open();
             await register(a, 'Zubeida Testcase', '9111100000');
             const alarm = vi.fn();
-            const old = await addDevice(sqlite3, clinic, 'doctor', { origin: url, store: new MemoryStore(), seen: clinic.seen, fetch: fetchOrFail, onAlarm: alarm });
+            const old = await addDevice(sqlite3, clinic, 'doctor', { origin: url, store: newStore(), seen: clinic.seen, fetch: fetchOrFail, onAlarm: alarm });
             opened.push(old);
             await old.open();
 
@@ -512,7 +520,7 @@ describe('SealedDevice', () => {
             await expect(register(old, 'Too Late', '9222200000')).rejects.toThrow('Reload this page');
             await expect(register(old, 'Still Too Late', '9222200001')).rejects.toThrow('Reload this page');
             expect(alarm).toHaveBeenCalledWith(expect.stringContaining('Reload this page'));
-            const fresh = await device('doctor', new MemoryStore(), updated.at);
+            const fresh = await device('doctor', newStore(), updated.at);
             await expect(fresh.open()).rejects.toThrow('Reload this page');
             // Nothing of the old device's was stored.
             newer();
@@ -522,7 +530,7 @@ describe('SealedDevice', () => {
         });
 
         it('waits for the internet rather than run new code on old records', async () => {
-            const store = new MemoryStore();
+            const store = newStore();
             const first = await device('desk', store);
             await first.open();
             await register(first, 'Kept Locally', '9444400000');

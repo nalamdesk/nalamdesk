@@ -5,7 +5,7 @@
  * save wrote, and can take a save back.
  */
 import type { Sqlite3 } from './load-sqlite';
-import { PageChanges, PageFile } from './page-file';
+import { MemoryFile, PageChanges, PageFile } from './page-file';
 import { FileTable, installPageVfs, VFS_NAME } from './vfs';
 
 /** Errors carry the same `code` and `message` as better-sqlite3's. */
@@ -84,6 +84,8 @@ function readRow(statement: any): Row {
 export interface BrowserDatabaseOptions {
     /** An existing database, for example a snapshot. Copied. */
     bytes?: Uint8Array;
+    /** The file itself, where it is not to be a copy in memory. */
+    file?: PageFile;
     cacheMb?: number;
 }
 
@@ -102,12 +104,13 @@ export class BrowserDatabase {
     constructor(private readonly sqlite3: Sqlite3, options: BrowserDatabaseOptions = {}) {
         this.files = installPageVfs(sqlite3);
         this.path = `/records-${++opened}.db`;
-        this.file = new PageFile(options.bytes);
+        this.file = options.file ?? new MemoryFile(options.bytes);
         // A database copied from a server is marked for write-ahead logging,
         // which needs shared memory a browser does not have. A checkpointed
         // copy is complete without its log, so it may be marked back.
-        const header = this.file.bytes();
-        if (header.length > 19 && header[18] === 2) header.fill(1, 18, 20);
+        const versions = new Uint8Array(2);
+        if (this.file.size > 19) this.file.read(versions, 18);
+        if (versions[0] === 2) this.file.write(new Uint8Array([1, 1]), 18);
         this.files.set(this.path, this.file);
         this.connection = new sqlite3.oo1.DB({ filename: this.path, flags: 'c', vfs: VFS_NAME });
         this.exec(`PRAGMA journal_mode = MEMORY; PRAGMA synchronous = OFF; PRAGMA temp_store = MEMORY;

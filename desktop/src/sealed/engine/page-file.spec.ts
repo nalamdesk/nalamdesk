@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { PAGE_SIZE, PageFile } from './page-file';
+import { MemoryFile, PAGE_SIZE } from './page-file';
 
 const page = (value: number) => new Uint8Array(PAGE_SIZE).fill(value);
 const filled = (...values: number[]) => {
-    const file = new PageFile();
+    const file = new MemoryFile();
     values.forEach((value, i) => file.write(page(value), i * PAGE_SIZE));
     return file;
 };

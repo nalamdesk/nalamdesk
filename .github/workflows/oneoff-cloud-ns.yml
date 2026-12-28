@@ -1,0 +1,48 @@
+# One-off: move cloud.nalamdesk.com's delegation to the test account. Never merged.
+name: One-off cloud NS records
+on:
+  push:
+    branches: [claude/project-thread-656hbh]
+    paths: [.github/workflows/oneoff-cloud-ns.yml]
+permissions: {}
+jobs:
+  ns:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Replace the four cloud NS records
+        env:
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          api=https://api.cloudflare.com/client/v4
+          cf() { curl -sS -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' "$@"; }
+          new='["ns-332.awsdns-41.com","ns-1309.awsdns-35.org","ns-1929.awsdns-49.co.uk","ns-841.awsdns-41.net"]'
+          zone=$(cf "$api/zones?name=nalamdesk.com" | jq -er '.result[0].id')
+          list() { cf "$api/zones/$zone/dns_records?name=cloud.nalamdesk.com&per_page=100"; }
+          have=$(list)
+          jq -e '.success' <<<"$have" >/dev/null || { jq -c '.errors' <<<"$have"; exit 1; }
+          echo "Before:"; jq -r '.result[] | "\(.name) \(.type) \(.content) \(.ttl)"' <<<"$have"
+          # Only NS records on exactly this name, all pointing at Route 53.
+          if jq -e '[.result[] | select(.name != "cloud.nalamdesk.com" or .type != "NS" or (.content | test("awsdns") | not))] | length > 0' <<<"$have" >/dev/null; then
+            echo "cloud.nalamdesk.com has records this does not expect; not touching them"; exit 1
+          fi
+          # Add the new ones before removing the old, so the name is never left without any.
+          for ns in $(jq -r '.[]' <<<"$new"); do
+            if jq -e --arg ns "$ns" 'any(.result[]; .content == $ns)' <<<"$have" >/dev/null; then echo "$ns already there"; continue; fi
+            out=$(cf -X POST "$api/zones/$zone/dns_records" -d "{\"type\":\"NS\",\"name\":\"cloud\",\"content\":\"$ns\",\"ttl\":300}")
+            jq -c --arg ns "$ns" '{added: $ns, success, errors}' <<<"$out"
+            jq -e '.success' <<<"$out" >/dev/null
+          done
+          for id in $(list | jq -r --argjson new "$new" '.result[] | select(.type == "NS" and .name == "cloud.nalamdesk.com" and (.content as $c | $new | index($c) | not)) | .id'); do
+            out=$(cf -X DELETE "$api/zones/$zone/dns_records/$id")
+            jq -c '{removed: .result.id, success, errors}' <<<"$out"
+            jq -e '.success' <<<"$out" >/dev/null
+          done
+          after=$(list)
+          echo "After:"; jq -r '.result[] | "\(.name) \(.type) \(.content) \(.ttl)"' <<<"$after"
+          jq -e --argjson new "$new" '([.result[].content] | sort) == ($new | sort)' <<<"$after" >/dev/null
+          echo "app.nalamdesk.com, untouched:"
+          cf "$api/zones/$zone/dns_records?name=app.nalamdesk.com&per_page=100" | jq -r '.result[] | "\(.name) \(.type) \(.content)"'
+          sleep 20
+          server=$(dig +short NS nalamdesk.com | head -1)
+          echo "Asked $server:"; dig +norecurse NS cloud.nalamdesk.com "@$server" +noall +authority +answer

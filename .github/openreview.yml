@@ -7,8 +7,6 @@ defaults:
   lang: en
   # desktop/src/styles.css is Tailwind output, not code anyone writes.
   ignore: ["**.lock", "dist/**", "*.snap", "package-lock.json", "desktop/dist/**", "desktop/src/styles.css"]
-  # Made-up passwords in tests are not leaked credentials.
-  suppress: ['(\.spec\.ts|/e2e[^ /]*/).*\[generic-secret-literal\]']
   max_diff_chars: 80000
   # Hard wall-clock target: a review should finish in under 5 minutes.
   # v0.19's per-attempt timeout/deadline clamps keep a hung provider from

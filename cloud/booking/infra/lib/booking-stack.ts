@@ -40,7 +40,7 @@ export const BOOKING_LIMITS = {
     maxEnvironments: 2,
     timeoutSeconds: 10,
     // The smallest non-zero throttle the service accepts (it takes 0, 100,
-    // 200 ... 1000, 2000 ... 10000). The CloudFront rate rule on /api/book
+    // 200 ... 1000, 2000 ... 10000). The CloudFront rate rule on exactly /api/book
     // is what limits booking abuse.
     rateLimitPerSecond: 100
 };

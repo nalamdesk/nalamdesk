@@ -158,7 +158,9 @@ describe('booking a visit', () => {
         visitResponse = (ref) => json(visit(ref, { slot: null, clinicName: kovai.name }));
         await openDetails(user, '/kovai', /Ask for a call/);
         await fillAndSend(user);
-        expect(await screen.findByText(/The clinic will call you/)).toBeTruthy();
+        // The details step says "will call you" too, so wait for the page after sending.
+        expect(await screen.findByRole('heading', { name: 'Request sent' })).toBeTruthy();
+        expect(screen.getByText(/The clinic will call you/)).toBeTruthy();
         expect(bookCalls[0]!.body.slotId).toBeNull();
     });
 

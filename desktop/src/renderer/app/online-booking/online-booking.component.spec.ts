@@ -74,6 +74,18 @@ describe('BookingRequestsComponent', () => {
         expect(stopListening).toHaveBeenCalled();
     });
 
+    it('says what a new time replaces and who has cancelled', async () => {
+        cloud.getAppointmentRequests.mockResolvedValue([
+            { ...REQ, replaces: 'OLDOLDOLDOLD' },
+            { id: 'OLDOLDOLDOLD', patient_name: 'John', phone: '9876543210', status: 'accepted', date: '2098-12-30', time: '09:00' },
+            { id: 'GONEGONEGONE', patient_name: 'Meena', phone: '9000000000', status: 'cancelled', date: '2099-01-02', time: '11:00' }
+        ]);
+        const { element } = await renderRequests();
+        expect(element.textContent).toContain('New time for the visit on');
+        expect(element.querySelector('[data-testid="cancelled-bookings"]')?.textContent).toContain('Meena');
+        cloud.getAppointmentRequests.mockResolvedValue([REQ]);
+    });
+
     it('still lists saved requests when the cloud refresh fails', async () => {
         const { component } = await render(BookingRequestsComponent);
         cloud.syncNow.mockRejectedValueOnce(new Error('offline'));

@@ -3,6 +3,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addDays, istToday } from '../src/lib/dates';
+import { phoneDigest } from '../src/lib/booking';
 import { App } from '../src/App';
 import { open } from './sealReference';
 
@@ -26,6 +27,8 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 let bookCalls: { headers: Headers; body: any }[];
 let bookResponse: () => Response;
 let visitResponse: (ref: string) => Response;
+let cancelCalls: { sealed: string; sealedTo: string; phoneDigest: string }[];
+let cancelResponse: () => Response;
 const visit = (ref: string, more: Record<string, unknown> = {}) => ({
     ref, status: 'Requested', clinicName: arogya.name, clinic: arogya, slot: { date: day1, time: '16:00' }, requestedAt: Date.now(), decidedAt: null, ...more
 });
@@ -34,6 +37,8 @@ beforeEach(() => {
     window.history.replaceState(null, '', '/');
     localStorage.clear();
     bookCalls = [];
+    cancelCalls = [];
+    cancelResponse = () => json({ status: 'Cancelled' });
     bookResponse = () => json({ ref: 'X', status: 'Requested' }, 201);
     visitResponse = (ref) => json(visit(ref));
     vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
@@ -45,6 +50,10 @@ beforeEach(() => {
         if (url === '/api/book') {
             bookCalls.push({ headers: new Headers(init.headers), body: JSON.parse(String(init.body)) });
             return bookResponse();
+        }
+        if (url.endsWith('/cancel')) {
+            cancelCalls.push(JSON.parse(String(init.body)));
+            return cancelResponse();
         }
         if (url.startsWith('/api/booking/')) return visitResponse(url.split('/').pop()!);
         return json({ error: 'unknown_clinic' }, 404);
@@ -150,7 +159,9 @@ describe('booking a visit', () => {
         visitResponse = (ref) => json(visit(ref, { slot: null, clinicName: kovai.name }));
         await openDetails(user, '/kovai', /Ask for a call/);
         await fillAndSend(user);
-        expect(await screen.findByText(/The clinic will call you/)).toBeTruthy();
+        // The details step says "will call you" too, so wait for the page after sending.
+        expect(await screen.findByRole('heading', { name: 'Request sent' })).toBeTruthy();
+        expect(screen.getByText(/The clinic will call you/)).toBeTruthy();
         expect(bookCalls[0]!.body.slotId).toBeNull();
     });
 
@@ -252,5 +263,61 @@ describe('the visit page', () => {
         await user.type(screen.getByLabelText('Have a reference?'), '7k3p-9qxa-2b4m');
         await user.click(screen.getByRole('button', { name: 'Check' }));
         expect(await screen.findByRole('heading', { name: 'We could not find that request' })).toBeTruthy();
+    });
+
+    it('cancels a visit after asking, telling the clinic in a note only it can open', async () => {
+        const user = userEvent.setup();
+        window.history.replaceState(null, '', '/booking/7K3P9QXA2B4M');
+        let cancelled = false;
+        visitResponse = (ref) => json(visit(ref, { status: cancelled ? 'Cancelled' : 'Accepted' }));
+        const after = nodeCrypto.generateKeyPairSync('x25519');
+        const afterRaw = after.publicKey.export({ type: 'spki', format: 'der' }).subarray(-32).toString('base64');
+        cancelResponse = () => {
+            if (cancelCalls.length === 1) return json({ error: 'clinic_key_changed', sealingPublicKey: afterRaw }, 409);
+            cancelled = true;
+            return json({ status: 'Cancelled' });
+        };
+        render(<App />);
+        await user.click(await screen.findByRole('button', { name: 'Cancel visit' }));
+        expect(cancelCalls).toHaveLength(0);
+        await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }));
+        expect(screen.getByRole('alert').textContent).toBe('Enter the phone number you booked with.');
+        expect(cancelCalls).toHaveLength(0);
+        await user.type(screen.getByLabelText('Phone number you booked with'), '+91 98765 43210');
+        await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }));
+        expect(await screen.findByRole('heading', { name: 'This visit is cancelled' })).toBeTruthy();
+        expect(cancelCalls.map((c) => c.sealedTo)).toEqual([publicRaw, afterRaw]);
+        expect(JSON.parse(open(cancelCalls[0]!.sealed, keys.privateKey, 'c1', 'booking-request').toString()))
+            .toMatchObject({ v: 1, kind: 'cancel', ref: '7K3P9QXA2B4M', clinicId: 'c1', phone: '9876543210' });
+        expect(cancelCalls[0]!.phoneDigest).toBe(await phoneDigest('9876543210'));
+    });
+
+    it('keeps the visit when the number is not the one it was booked with', async () => {
+        const user = userEvent.setup();
+        window.history.replaceState(null, '', '/booking/7K3P9QXA2B4M');
+        visitResponse = (ref) => json(visit(ref, { status: 'Accepted' }));
+        cancelResponse = () => json({ error: 'wrong_phone' }, 403);
+        render(<App />);
+        await user.click(await screen.findByRole('button', { name: 'Cancel visit' }));
+        await user.type(screen.getByLabelText('Phone number you booked with'), '9000000000');
+        await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }));
+        expect((await screen.findByRole('alert')).textContent).toBe('That is not the number this visit was booked with.');
+        expect(screen.queryByRole('heading', { name: 'This visit is cancelled' })).toBeNull();
+    });
+
+    it('asks for a new time as a replacement and leaves the old visit alone', async () => {
+        const user = userEvent.setup();
+        window.history.replaceState(null, '', '/booking/7K3P9QXA2B4M');
+        visitResponse = (ref) => json(visit(ref, { status: ref === '7K3P9QXA2B4M' ? 'Accepted' : 'Requested' }));
+        render(<App />);
+        await user.click(await screen.findByRole('link', { name: 'Change time' }));
+        expect(await screen.findByText(/Your visit stays as it is/)).toBeTruthy();
+        await user.click(await screen.findByRole('button', { name: /^9:30 am,/ }));
+        await user.click(screen.getByRole('button', { name: 'Continue' }));
+        await fillAndSend(user);
+        await screen.findByRole('heading', { name: 'Request sent' });
+        expect(cancelCalls).toHaveLength(0);
+        expect(JSON.parse(open(bookCalls[0]!.body.sealed, keys.privateKey, 'c1', 'booking-request').toString()))
+            .toMatchObject({ replaces: '7K3P9QXA2B4M' });
     });
 });

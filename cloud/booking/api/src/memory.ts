@@ -119,7 +119,7 @@ export class MemorySlotStore implements SlotStore {
 
     async release(clinicId: string, slotId: string, ref: string) {
         const row = this.rows.get(this.key(clinicId, slotId));
-        if (!row || row.state !== 'held' || row.ref !== ref) return false;
+        if (!row || row.state === 'available' || row.ref !== ref) return false;
         row.state = 'available';
         delete row.ref;
         delete row.heldUntil;
@@ -158,7 +158,22 @@ export class MemoryBookingStore implements BookingStore {
         if (!row || row.status !== 'requested') return false;
         Object.assign(row, withoutUndefined(outcome));
         row.status = status;
+        if (status === 'declined') delete row.phoneKey;
+        return true;
+    }
+
+    async cancel(ref: string, outcome: Pick<Decided, 'decidedAt' | 'expiresAt'>) {
+        const row = this.rows.get(ref);
+        if (!row || (row.status !== 'requested' && row.status !== 'accepted')) return false;
+        Object.assign(row, outcome, { status: 'cancelled' });
         delete row.phoneKey;
+        return true;
+    }
+
+    async takeCancelTry(ref: string, max: number) {
+        const row = this.rows.get(ref);
+        if (!row || (row.cancelTries ?? 0) >= max) return false;
+        row.cancelTries = (row.cancelTries ?? 0) + 1;
         return true;
     }
 }

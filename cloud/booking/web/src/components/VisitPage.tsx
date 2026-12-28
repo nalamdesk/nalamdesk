@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
-import { ApiError, bookingStatus, type Visit } from '../lib/api';
+import { useEffect, useId, useState, type FormEvent } from 'react';
+import { ApiError, bookingStatus, cancelBooking, type Visit } from '../lib/api';
 import { downloadCalendar, visitCalendar } from '../lib/calendar';
-import { formatReference, parseReference } from '../lib/booking';
-import { longDate, shortDate, timeLabel } from '../lib/dates';
+import { formatReference, normalisePhone, parseReference, phoneDigest, type CancelNote } from '../lib/booking';
+import { istToday, longDate, shortDate, timeLabel } from '../lib/dates';
+import { seal } from '../lib/seal';
 import { forgetVisit, saveVisit, savedVisits } from '../lib/visits';
 import { navigate, onLinkClick } from '../navigation';
 import { Icon } from './Icon';
@@ -112,8 +113,10 @@ function Found({ refCode }: { refCode: string }) {
     const pill = {
         Requested: ['Waiting for the clinic', 'bg-wait-wash text-wait'],
         Accepted: ['Confirmed', 'bg-leaf-wash text-leaf'],
-        Declined: ['Not available', 'bg-danger-wash text-danger']
+        Declined: ['Not available', 'bg-danger-wash text-danger'],
+        Cancelled: ['Cancelled', 'bg-danger-wash text-danger']
     }[status] as [string, string];
+    const live = (status === 'Requested' || status === 'Accepted') && (!slot || slot.date >= istToday());
     const forget = () => {
         forgetVisit(visit.ref);
         navigate('/visits');
@@ -183,6 +186,16 @@ function Found({ refCode }: { refCode: string }) {
                 </>
             )}
 
+            {status === 'Cancelled' && (
+                <div className="flex flex-col gap-2.5">
+                    <h1 className="text-[1.75rem] font-extrabold leading-tight">This visit is cancelled</h1>
+                    <p className="text-body">{when ? `${when} · ${clinicName}` : clinicName}</p>
+                    {clinic && <a href={`/${clinic.slug}`} onClick={onLinkClick(`/${clinic.slug}`)} className="btn btn-primary">Book again</a>}
+                </div>
+            )}
+
+            {live && clinic?.sealingPublicKey && <Changes visit={visit} onCancelled={check} />}
+
             {status === 'Declined' && (
                 <div className="flex flex-col gap-2.5">
                     {clinic && <a href={`/${clinic.slug}`} onClick={onLinkClick(`/${clinic.slug}`)} className="btn btn-primary">Pick another time</a>}
@@ -191,7 +204,7 @@ function Found({ refCode }: { refCode: string }) {
             )}
 
             <div>
-                {status !== 'Declined' && (
+                {(status === 'Requested' || status === 'Accepted') && (
                     <a className="flex min-h-14 items-center gap-3.5 border-t border-line font-medium" target="_blank" rel="noopener noreferrer"
                         href={`https://wa.me/?text=${encodeURIComponent(message)}`}>
                         <Icon name="chat" />
@@ -204,6 +217,74 @@ function Found({ refCode }: { refCode: string }) {
                 </button>
                 <p className="border-t border-line pt-3.5 text-[0.9375rem] text-muted">Reference <span className="tabular-nums">{formatReference(visit.ref)}</span></p>
             </div>
+        </div>
+    );
+}
+
+/** Change the time, or call the visit off. */
+function Changes({ visit, onCancelled }: { visit: Visit; onCancelled: () => void }) {
+    const [asking, setAsking] = useState(false);
+    const [sending, setSending] = useState(false);
+    const [failed, setFailed] = useState<string | null>(null);
+    const [phone, setPhone] = useState('');
+    const phoneId = useId();
+    const clinic = visit.clinic!;
+    const carried = { replaces: visit.ref };
+
+    const cancel = async (event: FormEvent) => {
+        event.preventDefault();
+        if (sending) return;
+        const number = normalisePhone(phone);
+        if (!number) {
+            setFailed('Enter the phone number you booked with.');
+            return;
+        }
+        setSending(true);
+        setFailed(null);
+        try {
+            const note: CancelNote = { v: 1, kind: 'cancel', ref: visit.ref, clinicId: clinic.clinicId, phone: number, sentAt: new Date().toISOString() };
+            const plain = new TextEncoder().encode(JSON.stringify(note));
+            const digest = await phoneDigest(number);
+            const send = async (key: string) => cancelBooking(visit.ref, await seal(plain, key, clinic.clinicId), key, digest);
+            try {
+                await send(clinic.sealingPublicKey!);
+            } catch (error) {
+                // The clinic changed computers since this page loaded.
+                const current = error instanceof ApiError ? error.body.sealingPublicKey : undefined;
+                if (!(error instanceof ApiError && error.code === 'clinic_key_changed' && typeof current === 'string')) throw error;
+                await send(current);
+            }
+            setAsking(false);
+            onCancelled();
+        } catch (error) {
+            const code = error instanceof ApiError ? error.code : '';
+            if (code === 'wrong_phone') setFailed('That is not the number this visit was booked with.');
+            else if (code === 'too_many_tries') setFailed('Too many tries. Call the clinic to cancel.');
+            else setFailed('It did not go through. Try again, or call the clinic.');
+        } finally {
+            setSending(false);
+        }
+    };
+
+    if (asking) {
+        return (
+            <form onSubmit={cancel} noValidate className="flex flex-col gap-2.5 rounded-[10px] border border-line p-4" aria-label="Cancel this visit">
+                <p className="font-semibold">Cancel this visit?</p>
+                <div>
+                    <label htmlFor={phoneId} className="label">Phone number you booked with</label>
+                    <input id={phoneId} className="field tabular-nums" type="tel" inputMode="tel" autoComplete="tel" maxLength={20} value={phone}
+                        onChange={(e) => setPhone(e.target.value)} aria-invalid={Boolean(failed)} aria-describedby={failed ? `${phoneId}-error` : undefined} />
+                </div>
+                {failed && <p id={`${phoneId}-error`} role="alert" className="text-danger">{failed}</p>}
+                <button type="submit" className="btn btn-primary" disabled={sending}>{sending ? 'Cancelling…' : 'Yes, cancel it'}</button>
+                <button type="button" className="btn btn-outline" onClick={() => { setAsking(false); setFailed(null); }} disabled={sending}>Keep it</button>
+            </form>
+        );
+    }
+    return (
+        <div className="grid grid-flow-col gap-2.5">
+            <a href={`/${clinic.slug}`} onClick={onLinkClick(`/${clinic.slug}`, carried)} className="btn btn-outline">Change time</a>
+            <button type="button" className="btn btn-outline" onClick={() => setAsking(true)}>Cancel visit</button>
         </div>
     );
 }

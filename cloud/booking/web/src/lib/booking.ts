@@ -61,7 +61,20 @@ export interface BookingPayload {
     phone: string;
     reason: string;
     sentAt: string;
+    /** The visit this one is instead of: the clinic lets it go when it confirms this. */
+    replaces?: string;
 }
 
 export const NAME_MAX = 80;
 export const REASON_MAX = 300;
+
+/** Sealed the same way, when a visit is called off. */
+export interface CancelNote {
+    v: 1;
+    kind: 'cancel';
+    ref: string;
+    clinicId: string;
+    /** The number the visit was booked with, which the clinic's computer checks. */
+    phone: string;
+    sentAt: string;
+}

@@ -36,6 +36,11 @@ export interface AdminUser {
   org_admin: number;
 }
 
+/** The facility someone is signed in to. Never a guess between several. */
+export function signedInFacility(facilities: AdminFacility[], id: number | undefined): AdminFacility | undefined {
+  return facilities.length === 1 ? facilities[0] : facilities.find((one) => one.id === id);
+}
+
 export interface FacilityAdminData {
   facilities: AdminFacility[];
   departments: AdminDepartment[];

@@ -9,6 +9,10 @@ const escaped = (text: string) => text.replace(/[\\()]/g, '\\$&').replace(/[^\x2
 const line = (font: 'F1' | 'F2' | 'F3', size: number, y: number, text: string) =>
     `BT /${font} ${size} Tf 72 ${y} Td (${escaped(text)}) Tj ET\n`;
 
+/** The same as plain text, to paste into a password manager. */
+export const recoveryText = (organisation: string, codes: string[]) =>
+    ['NalamDesk recovery codes', `Organisation ID: ${organisation}`, ...codes.map((code, i) => `${i + 1}. ${code}`), 'Each code works once.'].join('\n');
+
 export function recoverySheet(organisation: string, codes: string[], made: Date): Uint8Array {
     const content = line('F1', 20, 760, 'NalamDesk recovery codes') +
         line('F2', 12, 728, `Organisation ID: ${organisation}`) +

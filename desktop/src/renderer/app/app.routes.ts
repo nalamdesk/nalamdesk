@@ -5,6 +5,7 @@ import { DashboardComponent } from './dashboard/dashboard.component';
 
 import { authGuard } from './guards/auth.guard';
 import { adminGuard } from './guards/admin.guard';
+import { hostedGuard } from './guards/hosted.guard';
 import { billingGuard } from './guards/billing.guard';
 import { unsavedWorkGuard } from './guards/unsaved-work.guard';
 
@@ -22,6 +23,7 @@ export const routes: Routes = [
         loadComponent: () => import('./layout/main-layout/main-layout.component').then(m => m.MainLayoutComponent),
         children: [
             { path: 'dashboard', component: DashboardComponent },
+            { path: 'getting-started', loadComponent: () => import('./getting-started/getting-started.component').then(m => m.GettingStartedComponent), canActivate: [hostedGuard, adminGuard] },
             { path: 'more', loadComponent: () => import('./more/more.component').then(m => m.MoreComponent) },
             { path: 'patients', loadComponent: () => import('./patients/patient-list/patient-list.component').then(m => m.PatientListComponent) },
             { path: 'patients/:id', loadComponent: () => import('./patients/patient-details/patient-details.component').then(m => m.PatientDetailsComponent) },

@@ -60,6 +60,23 @@ function accountOf(records: DatabaseService, userId: number): any {
     return user && records.getUserByUsername(user.username);
 }
 
+/** The first account: with it the organisation can always be run, so other administrators cannot take it away. */
+function rootOf(records: DatabaseService): number {
+    const row = (records.rawDb() as any).prepare('SELECT MIN(id) AS id FROM users WHERE org_admin = 1 AND active = 1').get();
+    return Number(row?.id);
+}
+
+const ROOT_ONLY = 'Only the root user can change the root user\u2019s account.';
+
+/** Whose account a method changes, where it does. */
+function accountChanged(method: string, args: unknown[]): number {
+    const first = args[0] as any;
+    const named = first && typeof first === 'object' ? first : { id: first, userId: first };
+    if (['saveUser', 'deleteUser', 'purgeUser'].includes(method)) return Number(named.id);
+    if (['setOrgAdmin', 'saveUserOverride', 'deleteUserOverride', 'grantFacilityRole', 'revokeFacilityRole'].includes(method)) return Number(named.userId);
+    return NaN;
+}
+
 export async function fingerprint(text: string): Promise<string> {
     return hex(new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))));
 }
@@ -156,7 +173,10 @@ export class StaffSession {
             const user: any = records.getUsers().find((one: any) => Number(one.id) === this.who!.userId);
             const own: any = records.getUserByUsername(user.username);
             return {
-                user: { id: Number(own.id), username: String(own.username), name: String(own.name), role, password_reset_required: own.password_reset_required ? 1 : 0 },
+                user: {
+                    id: Number(own.id), username: String(own.username), name: String(own.name), role,
+                    password_reset_required: own.password_reset_required ? 1 : 0, is_root: Number(own.id) === rootOf(records)
+                },
                 facilityId: this.who!.facilityId,
                 facilities: records.getUserFacilities(this.who!.userId)
             };
@@ -280,6 +300,7 @@ export class StaffSession {
             const { userId } = this.who!;
             const user = activeUser(records, username);
             if (Number(user.id) === userId) throw new Error('This is your own account');
+            if (Number(user.id) === rootOf(records)) throw new Error('Only the root user can change its password. If it is forgotten, use a recovery code.');
             assertPassword(Number(user.org_admin) === 1 ? 'admin' : 'staff', temporary);
             await records.setTemporaryPassword(user.id, temporary);
             records.logAudit('PASSWORD_RESET', 'users', user.id, userId, `Reset the password of ${user.username}`);
@@ -516,6 +537,7 @@ export class StaffSession {
                 denied = { id: userId, role };
                 throw new Error('Your role does not allow that');
             }
+            if (accountChanged(method, args) === rootOf(records) && userId !== rootOf(records)) throw new Error(ROOT_ONLY);
             const cleared = await this.cleared(records, method, args);
             const input = cleared[0] as any;
             if (method === 'saveUser' && !input?.id) assertPassword(String(input?.role).toLowerCase(), input?.password);
@@ -542,7 +564,10 @@ export class StaffSession {
             }
             if (method === 'abdmGetInbox') return records.getPendingInbox();
             if (method === 'abdmAckInbox') return records.ackInbox(payload['id'], userId);
-            return invokeDbMethod(records, method, cleared, this.who!);
+            const result = await invokeDbMethod(records, method, cleared, this.who!);
+            if (method !== 'getUsers') return result;
+            const root = rootOf(records);
+            return (result as any[]).map((user) => ({ ...user, is_root: Number(user.id) === root }));
         }, SAVES_APART.has(method) ? { apart: true, userId: this.who?.userId, method, args } : {});
         const result = answered.catch(async (error) => {
             // Noted on its own, so that being offline does not hide the refusal.

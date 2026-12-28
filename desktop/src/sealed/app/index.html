@@ -47,9 +47,14 @@
             <p class="muted">This device becomes its first one.</p>
             <form id="setup-form">
                 <label>Organisation name <input id="organisation-name" autocomplete="organization" maxlength="120" required></label>
-                <label>Your name <input id="admin-name" autocomplete="name" required></label>
-                <label>Username <input id="admin-username" autocomplete="username" autocapitalize="off" required></label>
-                <label>Password <input id="admin-password" type="password" autocomplete="new-password" minlength="12" required><span class="hint">12 characters or more.</span></label>
+                <fieldset>
+                    <legend>Root user</legend>
+                    <p class="hint">The first account has full control of the organisation, and no other administrator can remove it. For daily work, add separate accounts for yourself and your staff.</p>
+                    <label>Your name <input id="admin-name" autocomplete="name" required></label>
+                    <label>Root username <input id="admin-username" autocomplete="username" autocapitalize="off" spellcheck="false" required></label>
+                    <label>Password <input id="admin-password" type="password" autocomplete="new-password" minlength="12" required><span class="hint">12 characters or more.</span></label>
+                </fieldset>
+                <label class="check by-link" hidden><input type="checkbox"><span>I accept the <a class="terms" target="_blank" rel="noopener">Terms of Use</a> and <a class="privacy" target="_blank" rel="noopener">Privacy Policy</a>.</span></label>
                 <button type="submit">Create organisation</button>
             </form>
             <button type="button" class="link" id="from-file">Start from an export file instead</button>
@@ -62,6 +67,7 @@
             <form id="restore-form">
                 <label>Export file <input id="restore-file" type="file" accept=".ndexport" required></label>
                 <label>The file's password <input id="restore-password" type="password" autocomplete="off" required></label>
+                <label class="check by-link" hidden><input type="checkbox"><span>I accept the <a class="terms" target="_blank" rel="noopener">Terms of Use</a> and <a class="privacy" target="_blank" rel="noopener">Privacy Policy</a>.</span></label>
                 <button type="submit">Start from the file</button>
             </form>
             <button type="button" class="link" data-back>Back to sign in</button>
@@ -82,6 +88,7 @@
             <ol id="recovery-codes" class="codes"></ol>
             <div id="codes-actions" hidden>
                 <div class="row">
+                    <button type="button" class="ghost" id="copy-codes">Copy ID and codes</button>
                     <button type="button" class="ghost" id="download-codes">Download PDF</button>
                     <button type="button" class="ghost" id="print-codes">Print</button>
                 </div>

@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, OnDestroy, OnInit, ViewEncapsulation, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import type { SealedDeviceRow, SealedDevicesView, WaitingDevice } from '../../../shared/sealed/devices-screen';
-import { recoverySheet } from '../../../shared/sealed/recovery-sheet';
+import { recoverySheet, recoveryText } from '../../../shared/sealed/recovery-sheet';
 import { sealedSettings } from '../services/sealed-mode';
 import { DialogDirective } from '../shared/directives/dialog.directive';
 import { DialogService } from '../shared/services/dialog.service';
@@ -131,6 +131,7 @@ const today = () => new Date().toISOString().slice(0, 10);
                   </ol>
                 </div>
                 <div class="mt-3 flex flex-wrap gap-2">
+                  <button type="button" class="btn btn-outline btn-sm" (click)="copyCodes()">Copy ID and codes</button>
                   <button type="button" class="btn btn-outline btn-sm" (click)="downloadCodes()">Download PDF</button>
                   <button type="button" class="btn btn-outline btn-sm" (click)="print()">Print</button>
                   <button type="button" class="btn btn-primary btn-sm" (click)="codesSaved()">I have saved them</button>
@@ -346,6 +347,15 @@ export class SealedDevicesComponent implements OnInit, OnDestroy {
         await this.load();
       }
     });
+  }
+
+  async copyCodes(): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(recoveryText(this.view!.organisation, this.view!.newCodes!));
+      this.toast.success('Copied. Paste them somewhere only you can open, such as a password manager.');
+    } catch {
+      this.toast.error('They could not be copied. Download or print them instead.');
+    }
   }
 
   downloadCodes(): void {

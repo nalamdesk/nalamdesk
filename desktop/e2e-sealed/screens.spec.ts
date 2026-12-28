@@ -3,7 +3,7 @@ import { ChildProcess, execFileSync, spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { arrived, inside, letIn, openSettings, press, recover, setUp, setUpAndEnter, signInToScreens, status } from './helpers';
+import { arrived, inside, letIn, openSettings, press, recover, setUp, setUpAndEnter, setUpByLink, signInToScreens, status } from './helpers';
 
 const desktop = path.join(__dirname, '..');
 const PORT = 3912;
@@ -154,4 +154,44 @@ test('says why the screens cannot open in a second tab, and recovers when the fi
     await second.locator('#password').fill(ADMIN);
     await press(second, 'Login');
     await inside(second);
+});
+
+test('sets up from the link in the email, and starts from a page that stays in the menu', async ({ browser, browserName }) => {
+    test.setTimeout(180_000);
+    const page = await machine(browser, 'link');
+    await setUpByLink(page, origin, invitation(), 'root', ADMIN);
+    // Only Chromium can be told to let the test read what was copied.
+    if (browserName === 'chromium') await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
+    await press(page, 'Copy ID and codes');
+    await expect(page.locator('#copy-codes')).toHaveText('Copied');
+    if (browserName === 'chromium') {
+        const copied = await page.evaluate(() => navigator.clipboard.readText());
+        expect(copied).toContain(`Organisation ID: ${await page.locator('#your-organisation').textContent()}`);
+        expect(copied).toContain((await page.locator('#recovery-codes li').allTextContents())[4]);
+    }
+
+    await press(page, 'I have saved them');
+    await inside(page);
+    await expect(page.getByRole('heading', { name: 'Getting started', exact: true })).toBeVisible();
+    await page.locator('#hfr-id').fill('IN123');
+    await press(page, 'Save');
+    await expect(page.getByRole('alert')).toHaveText('Enter IN followed by 10 digits.');
+    await page.locator('#hfr-id').fill('IN2710000123');
+    await press(page, 'Save');
+    await expect(page.getByTestId('hfr-saved')).toHaveText('IN2710000123');
+
+    // One save of about 180 KB. WebKit on Linux crashes signing more than 64 KB (src/sealed/README.md).
+    if (browserName !== 'webkit') {
+        await press(page, 'Load demo data');
+        await page.getByRole('dialog').getByRole('button', { name: 'Load demo data', exact: true }).click();
+        await press(page, 'Remove demo data');
+        await page.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click();
+    }
+    await expect(page.getByRole('button', { name: 'Load demo data', exact: true })).toBeVisible();
+
+    await openSettings(page, 'Users');
+    await expect(page.getByText('ROOT USER', { exact: true })).toBeVisible();
+    await page.locator('a[href="#/getting-started"]').first().evaluate((link: HTMLElement) => link.click());
+    await expect(page.getByTestId('hfr-saved')).toBeVisible();
+    await page.context().close();
 });

@@ -31,14 +31,12 @@ export function localInputValue(date: Date): string {
   standalone: true,
   imports: [CommonModule, FormsModule, DatePipe],
   template: `
-    <div class="bg-white p-4 md:p-6 rounded-lg shadow-sm border border-gray-200 mb-6" data-testid="server-version">
+    <div *ngIf="!sealed" class="bg-white p-4 md:p-6 rounded-lg shadow-sm border border-gray-200 mb-6" data-testid="server-version">
       <h3 class="text-lg font-medium text-gray-800 mb-1">Server version</h3>
 
-      <p *ngIf="sealed" class="text-sm text-gray-600" data-testid="server-version-unavailable">Server version and updates are not available with sealed records yet.</p>
-      <p *ngIf="!sealed && !status && !error" class="text-sm text-gray-500">Checking…</p>
-      <div *ngIf="!sealed && error" class="alert alert-error text-sm my-2" data-testid="server-version-error">{{ error }}</div>
+      <p *ngIf="!status && !error" class="text-sm text-gray-500">Checking…</p>
+      <div *ngIf="error" class="alert alert-error text-sm my-2" data-testid="server-version-error">{{ error }}</div>
 
-      <ng-container *ngIf="!sealed">
       <ng-container *ngIf="status">
         <p class="text-sm text-gray-500">Running version <span class="font-mono">{{ status.current }}</span></p>
 
@@ -97,7 +95,6 @@ export function localInputValue(date: Date): string {
           </label>
           <p *ngIf="status.checkLocked" class="text-xs text-gray-500 mt-1">Turned off where the server is installed (NALAMDESK_UPDATE_CHECK).</p>
         </ng-container>
-      </ng-container>
       </ng-container>
     </div>
   `

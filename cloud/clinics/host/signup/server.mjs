@@ -14,6 +14,7 @@ import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { check, clean, FIELDS } from './checks.mjs';
 
 /** As desktop/src/shared/terms.ts. */
 export const TERMS_VERSION = '2026-12-24';
@@ -32,9 +33,6 @@ const VERIFY_URL = 'http://nd-caddy:8081/turnstile/v0/siteverify';
 
 const RID = /^[a-f0-9]{32}$/;
 const TOKEN = /^[a-f0-9]{64}$/;
-const CLINIC_ID = /^[a-z0-9][a-z0-9-]{1,40}$/;
-
-const FIELDS = { clinicName: 120, clinicId: 41, contactName: 80, email: 120, phone: 20, city: 60, notes: 500 };
 
 const escape = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sha256 = (value) => createHash('sha256').update(value).digest('hex');
@@ -46,33 +44,10 @@ export function suggestClinicId(name) {
 
 /** Checks a submitted form: the clean request, and a message for each field that is wrong. */
 export function validate(form, sealed = false) {
-    const line = (name) => String(form.get(name) ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
-    const request = {
-        clinicName: line('clinicName'),
-        clinicId: line('clinicId').toLowerCase(),
-        contactName: line('contactName'),
-        email: line('email').toLowerCase(),
-        phone: line('phone').replace(/[\s().-]/g, ''),
-        city: line('city'),
-        notes: line('notes')
-    };
-    const errors = {};
-    for (const [field, max] of Object.entries(FIELDS)) {
-        if (request[field].length > max) errors[field] = `Keep this under ${max} characters.`;
-    }
-    if (request.clinicName.length < 3) errors.clinicName = sealed ? "Enter your organisation's name." : 'Enter your clinic or hospital name.';
-    if (request.clinicId && (!CLINIC_ID.test(request.clinicId) || request.clinicId.includes('--') || request.clinicId.endsWith('-'))) {
-        errors.clinicId = 'Use 2 to 41 lowercase letters, digits and single hyphens.';
-    }
-    if (request.contactName.length < 2) errors.contactName = 'Enter your name.';
-    if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/.test(request.email)) errors.email = 'Enter an email address we can reach you at.';
-    if (!/^\+?[0-9]{8,15}$/.test(request.phone)) errors.phone = 'Enter a phone number, with the country code if outside India.';
-    if (request.city.length < 2) errors.city = 'Enter your city or town.';
-    if (form.get('terms') !== 'yes') errors.terms = 'Accept the terms to continue.';
-    // An organisation has no link of its own.
-    if (sealed) request.clinicId = '';
+    const request = clean((name) => form.get(name), sealed);
+    const errors = check(request, form.get('terms') === 'yes', sealed);
     // A name in another script gives no link; the host then makes one up.
-    else if (!request.clinicId) request.clinicId = suggestClinicId(request.clinicName);
+    if (!sealed && !request.clinicId) request.clinicId = suggestClinicId(request.clinicName);
     return { request, errors };
 }
 
@@ -98,6 +73,8 @@ textarea{min-height:80px;resize:vertical}
 .affix{display:flex}
 .affix input{border-radius:10px 0 0 10px!important;min-width:0}
 .affix span{display:flex;align-items:center;padding:0 10px;border:1px solid var(--line);border-left:0;border-radius:0 10px 10px 0;color:var(--muted);font-size:13px;white-space:nowrap;background:var(--soft)}
+.affix.before input{border-radius:0 10px 10px 0!important}
+.affix.before span{border-left:1px solid var(--line);border-right:0;border-radius:10px 0 0 10px}
 .check{display:flex;gap:10px;align-items:flex-start;font-weight:400;font-size:15px}
 .check input{width:20px;height:20px;margin:2px 0 0;flex:none}
 button,.button{display:block;width:100%;min-height:48px;margin-top:20px;padding:12px 16px;font:inherit;font-weight:600;text-align:center;text-decoration:none;color:#fff;background:var(--accent);border:0;border-radius:10px;cursor:pointer;overflow-wrap:anywhere}
@@ -114,7 +91,7 @@ dd{margin:2px 0 0;overflow-wrap:anywhere}
 code{font:600 17px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;user-select:all}
 a{color:var(--accent)}
 .trap{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
-@media (max-width:520px){.affix{display:block}.affix input{border-radius:10px 10px 0 0!important}.affix span{min-height:32px;border-left:1px solid var(--line);border-top:0;border-radius:0 0 10px 10px}}
+@media (max-width:520px){.affix{display:block}.affix input{border-radius:10px 10px 0 0!important}.affix span{min-height:32px;border-left:1px solid var(--line);border-top:0;border-radius:0 0 10px 10px}.affix.before{display:flex}.affix.before input{border-radius:0 10px 10px 0!important}.affix.before span{border:1px solid var(--line);border-right:0;border-radius:10px 0 0 10px}}
 .cf-turnstile{margin-top:16px;min-height:65px}
 .row{border-top:1px solid var(--line);padding-top:12px;margin-top:12px;overflow-wrap:anywhere}
 .row>span{min-width:0}
@@ -146,7 +123,7 @@ const message = (title, html, refresh) => page(title, `<section class="card"><h1
 const BETA = '<div class="banner">Early access to the beta. This is a test environment, so please do not enter real patient information.</div>';
 
 /** What the form says of sealed records. Nothing here may promise more than the design does. */
-const SEALED_PROMISE = `<p><strong>End-to-end encrypted. Zero knowledge.</strong> Your records are sealed on your devices. NalamDesk stores them and holds no key to open them.</p>
+const SEALED_PROMISE = `<p><strong>End-to-end encrypted. Zero knowledge.</strong> Your records are encrypted on your devices. NalamDesk stores them and holds no key to open them.</p>
 <p class="muted small">If you lose every device and every recovery code, nobody can open them, including us.</p>`;
 
 /** Shown instead of the form once the host has no room for another clinic. */
@@ -169,13 +146,14 @@ ${beta ? BETA : ''}
 <h1>${title}</h1>
 ${sealed ? `<p class="muted">Ask for a NalamDesk organisation that we host. We check each request, then your setup link appears on a private page you get when you send this.</p>
 ${SEALED_PROMISE}` : '<p class="muted">Ask for a NalamDesk we run for you. We check each request, then your sign-in details appear on a private page you get when you send this.</p>'}
-<form method="post" action="/" novalidate>
+<form method="post" action="/" novalidate data-signup="${sealed ? 'sealed' : 'clinic'}">
 ${input('clinicName', sealed ? 'Organisation name' : 'Clinic or hospital name', 'autocomplete="organization" required')}
 ${sealed ? '' : `<label for="clinicId">Clinic link <span class="muted">optional</span></label>
 <div class="affix"><input id="clinicId" name="clinicId" value="${v('clinicId')}" maxlength="${FIELDS.clinicId}" autocapitalize="none" spellcheck="false"${aria('clinicId')}><span>.${escape(domain)}</span></div>${err('clinicId')}`}
 ${input('contactName', 'Your name', 'autocomplete="name" required')}
 ${input('email', 'Email', 'type="email" autocomplete="email" required')}
-${input('phone', 'Phone', 'type="tel" autocomplete="tel" required')}
+<label for="phone">Phone</label>
+<div class="affix before"><span>+91</span><input id="phone" name="phone" value="${v('phone')}" type="tel" inputmode="numeric" autocomplete="tel-national" placeholder="10 digits" required${aria('phone')}></div>${err('phone')}
 ${input('city', 'City or town', 'autocomplete="address-level2" required')}
 <label for="notes">Anything we should know? <span class="muted">optional</span></label>
 <textarea id="notes" name="notes" maxlength="${FIELDS.notes}"${aria('notes')}>${v('notes')}</textarea>${err('notes')}
@@ -185,7 +163,8 @@ ${siteKey ? `<div class="cf-turnstile" data-sitekey="${escape(siteKey)}" data-ac
 <noscript><p class="error">Turn on JavaScript to send this form.</p></noscript>` : ''}
 <button type="submit">Send request</button>
 </form>
-</section>${siteKey ? `\n<script src="${TURNSTILE}/turnstile/v0/api.js" async defer></script>` : ''}`);
+</section>
+<script type="module" src="/form.mjs"></script>${siteKey ? `\n<script src="${TURNSTILE}/turnstile/v0/api.js" async defer></script>` : ''}`);
 }
 
 // A clinic opens beside this page: its sign-in details are still needed here.
@@ -297,6 +276,7 @@ const HEADERS = {
 };
 
 export function createSignupServer({ inbox, outbox, domain, assets = fileURLToPath(new URL('.', import.meta.url)), now = Date.now, verifyUrl = VERIFY_URL, beta = false, sealed = false }) {
+    const scripts = Object.fromEntries(['checks.mjs', 'form.mjs'].map((name) => [`/${name}`, readFileSync(join(assets, name))]));
     const logos = { '/logo.svg': readFileSync(join(assets, 'logo.svg')), '/logo-dark.svg': readFileSync(join(assets, 'logo-dark.svg')) };
     let hour = 0;
     let sent = new Map();
@@ -366,13 +346,14 @@ export function createSignupServer({ inbox, outbox, domain, assets = fileURLToPa
         response.end(body);
     };
     const redirect = (response, location) => send(response, 303, '', { location });
-    // Only the form loads anything from elsewhere: Cloudflare's script and frame.
+    // Only the form runs a script: its own, and Cloudflare's with its frame.
     const sendForm = (response, status, options) => {
         const siteKey = captcha()?.siteKey;
-        send(response, status, formPage({ domain, siteKey, beta, sealed, ...options }), siteKey ? {
-            'content-security-policy': `${HEADERS['content-security-policy']}; script-src ${TURNSTILE}; frame-src ${TURNSTILE}; connect-src ${TURNSTILE}`,
-            'referrer-policy': 'strict-origin'
-        } : {});
+        const from = siteKey ? ` ${TURNSTILE}` : '';
+        send(response, status, formPage({ domain, siteKey, beta, sealed, ...options }), {
+            'content-security-policy': `${HEADERS['content-security-policy']}; script-src 'self'${from}${siteKey ? `; frame-src${from}; connect-src${from}` : ''}`,
+            ...(siteKey ? { 'referrer-policy': 'strict-origin' } : {})
+        });
     };
     const missing = (response) => send(response, 404, message('Page not found', '<p>This link has expired or is not complete.</p><a class="button plain" href="/">Ask for ' + (sealed ? 'an organisation' : 'a clinic') + '</a>'));
 
@@ -394,6 +375,7 @@ export function createSignupServer({ inbox, outbox, domain, assets = fileURLToPa
         const post = request.method === 'POST';
 
         if (get && logos[path]) return send(response, 200, logos[path], { 'content-type': 'image/svg+xml', 'cache-control': 'max-age=3600' });
+        if (get && scripts[path]) return send(response, 200, scripts[path], { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'max-age=300' });
         if (get && path === '/health') return send(response, 200, 'ok', { 'content-type': 'text/plain' });
         if (get && path === '/') return full() ? send(response, 200, fullPage()) : sendForm(response, 200, {});
 

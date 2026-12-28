@@ -1547,7 +1547,9 @@ publish() {
     [ -z "$clinic" ] || link="https://$clinic.$CLINIC_DOMAIN"
     invite=$(field "$rid" invite)
     if [ "$status" = ready ] && [ -n "$invite" ]; then
-        details=$(INVITE_LINK="$(sealed_url)/app.html?invite=$invite" jq -nc '{setupLink: env.INVITE_LINK}')
+        # The names after the # stay in the browser: they fill in the setup page.
+        details=$(INVITE_LINK="$(sealed_url)/app.html?invite=$invite" jq -c \
+            '{setupLink: "\(env.INVITE_LINK)#organisation=\(.clinicName | @uri)&name=\(.contactName | @uri)"}' "$SIGNUPS/$rid.json")
     elif [ "$status" = ready ]; then
         # Kept in the outbox, which is in memory: after a reboot they are read again.
         details=$(jq -c '.details // empty' "$current" 2>/dev/null || true)
@@ -1761,7 +1763,7 @@ publish_places() {
 announce_signups() {
     local rid count sent="$SIGNUP_RUN/announced" hour status intro
     local wanted="a hosted clinic" subject="a clinic"
-    [ -z "$SEALED" ] || { wanted="an organisation with sealed records"; subject="an organisation"; }
+    [ -z "$SEALED" ] || { wanted="an organisation we host"; subject="an organisation"; }
     [ -n "${ALERT_TOPIC_ARN:-}" ] || return 0
     hour=$(date -u +%Y%m%d%H)
     for rid in $(record_ids); do

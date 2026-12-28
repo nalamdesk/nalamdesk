@@ -17,6 +17,7 @@ export const HI: Record<string, string> = {
     "Profile": "प्रोफ़ाइल",
     "Visit": "विज़िट",
     "Change password": "पासवर्ड बदलें",
+    "Getting started": "शुरुआत करें",
     "Take a product tour": "ऐप का परिचय देखें",
     "Manage Profile": "प्रोफ़ाइल प्रबंधित करें",
     "Logout": "लॉग आउट",

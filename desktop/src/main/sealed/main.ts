@@ -31,7 +31,7 @@ export function startSealed(service: string): void {
     void app.whenReady().then(() => {
         const webRoot = path.join(__dirname, '../../sealed-web');
         if (!existsSync(path.join(webRoot, 'app.html'))) {
-            dialog.showErrorBox('NalamDesk', 'Sealed records are not built. Run npm run build:sealed.');
+            dialog.showErrorBox('NalamDesk', 'The hosted screens are not built. Run npm run build:sealed.');
             app.quit();
             return;
         }

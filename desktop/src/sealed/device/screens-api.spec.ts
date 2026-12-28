@@ -77,8 +77,8 @@ describe('what the screens ask, answered on the device', () => {
         for (const method of ['cloudBackupStatus', 'cloudBackupEnable', 'backupRunNow', 'backupList', 'serverVersionStatus']) {
             await expect(doctor.invoke(method, [{}])).rejects.toThrow('Forbidden');
         }
-        await expect(doctor.invoke('abdmHiuGetPublicKey', [{}])).rejects.toThrow('Not available with sealed records yet');
-        await expect(doctor.call('GET', '/api/admin/devices')).rejects.toThrow('Not available with sealed records yet');
+        await expect(doctor.invoke('abdmHiuGetPublicKey', [{}])).rejects.toThrow('Not available for hosted organisations yet');
+        await expect(doctor.call('GET', '/api/admin/devices')).rejects.toThrow('Not available for hosted organisations yet');
     });
 
     it('asks for the administrator password before making another administrator', async () => {
@@ -95,6 +95,34 @@ describe('what the screens ask, answered on the device', () => {
         await doctor.invoke('saveUser', [{ ...change, active: 0 }]);
         await expect(doctor.invoke('saveUser', [{ ...change, role: 'doctor', active: 1 }])).rejects.toThrow('ADMIN_PASSWORD_REQUIRED');
         await doctor.invoke('saveUser', [{ ...change, active: 1, adminPassword: admin.password }]);
+    });
+
+    it('keeps the root user, the first account, out of reach of other administrators', async () => {
+        const users = await doctor.invoke<any[]>('getUsers', []);
+        expect(users.filter((user) => user.is_root).map((user) => user.username)).toEqual(['doctor']);
+        const root = users.find((user) => user.is_root);
+        const second = client();
+        expect(await second.login('second', 'another long password')).toMatchObject({ user: { role: 'admin', is_root: false } });
+        const confirm = { adminPassword: 'another long password' };
+        for (const [method, input] of [
+            ['saveUser', { id: root.id, username: 'doctor', name: 'Taken', role: 'receptionist', ...confirm }],
+            ['deleteUser', root.id], ['purgeUser', { id: root.id, ...confirm }],
+            ['setOrgAdmin', { userId: root.id, orgAdmin: false, ...confirm }],
+            ['saveUserOverride', { userId: root.id, capability: 'getPatients', effect: 'deny' }]
+        ] as const) {
+            await expect(second.invoke(method, [input]), method).rejects.toThrow('Only the root user');
+        }
+        await expect(second.call('POST', `/api/admin/users/${root.id}/password`, { adminPassword: 'another long password', temporaryPassword: 'a temporary password' }))
+            .rejects.toThrow('Only the root user');
+        expect(await doctor.login('doctor', admin.password)).toMatchObject({ user: { is_root: true } });
+        const own = { id: root.id, username: 'doctor', name: 'Dr. Test', role: 'admin', adminPassword: admin.password };
+        await doctor.invoke('saveUser', [own]);
+        // Nor can it step down, which would hand the place to the next administrator.
+        await expect(doctor.invoke('saveUser', [{ ...own, role: 'doctor' }])).rejects.toThrow('your own');
+        await expect(doctor.invoke('saveUser', [{ ...own, active: 0 }])).rejects.toThrow('your own');
+        await expect(doctor.invoke('deleteUser', [root.id])).rejects.toThrow('your own');
+        await expect(doctor.invoke('setOrgAdmin', [{ userId: root.id, orgAdmin: false }])).rejects.toThrow('your own');
+        expect((await doctor.invoke<any[]>('getUsers', [])).find((user) => user.is_root).username).toBe('doctor');
     });
 
     it('keeps a role to its own methods, and sends a temporary password to be changed', async () => {

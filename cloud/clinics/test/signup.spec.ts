@@ -421,7 +421,7 @@ describe('early access', () => {
 
 describe('where the host offers sealed records', () => {
     const INVITE = 'A'.repeat(22);
-    const setupLink = `https://sealed.${DOMAIN}/app.html?invite=${INVITE}`;
+    const setupLink = `https://sealed.${DOMAIN}/app.html?invite=${INVITE}#organisation=Sunrise%20Clinic&name=Dr%20Asha`;
 
     // The page as the service file starts it then, and the host as it is set up.
     beforeEach(async () => {
@@ -465,7 +465,7 @@ describe('where the host offers sealed records', () => {
         expect(log()).not.toContain('init --clinic-name');
         expect(records()).toMatchObject([{ status: 'ready', invite: INVITE }]);
         const ready = await page(own);
-        expect(ready).toContain(`href="${setupLink}"`);
+        expect(ready).toContain(`href="${setupLink.replace('&', '&amp;')}"`);
         expect(ready).not.toContain('Join code');
         expect(ready).not.toContain('Password');
         expect(await page(approvalPath())).toContain('The setup link is on their page');
@@ -473,7 +473,7 @@ describe('where the host offers sealed records', () => {
         // Kept by the host, so that the page still has it after a restart.
         for (const file of fs.readdirSync(outbox())) fs.rmSync(path.join(outbox(), file));
         signups();
-        expect(await page(own)).toContain(setupLink);
+        expect(await page(own)).toContain(setupLink.replace('&', '&amp;'));
 
         await post(`${own}/saved`);
         signups();
@@ -533,7 +533,7 @@ describe('the CAPTCHA', () => {
         expect(form).toContain('data-sitekey="site-key-0123456789"');
         expect(form).not.toContain('secret-key');
         expect(form).toContain('https://challenges.cloudflare.com/turnstile/v0/api.js');
-        expect(response.headers.get('content-security-policy')).toContain('script-src https://challenges.cloudflare.com');
+        expect(response.headers.get('content-security-policy')).toContain("script-src 'self' https://challenges.cloudflare.com;");
         expect(response.headers.get('referrer-policy')).toBe('strict-origin');
         // The secret never shows in the host's process list or log.
         expect(log()).not.toContain('secret-key');
@@ -608,6 +608,31 @@ describe('the sign-up form', () => {
         expect(text).toContain('Check the 3 fields');
         expect(text).toContain('value="Sunrise Clinic"');
         expect(fs.readdirSync(inbox())).toEqual([]);
+    });
+
+    it.each([
+        ['98765 43210', '9876543210'], ['+91 98765-43210', '9876543210'], ['919876543210', '9876543210'],
+        ['09876543210', '9876543210'], ['9123456780', '9123456780']
+    ])('takes %s as a phone number', (phone, kept) => {
+        const { request, errors } = validate(new URLSearchParams({ ...FORM, phone }));
+        expect(errors).toEqual({});
+        expect(request.phone).toBe(kept);
+    });
+
+    it.each(['987654321', '98765432101', '0987654321', '+1 98765 43210', '+44 20 7946 0958', ''])('does not take "%s"', (phone) => {
+        expect(validate(new URLSearchParams({ ...FORM, phone })).errors).toEqual({ phone: 'Enter a 10-digit phone number.' });
+    });
+
+    it('checks the fields in the page with the same rules', async () => {
+        const response = await fetch(`${base}/`);
+        expect(response.headers.get('content-security-policy')).toContain("script-src 'self'");
+        expect(await response.text()).toContain('<script type="module" src="/form.mjs"></script>');
+        for (const name of ['form.mjs', 'checks.mjs']) {
+            const script = await fetch(`${base}/${name}`);
+            expect(script.headers.get('content-type')).toContain('text/javascript');
+            expect(await script.text()).toBe(fs.readFileSync(path.join(HERE, '..', 'host', 'signup', name), 'utf8'));
+        }
+        expect((await fetch(`${base}/server.mjs`)).status).toBe(404);
     });
 
     it('ignores whoever fills the hidden field', async () => {

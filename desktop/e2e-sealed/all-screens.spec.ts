@@ -228,6 +228,8 @@ test('walks every screen on a sealed device with made-up details', async ({ page
     await step('signup', async () => {
         await page.goto(`${origin}/app.html`);
         await setUpAndEnter(page, invitation(), 'doctor', ADMIN_PASSWORD);
+        // Shown once the records are open: leaving while they still load is an error in WebKit.
+        await visible(page.locator('#hfr-id'), MEDIUM);
         // The walk starts from the screens' own sign-in.
         await page.evaluate(() => sessionStorage.clear());
         await page.reload();
@@ -336,7 +338,6 @@ test('walks every screen on a sealed device with made-up details', async ({ page
             await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
             await visible(page.getByText(/Saved successfully/), MEDIUM);
             await textShown(page.locator('[data-testid="cloud-link-unavailable"]'), /Choose a clinic computer/);
-            await textShown(page.locator('[data-testid="server-version-unavailable"]'), /not available with sealed records/i);
         });
 
         await tab('settings/users', async () => {
@@ -369,8 +370,7 @@ test('walks every screen on a sealed device with made-up details', async ({ page
         await tab('settings/backup', async () => {
             await page.getByRole('button', { name: 'Data & Backup', exact: true }).click();
             await visible(page.getByRole('heading', { name: 'Data Redundancy', exact: true }), MEDIUM);
-            await textShown(page.locator('[data-testid="sealed-backup-unavailable"]'), /not available with sealed records/i);
-            await textShown(page.locator('[data-testid="cloud-backup-unavailable"]'), /not available with sealed records/i);
+            await textShown(page.locator('[data-testid="sealed-backup-unavailable"]'), /encrypted and saved to NalamDesk/);
         });
 
         await tab('settings/devices', async () => {

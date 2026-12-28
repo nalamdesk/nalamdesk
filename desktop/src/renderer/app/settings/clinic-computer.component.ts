@@ -28,7 +28,7 @@ const bridge = () => (globalThis as { nalamdeskSealed?: { computer?: ClinicCompu
         <ng-template #none>No clinic computer is chosen.</ng-template>
       </p>
       <p *ngIf="warning" class="text-sm text-amber-700 mt-1" data-testid="clinic-computer-warning">{{ warning }}</p>
-      <p *ngIf="!s.here" class="text-sm text-gray-500 mt-2">To choose one, open NalamDesk on that computer and go to Settings.</p>
+      <p *ngIf="!s.here" class="text-sm text-gray-500 mt-2">This needs the NalamDesk app on that computer, which is not available for hosted organisations yet.</p>
 
       <div class="flex flex-wrap gap-2 mt-3">
         <button *ngIf="s.here && !inUseHere" type="button" class="btn btn-primary btn-sm" [disabled]="busy" (click)="choose()">Use this computer</button>

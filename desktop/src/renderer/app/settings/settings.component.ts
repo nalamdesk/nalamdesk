@@ -302,9 +302,10 @@ export class SettingsComponent implements OnInit, OnDestroy {
       cellClass: 'flex items-center',
       cellRenderer: (params: any) => {
         if (!params.value) return '-';
-        const role = params.value.toUpperCase();
+        // The first account of an organisation we host.
+        const role = params.data.is_root ? 'ROOT USER' : params.value.toUpperCase();
         let badgeClass = 'bg-gray-100 text-gray-800';
-        if (role === 'ADMIN') badgeClass = 'bg-purple-100 text-purple-800';
+        if (role === 'ADMIN' || role === 'ROOT USER') badgeClass = 'bg-purple-100 text-purple-800';
         if (role === 'DOCTOR') badgeClass = 'bg-green-100 text-green-800';
         if (role === 'NURSE') badgeClass = 'bg-yellow-100 text-yellow-800';
         if (role === 'RECEPTIONIST') badgeClass = 'bg-blue-100 text-blue-800';
@@ -420,7 +421,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
   private authService = inject(AuthService);
   private router = inject(Router);
   private route = inject(ActivatedRoute, { optional: true });
-  private static readonly LINKABLE_TABS = new Set(['general', 'users', 'facilities', 'security', 'backup', 'audit', 'catalogs', 'abdm']);
+  private static readonly LINKABLE_TABS = new Set(['general', 'users', 'facilities', 'computers', 'security', 'backup', 'audit', 'catalogs', 'abdm']);
   private updates = inject(AppUpdateService, { optional: true });
   private server = inject(ServerConnectionService, { optional: true });
   private serverEvents: Subscription | null = null;
@@ -913,7 +914,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
 
   /** Nobody deactivates or purges their own account or `admin`; the records refuse it too. */
   canRemoveAccount(user: any): boolean {
-    return user?.username !== 'admin' && !this.isOwnAccount(user);
+    return user?.username !== 'admin' && !user?.is_root && !this.isOwnAccount(user);
   }
 
   /** An account already disabled can always be switched back on. */

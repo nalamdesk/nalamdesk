@@ -1,9 +1,12 @@
-import { Component, Input, NgZone, OnDestroy, OnInit } from '@angular/core';
+import { Component, Input, NgZone, OnDestroy, OnInit, Optional } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { DataService } from '../services/api.service';
+import { AuthService } from '../services/auth.service';
 import { CloudService } from '../services/cloud.service';
 import { LegalLinksComponent } from '../shared/components/legal-links.component';
 import { isSealedRecords } from '../services/sealed-mode';
+import { signedInFacility, type FacilityAdminData } from './facilities-admin.component';
 
 /**
  * Pairing the current facility with NalamDesk Cloud (#154, #215), then
@@ -157,11 +160,20 @@ export class CloudLinkComponent implements OnInit, OnDestroy {
     private retry: ReturnType<typeof setTimeout> | null = null;
     private left = false;
 
-    constructor(private cloud: CloudService, private ngZone: NgZone) { }
+    constructor(private cloud: CloudService, private ngZone: NgZone, @Optional() private data?: DataService,
+        @Optional() private auth?: AuthService) { }
 
     ngOnInit(): void {
         this.unsubscribe = this.cloud.onPairingChanged(() => this.ngZone.run(() => { void this.refresh(); }));
         void this.refresh();
+        if (this.sealed && this.isAdmin) void this.fillHfrId();
+    }
+
+    /** Already given under Getting started, so it is not asked for again. */
+    private async fillHfrId(): Promise<void> {
+        const found = await this.data?.invoke<FacilityAdminData>('getFacilityAdmin').catch(() => null);
+        const here = signedInFacility(found?.facilities ?? [], this.auth?.getUser()?.facilityId);
+        this.ngZone.run(() => { this.hfrId ||= here?.abdm_hfr_id ?? ''; });
     }
 
     ngOnDestroy() {

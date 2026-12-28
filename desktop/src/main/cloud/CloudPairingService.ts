@@ -7,6 +7,7 @@ import {
 } from './DeviceIdentity';
 import { normalizePairingCode, pairingMessages, signMessage } from './requestSigning';
 import type { CloudResponse, SignedCloudClient, SigningIdentity } from './SignedCloudClient';
+import { HFR_ID } from '../../shared/hfr-id';
 
 // Pairing this computer with NalamDesk Cloud (#154). The admin enters the
 // clinic's HFR ID; NalamDesk staff verify the facility, approve it and read
@@ -15,7 +16,6 @@ import type { CloudResponse, SignedCloudClient, SigningIdentity } from './Signed
 // paired for that HFR ID. Nothing in the cloud works for this computer
 // until then.
 
-export const HFR_ID = /^IN\d{10}$/;
 const CODE = /^[0-9A-HJKMNP-TV-Z]{8}$/;
 /** The signing key is replaced after this long (the sealing key stays). */
 export const SIGNING_KEY_MAX_AGE_MS = 365 * 24 * 60 * 60 * 1000;

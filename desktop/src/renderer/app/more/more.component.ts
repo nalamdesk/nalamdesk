@@ -57,6 +57,7 @@ interface MoreLink {
       <div class="border-t border-gray-200 bg-white">
         <div class="flex min-h-[54px] items-center border-b border-gray-200 px-4"><app-language-picker></app-language-picker></div>
         <a routerLink="/profile" class="flex min-h-[54px] items-center border-b border-gray-200 px-4 text-base font-medium text-gray-900">{{ 'Change password' | t }}</a>
+        <a *ngIf="sealed && isAdmin" routerLink="/getting-started" class="flex min-h-[54px] items-center border-b border-gray-200 px-4 text-base font-medium text-gray-900">{{ 'Getting started' | t }}</a>
         <button type="button" (click)="tour()" class="flex !min-h-[54px] w-full items-center border-b border-gray-200 px-4 text-left text-base font-medium text-gray-900">{{ 'Take a product tour' | t }}</button>
         <button *ngIf="install?.offered()" type="button" (click)="showInstallHelp = true" data-testid="install-menu"
                 class="flex min-h-[54px] w-full items-center border-b border-gray-200 px-4 text-left text-base font-medium text-gray-900">{{ 'Install on this phone' | t }}</button>
@@ -84,6 +85,10 @@ export class MoreComponent implements OnInit {
 
   get userName(): string {
     return this.auth.getUser()?.name || '';
+  }
+
+  get isAdmin(): boolean {
+    return this.auth.getUser()?.role === 'admin';
   }
 
   /** The same pages, for the same roles, as the side menu. */

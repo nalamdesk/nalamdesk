@@ -34,7 +34,7 @@ export function abdmSettingsPatch(payload: Record<string, unknown>, parseKey?: (
     if (typeof payload['recipient_key'] === 'string') {
         const key = payload['recipient_key'].trim();
         if (key) {
-            if (!parseKey) throw new Error('A recipient key cannot be saved with sealed records yet.');
+            if (!parseKey) throw new Error('A recipient key cannot be saved for hosted organisations yet.');
             patch['abdm_recipient_key'] = JSON.stringify(parseKey(key));
         }
     }

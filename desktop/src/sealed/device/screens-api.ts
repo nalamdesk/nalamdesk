@@ -10,7 +10,7 @@ import { hex } from '../../shared/sealed/bytes';
 import { fingerprint, type StaffSession } from './staff';
 
 const SESSION_SECONDS = 8 * 60 * 60;
-const NOT_YET = 'Not available with sealed records yet';
+const NOT_YET = 'Not available for hosted organisations yet';
 
 /** Refusals the screens explain, and the status each has on a server. */
 const REFUSALS: Readonly<Record<string, number>> = {

@@ -156,15 +156,19 @@ test('says why the screens cannot open in a second tab, and recovers when the fi
     await inside(second);
 });
 
-test('sets up from the link in the email, and starts from a page that stays in the menu', async ({ browser }) => {
+test('sets up from the link in the email, and starts from a page that stays in the menu', async ({ browser, browserName }) => {
     test.setTimeout(180_000);
     const page = await machine(browser, 'link');
     await setUpByLink(page, origin, invitation(), 'root', ADMIN);
-    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
+    // Only Chromium can be told to let the test read what was copied.
+    if (browserName === 'chromium') await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
     await press(page, 'Copy ID and codes');
-    const copied = await page.evaluate(() => navigator.clipboard.readText());
-    expect(copied).toContain(`Organisation ID: ${await page.locator('#your-organisation').textContent()}`);
-    expect(copied).toContain((await page.locator('#recovery-codes li').allTextContents())[4]);
+    await expect(page.locator('#copy-codes')).toHaveText('Copied');
+    if (browserName === 'chromium') {
+        const copied = await page.evaluate(() => navigator.clipboard.readText());
+        expect(copied).toContain(`Organisation ID: ${await page.locator('#your-organisation').textContent()}`);
+        expect(copied).toContain((await page.locator('#recovery-codes li').allTextContents())[4]);
+    }
 
     await press(page, 'I have saved them');
     await inside(page);

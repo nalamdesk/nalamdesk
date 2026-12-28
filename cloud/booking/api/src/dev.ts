@@ -27,8 +27,8 @@ const demo = [
 for (const clinic of demo) {
     const { publicKey } = crypto.generateKeyPairSync('x25519');
     const sealingPublicKey = publicKey.export({ type: 'spki', format: 'der' }).subarray(-32).toString('base64');
-    await clinics.claimSlug(clinic.slug, clinic.clinicId);
-    await clinics.upsertListing(clinic.clinicId, { ...clinic, slugs: [clinic.slug], sealingPublicKey, deviceId: `dev-${clinic.clinicId}` }, now);
+    await clinics.claimSlug(clinic.slug, clinic.clinicId, 1);
+    await clinics.upsertListing(clinic.clinicId, { ...clinic, sealingPublicKey, deviceId: `dev-${clinic.clinicId}` }, now);
     Object.assign(clinics.rows.get(clinic.clinicId)!, { online: clinic.online, lastSeenAt: clinic.online ? now : now - 60 * 60 * 1000 });
     const dates = [0, 1, 2].map((d) => addDays(istDate(now), d));
     const times = ['09:30', '10:00', '10:30', '11:00', '11:30', '16:00', '16:30', '17:00', '17:30'];

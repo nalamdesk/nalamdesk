@@ -69,6 +69,19 @@ describe('the clinic page', () => {
         expect((await list(h, { slug: 'arogya-2' })).status).toBe(200);
     });
 
+    it('holds the limit when addresses are claimed at the same moment', async () => {
+        const h = await harness();
+        for (let i = 1; i <= 4; i++) await list(h, { slug: `arogya-${i}` });
+        const both = await Promise.all([list(h, { slug: 'arogya-5' }), list(h, { slug: 'arogya-6' })]);
+        expect(both.map((res) => res.status).sort()).toEqual([200, 409]);
+    });
+
+    it('never lets an address look like an issued clinic ID', async () => {
+        const h = await harness();
+        // IDs are `cln_` and hex; a slug has no underscore, so it cannot shadow one.
+        expect((await list(h, { slug: 'cln_0123456789abcdef0123' })).status).toBe(400);
+    });
+
     it('still lists a clinic whose name has no Latin letters', async () => {
         const h = await harness();
         const res = await list(h, { name: 'ஆரோக்யா' });

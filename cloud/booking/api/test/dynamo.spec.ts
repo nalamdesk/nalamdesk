@@ -57,11 +57,26 @@ describe('DynamoDB adapters', () => {
         expect(sent[0]!.input.ExpressionAttributeValues).toEqual({ ':c': 'c1', ':from': '2026-10-20T', ':to': '2026-10-21T~' });
     });
 
-    it('claims a slug only when it is free or already the clinic\'s', async () => {
+    it('claims a slug and counts it against the clinic in one transaction', async () => {
         const { client, sent } = fakeClient(() => ({}));
-        expect(await new DynamoClinicStore(client, 'clinics').claimSlug('arogya', 'c1')).toBe(true);
-        expect(sent[0]!.input).toMatchObject({ Item: { clinicId: 'slug#arogya', owner: 'c1' }, ConditionExpression: 'attribute_not_exists(clinicId) OR #owner = :me' });
-        expect(await new DynamoClinicStore(fakeClient(conditionFailed).client, 'clinics').claimSlug('arogya', 'c2')).toBe(false);
+        expect(await new DynamoClinicStore(client, 'clinics').claimSlug('arogya', 'c1', 5)).toBe('claimed');
+        expect(sent[0]!.name).toBe('TransactWriteCommand');
+        expect(sent[0]!.input.TransactItems).toMatchObject([
+            { Put: { Item: { clinicId: 'slug#arogya', owner: 'c1' }, ConditionExpression: 'attribute_not_exists(clinicId) OR #owner = :me' } },
+            { Update: { Key: { clinicId: 'c1' }, ExpressionAttributeValues: { ':added': ['arogya'], ':max': 5 } } }
+        ]);
+    });
+
+    it('tells a taken slug from a clinic that has too many', async () => {
+        const cancelled = (codes: string[], stored: string[] = []) => new DynamoClinicStore(fakeClient((name) => {
+            if (name === 'GetCommand') return { Item: { clinicId: 'c1', slugs: stored } };
+            throw Object.assign(new Error('cancelled'), { CancellationReasons: codes.map((Code) => ({ Code })) });
+        }).client, 'clinics').claimSlug('arogya', 'c1', 5);
+        expect(await cancelled(['ConditionalCheckFailed', 'None'])).toBe('taken');
+        expect(await cancelled(['None', 'ConditionalCheckFailed'])).toBe('limit');
+        // The same listing sent twice at once.
+        expect(await cancelled(['None', 'ConditionalCheckFailed'], ['arogya'])).toBe('claimed');
+        await expect(cancelled(['TransactionConflict', 'None'])).rejects.toThrow('cancelled');
     });
 
     it('writes only the listing fields it was given', async () => {

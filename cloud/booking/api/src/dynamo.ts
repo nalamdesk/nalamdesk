@@ -11,9 +11,10 @@ import {
     PutCommand,
     QueryCommand,
     ScanCommand,
+    TransactWriteCommand,
     UpdateCommand
 } from '@aws-sdk/lib-dynamodb';
-import type { Booking, BookingStore, Clinic, ClinicListing, ClinicStore, Decided, Slot, SlotStore } from './ports.js';
+import type { Booking, BookingStore, Clinic, ClinicListing, ClinicStore, Decided, Slot, SlotStore, SlugClaim } from './ports.js';
 import { slotIdOf } from './validate.js';
 
 export interface BookingTables {
@@ -68,7 +69,6 @@ export class DynamoClinicStore implements ClinicStore {
     async upsertListing(clinicId: string, listing: ClinicListing, nowMs: number) {
         const { deviceId, sealingPublicKey, ...rest } = listing;
         const values: Record<string, unknown> = { ...rest, deviceId, sealingPublicKey, listed: true, lastSeenAt: nowMs };
-        if (listing.slug) values.slugs = listing.slugs;
         const names: Record<string, string> = { '#online': 'online' };
         const bound: Record<string, unknown> = { ':no': false };
         const sets = Object.entries(values).filter(([, v]) => v !== undefined).map(([key, value], i) => {
@@ -87,14 +87,39 @@ export class DynamoClinicStore implements ClinicStore {
 
     // A slug is its own row in this table. `#` is not allowed in a clinic ID,
     // and the row has no `listed`, so the directory scan skips it.
-    claimSlug(slug: string, clinicId: string) {
-        return conditional(() => this.db.send(new PutCommand({
-            TableName: this.table,
-            Item: { clinicId: `slug#${slug}`, owner: clinicId },
-            ConditionExpression: 'attribute_not_exists(clinicId) OR #owner = :me',
-            ExpressionAttributeNames: { '#owner': 'owner' },
-            ExpressionAttributeValues: { ':me': clinicId }
-        })));
+    async claimSlug(slug: string, clinicId: string, max: number): Promise<SlugClaim> {
+        try {
+            await this.db.send(new TransactWriteCommand({
+                TransactItems: [
+                    {
+                        Put: {
+                            TableName: this.table,
+                            Item: { clinicId: `slug#${slug}`, owner: clinicId },
+                            ConditionExpression: 'attribute_not_exists(clinicId) OR #owner = :me',
+                            ExpressionAttributeNames: { '#owner': 'owner' },
+                            ExpressionAttributeValues: { ':me': clinicId }
+                        }
+                    },
+                    {
+                        Update: {
+                            TableName: this.table,
+                            Key: { clinicId },
+                            UpdateExpression: 'SET #slugs = list_append(if_not_exists(#slugs, :none), :added)',
+                            ConditionExpression: 'attribute_not_exists(#slugs) OR (size(#slugs) < :max AND NOT contains(#slugs, :slug))',
+                            ExpressionAttributeNames: { '#slugs': 'slugs' },
+                            ExpressionAttributeValues: { ':none': [], ':added': [slug], ':slug': slug, ':max': max }
+                        }
+                    }
+                ]
+            }));
+            return 'claimed';
+        } catch (error) {
+            // One reason per item, in the order written above.
+            const [owned, listed] = (error as { CancellationReasons?: { Code?: string }[] }).CancellationReasons ?? [];
+            if (owned?.Code === 'ConditionalCheckFailed') return 'taken';
+            if (listed?.Code !== 'ConditionalCheckFailed') throw error;
+            return (await this.get(clinicId))?.slugs?.includes(slug) ? 'claimed' : 'limit';
+        }
     }
 
     async slugOwner(slug: string) {

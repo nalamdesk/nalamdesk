@@ -46,8 +46,6 @@ export interface ClinicListing {
     deviceId: string;
     /** The clinic's own address on the site, `/<slug>`. */
     slug?: string;
-    /** Every slug this clinic has claimed; old ones keep working so printed posters do. */
-    slugs?: string[];
     // What patients see on the clinic's page. All optional: an empty string clears one.
     doctor?: string;
     address?: string;
@@ -58,6 +56,8 @@ export interface ClinicListing {
 
 export interface Clinic extends ClinicListing {
     clinicId: string;
+    /** Every slug this clinic has claimed; old ones keep working so printed posters do. */
+    slugs?: string[];
     listed: boolean;
     /** Set from IoT Core connection events once #155 lands. */
     online: boolean;
@@ -65,14 +65,19 @@ export interface Clinic extends ClinicListing {
     lastSeenAt: number;
 }
 
+export type SlugClaim = 'claimed' | 'taken' | 'limit';
+
 export interface ClinicStore {
     get(clinicId: string): Promise<Clinic | null>;
     /** Every listed clinic. The directory is small, so filtering happens in the app. */
     listListed(): Promise<Clinic[]>;
     /** Optional fields left out of `listing` keep their stored values. */
     upsertListing(clinicId: string, listing: ClinicListing, nowMs: number): Promise<void>;
-    /** Conditional write: true if the slug is free or already this clinic's. */
-    claimSlug(slug: string, clinicId: string): Promise<boolean>;
+    /**
+     * Takes a slug and adds it to the clinic's `slugs` in one conditional
+     * write, so listings sent at the same moment cannot pass the cap of `max`.
+     */
+    claimSlug(slug: string, clinicId: string, max: number): Promise<SlugClaim>;
     /** The clinic that claimed `slug`. */
     slugOwner(slug: string): Promise<string | null>;
     unlist(clinicId: string, nowMs: number): Promise<void>;

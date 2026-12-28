@@ -164,6 +164,26 @@ describe('booking a visit', () => {
         expect((screen.getByLabelText('Patient’s name') as HTMLInputElement).value).toBe('Ravi');
     });
 
+    it.each([
+        ['time', /^4:00 pm,/, '4:00 pm'],
+        ['call-back', /Ask for a call/, 'The clinic will call you']
+    ])('stays on the details step with the chosen %s after a reload', async (_, button, chosen) => {
+        const user = userEvent.setup();
+        await openDetails(user, '/arogya', button);
+        cleanup();
+        render(<App />);
+        expect(await screen.findByRole('heading', { name: 'Who is the visit for?' })).toBeTruthy();
+        expect(screen.getByText(new RegExp(chosen))).toBeTruthy();
+    });
+
+    it('shows the times again when the reloaded choice has been taken', async () => {
+        window.history.replaceState({ step: 'details', slotId: 'gone' }, '', '/arogya');
+        const user = userEvent.setup();
+        render(<App />);
+        await user.click(await screen.findByRole('button', { name: /^4:00 pm,/ }));
+        expect(screen.getByRole('heading', { name: 'Choose a time' })).toBeTruthy();
+    });
+
     it('sends the patient back to pick another time when the slot was just taken', async () => {
         const user = userEvent.setup();
         bookResponse = () => json({ error: 'slot_taken' }, 409);

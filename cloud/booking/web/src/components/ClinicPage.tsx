@@ -48,7 +48,8 @@ export function ClinicPage({ slug, place }: { slug: string; place: Place }) {
     const [clinic, setClinic] = useState<Load<ClinicSummary>>({ state: 'loading' });
     const [slots, setSlots] = useState<Load<OpenSlot[]>>({ state: 'loading' });
     const [day, setDay] = useState<string | null>(null);
-    const [choice, setChoice] = useState<Choice>(null);
+    // A reload of the details step gets its choice back from the history entry.
+    const [choice, setChoice] = useState<Choice>(place.state?.callback ? 'callback' : null);
     const [error, setError] = useState<string | null>(null);
     const wanted = useRef(place.state?.slotId);
     const form = useForm();
@@ -61,6 +62,8 @@ export function ClinicPage({ slug, place }: { slug: string; place: Place }) {
                 const picked = list.find((s) => s.slotId === wanted.current);
                 wanted.current = undefined;
                 if (picked) setChoice(picked);
+                // The time carried by a reloaded details step has gone.
+                else if (window.history.state?.step === 'details' && !window.history.state.callback) navigate(window.location.pathname, null, { replace: true });
                 setDay((current) => picked?.date ?? (current && list.some((s) => s.date === current) ? current : list[0]?.date ?? null));
             })
             .catch(() => setSlots({ state: 'failed' }));
@@ -71,12 +74,15 @@ export function ClinicPage({ slug, place }: { slug: string; place: Place }) {
         findClinic(slug)
             .then((value) => {
                 setClinic({ state: 'ready', value });
-                document.title = `${value.name} · NalamBook`;
                 loadSlots(value.clinicId);
             })
             .catch((failure) => setClinic({ state: 'failed', missing: failure instanceof ApiError && failure.status === 404 }));
     };
     useEffect(loadClinic, [slug]);
+    // An effect, so a clinic that answers after the patient has left cannot rename the next page.
+    useEffect(() => {
+        if (clinic.state === 'ready') document.title = `${clinic.value.name} · NalamBook`;
+    }, [clinic]);
 
     const details = place.state?.step === 'details' && choice !== null;
     const toTimes = () => {
@@ -111,7 +117,8 @@ export function ClinicPage({ slug, place }: { slug: string; place: Place }) {
     const chosen = choice === 'callback' ? 'The clinic will call you' : choice ? `${shortDate(choice.date)}, ${timeLabel(choice.time)}` : null;
     const toDetails = () => {
         setError(null);
-        navigate(window.location.pathname, { step: 'details' });
+        const carried = choice === 'callback' ? { callback: true } : { slotId: choice?.slotId };
+        navigate(window.location.pathname, { step: 'details', ...carried });
     };
 
     const picker = (

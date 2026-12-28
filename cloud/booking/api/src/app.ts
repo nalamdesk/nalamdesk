@@ -372,21 +372,28 @@ export function createBookingApp(deps: BookingDeps): Hono {
 
     /**
      * The slug this listing should use: the one asked for, else the one the
-     * clinic has, else one made from its name. Null when the one asked for is
-     * another clinic's or the clinic has claimed too many.
+     * clinic has, else one made from its name. Refused when the one asked for
+     * is another clinic's or the clinic has claimed too many.
      */
     const chooseSlug = async (clinicId: string, name: string, wanted: string | undefined, existing: Clinic | null) => {
         const claimed = existing?.slugs ?? [];
-        const keep = (slug: string) => ({ slug, slugs: claimed.includes(slug) ? claimed : [...claimed, slug] });
+        const keep = (slug: string) => ({ slug });
+        const refused = (claim: 'taken' | 'limit') => (claim === 'taken' ? 'slug_taken' as const : 'slug_limit' as const);
         if (!wanted && existing?.slug) return keep(existing.slug);
         if (wanted && claimed.includes(wanted)) return keep(wanted);
-        if (claimed.length >= MAX_SLUGS) return 'slug_limit' as const;
-        if (wanted) return (await deps.clinics.claimSlug(wanted, clinicId)) ? keep(wanted) : ('slug_taken' as const);
+        const claim = (slug: string) => deps.clinics.claimSlug(slug, clinicId, MAX_SLUGS);
+        if (wanted) {
+            const result = await claim(wanted);
+            return result === 'claimed' ? keep(wanted) : refused(result);
+        }
         const random = () => crypto.randomBytes(4).toString('hex').slice(0, 6);
         const base = slugify(name) ?? `clinic-${random()}`;
         const candidates = [base, ...[2, 3, 4, 5].map((n) => `${base}-${n}`), `${base.slice(0, 30)}-${random()}`];
         for (const slug of candidates) {
-            if (!RESERVED_SLUGS.has(slug) && await deps.clinics.claimSlug(slug, clinicId)) return keep(slug);
+            if (RESERVED_SLUGS.has(slug)) continue;
+            const result = await claim(slug);
+            if (result === 'claimed') return keep(slug);
+            if (result === 'limit') return refused(result);
         }
         return 'slug_taken' as const;
     };

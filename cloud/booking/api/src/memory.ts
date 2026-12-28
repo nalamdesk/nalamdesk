@@ -1,6 +1,6 @@
 // In-memory stores with the same conditional-write rules as src/dynamo.ts.
 // Used by the tests and the local dev server.
-import type { Booking, BookingStore, Clinic, ClinicListing, ClinicStore, Decided, Slot, SlotStore } from './ports.js';
+import type { Booking, BookingStore, Clinic, ClinicListing, ClinicStore, Decided, Slot, SlotStore, SlugClaim } from './ports.js';
 import { slotIdOf } from './validate.js';
 
 const withoutUndefined = <T extends object>(value: T) =>
@@ -31,11 +31,18 @@ export class MemoryClinicStore implements ClinicStore {
         });
     }
 
-    async claimSlug(slug: string, clinicId: string) {
+    async claimSlug(slug: string, clinicId: string, max: number): Promise<SlugClaim> {
         const owner = this.slugs.get(slug);
-        if (owner && owner !== clinicId) return false;
+        if (owner && owner !== clinicId) return 'taken';
+        const row = this.rows.get(clinicId)
+            ?? { clinicId, name: '', city: '', specialty: '', sealingPublicKey: '', deviceId: '', listed: false, online: false, lastSeenAt: 0 };
+        const claimed = row.slugs ?? [];
+        if (!claimed.includes(slug)) {
+            if (claimed.length >= max) return 'limit';
+            this.rows.set(clinicId, { ...row, slugs: [...claimed, slug] });
+        }
         this.slugs.set(slug, clinicId);
-        return true;
+        return 'claimed';
     }
 
     async slugOwner(slug: string) {

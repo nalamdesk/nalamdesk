@@ -2,12 +2,13 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { sha256, toBase64Url } from '../../shared/sealed/bytes';
+import { concatBytes, sha256, sha256Hex, toBase64Url } from '../../shared/sealed/bytes';
 import { EnvelopeHeader, NO_ENTRY, readHeader, seal } from '../../shared/sealed/envelope';
 import { versionOf } from '../../shared/sealed/files';
+import { BLOCK_BYTES, packNames, unpackNames } from '../../shared/sealed/parts';
 import { follow } from '../../shared/sealed/history';
 import { importClinicKey } from '../../shared/sealed/ticket';
-import { FrameReader, readFrames, signRequest } from '../../shared/sealed/wire';
+import { frame, FrameReader, readFrames, signRequest } from '../../shared/sealed/wire';
 import { createJournalServer } from './http';
 import { Journal } from './journal';
 import { readSettings } from './main';
@@ -358,6 +359,80 @@ describe('sealed journal', () => {
         }
         expect(await store.recovery(stays)).not.toBeNull();
         expect(await fs.readdir(root)).toContain('clinic-stays');
+    });
+});
+
+describe('copies of the records in parts', () => {
+    const [ONE, TWO, THREE] = ['1', '2', '3'].map((digit) => digit.repeat(32));
+    const contents = new Uint8Array([1, 2, 3]);
+    const put = (name: string, device = 'desk') => call(device, 'PUT', `parts/${name}`, contents);
+    /** Each copy is of the start of the history, or of its first entry. */
+    async function copyOf(names: string[], over: Partial<EnvelopeHeader> = {}) {
+        const list = packNames(names);
+        return concatBytes([frame(await seal(key, signers['desk'], {
+            v: 1, c: CLINIC, k: 'snapshot', n: 0, p: NO_ENTRY, d: 'desk', e: 0, size: names.length * BLOCK_BYTES, parts: await sha256Hex(list), ...over
+        }, new Uint8Array(0))), frame(list)]);
+    }
+    const publish = async (names: string[], over: Partial<EnvelopeHeader> = {}) => call('desk', 'PUT', 'snapshot?parts=1', await copyOf(names, over));
+    const partsOf = async (response: Response) => unpackNames((await frames(response))[1]);
+
+    it('are taken once every part is there, and handed out with their list', async () => {
+        const missing = await call('desk', 'POST', 'parts/missing', packNames([ONE, TWO]));
+        expect(unpackNames(new Uint8Array(await missing.arrayBuffer()))).toEqual([ONE, TWO]);
+        await put(ONE);
+        expect((await publish([ONE, TWO])).status).toBe(409);
+        await put(TWO);
+        expect((await put(TWO, 'doctor')).status).toBe(201);
+        expect((await publish([ONE, TWO])).status).toBe(201);
+
+        expect(await partsOf(await call('doctor', 'GET', 'snapshot?parts=1'))).toEqual([ONE, TWO]);
+        expect(new Uint8Array(await (await call('doctor', 'GET', `parts/${ONE}`)).arrayBuffer())).toEqual(contents);
+        expect((await call('doctor', 'GET', `parts/${THREE}`)).status).toBe(404);
+        // A page from before there were parts goes on without one.
+        expect((await call('doctor', 'GET', 'snapshot')).status).toBe(404);
+    });
+
+    it('are refused with a list other than the one signed', async () => {
+        await Promise.all([ONE, TWO, THREE].map((name) => put(name)));
+        const [envelope] = readFrames(await copyOf([ONE, TWO]));
+        const send = (...pieces: Uint8Array[]) => call('desk', 'PUT', 'snapshot?parts=1', concatBytes(pieces.map(frame)));
+        expect((await send(envelope, packNames([ONE, THREE]))).status).toBe(400);
+        expect((await send(envelope)).status).toBe(400);
+        expect((await call('desk', 'PUT', 'snapshot', envelope)).status).toBe(400);
+        expect((await publish([ONE, TWO], { size: BLOCK_BYTES })).status).toBe(400);
+        for (const name of ['..%2F000000000000', 'index', ONE.slice(1)]) expect((await put(name)).status, name).toBe(400);
+        expect((await call('desk', 'POST', 'parts/missing', new Uint8Array(5))).status).toBe(400);
+    });
+
+    it('fall back to the one before when a restored disk lacks a part', async () => {
+        const first = await entry('desk', 1, NO_ENTRY);
+        await post('desk', first, 0);
+        await Promise.all([ONE, TWO].map((name) => put(name)));
+        await publish([ONE]);
+        await publish([ONE, TWO], { n: 1, p: await headAfter(first) });
+        expect(await partsOf(await call('desk', 'GET', 'snapshot?parts=1'))).toEqual([ONE, TWO]);
+        await fs.rm(path.join(root, CLINIC, 'snapshots', 'parts', TWO));
+        expect(await partsOf(await call('desk', 'GET', 'snapshot?parts=1'))).toEqual([ONE]);
+    });
+
+    it('lose the parts that no copy names, a day after they were last asked about', async () => {
+        await Promise.all([ONE, TWO, THREE].map((name) => put(name)));
+        await publish([ONE]);
+        const kept = () => fs.readdir(path.join(root, CLINIC, 'snapshots', 'parts'));
+        const old = new Date(Date.now() - 25 * 60 * 60 * 1000);
+        for (const name of [ONE, TWO, THREE]) await fs.utimes(path.join(root, CLINIC, 'snapshots', 'parts', name), old, old);
+        await call('desk', 'POST', 'parts/missing', packNames([TWO]));
+        await store.tidyParts(CLINIC);
+        expect((await kept()).sort()).toEqual([ONE, TWO]);
+    });
+
+    it('take no more than their space, which the saves do not share', async () => {
+        const small = new Journal(new JournalStore(root), 300, undefined, undefined, undefined, 5);
+        const clinic = (await small.clinic(CLINIC))!;
+        await small.addPart(clinic, ONE, contents, 'desk');
+        await small.addPart(clinic, ONE, contents.slice(0, 2), 'desk');
+        await expect(small.addPart(clinic, TWO, contents, 'desk')).rejects.toMatchObject({ status: 507 });
+        await expect(small.addPart(clinic, TWO, contents.slice(0, 1), 'removed')).rejects.toMatchObject({ status: 403 });
     });
 });
 

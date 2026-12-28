@@ -14,7 +14,7 @@ import { assertRecoveryCodeOf, endUsedRecoveries, recover, replaceRecoveryCodes,
 import { JournalClient, JournalError } from '../device/journal-client';
 import { deleteDisks, openDisks } from '../device/browser-disks';
 import { deleteDatabase, IndexedDbStore } from '../device/local-store';
-import { SealedDevice } from '../device/sealed-device';
+import { SealedDevice, type SealedDeviceOptions } from '../device/sealed-device';
 import { screensApi } from '../device/screens-api';
 import { StaffSession } from '../device/staff';
 import { browserCloud } from './browser-cloud';
@@ -75,6 +75,15 @@ const engine = async () => {
     return sqlite3;
 };
 
+/**
+ * Coming back with a recovery code copies the records twice, to let this
+ * device in and then as that device: one half of the bar for each.
+ */
+let half: 'none' | 'first' | 'second' = 'none';
+const tellDownload: SealedDeviceOptions['onDownload'] = ({ done, of, waiting }) => scope.postMessage({
+    event: 'download', done: half === 'second' ? of + done : done, of: half === 'none' ? of : 2 * of, waiting
+});
+
 async function openDevice({ origin, ticket: code, device: id, signingKey, boxKey }: Membership) {
     if (device) throw new Error('The records are already open');
     const ticket = decodeTicket(code);
@@ -88,6 +97,7 @@ async function openDevice({ origin, ticket: code, device: id, signingKey, boxKey
             devices: ticket.devices, former: ticket.former,
             journal: new JournalClient({ origin, clinic: ticket.clinic, device: id, signingKey }),
             offline: __SEALED_OFFLINE__,
+            onDownload: tellDownload,
             onApart: (apart) => scope.postMessage({ event: 'apart', ...apart }),
             store: await IndexedDbStore.open(name, await openDisks(name)),
             onChange: () => {
@@ -202,7 +212,14 @@ async function finishJoin() {
 async function recoverHere({ origin, code, kind }: Operations['recover']['arg']) {
     await notYet();
     const { identity, keep } = await newIdentity(kind);
-    const { ticket, used } = await recover({ sqlite3: await engine(), origin, code, device: { id: identity.device, publicKeys: identity.publicKeys } });
+    half = 'first';
+    const { ticket, used } = await recover({
+        sqlite3: await engine(), origin, code, device: { id: identity.device, publicKeys: identity.publicKeys }, onDownload: tellDownload
+    }).catch((error) => {
+        half = 'none';
+        throw error;
+    });
+    half = 'second';
     await keep({ ticket, usedRecoveries: [used] });
     return standing();
 }

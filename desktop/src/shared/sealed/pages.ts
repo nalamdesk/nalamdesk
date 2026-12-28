@@ -4,7 +4,7 @@
  * hold afterwards.
  */
 import { compress, decompress, SealedError, sha256 } from './bytes';
-import { MAX_DATABASE } from './envelope';
+import { MAX_DATABASE, MAX_WHOLE_DATABASE } from './envelope';
 
 export const PAGE_SIZE = 4096;
 
@@ -56,7 +56,7 @@ export async function packChanges(file: Pages, changes: Changes): Promise<Uint8A
 /** Applies a packed save, or refuses it and leaves the file as it was. */
 export async function applyChanges(file: Pages, packed: Uint8Array): Promise<void> {
     const damaged = () => new SealedError('The save does not fit this database');
-    const body = await decompress(packed, MAX_DATABASE);
+    const body = await decompress(packed, MAX_WHOLE_DATABASE);
     if (body.length < HEAD) throw damaged();
     const view = new DataView(body.buffer, body.byteOffset);
     const sizeBefore = view.getUint32(0) * PAGE_SIZE;

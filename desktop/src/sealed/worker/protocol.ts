@@ -119,5 +119,6 @@ export type Reply =
     | { id: number; value: unknown }
     | { id: number; error: string; trapped?: boolean }
     | { event: 'changed'; n: number }
+    | { event: 'download'; done: number; of: number; waiting: boolean }
     | { event: 'apart'; cutOff: boolean; saves: number }
     | { event: 'alarm'; message: string };

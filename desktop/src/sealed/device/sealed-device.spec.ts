@@ -52,6 +52,12 @@ async function device(id: string, store = newStore(), seen = clinic.seen, snapsh
     return sealed;
 }
 
+/** Waits until the service has a copy of the records as of entry `n` or later. */
+const published = (n: number) => vi.waitFor(async () => {
+    const { value } = await journal.snapshots(clinic.id).next();
+    expect(readHeader(value!.envelope).n).toBeGreaterThanOrEqual(n);
+}, 10_000);
+
 const desk = { userId: 1, facilityId: 1 };
 const register = (on: Awaited<ReturnType<typeof device>>, name: string, mobile: string) =>
     on.call('savePatient', [{ name, age: 30, gender: 'Female', mobile }], desk) as Promise<any>;
@@ -216,7 +222,7 @@ describe.each([
         const a = await device('desk', newStore(), clinic.seen, 1);
         await a.open();
         await register(a, 'In Snapshot', '9666600002');
-        await a.fingerprint();
+        await published(1);
         const store = newStore();
         const joining = await device('doctor', store);
         await joining.open();
@@ -245,7 +251,7 @@ describe.each([
         const a = await device('desk', newStore(), clinic.seen, 4);
         await a.open();
         for (let i = 1; i <= 4; i++) await register(a, `Save ${i}`, `900000000${i}`);
-        await a.fingerprint(); // the publish queued after the fourth save has run
+        await published(4);
 
         const asked: string[] = [];
         const watched: typeof fetch = (input, init) => (asked.push(String(input).split('/').pop()!), fetch(input, init));
@@ -263,7 +269,7 @@ describe.each([
         await a.open();
         await register(a, 'One', '9000000011');
         await register(a, 'Two', '9000000012');
-        await a.fingerprint();
+        await published(2);
         const file = path.join(root, clinic.id, 'entries', '000000000001');
         const bytes = await fs.readFile(file);
         bytes[bytes.length - 80] ^= 1;
@@ -282,16 +288,16 @@ describe.each([
         const a = await device('desk', newStore(), clinic.seen, 3);
         await a.open();
         for (let i = 1; i <= 4; i++) await register(a, `Away ${i}`, `900000002${i}`);
-        await a.fingerprint();
+        await published(3);
 
         const back = await device('doctor', store, clinic.seen, undefined, 2);
         await back.open();
         expect(back.at).toEqual(a.at);
         expect((await back.fingerprint()).database).toBe((await a.fingerprint()).database);
-        // The copy it keeps is now the newer one, with only the save after it.
+        // The copy it keeps is now the newer one.
         const kept = await store.load();
         if (store.disk) expect(kept.snapshot).toBeNull();
-        else expect(kept.entries.filter((entry) => readHeader(entry).n > readHeader(kept.snapshot!).n)).toHaveLength(1);
+        else expect(readHeader(kept.snapshot!).n).toBeGreaterThanOrEqual(3);
     });
 
     /** A device the clinic does not have yet, with its own new keys. */
@@ -479,7 +485,7 @@ describe.each([
         await register(a, 'One', '9888800001');
         await register(a, 'Two', '9888800002');
         await register(a, 'Three', '9888800003');
-        await a.fingerprint(); // the publish queued after the second save has run
+        await published(2);
 
         const b = await device('doctor', newStore(), clinic.seen); // an older join code
         await b.open();

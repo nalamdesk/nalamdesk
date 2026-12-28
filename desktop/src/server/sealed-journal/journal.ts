@@ -3,11 +3,12 @@
  * reads only an envelope's header, and checks that an approved device signed it
  * and that it follows the entry before.
  */
-import { concatBytes, SealedError } from '../../shared/sealed/bytes';
+import { concatBytes, SealedError, sha256Hex } from '../../shared/sealed/bytes';
 import { CallHeader, readCallHeader, verifyCall } from '../../shared/sealed/calls';
 import { changeDevices, Devices, epochOf } from '../../shared/sealed/devices';
 import { type ListedFile, versionOf } from '../../shared/sealed/files';
 import { EnvelopeHeader, EnvelopeKind, NO_ENTRY, readHeader, Roster, verifySignature } from '../../shared/sealed/envelope';
+import { blocksIn, unpackNames } from '../../shared/sealed/parts';
 import { link, packStep, Position, Step, stepOf } from '../../shared/sealed/history';
 import { isRecoveryDevice, LOCATOR_PATTERN, RECOVERY_CODES } from '../../shared/sealed/recovery';
 import { importRoster } from '../../shared/sealed/ticket';
@@ -25,11 +26,13 @@ const PAGE_BYTES = 8 * 1024 * 1024;
 const CHAIN_PAGE = 100_000;
 /**
  * What one clinic's saves may take on disk unless told otherwise. Its
- * snapshots are bounded apart from this: the store keeps two, each of at most
- * the largest the server accepts, so that a full clinic can still be handed a
- * fresh one after a device is removed.
+ * snapshots are bounded apart from this, so that a full clinic can still be
+ * handed a fresh one after a device is removed.
  */
 export const CLINIC_BYTES = 1024 * 1024 * 1024;
+
+/** What the parts of its snapshots may take. */
+export const PARTS_BYTES = 1024 * 1024 * 1024;
 
 /** What its files may take, apart from its saves, and how many there may be. */
 export const FILES_BYTES = 512 * 1024 * 1024;
@@ -75,6 +78,10 @@ interface Clinic {
     tail: Promise<unknown>;
     /** And so do changes to its files. */
     fileTail: Promise<unknown>;
+    /** And to the parts of its snapshots. */
+    partTail: Promise<unknown>;
+    /** What those parts take on disk, once counted. */
+    partBytes: number | null;
     listeners: Set<Listener>;
     waiting: Waiter[];
     holder: { device: string; timer: NodeJS.Timeout } | null;
@@ -85,11 +92,14 @@ const sameDevices = (a: Record<string, Uint8Array>, b: Record<string, Uint8Array
     Object.keys(a).length === Object.keys(b).length &&
     Object.entries(a).every(([id, key]) => Object.prototype.hasOwnProperty.call(b, id) && Buffer.from(key).equals(b[id]));
 
+const isListOf = async (header: EnvelopeHeader, list: Uint8Array) =>
+    await sha256Hex(list) === header.parts && unpackNames(list).length === blocksIn(header.size!);
+
 export class Journal {
     private readonly clinics = new Map<string, Promise<Clinic | null>>();
 
     constructor(private readonly store: JournalStore, private readonly turnMs = TURN_MS, private readonly callWaitMs?: number,
-        private readonly clinicBytes = CLINIC_BYTES, private readonly filesBytes = FILES_BYTES) { }
+        private readonly clinicBytes = CLINIC_BYTES, private readonly filesBytes = FILES_BYTES, private readonly partsBytes = PARTS_BYTES) { }
 
     /** Whether the folder the journal lives in can be written. */
     healthy(): Promise<boolean> {
@@ -156,7 +166,7 @@ export class Journal {
         const last = await this.store.lastEntry(id);
         const clinic: Clinic = {
             id, devices: { current: devices, former: {} }, roster: await importRoster(devices), steps: [], heads: [NO_ENTRY], epochs: [0], bytes: 0,
-            tail: Promise.resolve(), fileTail: Promise.resolve(), listeners: new Set(), waiting: [], holder: null, calls: new Calls(this.callWaitMs)
+            tail: Promise.resolve(), fileTail: Promise.resolve(), partTail: Promise.resolve(), partBytes: null, listeners: new Set(), waiting: [], holder: null, calls: new Calls(this.callWaitMs)
         };
         for (let n = 1; n <= last; n++) await this.extend(clinic, await this.store.entry(id, n));
         // In case the service stopped between a removal and this, or a copy brought one back.
@@ -352,16 +362,47 @@ export class Journal {
         });
     }
 
-    async addSnapshot(clinic: Clinic, envelope: Uint8Array, device: string) {
+    /** `list` names the parts of a copy sent in parts, which must all be here. */
+    async addSnapshot(clinic: Clinic, envelope: Uint8Array, device: string, list?: Uint8Array) {
         const header = await this.check(clinic, envelope, 'snapshot', device);
         if (header.n > clinic.steps.length) throw new Refused('The snapshot is ahead of the journal', 409);
         if (header.p !== clinic.heads[header.n]) throw new Refused('The snapshot is of a different history', 409);
         if (header.e !== clinic.epochs[header.n]) throw new Refused('That is not the organisation key then in use', 400);
-        await this.store.addSnapshot(clinic.id, header.n, envelope);
+        if (!!list !== !!header.parts || (list && !await isListOf(header, list))) throw new Refused('Not the list of its parts', 400);
+        await this.changeParts(clinic, device, async () => {
+            if (list && (await this.store.missingParts(clinic.id, unpackNames(list))).length) throw new Refused('Some of its parts are missing', 409);
+            await this.store.addSnapshot(clinic.id, header.n, envelope, list);
+            clinic.partBytes = await this.store.tidyParts(clinic.id);
+        });
     }
 
-    latestSnapshot(clinic: Clinic) {
-        return this.store.latestSnapshot(clinic.id);
+    /** The newest copy that is whole: one restored from a backup may lack parts. */
+    async latestSnapshot(clinic: Clinic, partsToo: boolean): Promise<{ envelope: Uint8Array; list?: Uint8Array } | null> {
+        for await (const { envelope, list } of this.store.snapshots(clinic.id)) {
+            const header = readHeader(envelope);
+            if (!header.parts) return { envelope };
+            if (!partsToo || !list || !await isListOf(header, list)) continue;
+            if (!(await this.store.missingParts(clinic.id, unpackNames(list))).length) return { envelope, list };
+        }
+        return null;
+    }
+
+    part(clinic: Clinic, name: string): Promise<Uint8Array | null> {
+        return this.store.part(clinic.id, name);
+    }
+
+    missingParts(clinic: Clinic, names: string[], device: string): Promise<string[]> {
+        return this.changeParts(clinic, device, () => this.store.missingParts(clinic.id, names));
+    }
+
+    addPart(clinic: Clinic, name: string, contents: Uint8Array, device: string): Promise<void> {
+        return this.changeParts(clinic, device, async () => {
+            clinic.partBytes ??= await this.store.tidyParts(clinic.id);
+            if (clinic.partBytes + contents.length > this.partsBytes) {
+                throw new Refused('This organisation has no space left for copies of its records on the service.', 507);
+            }
+            if (await this.store.addPart(clinic.id, name, contents)) clinic.partBytes += contents.length;
+        });
     }
 
     file(clinic: Clinic, name: string): Promise<Uint8Array | null> {
@@ -391,16 +432,24 @@ export class Journal {
             .map(({ name, writtenAt }) => ({ name, ageMs: Math.max(0, Date.now() - writtenAt) })));
     }
 
-    /** One change at a time, apart from the saves, which do not wait for a large file. */
     private changeFiles<T>(clinic: Clinic, device: string, work: () => Promise<T>): Promise<T> {
-        const result = clinic.fileTail.then(() => {
+        return this.inTurn(clinic, 'fileTail', device, work);
+    }
+
+    private changeParts<T>(clinic: Clinic, device: string, work: () => Promise<T>): Promise<T> {
+        return this.inTurn(clinic, 'partTail', device, work);
+    }
+
+    /** One change at a time, apart from the saves, which do not wait for a large file. */
+    private inTurn<T>(clinic: Clinic, tail: 'fileTail' | 'partTail', device: string, work: () => Promise<T>): Promise<T> {
+        const result = clinic[tail].then(() => {
             // It may have been removed while the file was arriving.
             if (!Object.prototype.hasOwnProperty.call(clinic.devices.current, device)) {
                 throw new Refused('This device was removed from the organisation', 403);
             }
             return work();
         });
-        clinic.fileTail = result.catch(() => undefined);
+        clinic[tail] = result.catch(() => undefined);
         return result;
     }
 

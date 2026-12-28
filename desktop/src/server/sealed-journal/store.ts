@@ -4,6 +4,8 @@
  *     clinic.json        the approved devices' public keys
  *     entries/<n>        sealed saves, numbered from 1, never rewritten
  *     snapshots/<n>      sealed copies of the database as of entry n
+ *     snapshots/<n>.list the parts of a copy sent in parts
+ *     snapshots/parts/   those parts, each under its name, shared by the copies
  *     recovery/<device>  where the recovery of that recovery device is filed
  *     organisation       the Organisation ID that staff find the clinic by
  *     files/<name>       sealed files the devices change and remove, not copied to backups
@@ -25,10 +27,13 @@ import { fromBase64Url, toBase64Url } from '../../shared/sealed/bytes';
 import { ID_PATTERN } from '../../shared/sealed/envelope';
 import { ORGANISATION_PATTERN } from '../../shared/sealed/join';
 import { FILE_NAME_PATTERN } from '../../shared/sealed/files';
+import { PART_PATTERN, unpackNames } from '../../shared/sealed/parts';
 import { DEVICE_KEY_BYTES } from '../../shared/sealed/keys';
 import { LOCATOR_PATTERN } from '../../shared/sealed/recovery';
 
 const SNAPSHOTS_KEPT = 2;
+/** A part that no copy names may belong to one still being sent, or being fetched, for this long. */
+const PART_KEPT_MS = 24 * 60 * 60 * 1000;
 
 const nameOf = (n: number) => String(n).padStart(12, '0');
 const numberOf = (name: string) => /^\d{12}$/.test(name) ? Number(name) : null;
@@ -268,26 +273,86 @@ export class JournalStore {
         return this.writeNew(this.folder(clinic, 'entries', nameOf(n)), envelope);
     }
 
-    async latestSnapshot(clinic: string): Promise<Buffer | null> {
-        const numbers = await this.numbers(clinic, 'snapshots');
-        const latest = numbers[numbers.length - 1];
-        return latest === undefined ? null : fs.readFile(this.folder(clinic, 'snapshots', nameOf(latest)));
+    /** The copies kept, newest first, each with its list of parts if it has one. */
+    async *snapshots(clinic: string): AsyncGenerator<{ envelope: Buffer; list: Buffer | null }> {
+        for (const n of (await this.numbers(clinic, 'snapshots')).reverse()) {
+            const envelope = await this.readIfThere(this.folder(clinic, 'snapshots', nameOf(n)));
+            if (envelope) yield { envelope, list: await this.readIfThere(this.listFile(clinic, n)) };
+        }
     }
 
     /** Keeps the newest few; entries are all kept. */
-    async addSnapshot(clinic: string, n: number, envelope: Uint8Array) {
+    async addSnapshot(clinic: string, n: number, envelope: Uint8Array, list?: Uint8Array) {
+        // Devices make the same list of the same records, so one already there will do.
+        if (list) await this.writeNew(this.listFile(clinic, n), list);
         await this.writeNew(this.folder(clinic, 'snapshots', nameOf(n)), envelope);
         const numbers = await this.numbers(clinic, 'snapshots');
         for (const old of numbers.slice(0, -SNAPSHOTS_KEPT)) {
             await fs.rm(this.folder(clinic, 'snapshots', nameOf(old)), { force: true });
+            await fs.rm(this.listFile(clinic, old), { force: true });
         }
     }
 
-    file(clinic: string, name: string): Promise<Buffer | null> {
-        return fs.readFile(this.filePath(clinic, name)).catch((error) => {
+    part(clinic: string, name: string): Promise<Buffer | null> {
+        return this.readIfThere(this.partFile(clinic, name));
+    }
+
+    /** Of the parts named, those not here. The others are kept for another day. */
+    async missingParts(clinic: string, names: string[]): Promise<string[]> {
+        const missing: string[] = [];
+        const now = new Date();
+        for (const name of names) {
+            await fs.utimes(this.partFile(clinic, name), now, now).catch((error) => {
+                if (!isMissing(error)) throw error;
+                missing.push(name);
+            });
+        }
+        return missing;
+    }
+
+    /** False when it is already here. */
+    async addPart(clinic: string, name: string, contents: Uint8Array): Promise<boolean> {
+        const file = this.partFile(clinic, name);
+        await fs.mkdir(path.dirname(file), { recursive: true });
+        return this.writeNew(file, contents);
+    }
+
+    /** Clears the parts that no copy names any more, and says what is left takes. */
+    async tidyParts(clinic: string, keptMs = PART_KEPT_MS): Promise<number> {
+        const folder = this.folder(clinic, 'snapshots', 'parts');
+        const names = await fs.readdir(folder).catch((error) => {
+            if (isMissing(error)) return [] as string[];
+            throw error;
+        });
+        const named = new Set<string>();
+        for await (const { list } of this.snapshots(clinic)) if (list) for (const name of unpackNames(list)) named.add(name);
+        let bytes = 0;
+        for (const name of names) {
+            const { size, mtimeMs } = await fs.stat(path.join(folder, name));
+            if (!named.has(name) && Date.now() - mtimeMs >= keptMs) await fs.rm(path.join(folder, name), { force: true });
+            else bytes += size;
+        }
+        return bytes;
+    }
+
+    private listFile(clinic: string, n: number) {
+        return this.folder(clinic, 'snapshots', `${nameOf(n)}.list`);
+    }
+
+    private partFile(clinic: string, name: string) {
+        if (!PART_PATTERN.test(name)) throw new Error('Not a part');
+        return this.folder(clinic, 'snapshots', 'parts', name);
+    }
+
+    private readIfThere(file: string): Promise<Buffer | null> {
+        return fs.readFile(file).catch((error) => {
             if (isMissing(error)) return null;
             throw error;
         });
+    }
+
+    file(clinic: string, name: string): Promise<Buffer | null> {
+        return this.readIfThere(this.filePath(clinic, name));
     }
 
     /** Unlike everything else here, it takes the place of what was there. */

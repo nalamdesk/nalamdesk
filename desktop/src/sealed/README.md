@@ -68,8 +68,8 @@ The hosted trial for made-up data is described in
 `docs/architecture/clinic-hosting.md` (its image is `packaging/sealed/Dockerfile`).
 The service limits each clinic's space (`NALAMDESK_SEALED_CLINIC_BYTES`, 1 GB)
 and requests a minute (`NALAMDESK_SEALED_CLINIC_REQUESTS`, 3000), and answers
-`/healthz` while it can write. The space limit is on saves: the two snapshots
-kept for a clinic come on top, at most 256 MiB each.
+`/healthz` while it can write. The space limit is on saves: the two copies of
+the records kept for a clinic come on top, at most 1 GB of parts between them.
 
 ## The database on a device
 
@@ -93,6 +93,32 @@ The screens ask the browser to keep this storage (`navigator.storage.persist`).
 Firefox asks the person; Chrome and Safari decide by themselves, and may say no.
 A browser that clears it takes the device's keys too, so the device has to be
 allowed in again, and then fetches the records.
+
+## Copies of the records, in parts
+
+Every 500 saves a device gives the service a fresh copy, so that a new device
+does not start from the first save. The copy goes in blocks of 1 MB, each
+packed and sealed on its own (`shared/sealed/parts.ts`), and only the blocks the
+service lacks are sent. A new device writes them to its disk as they arrive, and
+one that was away fetches only those that differ from its own. With 343 MB of
+records, a new device in Chromium opens in 5 s with 300 MB of memory at most.
+
+The first page shows how much has arrived. A lost connection is waited for, and
+a page closed half way goes on from the blocks already on its disk: each is
+opened and named again before it is trusted.
+
+A block is named by a keyed hash of what is in it, under a key made from the
+organisation's, and the list of names is covered by the signature on the copy.
+So the service cannot swap, drop or repeat a block, or tell what is in one. For
+the outside review: it can tell which blocks stayed the same between two copies
+under one organisation key, and so roughly where in the file saves landed.
+
+Copies made before there were parts, and the first one from signing up, are
+whole and still open. A page from before is not offered a copy in parts, and
+goes on from the saves. The service lets go of a part a day after the last copy
+or device that needed it. The records may grow to 2 GB, of which no more than
+343 MB has been tried. The organisation's own downloaded copy is still made in
+memory.
 
 ## Adding and removing devices
 

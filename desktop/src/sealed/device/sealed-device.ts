@@ -15,8 +15,9 @@ import { changeDevices, Devices, epochOf } from '../../shared/sealed/devices';
 import { CLINIC_KEY_BYTES, fileKey, keyHeld, unwrapKey, wrapKey } from '../../shared/sealed/keys';
 import { isRecoveryDevice } from '../../shared/sealed/recovery';
 import { importClinicKey, importRoster } from '../../shared/sealed/ticket';
-import { readHeader, seal, unseal, DeviceChange, Roster, verifySignature } from '../../shared/sealed/envelope';
+import { EnvelopeHeader, MAX_WHOLE_DATABASE, readHeader, seal, unseal, DeviceChange, Roster, verifySignature } from '../../shared/sealed/envelope';
 import { assertAgrees, assertReaches, checkCode, follow, Position, link } from '../../shared/sealed/history';
+import { BLOCK_BYTES, blocksIn, packNames, PartSealer, unpackNames } from '../../shared/sealed/parts';
 import { applyChanges, packChanges } from '../../shared/sealed/pages';
 import { FrameReader } from '../../shared/sealed/wire';
 import { BrowserDatabase } from '../engine/database';
@@ -25,11 +26,12 @@ import { Ids, USED_UP } from '../offline/ids';
 import { join, Refusal } from '../offline/join';
 import { Change, openWaiting, sealWaiting, Waiting } from '../offline/waiting';
 import type { Sqlite3 } from '../engine/load-sqlite';
-import type { PageChanges, PageFile } from '../engine/page-file';
+import { MemoryFile, type PageChanges, type PageFile } from '../engine/page-file';
 import { CALLS_AT_ONCE } from '../../shared/sealed/calls';
 import { AnswerOptions, answerCalls, askDevice, atOnce, CallContext, CallHandler } from './calls';
-import { JournalClient, JournalError, Unreachable } from './journal-client';
-import type { Anchor, DeviceStore, Stored } from './local-store';
+import { blockOf, fetchParts, nameBlocks, noteName } from './copy-parts';
+import { type Copy, JournalClient, JournalError, Unreachable } from './journal-client';
+import type { Anchor, DeviceStore, DiskStore, Stored } from './local-store';
 
 /** The device that stores an entry whose number divides by this publishes a snapshot. */
 const SNAPSHOT_EVERY = 500;
@@ -43,6 +45,11 @@ const KEPT_ENTRIES = 200;
  */
 const SETTLE_EVERY = 50;
 const SETTLE_BYTES = 4 * 1024 * 1024;
+/**
+ * While a copy is being made, saves wait for at most this many blocks to be
+ * named, or to be read for sending.
+ */
+const BLOCKS_AT_ONCE = 8;
 /** What the key of the database on this device's disk is sealed for. */
 const DISK = 'database on this device';
 const ATTEMPTS = 20;
@@ -82,6 +89,8 @@ export interface SealedDeviceOptions {
     onApart?: (apart: { cutOff: boolean; saves: number }) => void;
     /** Go on saving while the service cannot be reached, and join the saves later. */
     offline?: boolean;
+    /** How many parts of a first copy are here. `waiting` while the service cannot be reached. */
+    onDownload?: (progress: { done: number; of: number; waiting: boolean }) => void;
     rejoinEvery?: number;
 }
 
@@ -136,6 +145,25 @@ const encodeKeys = (wraps: Record<string, Uint8Array> = {}) => new TextEncoder()
     keys: Object.fromEntries(Object.entries(wraps).map(([id, wrapped]) => [id, toBase64Url(wrapped)]))
 }));
 
+/** A copy on its way to where it is kept: all of it, or the names of its parts. */
+interface Whole { bytes: Uint8Array }
+interface InParts { names: string[]; sealer: PartSealer }
+
+/** This device's disk would not take it. */
+class DiskFailed extends Error {
+    constructor(override readonly cause: unknown) {
+        super('The disk failed');
+    }
+}
+
+/** The names of a copy's parts, once its signed header vouches for them. */
+async function partsOf(header: EnvelopeHeader, list?: Uint8Array): Promise<string[]> {
+    if (!list || await sha256Hex(list) !== header.parts) throw new SealedError('The list of parts is not the one that was signed');
+    const names = unpackNames(list);
+    if (names.length !== blocksIn(header.size!)) throw new SealedError('The snapshot is cut short');
+    return names;
+}
+
 const isRemoval = (error: unknown) => error instanceof JournalError && error.status === 403;
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -145,6 +173,8 @@ export class SealedDevice {
     private db: BrowserDatabase | null = null;
     /** The database's file when it is on this device's disk, and the entry it has reached there. */
     private disk: { file: DiskFile; n: number } | null = null;
+    /** What a copy that never arrived whole is sealed under on this device's disk. */
+    private begun: Uint8Array | null = null;
     private position: Position = { n: 0, head: '' };
     private known: Anchor;
     private readonly imported = new WeakMap<Uint8Array, Promise<CryptoKey>>();
@@ -256,14 +286,14 @@ export class SealedDevice {
                 const onDisk = await this.openDisk(stored);
                 const local = onDisk || !!stored.snapshot;
                 if (!onDisk) {
-                    let envelope = stored.snapshot;
-                    if (!envelope) {
-                        envelope = await this.options.journal.snapshot();
-                        if (!envelope) throw new Error('This organisation has no records to open yet');
+                    let copy: Copy | null = stored.snapshot && { envelope: stored.snapshot };
+                    if (!copy) {
+                        copy = await this.options.journal.snapshot();
+                        if (!copy) throw new Error('This organisation has no records to open yet');
                         lap('download');
                     }
-                    await this.attach(envelope, local ? 'local' : 'journal');
-                    if (!local) await this.keepCopy(envelope);
+                    await this.attach(copy, local ? 'local' : 'journal');
+                    if (!local) await this.keepCopy(copy);
                 }
                 lap('open');
                 const since = this.position.n;
@@ -721,7 +751,7 @@ export class SealedDevice {
         if (!Object.prototype.hasOwnProperty.call(devices.current, this.options.device)) throw new SealedError(REMOVED);
     }
 
-    private async attach(envelope: Uint8Array, from: 'local' | 'journal') {
+    private async attach({ envelope, list }: Copy, from: 'local' | 'journal') {
         const { clinic } = this.options;
         const claimed = readHeader(envelope);
         const snapshot = { n: claimed.n, head: claimed.p };
@@ -731,19 +761,48 @@ export class SealedDevice {
         const signers = from === 'local' ? { ...reached.former, ...reached.current } : reached.current;
         if (newer && claimed.e !== epochOf(reached)) throw new SealedError('The snapshot is sealed with an old organisation key');
         const { header, plain } = await unseal(await this.cipher(claimed.e), await this.signer(claimed.d, signers), envelope, { c: clinic, k: 'snapshot' });
-        const bytes = await decompress(plain, header.size!);
-        if (bytes.length !== header.size) throw new SealedError('The snapshot is cut short');
-        if (newer) this.known = { ...snapshot, current: reached.current, former: reached.former, wraps: reached.wraps };
-        assertAgrees(snapshot, this.known);
-        this.assertStillApproved(this.known);
+        const known = newer ? { ...snapshot, current: reached.current, former: reached.former, wraps: reached.wraps } : this.known;
+        assertAgrees(snapshot, known);
+        this.assertStillApproved(known);
 
+        const names = header.parts ? await partsOf(header, list) : null;
+        if (names && this.db) {
+            const file = await this.bringUpTo(this.db.file, names, header);
+            this.known = known;
+            this.install(file, snapshot);
+            return;
+        }
+        const copy = names ? { names, sealer: await this.sealer(header.e) } : { bytes: await decompress(plain, header.size!) };
         this.db?.close();
         this.db = null;
-        this.install(await this.place(bytes, snapshot), snapshot);
+        const file = await this.place(header.size!, copy, snapshot, known);
+        this.known = known;
+        this.install(file, snapshot);
     }
 
-    private install(source: { bytes: Uint8Array } | { file: PageFile }, at: Position) {
-        this.db = new BrowserDatabase(this.options.sqlite3, { ...source, cacheMb: this.options.cacheMb });
+    /** Changes the database held here into a later copy, fetching only the parts that differ. */
+    private async bringUpTo(file: PageFile, names: string[], { e, size }: EnvelopeHeader): Promise<PageFile> {
+        const sealer = await this.sealer(e);
+        const ours = (await nameBlocks(file, sealer))!;
+        const differing = names.map((_, index) => index).filter((index) => names[index] !== ours[index]);
+        // All of them first: should the connection go, the records here are as they were.
+        const blocks: Uint8Array[] = [];
+        for await (const block of fetchParts(this.options.journal, sealer, differing.map((index) => names[index]))) blocks.push(block);
+        differing.forEach((index, i) => {
+            if (blocks[i].length !== Math.min(BLOCK_BYTES, size! - index * BLOCK_BYTES)) throw new SealedError('The snapshot is cut short');
+        });
+        this.database.close();
+        this.db = null;
+        file.truncate(size!);
+        differing.forEach((index, i) => {
+            file.write(blocks[i], index * BLOCK_BYTES);
+            noteName(file, sealer, index, names[index]);
+        });
+        return file;
+    }
+
+    private install(file: PageFile, at: Position) {
+        this.db = new BrowserDatabase(this.options.sqlite3, { file, cacheMb: this.options.cacheMb });
         // An older copy is fine: the saves after it, or `upgrade`, bring it on.
         assertUnderstood(this.db);
         this.records.setDb(this.db);
@@ -752,24 +811,85 @@ export class SealedDevice {
         this.position = at;
     }
 
-    /** Puts a database just opened on this device's disk, where there is one with room for it. */
-    private async place(bytes: Uint8Array, at: Position): Promise<{ bytes: Uint8Array } | { file: PageFile }> {
+    /**
+     * Puts a database just fetched on this device's disk, where there is one
+     * with room for it, and otherwise in memory. On the disk it goes on from
+     * the parts that an earlier visit left there.
+     */
+    private async place(size: number, copy: Whole | InParts, at: Position, known: Anchor): Promise<PageFile> {
         this.disk = null;
         const { disk } = this.options.store;
-        if (!disk) return { bytes };
+        if (disk) {
+            const file = await this.placeOnDisk(disk, size, copy, at, known);
+            if (file) {
+                this.disk = { file, n: at.n };
+                return file;
+            }
+        }
+        if ('bytes' in copy) return MemoryFile.holding(copy.bytes);
+        const bytes = new Uint8Array(size);
+        await this.gather(size, copy, () => null, (block, from) => { bytes.set(block, from); });
+        return MemoryFile.holding(bytes);
+    }
+
+    /** Null where the disk cannot take it. */
+    private async placeOnDisk(disk: DiskStore, size: number, copy: Whole | InParts, at: Position, known: Anchor): Promise<DiskFile | null> {
+        const onDisk = async <T>(work: () => T | Promise<T>): Promise<T> => {
+            try {
+                return await work();
+            } catch (error) {
+                throw new DiskFailed(error);
+            }
+        };
         try {
-            const key = globalThis.crypto.getRandomValues(new Uint8Array(32));
-            // Both before the database itself, so that it never outruns them.
-            await disk.putDiskKey(await this.sealFile(DISK, key), this.known);
-            const file = DiskFile.create(disk.disks, key, bytes, JSON.stringify(at));
-            await disk.putSettled(at.n, this.known);
-            this.disk = { file, n: at.n };
-            return { file };
+            const begun = 'names' in copy ? this.begun : null;
+            const target = await onDisk(async () => {
+                const key = begun ?? globalThis.crypto.getRandomValues(new Uint8Array(32));
+                // Both before the database itself, so that it never outruns them.
+                await disk.putDiskKey(await this.sealFile(DISK, key), known);
+                this.begun = key;
+                return DiskFile.start(disk.disks, key, !!begun);
+            });
+            if ('bytes' in copy) await onDisk(() => target.put(copy.bytes, 0));
+            else await this.gather(size, copy, (count, from) => target.find(count, from), (block, from) => onDisk(() => target.put(block, from)));
+            return await onDisk(async () => {
+                const file = target.finish(JSON.stringify(at), size);
+                await disk.putSettled(at.n, known);
+                this.begun = null;
+                return file;
+            });
         } catch (error) {
+            if (!(error instanceof DiskFailed)) throw error;
             // Gives the room back, and leaves nothing older to open by mistake.
             for (const part of [...disk.disks.logs, disk.disks.pages]) part.truncate(0);
-            console.warn('[sealed] the records are held in memory on this device', error);
-            return { bytes };
+            this.begun = null;
+            console.warn('[sealed] the records are held in memory on this device', error.cause);
+            return null;
+        }
+    }
+
+    /** Fetches the parts that `find` does not have, and gives each to `put` with its place. */
+    private async gather(size: number, { names, sealer }: InParts,
+        find: (size: number, at: number) => Uint8Array | null, put: (block: Uint8Array, at: number) => void | Promise<void>) {
+        const sizeOf = (index: number) => Math.min(BLOCK_BYTES, size - index * BLOCK_BYTES);
+        const missing: number[] = [];
+        for (let index = 0; index < names.length; index++) {
+            const block = find(sizeOf(index), index * BLOCK_BYTES);
+            if (!block || await sealer.name(block) !== names[index]) missing.push(index);
+        }
+        let taken = 0;
+        const tell = (waiting = false) => this.options.onDownload?.({ done: names.length - missing.length + taken, of: names.length, waiting });
+        const cutOff = () => {
+            if (this.closed) throw new Unreachable();
+            tell(true);
+        };
+        tell();
+        for await (const block of fetchParts(this.options.journal, sealer, missing.map((index) => names[index]), cutOff)) {
+            const index = missing[taken];
+            if (block.length !== sizeOf(index)) throw new SealedError('The snapshot is cut short');
+            await put(block, index * BLOCK_BYTES);
+            taken++;
+            tell();
         }
     }
 
@@ -779,7 +899,9 @@ export class SealedDevice {
         if (!disk || !diskKey) return false;
         let file: DiskFile | null;
         try {
-            file = DiskFile.open(disk.disks, await this.unsealFile(DISK, diskKey));
+            const key = await this.unsealFile(DISK, diskKey);
+            if (DiskFile.begun(disk.disks)) this.begun = key;
+            file = DiskFile.open(disk.disks, key);
         } catch (error) {
             console.warn('[sealed] the copy on this device cannot be opened, and is fetched again', error);
             return false;
@@ -789,7 +911,7 @@ export class SealedDevice {
         assertAgrees(at, this.known);
         this.assertStillApproved(this.known);
         this.disk = { file, n: at.n };
-        this.install({ file }, at);
+        this.install(file, at);
         return true;
     }
 
@@ -798,6 +920,7 @@ export class SealedDevice {
         // What is not in the history yet stays off the disk.
         if (!this.disk || this.applied.length) return;
         const { file, n } = this.disk;
+        if (this.position.n === n && !file.unsettled) return;
         if (!now && this.position.n - n < SETTLE_EVERY && file.unsettled < SETTLE_BYTES) return;
         try {
             file.settle(JSON.stringify(this.position));
@@ -810,17 +933,17 @@ export class SealedDevice {
     }
 
     /** Keeps a snapshot for the next time these records are opened here. */
-    private async keepCopy(envelope: Uint8Array) {
-        if (this.disk) await this.settle(true);
+    private async keepCopy({ envelope, list }: Copy) {
+        if (this.disk || list) await this.keepSnapshot();
         else await this.options.store.putSnapshot(envelope, this.known);
     }
 
     /** Takes a newer copy from the journal when that is quicker than catching up. */
     private async jumpAhead() {
-        const envelope = await this.options.journal.snapshot(this.position.n + (this.options.jumpAfter ?? JUMP_AFTER));
-        if (!envelope) return;
-        await this.attach(envelope, 'journal');
-        await this.keepCopy(envelope);
+        const copy = await this.options.journal.snapshot(this.position.n + (this.options.jumpAfter ?? JUMP_AFTER));
+        if (!copy) return;
+        await this.attach(copy, 'journal');
+        await this.keepCopy(copy);
     }
 
     /**
@@ -958,27 +1081,63 @@ export class SealedDevice {
         }
     }
 
-    private async packSnapshot(): Promise<Uint8Array> {
+    /** These records as one sealed copy: whole, or signing for the parts with those names. */
+    private async sealCopy(names?: string[]): Promise<Uint8Array> {
         const { clinic, device, signingKey } = this.options;
         const epoch = epochOf(this.known);
-        const bytes = this.database.file.bytes().slice();
-        const header = { v: 1 as const, c: clinic, k: 'snapshot' as const, n: this.position.n, p: this.position.head, d: device, e: epoch, size: bytes.length };
-        return seal(await this.cipher(epoch), signingKey, header, await compress(bytes));
+        const { file } = this.database;
+        const header: EnvelopeHeader = { v: 1, c: clinic, k: 'snapshot', n: this.position.n, p: this.position.head, d: device, e: epoch, size: file.size };
+        if (names) header.parts = await sha256Hex(packNames(names));
+        const plain = names ? new Uint8Array(0) : await compress(file.bytes().slice());
+        return seal(await this.cipher(epoch), signingKey, header, plain);
     }
 
     private async keepSnapshot() {
         if (this.disk) await this.settle(true);
-        else await this.options.store.putSnapshot(await this.packSnapshot(), this.known);
+        // Larger than this and a device without room of its own fetches it each time.
+        else if (this.database.file.size <= MAX_WHOLE_DATABASE) await this.options.store.putSnapshot(await this.sealCopy(), this.known);
     }
 
-    /** Gives the journal a fresh copy, so that new devices have less to replay. */
-    publishSnapshot(): Promise<void> {
-        return this.exclusively(async () => {
-            if (this.cutOff) return;
-            const envelope = await this.packSnapshot();
-            await this.options.journal.putSnapshot(envelope);
-            await this.keepCopy(envelope);
-        });
+    /**
+     * Gives the journal a fresh copy, so that new devices have less to replay.
+     * Only the parts it lacks are sent, and saves go on meanwhile: a part that
+     * changes before the copy is signed is sent again.
+     */
+    async publishSnapshot(): Promise<void> {
+        const { journal } = this.options;
+        /** Names of parts the journal has, once it has been asked. */
+        let there: Set<string> | null = null;
+        for (;;) {
+            const step = await this.exclusively(async () => {
+                if (this.cutOff) return null;
+                const { file } = this.database;
+                const sealer = await this.sealer(epochOf(this.known));
+                const names = await nameBlocks(file, sealer, BLOCKS_AT_ONCE);
+                if (!names || !there) return { names, sealer, blocks: [], envelope: null };
+                const absent = [...new Map(names.map((name, index) => [name, index]))].filter(([name]) => !there!.has(name));
+                return {
+                    names, sealer,
+                    blocks: absent.slice(0, BLOCKS_AT_ONCE).map(([name, index]) => ({ name, block: blockOf(file, index) })),
+                    envelope: absent.length <= BLOCKS_AT_ONCE ? await this.sealCopy(names) : null
+                };
+            });
+            if (!step) return;
+            const { names, sealer, blocks, envelope } = step;
+            if (!names) continue;
+            if (!there) {
+                const missing = new Set(await journal.missingParts(names));
+                there = new Set(names.filter((name) => !missing.has(name)));
+                continue;
+            }
+            for (const { name, block } of blocks) {
+                await journal.putPart(name, await sealer.seal(name, block));
+                there.add(name);
+            }
+            if (!envelope) continue;
+            await journal.putSnapshot(envelope, names);
+            break;
+        }
+        await this.exclusively(() => this.keepSnapshot());
     }
 
     /** Applies other devices' saves as they arrive, reconnecting as needed. */
@@ -1107,6 +1266,12 @@ export class SealedDevice {
         const key = await this.fileKey(purpose, epoch);
         return new Uint8Array(await globalThis.crypto.subtle.decrypt(
             { name: 'AES-GCM', iv: sealed.slice(4, 16), additionalData: head }, key, sealed.slice(16)));
+    }
+
+    private sealer(epoch: number): Promise<PartSealer> {
+        const raw = this.keys[epoch];
+        if (!raw) throw new SealedError('This device does not have that organisation key');
+        return PartSealer.of(raw, { clinic: this.options.clinic, epoch });
     }
 
     private fileKey(purpose: string, epoch: number): Promise<CryptoKey> {

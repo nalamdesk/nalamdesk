@@ -81,6 +81,15 @@
             <button type="button" class="ghost" id="cancel-join">Cancel</button>
         </section>
 
+        <section id="preparing" hidden>
+            <h1>Setting up this device</h1>
+            <p class="muted">Copying your encrypted records to it. This happens only once. Please keep this page open until it is done.</p>
+            <div>
+                <progress id="progress" max="100" value="0" aria-label="Copied so far"></progress>
+                <p class="progress"><strong id="percent">0%</strong><span id="progress-note"></span></p>
+            </div>
+        </section>
+
         <section id="codes" hidden>
             <h1>Keep your recovery codes safe</h1>
             <p class="muted">If every device is lost, any one of these brings your records back. We cannot make new ones for you.</p>

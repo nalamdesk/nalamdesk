@@ -53,10 +53,36 @@ const CODE_STILL_LIVE = 'The recovery code you used still works until NalamDesk 
 async function resume() {
     if (open) return;
     status('Opening your records…');
-    await records.request('resume', { origin });
+    // Kept on, as a phone that sleeps stops the download.
+    const awake = await navigator.wakeLock?.request('screen').catch(() => null);
+    try {
+        await records.request('resume', { origin });
+    } finally {
+        void awake?.release();
+        startedAt = null;
+    }
+    view('');
     open = true;
     status('');
 }
+
+/** When the first copy began to arrive, and how much of it was here already. */
+let startedAt: { ms: number; done: number } | null = null;
+
+const timeLeft = (seconds: number) => seconds < 60 ? 'Less than a minute left' : `About ${Math.ceil(seconds / 60)} minutes left`;
+
+records.onDownload = ({ done, of, waiting }) => {
+    startedAt ??= { ms: Date.now(), done };
+    const percent = Math.floor(done / of * 100);
+    const seconds = (Date.now() - startedAt.ms) / 1000;
+    const arrived = done - startedAt.done;
+    status('');
+    view('preparing');
+    element<HTMLProgressElement>('progress').value = percent;
+    element('percent').textContent = `${percent}%`;
+    element('progress-note').textContent = waiting ? 'Waiting for the internet. It goes on by itself.'
+        : done === of ? 'Almost ready' : seconds > 3 && arrived ? timeLeft(seconds / arrived * (of - done)) : '';
+};
 
 /** On to NalamDesk itself, signed in if someone has just said who they are. */
 async function enter() {

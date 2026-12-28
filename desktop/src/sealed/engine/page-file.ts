@@ -4,6 +4,8 @@
  * taken back. `MemoryFile` is one block of memory; `disk-file.ts` keeps the
  * pages on the device instead.
  */
+import { BLOCK_BYTES } from '../../shared/sealed/parts';
+
 export const PAGE_SIZE = 4096;
 
 /** A page a save wrote to, with what it held before (null: the page is new). */
@@ -31,6 +33,8 @@ const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.e
 export abstract class PageFile {
     protected length = 0;
     private recording: Recording | null = null;
+    /** What a caller has noted of a block of the file, forgotten once anything in it changes. */
+    readonly notes = new Map<number, string>();
 
     get size() { return this.length; }
 
@@ -57,6 +61,7 @@ export abstract class PageFile {
 
     write(source: Uint8Array, offset: number) {
         const end = offset + source.length;
+        this.forget(Math.min(offset, this.length), end);
         if (end > this.length) this.resize(end);
         this.note(offset, end);
         // A write past the end leaves a gap that must read as zeroes, not as
@@ -70,6 +75,7 @@ export abstract class PageFile {
     }
 
     truncate(size: number) {
+        this.forget(Math.min(size, this.length), Math.max(size, this.length));
         if (size < this.length) {
             this.note(size, this.length);
             this.resize(size);
@@ -98,11 +104,17 @@ export abstract class PageFile {
 
     /** Puts the file back as it was before the recorded save. */
     undo(changes: PageChanges) {
+        this.forget(Math.min(this.length, changes.sizeBefore), Math.max(this.length, changes.sizeBefore));
         this.resize(changes.sizeBefore);
         this.length = changes.sizeBefore;
         for (const [index, before] of changes.touched) {
+            this.forget(index * PAGE_SIZE, (index + 1) * PAGE_SIZE);
             if (before) this.put(before, index * PAGE_SIZE);
         }
+    }
+
+    private forget(from: number, to: number) {
+        for (let block = Math.floor(from / BLOCK_BYTES); block * BLOCK_BYTES < to; block++) this.notes.delete(block);
     }
 
     private note(from: number, to: number) {
@@ -122,6 +134,14 @@ export class MemoryFile extends PageFile {
         super();
         this.buffer = bytes ? bytes.slice() : new Uint8Array(0);
         this.length = this.buffer.length;
+    }
+
+    /** Without copying it, so nothing else may write to it after. */
+    static holding(bytes: Uint8Array): MemoryFile {
+        const file = new MemoryFile();
+        file.buffer = bytes;
+        file.length = bytes.length;
+        return file;
     }
 
     /** A view. */

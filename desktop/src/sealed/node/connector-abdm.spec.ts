@@ -316,7 +316,7 @@ async function inFiles(dir: string): Promise<string[]> {
 /** The records as the journal holds them, replayed save by save: how many of those states hold the words. */
 async function replayed(devices: Record<string, Uint8Array>): Promise<{ saves: number; holding: number }> {
     const [key, roster] = [await importClinicKey(clinic.key), await importRoster(devices)];
-    const snapshot = (await journal.latestSnapshot(clinic.id))!;
+    const { envelope: snapshot } = (await journal.snapshots(clinic.id).next()).value!;
     const opened = await unseal(key, roster, snapshot, { c: clinic.id, k: 'snapshot' });
     let held = Buffer.from(await decompress(opened.plain, opened.header.size!));
     const file = {

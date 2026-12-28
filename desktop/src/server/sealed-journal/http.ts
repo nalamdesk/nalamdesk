@@ -14,11 +14,12 @@ import { MAX_CALL_BYTES, MAX_REPLY_BYTES } from '../../shared/sealed/calls';
 import { ID_PATTERN, readHeader } from '../../shared/sealed/envelope';
 import { COMMITMENT_BYTES, JOIN_NONCE_BYTES } from '../../shared/sealed/join';
 import { FILE_NAME_PATTERN, MAX_FILE_BYTES } from '../../shared/sealed/files';
+import { MAX_LIST_BYTES, MAX_PART_BYTES, packNames, PART_PATTERN, unpackNames } from '../../shared/sealed/parts';
 import { DEVICE_KEY_BYTES } from '../../shared/sealed/keys';
 import { headersFor } from '../../shared/sealed/page-headers';
 import { LOCATOR_PATTERN, RECOVERY_CODES } from '../../shared/sealed/recovery';
 import { importRoster, STAFF_DEVICE_NAME } from '../../shared/sealed/ticket';
-import { CLOCK_SKEW_SECONDS, frame, parseAuthorization, verifyRequest } from '../../shared/sealed/wire';
+import { CLOCK_SKEW_SECONDS, frame, parseAuthorization, readFrames, verifyRequest } from '../../shared/sealed/wire';
 import { Joins } from './joins';
 import { Journal, Refused } from './journal';
 
@@ -136,6 +137,9 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
         return request.body;
     };
 
+    /** Whether the device knows of copies in parts. */
+    const inParts = (request: FastifyRequest) => (request.query as Record<string, string | undefined>)['parts'] === '1';
+
     const framed = (entries: Uint8Array[]) => Buffer.from(concatBytes(entries.map(frame)));
 
     const invitation = (request: FastifyRequest) => /^Invite ([A-Za-z0-9_-]{22})$/.exec(request.headers.authorization ?? '')?.[1];
@@ -245,18 +249,49 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
 
     app.put('/v1/clinics/:clinic/snapshot', { onRequest, bodyLimit: MAX_SNAPSHOT_BYTES }, async (request, reply) => {
         const { clinic, device } = caller(request);
-        await journal.addSnapshot(clinic, body(request), device);
+        if (!inParts(request)) await journal.addSnapshot(clinic, body(request), device);
+        else {
+            const [envelope, list, ...rest] = parsed(readFrames, body(request));
+            if (!list || rest.length) throw new Refused('Not a copy in parts', 400);
+            await journal.addSnapshot(clinic, envelope, device, list);
+        }
         return reply.status(201).send();
     });
 
     app.get('/v1/clinics/:clinic/snapshot', { onRequest }, async (request, reply) => {
         const { clinic } = caller(request);
-        const snapshot = await journal.latestSnapshot(clinic);
+        // Pages from before copies came in parts are not offered one: they go on from the entries.
+        const snapshot = await journal.latestSnapshot(clinic, inParts(request));
         if (!snapshot) throw new Refused('No snapshot yet', 404);
         // A device with a copy of its own asks only for one that is well ahead of it.
         const newer = entryNumber(request, 'newer');
-        if (newer && readHeader(snapshot).n <= newer) throw new Refused('No newer snapshot', 404);
-        return reply.type(OCTETS).send(snapshot);
+        const { envelope, list } = snapshot;
+        if (newer && readHeader(envelope).n <= newer) throw new Refused('No newer snapshot', 404);
+        return reply.type(OCTETS).send(inParts(request) ? framed(list ? [envelope, list] : [envelope]) : envelope);
+    });
+
+    const partName = (request: FastifyRequest) => {
+        const { name } = request.params as { name: string };
+        if (!PART_PATTERN.test(name)) throw new Refused('Not a part', 400);
+        return name;
+    };
+
+    app.post('/v1/clinics/:clinic/parts/missing', { onRequest, bodyLimit: MAX_LIST_BYTES }, async (request, reply) => {
+        const { clinic, device } = caller(request);
+        const missing = await journal.missingParts(clinic, parsed(unpackNames, body(request)), device);
+        return reply.type(OCTETS).send(Buffer.from(packNames(missing)));
+    });
+
+    app.get('/v1/clinics/:clinic/parts/:name', { onRequest }, async (request, reply) => {
+        const contents = await journal.part(caller(request).clinic, partName(request));
+        if (!contents) throw new Refused('No such part', 404);
+        return reply.type(OCTETS).send(contents);
+    });
+
+    app.put('/v1/clinics/:clinic/parts/:name', { onRequest, bodyLimit: MAX_PART_BYTES }, async (request, reply) => {
+        const { clinic, device } = caller(request);
+        await journal.addPart(clinic, partName(request), body(request), device);
+        return reply.status(201).send();
     });
 
     const fileName = (request: FastifyRequest) => {
@@ -359,6 +394,15 @@ function openStream(reply: FastifyReply) {
         stream.write(new Uint8Array(4));
     };
     return { stream, send, started };
+}
+
+/** What a device sent, taken apart, or a refusal. */
+function parsed<T>(read: (bytes: Uint8Array) => T, bytes: Uint8Array): T {
+    try {
+        return read(bytes);
+    } catch {
+        throw new Refused('The request is damaged', 400);
+    }
 }
 
 /** `length` bytes written as base64url, or a refusal. */

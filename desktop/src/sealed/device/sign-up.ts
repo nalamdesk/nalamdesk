@@ -17,7 +17,7 @@ import { importBoxKey, importSigningKey, newDeviceKeys } from './device-keys';
 import { openExport } from './export-file';
 import { fetchRecovery, JournalClient, JournalError, sendSignUp, Unreachable } from './journal-client';
 import { MemoryStore } from './local-store';
-import { SealedDevice } from './sealed-device';
+import { SealedDevice, type SealedDeviceOptions } from './sealed-device';
 import { assertPassword } from './staff';
 
 const randomId = (prefix: string) => prefix + hex(globalThis.crypto.getRandomValues(new Uint8Array(8)));
@@ -229,6 +229,7 @@ export interface RecoverOptions {
     /** The device that is to have the records again. */
     device: { id: string; publicKeys: Uint8Array };
     fetch?: typeof fetch;
+    onDownload?: SealedDeviceOptions['onDownload'];
 }
 
 /**
@@ -245,7 +246,7 @@ export async function recover(options: RecoverOptions): Promise<{ ticket: string
         sqlite3, signingKey, boxKey: await importBoxKey(held.boxKey), clinic: ticket.clinic, device: held.device,
         keys: ticket.keys, devices: ticket.devices, former: ticket.former, seen: ticket.seen,
         journal: new JournalClient({ origin, clinic: ticket.clinic, device: held.device, signingKey, fetch: options.fetch }),
-        store: new MemoryStore()
+        store: new MemoryStore(), onDownload: options.onDownload
     });
     try {
         const report = await acting.open().catch((error) => {

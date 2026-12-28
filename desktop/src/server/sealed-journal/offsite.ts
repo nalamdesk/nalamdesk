@@ -46,7 +46,7 @@ export function sign(request: { method: string; host: string; path: string; head
         ...(credentials.sessionToken ? { 'x-amz-security-token': credentials.sessionToken } : {})
     };
     const names = Object.keys(headers).map((name) => name.toLowerCase()).sort();
-    const value = (name: string) => String(Object.entries(headers).find(([key]) => key.toLowerCase() === name)![1]).trim();
+    const value = (name: string) => String(Object.entries(headers).find(([key]) => key.toLowerCase() === name)![1]).trim().replace(/ +/g, ' ');
     const signed = names.join(';');
     const canonical = [request.method, request.path, '', ...names.map((name) => `${name}:${value(name)}`), '', signed, request.payloadHash].join('\n');
     const scope = `${amzDate.slice(0, 8)}/${region}/s3/aws4_request`;

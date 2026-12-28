@@ -5,7 +5,8 @@ import * as path from 'node:path';
 import { fakeS3, FakeS3 } from '../../sealed/testing/fake-s3';
 import { credentialsFrom, S3Offsite, sign } from './offsite';
 
-const keys = { accessKeyId: 'AKIAIOSFODNN7EXAMPLE', secretAccessKey: 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY' };
+// AWS's example secret. The key's id is not part of what is signed, so it is a placeholder.
+const keys = { accessKeyId: 'example-key-id', secretAccessKey: 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY' };
 const EMPTY = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
 
 let s3: FakeS3;
@@ -30,9 +31,15 @@ describe('the signature', () => {
     it("is the one AWS's own example gives", () => {
         const headers = sign({ method: 'GET', host: 'examplebucket.s3.amazonaws.com', path: '/test.txt', headers: { range: 'bytes=0-9' }, payloadHash: EMPTY },
             keys, 'us-east-1', new Date('2013-05-24T00:00:00.000Z'));
-        expect(headers['authorization']).toBe('AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request,' +
+        expect(headers['authorization']).toBe('AWS4-HMAC-SHA256 Credential=example-key-id/20130524/us-east-1/s3/aws4_request,' +
             'SignedHeaders=host;range;x-amz-content-sha256;x-amz-date,Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41');
         expect(headers).not.toHaveProperty('host');
+    });
+
+    it('counts a run of spaces in a header as one', () => {
+        const signed = (range: string) => sign({ method: 'GET', host: 'h', path: '/a', headers: { range }, payloadHash: EMPTY },
+            keys, 'ap-south-1', new Date(0))['authorization'];
+        expect(signed('  bytes=0-9,   20-29 ')).toBe(signed('bytes=0-9, 20-29'));
     });
 
     it('covers a temporary key\'s token', () => {

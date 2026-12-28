@@ -172,7 +172,10 @@ export class BookingInboxService implements MailboxHandler {
      */
     async decide(ref: string, decision: Decision, slot?: AppointmentSlot): Promise<void> {
         if (!REF_PATTERN.test(ref)) throw new BookingError('bad_ref', 'Not an online booking reference.');
-        const response = await this.deps.transport.send('POST', `/api/clinic/bookings/${ref}/decision`, { decision });
+        // The confirmed time goes with an acceptance, so the patient's page shows
+        // it, including a time set for a call-back.
+        const visit = decision === 'accepted' && slot ? { visit: { date: slot.date, time: slot.time } } : {};
+        const response = await this.deps.transport.send('POST', `/api/clinic/bookings/${ref}/decision`, { decision, ...visit });
         if (response.status === 409 && response.body?.error === 'already_decided') {
             const status = String(response.body?.status || '').toLowerCase();
             if (status === 'accepted' && decision === 'accepted' && slot) {
@@ -187,6 +190,9 @@ export class BookingInboxService implements MailboxHandler {
         }
         if (response.status === 409 && response.body?.error === 'slot_lost') {
             throw new BookingError('slot_lost', 'The request expired and the slot was taken by someone else.');
+        }
+        if (response.status === 409 && response.body?.error === 'slot_taken') {
+            throw new BookingError('slot_taken', 'Another patient has asked for that time. Pick a different one.');
         }
         if (response.status === 404) {
             // Expired after 48 hours: the patient can no longer see a status.

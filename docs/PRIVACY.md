@@ -110,6 +110,13 @@ NalamDesk forwards the locked copy and deletes it after 48 hours if the clinic
 has not collected it. The clinic is responsible for the details once it has
 them.
 
+So the patient can check the answer, NalamDesk also keeps the request's
+reference, the clinic, the time asked for or confirmed, and whether it is
+confirmed, without the patient's name. A request the clinic has not confirmed is
+removed after 48 hours, and a confirmed one the day after the visit. The
+patient's browser saves the clinic and time of each visit, which the patient can
+remove.
+
 ## Data retention and deletion
 
 - Data persists on the clinic device until the clinic deletes it.

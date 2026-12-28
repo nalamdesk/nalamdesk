@@ -1,46 +1,35 @@
-@import '@fontsource/newsreader/latin-500.css';
-@import '@fontsource/newsreader/latin-600.css';
-@import '@fontsource/atkinson-hyperlegible-next/latin-400.css';
-@import '@fontsource/atkinson-hyperlegible-next/latin-600.css';
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/plus-jakarta-sans';
 @import 'tailwindcss';
 
-/* Tokens from DESIGN.md ("Neighbourhood Noticeboard"). */
+/* Tokens from DESIGN.md, shared with nalamdesk.com. */
 @theme {
-    --font-display: 'Newsreader', 'Iowan Old Style', Georgia, serif;
-    --font-sans: 'Atkinson Hyperlegible Next', system-ui, sans-serif;
+    --font-display: 'Plus Jakarta Sans Variable', system-ui, sans-serif;
+    --font-sans: 'Inter Variable', system-ui, sans-serif;
 
-    --color-paper: #eef2f7;
-    --color-surface: #fcfdff;
-    --color-ink: #1b2230;
-    --color-ink-soft: #4a5263;
-    --color-line: #d5dce6;
-    --color-field-border: #a3adbd;
-    --color-placeholder: #646b7a;
-
-    --text-display: 2.5rem;
-    --text-display-lg: 3.25rem;
-    --text-headline-lg: 1.75rem;
-    --text-headline: 1.5rem;
-    --text-title: 1.375rem;
-    --color-brand: #1659c7;
-    --color-brand-deep: #0f3f8f;
-    --color-brand-wash: #e8effb;
-    --color-marigold: #d98a1c;
-    --color-marigold-wash: #fbefd9;
-    --color-leaf: #2b6e47;
-    --color-muted: #5b6170;
-    --color-danger: #a8261d;
-    --color-danger-wash: #fbeceb;
-
-    --radius-control: 6px;
-    --radius-panel: 10px;
-
-    --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+    --color-surface: #ffffff;
+    --color-ground: #f8fafc;
+    --color-band: #f1f5f9;
+    --color-ink: #0f172a;
+    --color-body: #334155;
+    --color-muted: #475569;
+    --color-line: #dbe2ea;
+    --color-edge: #b6c2d0;
+    --color-control: #8a97a8;
+    --color-brand: #1868db;
+    --color-brand-deep: #1254b0;
+    --color-brand-wash: #eaf2fd;
+    --color-leaf: #166534;
+    --color-leaf-wash: #e9f6ee;
+    --color-wait: #8a4b08;
+    --color-wait-wash: #fdf3e1;
+    --color-danger: #b42318;
+    --color-danger-wash: #fdecea;
 }
 
 @layer base {
     html {
-        background-color: var(--color-paper);
+        background-color: var(--color-surface);
         color: var(--color-ink);
         font-family: var(--font-sans);
         -webkit-text-size-adjust: 100%;
@@ -49,13 +38,14 @@
     body {
         min-height: 100dvh;
         font-size: 1rem;
-        line-height: 1.55;
+        line-height: 1.5;
     }
 
     h1,
     h2,
     h3 {
         font-family: var(--font-display);
+        letter-spacing: -0.015em;
         text-wrap: balance;
     }
 
@@ -64,20 +54,13 @@
         outline-offset: 2px;
     }
 
-    ::selection {
-        background: var(--color-marigold-wash);
-    }
-
-    dialog::backdrop {
-        background: rgb(27 34 48 / 0.45);
-    }
-
     @media (prefers-reduced-motion: reduce) {
         *,
         ::before,
         ::after {
             animation-duration: 0.01ms !important;
             transition-duration: 0.01ms !important;
+            scroll-behavior: auto !important;
         }
     }
 }
@@ -88,17 +71,20 @@
         align-items: center;
         justify-content: center;
         gap: 0.5rem;
-        min-height: 44px;
-        padding: 0.625rem 1.125rem;
-        border-radius: var(--radius-control);
+        min-height: 48px;
+        padding: 0 1.125rem;
+        border: 1px solid transparent;
+        border-radius: 10px;
         font-weight: 600;
-        transition: background-color 150ms var(--ease-out-quart), color 150ms var(--ease-out-quart);
         cursor: pointer;
+        transition: background-color 150ms ease-out;
     }
 
     .btn:disabled {
         cursor: not-allowed;
-        opacity: 0.55;
+        background: var(--color-band);
+        border-color: var(--color-band);
+        color: var(--color-muted);
     }
 
     .btn-primary {
@@ -110,33 +96,59 @@
         background: var(--color-brand-deep);
     }
 
-    .btn-quiet {
-        background: transparent;
+    .btn-outline {
+        background: var(--color-surface);
+        border-color: var(--color-edge);
+        color: var(--color-ink);
+    }
+
+    .btn-outline:hover:not(:disabled) {
+        background: var(--color-ground);
+        border-color: var(--color-brand);
+    }
+
+    .link {
+        color: var(--color-brand);
+        font-weight: 600;
+        text-underline-offset: 3px;
+    }
+
+    .link:hover {
         color: var(--color-brand-deep);
         text-decoration: underline;
-        text-underline-offset: 3px;
-        padding-inline: 0.25rem;
+    }
+
+    /* A time or day the patient can choose. */
+    .choice {
+        min-height: 48px;
+        border: 1px solid var(--color-edge);
+        border-radius: 10px;
+        background: var(--color-surface);
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        cursor: pointer;
+    }
+
+    .choice:hover:not(:disabled) {
+        border-color: var(--color-brand);
+    }
+
+    .choice[aria-pressed='true'] {
+        background: var(--color-brand);
+        border-color: var(--color-brand);
+        color: #fff;
     }
 
     .field {
         display: block;
         width: 100%;
-        min-height: 44px;
-        padding: 0.625rem 0.75rem;
+        min-height: 50px;
+        padding: 0.75rem 0.875rem;
         background: var(--color-surface);
-        border: 1px solid var(--color-field-border);
-        border-radius: var(--radius-control);
+        border: 1px solid var(--color-control);
+        border-radius: 10px;
+        font-size: 1.0625rem;
         color: var(--color-ink);
-    }
-
-    .field::placeholder {
-        color: var(--color-placeholder);
-    }
-
-    .field:focus {
-        outline: none;
-        border-color: var(--color-brand);
-        box-shadow: 0 0 0 3px rgb(22 89 199 / 0.2);
     }
 
     .field[aria-invalid='true'] {

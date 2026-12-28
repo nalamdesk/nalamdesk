@@ -24,8 +24,15 @@ import {
     isSealedEnvelope,
     isX25519PublicKey,
     LIMITS,
+    MAX_SLUGS,
+    optionalHours,
+    optionalPhone,
+    optionalText,
     PHONE_DIGEST,
+    RESERVED_SLUGS,
     slotIdOf,
+    SLUG,
+    slugify,
     TIME
 } from './validate.js';
 
@@ -53,12 +60,28 @@ export const POLICY = {
     publicCacheSeconds: 30,
     /** Without an IoT Core presence event, a desktop seen this recently counts as online. */
     onlineWindowMs: 5 * 60 * 1000,
-    slotDays: 14
+    slotDays: 14,
+    /** How many of a clinic's next open times the directory shows. */
+    nextSlots: 3,
+    /** A confirmed visit's status record is never kept longer than this. */
+    maxVisitKeepMs: 90 * 24 * 60 * 60 * 1000
 };
 
 /** India Standard Time calendar date; clinics and patients are all in IST. */
 export function istDate(nowMs: number): string {
     return new Date(nowMs + 330 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+/** When a confirmed visit's status record may go: the end of the day after the visit, IST. */
+export function visitExpiry(date: string): number {
+    return Date.parse(`${addDays(date, 2)}T00:00:00+05:30`);
+}
+
+/** `2026-10-20T10:00` -> its date and time. */
+function slotParts(slotId: string | null): { date: string; time: string } | null {
+    if (!slotId) return null;
+    const [date, time] = slotId.split('T') as [string, string];
+    return { date, time };
 }
 
 const STATUS_LABEL: Record<BookingStatus, string> = {
@@ -130,26 +153,65 @@ export function createBookingApp(deps: BookingDeps): Hono {
 
     // ---- Public ----
 
+    /** Open, future slots for the next 14 days, soonest first. */
+    const openSlots = async (clinicId: string) => {
+        const now = nowMs();
+        const today = istDate(now);
+        const nowTime = new Date(now + 330 * 60 * 1000).toISOString().slice(11, 16);
+        const slots = await deps.slots.listBetween(clinicId, today, addDays(today, POLICY.slotDays - 1));
+        return slots
+            .filter((slot) => slot.state === 'available' || (slot.state === 'held' && (slot.heldUntil ?? 0) <= now))
+            .filter((slot) => slot.date > today || slot.time > nowTime)
+            .map((slot) => ({ slotId: slot.slotId, date: slot.date, time: slot.time }))
+            .sort((a, b) => a.slotId.localeCompare(b.slotId));
+    };
+
+    /** What a patient may know about a clinic. */
+    const publicDetails = (clinic: Clinic) => ({
+        clinicId: clinic.clinicId,
+        slug: clinic.slug || clinic.clinicId,
+        name: clinic.name,
+        city: clinic.city,
+        specialty: clinic.specialty,
+        doctor: clinic.doctor || undefined,
+        address: clinic.address || undefined,
+        phone: clinic.phone || undefined,
+        hours: clinic.hours
+    });
+
+    const directoryEntry = async (clinic: Clinic) => ({
+        ...publicDetails(clinic),
+        online: isOnline(clinic, nowMs()),
+        sealingPublicKey: clinic.sealingPublicKey,
+        next: (await openSlots(clinic.clinicId)).slice(0, POLICY.nextSlots)
+    });
+
     app.get('/api/clinics', async (c) => {
         const started = nowMs();
-        const now = nowMs();
         const clinics = await deps.clinics.listListed();
+        const entries = await Promise.all(clinics.map(directoryEntry));
         publicCache(c);
         timed({ route: 'clinics', path: '/api/clinics', status: 200 }, started);
         // Search runs in the browser over this list: it is small, cached, and
         // keeps search terms out of CloudFront cache keys and logs.
-        return c.json({
-            clinics: clinics
-                .map((clinic) => ({
-                    clinicId: clinic.clinicId,
-                    name: clinic.name,
-                    city: clinic.city,
-                    specialty: clinic.specialty,
-                    online: isOnline(clinic, now),
-                    sealingPublicKey: clinic.sealingPublicKey
-                }))
-                .sort((a, b) => a.name.localeCompare(b.name))
-        });
+        return c.json({ clinics: entries.sort((a, b) => a.name.localeCompare(b.name)) });
+    });
+
+    // One clinic by its slug (or its ID), for the clinic's own page.
+    app.get('/api/clinics/:slug', async (c) => {
+        const started = nowMs();
+        const slug = c.req.param('slug');
+        const owner = SLUG.test(slug) ? await deps.clinics.slugOwner(slug) : null;
+        const clinicId = owner ?? (CLINIC_ID.test(slug) ? slug : null);
+        const clinic = clinicId ? await deps.clinics.get(clinicId) : null;
+        if (!clinic || !clinic.listed) {
+            timed({ route: 'clinics', path: '/api/clinics/:slug', status: 404, code: 'unknown_clinic' }, started);
+            return refuse(c, 404, 'unknown_clinic');
+        }
+        const entry = await directoryEntry(clinic);
+        publicCache(c);
+        timed({ route: 'clinics', path: '/api/clinics/:slug', clinicId: clinic.clinicId, status: 200 }, started);
+        return c.json({ clinic: entry });
     });
 
     app.get('/api/slots/:clinicId', async (c) => {
@@ -160,15 +222,7 @@ export function createBookingApp(deps: BookingDeps): Hono {
             timed({ route: 'slots', path: '/api/slots/:clinicId', status: 404, code: 'unknown_clinic' }, started);
             return refuse(c, 404, 'unknown_clinic');
         }
-        const now = nowMs();
-        const today = istDate(now);
-        const nowTime = new Date(now + 330 * 60 * 1000).toISOString().slice(11, 16);
-        const slots = await deps.slots.listBetween(clinicId, today, addDays(today, POLICY.slotDays - 1));
-        const open = slots
-            .filter((slot) => slot.state === 'available' || (slot.state === 'held' && (slot.heldUntil ?? 0) <= now))
-            .filter((slot) => slot.date > today || slot.time > nowTime)
-            .map((slot) => ({ slotId: slot.slotId, date: slot.date, time: slot.time }))
-            .sort((a, b) => a.slotId.localeCompare(b.slotId));
+        const open = await openSlots(clinicId);
         publicCache(c);
         timed({ route: 'slots', path: '/api/slots/:clinicId', clinicId, status: 200 }, started);
         return c.json({ clinicId, slots: open });
@@ -281,7 +335,15 @@ export function createBookingApp(deps: BookingDeps): Hono {
         }
         const clinic = await deps.clinics.get(booking.clinicId);
         timed({ route: 'status', path: '/api/booking/:ref', clinicId: booking.clinicId, status: 200 }, started);
-        return c.json({ ref, status: STATUS_LABEL[booking.status], clinicName: clinic?.name ?? null });
+        return c.json({
+            ref,
+            status: STATUS_LABEL[booking.status],
+            clinicName: clinic?.name ?? null,
+            clinic: clinic ? publicDetails(clinic) : null,
+            slot: booking.visit ?? slotParts(booking.slotId),
+            requestedAt: booking.createdAt,
+            decidedAt: booking.decidedAt ?? null
+        });
     });
 
     // ---- Signed by the clinic's paired desktop ----
@@ -308,6 +370,34 @@ export function createBookingApp(deps: BookingDeps): Hono {
         await next();
     });
 
+    /**
+     * The slug this listing should use: the one asked for, else the one the
+     * clinic has, else one made from its name. Refused when the one asked for
+     * is another clinic's or the clinic has claimed too many.
+     */
+    const chooseSlug = async (clinicId: string, name: string, wanted: string | undefined, existing: Clinic | null) => {
+        const claimed = existing?.slugs ?? [];
+        const keep = (slug: string) => ({ slug });
+        const refused = (claim: 'taken' | 'limit') => (claim === 'taken' ? 'slug_taken' as const : 'slug_limit' as const);
+        if (!wanted && existing?.slug) return keep(existing.slug);
+        if (wanted && claimed.includes(wanted)) return keep(wanted);
+        const claim = (slug: string) => deps.clinics.claimSlug(slug, clinicId, MAX_SLUGS);
+        if (wanted) {
+            const result = await claim(wanted);
+            return result === 'claimed' ? keep(wanted) : refused(result);
+        }
+        const random = () => crypto.randomBytes(4).toString('hex').slice(0, 6);
+        const base = slugify(name) ?? `clinic-${random()}`;
+        const candidates = [base, ...[2, 3, 4, 5].map((n) => `${base}-${n}`), `${base.slice(0, 30)}-${random()}`];
+        for (const slug of candidates) {
+            if (RESERVED_SLUGS.has(slug)) continue;
+            const result = await claim(slug);
+            if (result === 'claimed') return keep(slug);
+            if (result === 'limit') return refused(result);
+        }
+        return 'slug_taken' as const;
+    };
+
     clinicApi.put('/listing', async (c) => {
         const started = nowMs();
         const clinicId = c.get('clinicId');
@@ -316,13 +406,29 @@ export function createBookingApp(deps: BookingDeps): Hono {
         const city = cleanText(body?.city);
         const specialty = cleanText(body?.specialty) ?? 'General Practice';
         const sealingPublicKey = body?.sealingPublicKey;
-        if (!name || !city || !isX25519PublicKey(sealingPublicKey)) {
+        const doctor = optionalText(body?.doctor, LIMITS.textField);
+        const address = optionalText(body?.address, LIMITS.addressField);
+        const phone = optionalPhone(body?.phone);
+        const hours = optionalHours(body?.hours);
+        const wanted = body?.slug === undefined || body?.slug === null || body?.slug === '' ? undefined : body.slug;
+        if (
+            !name || !city || !isX25519PublicKey(sealingPublicKey)
+            || doctor === null || address === null || phone === null || hours === null
+            || (wanted !== undefined && (typeof wanted !== 'string' || !SLUG.test(wanted) || RESERVED_SLUGS.has(wanted)))
+        ) {
             timed({ route: 'clinic', path: '/api/clinic/listing', clinicId, status: 400, code: 'bad_request' }, started);
             return refuse(c, 400, 'bad_request');
         }
-        await deps.clinics.upsertListing(clinicId, { name, city, specialty, sealingPublicKey, deviceId: c.get('deviceId') }, nowMs());
+        const chosen = await chooseSlug(clinicId, name, wanted, await deps.clinics.get(clinicId));
+        if (typeof chosen === 'string') {
+            timed({ route: 'clinic', path: '/api/clinic/listing', clinicId, status: 409, code: chosen }, started);
+            return refuse(c, 409, chosen);
+        }
+        await deps.clinics.upsertListing(clinicId, {
+            name, city, specialty, sealingPublicKey, deviceId: c.get('deviceId'), doctor, address, phone, hours, ...chosen
+        }, nowMs());
         timed({ route: 'clinic', path: '/api/clinic/listing', clinicId, status: 200 }, started);
-        return c.json({ clinicId, listed: true });
+        return c.json({ clinicId, listed: true, slug: chosen.slug });
     });
 
     clinicApi.delete('/listing', async (c) => {
@@ -377,44 +483,67 @@ export function createBookingApp(deps: BookingDeps): Hono {
         return c.json({ clinicId, slots });
     });
 
+    /**
+     * Books `slotId` for `ref` if the clinic published it: 'booked' when it is
+     * now (or already was) this request's, 'taken' when someone else has it,
+     * 'none' when there is no such published slot.
+     */
+    const takeSlot = async (clinicId: string, slotId: string, ref: string, untilMs: number) => {
+        const slot = await deps.slots.get(clinicId, slotId);
+        if (!slot) return 'none' as const;
+        if (slot.ref === ref && slot.state === 'booked') return 'booked' as const;
+        if (!(slot.ref === ref && slot.state === 'held') && !(await deps.slots.hold(clinicId, slotId, ref, untilMs, nowMs()))) return 'taken' as const;
+        return (await deps.slots.book(clinicId, slotId, ref)) ? ('booked' as const) : ('taken' as const);
+    };
+
     clinicApi.post('/bookings/:ref/decision', async (c) => {
         const started = nowMs();
         const clinicId = c.get('clinicId');
         const ref = c.req.param('ref');
         const body = await readJson(c);
         const decision = body?.decision;
-        if (!BOOKING_REF.test(ref) || (decision !== 'accepted' && decision !== 'declined')) {
-            timed({ route: 'clinic', path: '/api/clinic/bookings/:ref/decision', clinicId, status: 400, code: 'bad_request' }, started);
-            return refuse(c, 400, 'bad_request');
-        }
+        // The time the clinic is giving: for a call-back, or instead of the one asked for.
+        const given = body?.visit as { date?: unknown; time?: unknown } | undefined;
+        const givenOk = given === undefined || given === null
+            || (isCalendarDate(given.date) && typeof given.time === 'string' && TIME.test(given.time));
+        const path = '/api/clinic/bookings/:ref/decision';
+        const fail = (status: number, code: string, extra: Record<string, unknown> = {}) => {
+            timed({ route: 'clinic', path, clinicId, status, code }, started);
+            return refuse(c, status, code, extra);
+        };
+        if (!BOOKING_REF.test(ref) || (decision !== 'accepted' && decision !== 'declined') || !givenOk) return fail(400, 'bad_request');
         const booking = await deps.bookings.get(ref);
-        if (!booking || booking.clinicId !== clinicId || booking.expiresAt <= nowMs()) {
-            timed({ route: 'clinic', path: '/api/clinic/bookings/:ref/decision', clinicId, status: 404, code: 'unknown_ref' }, started);
-            return refuse(c, 404, 'unknown_ref');
-        }
+        if (!booking || booking.clinicId !== clinicId || booking.expiresAt <= nowMs()) return fail(404, 'unknown_ref');
         if (booking.status !== 'requested') {
             // A retried decision is fine; changing one is not.
             if (booking.status === decision) return c.json({ ref, status: STATUS_LABEL[booking.status] });
-            timed({ route: 'clinic', path: '/api/clinic/bookings/:ref/decision', clinicId, status: 409, code: 'already_decided' }, started);
-            return refuse(c, 409, 'already_decided', { status: STATUS_LABEL[booking.status] });
+            return fail(409, 'already_decided', { status: STATUS_LABEL[booking.status] });
         }
-        if (booking.slotId !== null) {
-            const moved = decision === 'accepted'
-                ? await deps.slots.book(clinicId, booking.slotId, ref)
-                : await deps.slots.release(clinicId, booking.slotId, ref);
-            if (!moved && decision === 'accepted') {
-                // The hold is gone (lapsed and taken by someone else).
-                timed({ route: 'clinic', path: '/api/clinic/bookings/:ref/decision', clinicId, status: 409, code: 'slot_lost' }, started);
-                return refuse(c, 409, 'slot_lost');
+
+        let visit: { date: string; time: string } | undefined;
+        let expiresAt = booking.expiresAt;
+        if (decision === 'accepted') {
+            visit = given ? { date: given.date as string, time: given.time as string } : slotParts(booking.slotId) ?? undefined;
+            if (visit) expiresAt = Math.min(Math.max(booking.expiresAt, visitExpiry(visit.date)), nowMs() + POLICY.maxVisitKeepMs);
+            const target = visit ? slotIdOf(visit.date, visit.time) : null;
+            if (target) {
+                const taken = await takeSlot(clinicId, target, ref, expiresAt);
+                // The requested slot must still be the patient's; any other time
+                // the clinic chooses need not have been published.
+                if (target === booking.slotId && taken !== 'booked') return fail(409, 'slot_lost');
+                if (taken === 'taken') return fail(409, 'slot_taken');
             }
+            if (booking.slotId !== null && target !== booking.slotId) await deps.slots.release(clinicId, booking.slotId, ref);
+        } else if (booking.slotId !== null) {
+            await deps.slots.release(clinicId, booking.slotId, ref);
         }
-        if (!(await deps.bookings.decide(ref, decision))) {
+
+        if (!(await deps.bookings.decide(ref, decision, { decidedAt: nowMs(), expiresAt, visit }))) {
             const latest = await deps.bookings.get(ref);
             if (latest?.status === decision) return c.json({ ref, status: STATUS_LABEL[decision] });
-            timed({ route: 'clinic', path: '/api/clinic/bookings/:ref/decision', clinicId, status: 409, code: 'already_decided' }, started);
-            return refuse(c, 409, 'already_decided');
+            return fail(409, 'already_decided');
         }
-        timed({ route: 'clinic', path: '/api/clinic/bookings/:ref/decision', clinicId, status: 200 }, started);
+        timed({ route: 'clinic', path, clinicId, status: 200 }, started);
         return c.json({ ref, status: STATUS_LABEL[decision] });
     });
 

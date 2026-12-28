@@ -153,6 +153,7 @@ export function buildServerApp(env: NodeJS.ProcessEnv, adapters: Adapters): { ap
         inbox: adapters.inbox,
         clinicQuota: adapters.clinicQuota!,
         plans: adapters.plans!,
+        webOrigins: (env.WEB_ORIGINS ?? '').split(',').filter(Boolean),
         verifyGatewayJwt: createGatewayJwtVerifier({
             certsUrl: config.gatewayCertsUrl,
             issuer: env.ABDM_GATEWAY_ISSUER || undefined,

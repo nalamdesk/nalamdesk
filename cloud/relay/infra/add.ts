@@ -15,7 +15,8 @@ export function addRelay(app: App): RelayStack {
         zoneName,
         codeDir: bundleRelay(),
         gatewayIssuer: app.node.tryGetContext('gatewayIssuer'),
-        planDefault: app.node.tryGetContext('planDefault')
+        planDefault: app.node.tryGetContext('planDefault'),
+        webOrigins: app.node.tryGetContext('webOrigins')
     });
 
     for (const [key, value] of Object.entries(stackTags(stage, 'relay'))) Tags.of(relay).add(key, value);

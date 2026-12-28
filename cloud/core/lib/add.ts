@@ -34,7 +34,8 @@ export function addCore(app: App): { edge: CoreEdgeStack; core: CoreStack } {
         bookingDomain,
         bookingCertificate: edge.bookingCertificate,
         budgetEmail,
-        opsDomainPrefix: app.node.tryGetContext('opsDomainPrefix')
+        opsDomainPrefix: app.node.tryGetContext('opsDomainPrefix'),
+        webOrigins: app.node.tryGetContext('webOrigins')
     });
 
     for (const stack of [edge, core]) {

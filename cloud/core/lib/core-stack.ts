@@ -10,7 +10,7 @@ import { AttributeType, Billing, TableV2 } from 'aws-cdk-lib/aws-dynamodb';
 import { PolicyStatement, Role, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
 import { CfnPolicy as CfnIotPolicy, CfnTopicRule } from 'aws-cdk-lib/aws-iot';
 import type { IHostedZone } from 'aws-cdk-lib/aws-route53';
-import { BlockPublicAccess, Bucket, BucketEncryption } from 'aws-cdk-lib/aws-s3';
+import { BlockPublicAccess, Bucket, BucketEncryption, HttpMethods } from 'aws-cdk-lib/aws-s3';
 import { Topic } from 'aws-cdk-lib/aws-sns';
 import { EmailSubscription } from 'aws-cdk-lib/aws-sns-subscriptions';
 import { StringParameter } from 'aws-cdk-lib/aws-ssm';
@@ -36,6 +36,8 @@ export interface CoreStackProps extends StackProps {
     dailyCloudFrontBudgetUsd?: number;
     /** Cognito managed login domain prefix for the ops console; globally unique. */
     opsDomainPrefix?: string;
+    /** Addresses of the hosted app, whose pages download large sealed mail; comma-separated. */
+    webOrigins?: string;
 }
 
 /**
@@ -256,7 +258,8 @@ export class CoreStack extends Stack {
             blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
             enforceSSL: true,
             removalPolicy: RemovalPolicy.DESTROY,
-            lifecycleRules: [{ prefix: 'mailbox/', expiration: Duration.days(2) }]
+            lifecycleRules: [{ prefix: 'mailbox/', expiration: Duration.days(2) }],
+            ...(props.webOrigins ? { cors: [{ allowedMethods: [HttpMethods.GET], allowedOrigins: props.webOrigins.split(',') }] } : {})
         });
 
         // The doorbell: each paired desktop holds an IoT certificate for a

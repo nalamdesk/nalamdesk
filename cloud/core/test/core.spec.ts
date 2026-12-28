@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { CoreEdgeStack } from '../lib/edge-stack.js';
 import { CoreStack } from '../lib/core-stack.js';
 
-function synth() {
+function synth(webOrigins?: string) {
     const app = new App();
     const env = { account: '123456789012' };
     const edge = new CoreEdgeStack(app, 'Edge', {
@@ -17,7 +17,7 @@ function synth() {
         stage: 'sandbox', zone: edge.zone,
         bridgeDomain: 'abdm-sandbox.example.in', bridgeCertificate: edge.bridgeCertificate,
         bookingDomain: 'book-sandbox.example.in', bookingCertificate: edge.bookingCertificate,
-        budgetEmail: 'ops@example.in'
+        budgetEmail: 'ops@example.in', webOrigins
     });
     return { edge: Template.fromStack(edge), core: Template.fromStack(core) };
 }
@@ -171,6 +171,13 @@ describe('Core stacks', () => {
         core.hasResourceProperties('AWS::S3::Bucket', {
             LifecycleConfiguration: { Rules: [Match.objectLike({ Prefix: 'mailbox/', ExpirationInDays: 2, Status: 'Enabled' })] },
             PublicAccessBlockConfiguration: Match.objectLike({ BlockPublicAcls: true, RestrictPublicBuckets: true })
+        });
+    });
+
+    it('lets only the hosted app\'s pages read large mail in a browser', () => {
+        core.hasResourceProperties('AWS::S3::Bucket', { LifecycleConfiguration: Match.anyValue(), CorsConfiguration: Match.absent() });
+        synth('https://sealed.example.in').core.hasResourceProperties('AWS::S3::Bucket', {
+            CorsConfiguration: { CorsRules: [{ AllowedMethods: ['GET'], AllowedOrigins: ['https://sealed.example.in'] }] }
         });
     });
 

@@ -29,6 +29,8 @@ export interface RelayStackProps extends StackProps {
     gatewayIssuer?: string;
     /** `free` turns plan enforcement on (#403); otherwise every clinic keeps the limits from before plans. */
     planDefault?: string;
+    /** Addresses of the hosted app whose pages call the relay, comma-separated. */
+    webOrigins?: string;
 }
 
 export const RELAY_LIMITS = {
@@ -241,6 +243,7 @@ export class RelayStack extends Stack {
                     IOT_DATA_ENDPOINT: core('iot-data-endpoint'),
                     IOT_POLICY_NAME: iotPolicyName,
                     DOORBELL_TOPIC_PREFIX: doorbellTopicPrefix,
+                    ...(props.webOrigins ? { WEB_ORIGINS: props.webOrigins } : {}),
                     ...(props.gatewayIssuer ? { ABDM_GATEWAY_ISSUER: props.gatewayIssuer } : {})
                 },
                 telemetryConfig: {

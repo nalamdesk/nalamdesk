@@ -17,12 +17,17 @@ const mailbox: MailboxItem[] = [];
 const now = Date.now();
 
 const demo = [
-    { clinicId: 'demo-anna-nagar', name: 'Arogya Family Clinic', city: 'Chennai', specialty: 'General Practice', online: true },
-    { clinicId: 'demo-gandhipuram', name: 'Kovai Child Care', city: 'Coimbatore', specialty: 'Paediatrics', online: false }
+    {
+        clinicId: 'demo-anna-nagar', name: 'Arogya Family Clinic', city: 'Chennai', specialty: 'General Practice', online: true,
+        slug: 'arogya', doctor: 'Dr. Priya Raman', address: '12, 2nd Main Road, Gandhi Nagar, Adyar, Chennai', phone: '044 5550 0142',
+        hours: [...Array(6).fill([['09:30', '12:00'], ['16:00', '18:00']]), []] as [string, string][][]
+    },
+    { clinicId: 'demo-gandhipuram', name: 'Kovai Child Care', city: 'Coimbatore', specialty: 'Paediatrics', online: false, slug: 'kovai-child-care' }
 ];
 for (const clinic of demo) {
     const { publicKey } = crypto.generateKeyPairSync('x25519');
     const sealingPublicKey = publicKey.export({ type: 'spki', format: 'der' }).subarray(-32).toString('base64');
+    await clinics.claimSlug(clinic.slug, clinic.clinicId, 1);
     await clinics.upsertListing(clinic.clinicId, { ...clinic, sealingPublicKey, deviceId: `dev-${clinic.clinicId}` }, now);
     Object.assign(clinics.rows.get(clinic.clinicId)!, { online: clinic.online, lastSeenAt: clinic.online ? now : now - 60 * 60 * 1000 });
     const dates = [0, 1, 2].map((d) => addDays(istDate(now), d));

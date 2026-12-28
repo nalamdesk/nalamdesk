@@ -1,0 +1,25 @@
+import { useEffect } from 'react';
+
+const SECTIONS = [
+    ['Your name, phone number and reason', 'They are locked on your device so that only the clinic you choose can read them. NalamBook passes on the locked copy and deletes it after 48 hours if the clinic has not collected it.'],
+    ['Your visit', 'We keep the reference, the clinic, the time and whether it is confirmed, without your name. A request the clinic has not confirmed is removed after 48 hours, a confirmed one the day after the visit.'],
+    ['Your phone number', 'To stop one number from filling a clinic’s day, we keep a scrambled code made from it until the clinic answers.'],
+    ['This device', 'The clinic and time of your visits are saved in this browser so you can find them again. You can remove each one.']
+] as const;
+
+export function PrivacyPage() {
+    useEffect(() => {
+        document.title = 'Privacy · NalamBook';
+    }, []);
+    return (
+        <div className="mx-auto w-full max-w-[640px] px-5 py-4 md:py-12">
+            <h1 className="text-[2rem] font-extrabold leading-tight">Privacy</h1>
+            {SECTIONS.map(([title, text]) => (
+                <section key={title} className="mt-7">
+                    <h2 className="text-lg font-bold">{title}</h2>
+                    <p className="mt-1.5 text-body">{text}</p>
+                </section>
+            ))}
+        </div>
+    );
+}

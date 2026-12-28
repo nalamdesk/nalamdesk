@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CLINIC_ID, harness, NOW, TOMORROW } from './helpers.js';
+import { CLINIC_ID, harness, NOW, TODAY, TOMORROW } from './helpers.js';
 
 describe('public directory and slots', () => {
     it('lists listed clinics with their sealing key and a 30-second cache', async () => {
@@ -16,7 +16,13 @@ describe('public directory and slots', () => {
             city: 'Chennai',
             specialty: 'General Practice',
             online: true,
-            sealingPublicKey: h.clinic.publicRaw
+            sealingPublicKey: h.clinic.publicRaw,
+            slug: CLINIC_ID,
+            next: [
+                { slotId: '2026-10-19T10:00', date: TODAY, time: '10:00' },
+                { slotId: '2026-10-20T10:00', date: TOMORROW, time: '10:00' },
+                { slotId: '2026-10-20T10:30', date: TOMORROW, time: '10:30' }
+            ]
         }]);
     });
 

@@ -127,6 +127,7 @@ describeUnits('BookingInboxService', () => {
         h.respond(() => ({ status: 200, body: { ref: REF, status: 'Accepted' } }));
         await h.service.decide(REF, 'accepted', { date: '2026-10-20', time: '10:00' });
         expect(h.accepted).toEqual([{ id: REF, date: '2026-10-20', time: '10:00' }]);
+        expect(h.sent[0]!.body).toEqual({ decision: 'accepted', visit: { date: '2026-10-20', time: '10:00' } });
 
         // A crash after the cloud accepted: the retry finds it already accepted
         // there and still books it here (the store ignores a repeat).

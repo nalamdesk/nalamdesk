@@ -9,7 +9,7 @@ import { decodeJoinRequest, decodeTicket, encodeTicket, STAFF_DEVICE_NAME } from
 import { loadSqlite } from '../engine/load-sqlite';
 import { importBoxKey, importSigningKey } from '../device/device-keys';
 import { JoinAttempt, JoinReview } from '../device/join';
-import { forgetIdentity, loadIdentity, newIdentity, updateIdentity, sessionKeeper } from '../device/identity';
+import { forgetIdentity, loadIdentity, newIdentity, updateIdentity, sessionKeeper, whoAmI } from '../device/identity';
 import { assertRecoveryCodeOf, endUsedRecoveries, recover, replaceRecoveryCodes, restore, signUp } from '../device/sign-up';
 import { JournalClient, JournalError } from '../device/journal-client';
 import { deleteDisks, openDisks } from '../device/browser-disks';
@@ -19,6 +19,7 @@ import { screensApi } from '../device/screens-api';
 import { StaffSession } from '../device/staff';
 import { browserCloud } from './browser-cloud';
 import { hold, recordsName } from './hold';
+import { lastUsed, watchUse } from '../device/device-use';
 import type { DeviceList, OpenRequest, Operations, Reply, Request, Standing } from './protocol';
 import { verify } from './shims/argon2';
 import { cedarReady } from './shims/cedar';
@@ -38,7 +39,9 @@ let release: (() => void) | null = null;
 /** ABDM and online booking, while this page is open. */
 let cloud: ReturnType<typeof browserCloud> | null = null;
 const readCloud = () => void cloud?.refresh().catch((error) => console.warn('[sealed] the cloud settings could not be read', error));
+let stopWatching = () => { /* nothing watched yet */ };
 const stopCloud = () => {
+    stopWatching();
     cloud?.stop();
     cloud = null;
 };
@@ -116,14 +119,19 @@ const opened = () => {
     return device;
 };
 
+/** All that this browser keeps, opened with the service's half of its key. */
+const mine = () => loadIdentity({ origin: scope.location.origin, keep: __SEALED_OFFLINE__ });
+
 async function standing(): Promise<Standing> {
-    const me = await loadIdentity();
-    if (!me?.ticket) return { state: 'none' };
-    return { state: 'member', device: me.device, recoveryCodes: me.recoveryCodes, usedCodeLive: !!me.usedRecoveries?.length };
+    const member = await whoAmI();
+    if (!member?.clinic) return { state: 'none' };
+    // Opening the records says what is wrong, if the service cannot be reached or this device was removed.
+    const me = await mine().catch(() => null);
+    return { state: 'member', device: member.device, recoveryCodes: me?.recoveryCodes, usedCodeLive: !!me?.usedRecoveries?.length };
 }
 
 const notYet = async () => {
-    if ((await loadIdentity())?.ticket) throw new Error('This browser already belongs to an organisation');
+    if ((await whoAmI())?.clinic) throw new Error('This browser already belongs to an organisation');
 };
 
 async function start({ origin, invite, kind, admin, clinicName }: Operations['start']['arg']) {
@@ -207,11 +215,14 @@ async function recoverHere({ origin, code, kind }: Operations['recover']['arg'])
 }
 
 async function resume(origin: string) {
-    const me = await loadIdentity();
+    const me = await mine();
     if (!me?.ticket) throw new Error('This browser does not belong to an organisation yet');
     const report = await openDevice({ origin, ticket: me.ticket, device: me.device, signingKey: me.signingKey, boxKey: me.boxKey });
     staff = new StaffSession(opened(), verify);
     screens = screensApi(staff, Date.now, sessionKeeper);
+    const tidy = () => staff!.removeUnused();
+    staff.onSignedIn = () => void tidy().catch((error) => console.warn('[sealed] unused devices were not removed', error));
+    stopWatching = watchUse(opened(), tidy);
     cloud = browserCloud(opened());
     staff.cloud = cloud.handle;
     readCloud();
@@ -224,7 +235,7 @@ async function resume(origin: string) {
  * kept, and tried again at the next opening. True when none is left.
  */
 async function endUsedCodes(also?: string) {
-    const pending = (await loadIdentity())?.usedRecoveries ?? [];
+    const pending = (await mine())?.usedRecoveries ?? [];
     const used = also && !pending.includes(also) ? [...pending, also] : pending;
     if (!used.length) return true;
     await updateIdentity({ usedRecoveries: used });
@@ -244,8 +255,8 @@ async function call({ method, args, actor }: Operations['call']['arg']) {
 }
 
 async function forgotPassword({ origin, code, username, password }: Operations['forgotPassword']['arg']) {
-    const me = await loadIdentity();
-    const used = await assertRecoveryCodeOf(decodeTicket(me!.ticket!).clinic, opened().devices.current, origin, code);
+    const me = await mine();
+    const used = await assertRecoveryCodeOf(me!.clinic!, opened().devices.current, origin, code);
     if (me!.usedRecoveries?.includes(used)) throw new Error('That recovery code has been used. Use another one.');
     await signedIn().replaceAdminPassword(username, password);
     return { codeEnded: await endUsedCodes(used) };
@@ -253,11 +264,9 @@ async function forgotPassword({ origin, code, username, password }: Operations['
 
 async function newRecovery(password: string) {
     await signedIn().assertMayReplaceRecovery(password);
-    const me = (await loadIdentity())!;
-    const { clinic } = decodeTicket(me.ticket!);
+    const { clinic, journal } = await asMember();
     await replaceRecoveryCodes({
-        clinic, device: opened(),
-        journal: new JournalClient({ origin: scope.location.origin, clinic, device: me.device, signingKey: me.signingKey }),
+        clinic, device: opened(), journal,
         keep: (recoveryCodes) => updateIdentity({ recoveryCodes })
     });
     await signedIn().noteRecoveryReplaced();
@@ -269,7 +278,7 @@ async function approve(text: string, name: string) {
     const join = await opened().addDevice(request.device, request.publicKeys);
     // The device is approved whether or not the name is taken.
     const unnamed = name.trim() ? await signedIn().nameDevice(request.device, name).then(() => undefined, (error) => String(error.message)) : undefined;
-    const { clinic } = decodeTicket((await loadIdentity())!.ticket!);
+    const { clinic } = await asMember();
     return { device: request.device, ticket: encodeTicket({ clinic, ...join }), unnamed };
 }
 
@@ -282,14 +291,14 @@ async function devices(): Promise<DeviceList> {
     await signedIn().role();
     const { current, former } = opened().devices;
     const real = (map: object) => Object.keys(map).filter((id) => !isRecoveryDevice(id)).sort();
-    const { clinic } = decodeTicket((await loadIdentity())!.ticket!);
+    const { clinic } = await asMember();
     return { clinic, self: opened().id, current: real(current), removed: real(former), names: await signedIn().deviceNames() };
 }
 
 /** This device's way to the service, outside the records it holds open. */
 async function asMember() {
-    const me = (await loadIdentity())!;
-    const { clinic } = decodeTicket(me.ticket!);
+    const me = (await whoAmI())!;
+    const clinic = me.clinic!;
     const journal = new JournalClient({ origin: scope.location.origin, clinic, device: me.device, signingKey: me.signingKey });
     return { me, clinic, journal };
 }
@@ -309,17 +318,18 @@ async function devicesView(): Promise<SealedDevicesView> {
     const names = await signedIn().deviceNames();
     const self = opened().id;
     const current = Object.keys(opened().devices.current);
-    const { clinic } = decodeTicket((await loadIdentity())!.ticket!);
+    const { clinic } = await asMember();
     const at = await opened().checkCode();
     const behind = await opened().behind();
+    const used = await lastUsed(opened());
     return {
         support: { clinic, save: at.n, check: at.code },
         organisation: id,
         devices: current.filter((one) => !isRecoveryDevice(one)).sort((a, b) => Number(b === self) - Number(a === self) || a.localeCompare(b))
-            .map((one) => ({ device: one, name: names[one] ?? null, self: one === self, behind: behind.includes(one) })),
+            .map((one) => ({ device: one, name: names[one] ?? null, self: one === self, lastUsed: used[one] ?? null, behind: behind.includes(one) })),
         recoveryCodes: current.filter(isRecoveryDevice).length,
         root,
-        newCodes: root ? (await loadIdentity())!.recoveryCodes : undefined
+        newCodes: root ? (await mine())!.recoveryCodes : undefined
     };
 }
 
@@ -375,10 +385,8 @@ async function refuseJoin(request: string) {
 
 /** Only once the service has said this device is out: nothing else can bring its keys back. */
 async function forget() {
-    const me = await loadIdentity();
-    if (!me?.ticket) return;
-    const { clinic } = decodeTicket(me.ticket);
-    const journal = new JournalClient({ origin: scope.location.origin, clinic, device: me.device, signingKey: me.signingKey });
+    if (!(await whoAmI())?.clinic) return;
+    const { me, clinic, journal } = await asMember();
     const removed = await journal.entry(1).then(() => false, (error) => error instanceof JournalError && error.status === 403);
     if (!removed) throw new Error('This device still belongs to the organisation');
     stopCloud();

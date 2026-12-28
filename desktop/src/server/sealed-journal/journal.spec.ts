@@ -362,6 +362,44 @@ describe('sealed journal', () => {
     });
 });
 
+describe('the service\'s half of the key to what a device keeps', () => {
+    const half = (device: string, keys = publicKeys[device], signer = signers[device]) =>
+        call(device, 'GET', `half?keys=${toBase64Url(keys)}`, undefined, undefined, undefined, signer);
+    const given = async (response: Response) => {
+        expect(response.status).toBe(200);
+        return toBase64Url(new Uint8Array(await response.arrayBuffer()));
+    };
+
+    it('is the same each time, also after a restart, and another one for each device', async () => {
+        const desk = await given(await half('desk'));
+        expect(desk).toHaveLength(43);
+        expect(await given(await half('doctor'))).not.toBe(desk);
+        await app.close();
+        await start();
+        expect(await given(await half('desk'))).toBe(desk);
+    });
+
+    it('is given to nobody else, and no longer once the device is removed', async () => {
+        expect((await half('desk', publicKeys['desk'], signers['doctor'])).status).toBe(401);
+        expect((await half('desk', publicKeys['doctor'], signers['doctor'])).status).toBe(401);
+        expect((await half('desk', publicKeys['doctor'])).status).toBe(400);
+        expect((await fetch(`${url}/v1/clinics/${CLINIC}/half?keys=${toBase64Url(publicKeys['desk'])}`)).status).toBe(400);
+        expect((await post('desk', await entry('desk', 1, NO_ENTRY, { r: { remove: 'doctor' } }), 0)).status).toBe(201);
+        const refused = await half('doctor');
+        expect([refused.status, (await refused.json()).error]).toEqual([403, 'This device was removed from the organisation']);
+        // Nor under another name: that is another half.
+        signers['other'] = signers['doctor'];
+        expect(await given(await half('other', publicKeys['doctor']))).not.toBe(await given(await half('desk')));
+    });
+
+    it('is given to a device let in after the copy the journal was restored from', async () => {
+        const pair = await subtle.generateKey('Ed25519', true, ['sign', 'verify']) as CryptoKeyPair;
+        const keys = new Uint8Array([...new Uint8Array(await subtle.exportKey('raw', pair.publicKey)), ...new Uint8Array(32)]);
+        expect(await given(await half('later', keys, pair.privateKey))).toHaveLength(43);
+        expect((await half('later', keys, signers['desk'])).status).toBe(401);
+    });
+});
+
 describe('copies of the records in parts', () => {
     const [ONE, TWO, THREE] = ['1', '2', '3'].map((digit) => digit.repeat(32));
     const contents = new Uint8Array([1, 2, 3]);

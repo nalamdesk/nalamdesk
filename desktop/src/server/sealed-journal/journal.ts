@@ -3,6 +3,7 @@
  * reads only an envelope's header, and checks that an approved device signed it
  * and that it follows the entry before.
  */
+import { createHmac } from 'node:crypto';
 import { concatBytes, SealedError, sha256Hex } from '../../shared/sealed/bytes';
 import { CallHeader, readCallHeader, verifyCall } from '../../shared/sealed/calls';
 import { changeDevices, Devices, epochOf } from '../../shared/sealed/devices';
@@ -97,6 +98,7 @@ const isListOf = async (header: EnvelopeHeader, list: Uint8Array) =>
 
 export class Journal {
     private readonly clinics = new Map<string, Promise<Clinic | null>>();
+    private halfKey: Promise<Buffer> | null = null;
 
     constructor(private readonly store: JournalStore, private readonly turnMs = TURN_MS, private readonly callWaitMs?: number,
         private readonly clinicBytes = CLINIC_BYTES, private readonly filesBytes = FILES_BYTES, private readonly partsBytes = PARTS_BYTES) { }
@@ -146,6 +148,16 @@ export class Journal {
         }
         // The clinic exists once its devices are on disk, so they go last.
         await this.store.addClinic(clinic, devices, snapshot);
+    }
+
+    /**
+     * The service's half of the key to what a device keeps (`sealed/device/split.ts`).
+     * Worked out, not kept, so an older copy of the journal cannot lose one, and
+     * different for each device's keys, so it is of use to that device alone.
+     */
+    async half(device: string, publicKeys: Uint8Array): Promise<Uint8Array> {
+        const key = await (this.halfKey ??= this.store.halfKey());
+        return createHmac('sha256', key).update(`device half v1|${device}|`).update(publicKeys).digest();
     }
 
     /** Null for a clinic that does not exist. */

@@ -80,6 +80,13 @@ export class JournalStore {
         return this.writeNew(this.folder(clinic, 'clinic.json'), Buffer.from(json));
     }
 
+    /** What every device's half of its key is worked out from: made once, and copied with everything else here. */
+    async halfKey(): Promise<Buffer> {
+        const file = path.join(this.root, '.half-key');
+        await this.writeNew(file, randomBytes(32));
+        return fs.readFile(file);
+    }
+
     /** A code that lets one clinic sign up. Only its hash is kept. */
     async createInvite(): Promise<string> {
         const invite = randomBytes(16).toString('base64url');

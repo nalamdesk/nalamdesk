@@ -4,18 +4,33 @@
  * will not hand to a page. The browser still writes that key to its profile
  * (Chromium does, in the clear), so whoever can copy the browser's files, or use
  * this browser, has them. Keep the computer's disk encrypted and locked.
+ *
+ * What opens the records, that is the join code and the key that later clinic
+ * keys are sealed to, is locked a second time, with a key of which the service
+ * holds half (`split.ts`). So once a device is removed, its copy stays shut.
  */
 import { hex } from '../../shared/sealed/bytes';
 import { importBoxKey, importSigningKey, newDeviceKeys } from './device-keys';
+import { JournalClient, Unreachable } from './journal-client';
 import type { KeptSession, SessionKeeper } from './screens-api';
+import { joinHalves, lock, Locked, newHalf, unlock } from './split';
+import { decodeTicket } from '../../shared/sealed/ticket';
 
 export const DEVICE_KINDS = ['phone', 'tablet', 'computer'] as const;
 export type DeviceKind = typeof DEVICE_KINDS[number];
 
-export interface Identity {
+/** What is known without the service's half. */
+export interface Member {
     device: string;
     publicKeys: Uint8Array;
     signingKey: CryptoKey;
+    /** Absent while the device belongs to no organisation. */
+    clinic?: string;
+    /** The Organisation ID, kept so that it shows without the service. */
+    organisation?: string;
+}
+
+export interface Identity extends Member {
     boxKey: CryptoKey;
     /** Absent while the device still waits to be approved. */
     ticket?: string;
@@ -23,24 +38,33 @@ export interface Identity {
     recoveryCodes?: string[];
     /** Devices of recovery codes used here that are still to be ended. */
     usedRecoveries?: string[];
-    /** The Organisation ID, kept so that it shows without the service. */
-    organisation?: string;
 }
 
 interface Kept {
     device: string;
     publicKeys: Uint8Array;
     cipher: CryptoKey;
-    secrets: { iv: Uint8Array; data: ArrayBuffer };
+    /** `Secrets`, under `cipher`. */
+    secrets: Locked;
+    /** `Shut`, under the key in two halves. Until the first opening it is among the secrets. */
+    shut?: Locked;
 }
 
-interface Secrets {
-    signingKey: number[];
+interface Shut {
     boxKey: number[];
     ticket?: string;
     recoveryCodes?: string[];
     usedRecoveries?: string[];
+}
+
+interface Secrets extends Partial<Shut> {
+    signingKey: number[];
+    clinic?: string;
     organisation?: string;
+    /** This device's half. */
+    half?: number[];
+    /** The service's, kept for a while by a build whose pages open without it. */
+    lent?: { half: number[]; until: number };
 }
 
 const NAME = 'nalamdesk-sealed-device';
@@ -72,29 +96,99 @@ async function use<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) =>
     }
 }
 
-async function seal(kept: Pick<Kept, 'device' | 'publicKeys' | 'cipher'>, secrets: Secrets) {
-    const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
-    const data = await globalThis.crypto.subtle.encrypt({ name: 'AES-GCM', iv }, kept.cipher, new TextEncoder().encode(JSON.stringify(secrets)));
-    await use('readwrite', (store) => store.put({ ...kept, secrets: { iv, data } } satisfies Kept, 'identity'));
-}
+const put = (kept: Kept) => use('readwrite', (store) => store.put(kept, 'identity'));
 
-async function unsealed(): Promise<{ kept: Kept; secrets: Secrets } | null> {
+async function read(): Promise<{ kept: Kept; secrets: Secrets } | null> {
     const kept = await use<Kept | undefined>('readonly', (store) => store.get('identity'));
-    if (!kept) return null;
-    const plain = await globalThis.crypto.subtle.decrypt({ name: 'AES-GCM', iv: kept.secrets.iv }, kept.cipher, kept.secrets.data);
-    return { kept, secrets: JSON.parse(new TextDecoder().decode(plain)) };
+    return kept ? { kept, secrets: await unlock<Secrets>(kept.cipher, kept.secrets) } : null;
 }
 
-export async function loadIdentity(): Promise<Identity | null> {
-    const found = await unsealed();
+const clinicOf = ({ clinic, ticket }: Secrets) => clinic ?? (ticket && decodeTicket(ticket).clinic);
+
+/** Who this browser is, which it can say without the service. */
+export async function whoAmI(): Promise<Member | null> {
+    const found = await read();
     if (!found) return null;
-    const { kept: { device, publicKeys }, secrets: { signingKey, boxKey, ticket, recoveryCodes, usedRecoveries, organisation } } = found;
-    return {
-        device, publicKeys, ticket, recoveryCodes, usedRecoveries, organisation,
-        signingKey: await importSigningKey(new Uint8Array(signingKey)),
-        boxKey: await importBoxKey(new Uint8Array(boxKey))
-    };
+    const { kept: { device, publicKeys }, secrets } = found;
+    return { device, publicKeys, clinic: clinicOf(secrets), organisation: secrets.organisation, signingKey: await importSigningKey(new Uint8Array(secrets.signingKey)) };
 }
+
+/** How long a page may open without the service, where that is built in. */
+const LENT_MS = 3 * 24 * 60 * 60 * 1000;
+
+export interface HalfFrom {
+    origin: string;
+    /** For a build whose pages open without the service. */
+    keep?: boolean;
+}
+
+/** The whole key, for as long as this page or worker lives. */
+let whole: { device: string; key: CryptoKey } | null = null;
+let from: HalfFrom | null = null;
+
+/** Joins the key, with the half the service gives. Refused with 403 once the device is removed. */
+async function join(me: Member, own: Uint8Array, secrets: Secrets) {
+    const { origin, keep } = from!;
+    let theirs: Uint8Array;
+    try {
+        theirs = await new JournalClient({ origin, clinic: me.clinic!, device: me.device, signingKey: me.signingKey }).half(me.publicKeys);
+        secrets.lent = keep ? { half: [...theirs], until: Date.now() + LENT_MS } : undefined;
+    } catch (error) {
+        if (!(error instanceof Unreachable) || !keep || !secrets.lent || Date.now() > secrets.lent.until) throw error;
+        theirs = new Uint8Array(secrets.lent.half);
+    }
+    whole = { device: me.device, key: await joinHalves(own, theirs) };
+}
+
+/** What only the whole key opens. A device from before keys were split is split here. */
+async function open({ kept, secrets }: { kept: Kept; secrets: Secrets }): Promise<Shut> {
+    const me = (await whoAmI())!;
+    if (!me.clinic) return secrets as Shut;
+    if (kept.shut) {
+        if (whole?.device === me.device) {
+            // Another tab may have split it at the same moment, with a half of its own.
+            const shut = await unlock<Shut>(whole.key, kept.shut).catch(() => null);
+            if (shut) return shut;
+        }
+        await join(me, new Uint8Array(secrets.half!), secrets);
+        const shut = await unlock<Shut>(whole!.key, kept.shut);
+        if (from!.keep) await write(kept, secrets, shut);
+        return shut;
+    }
+    const half = newHalf();
+    try {
+        await join(me, half, secrets);
+    } catch (error) {
+        // Nothing is shut yet: next time will do.
+        if (error instanceof Unreachable) return secrets as Shut;
+        throw error;
+    }
+    await write(kept, { ...secrets, clinic: me.clinic, half: [...half] }, secrets as Shut);
+    return secrets as Shut;
+}
+
+/** All that is kept, opened with the service's half. */
+export async function loadIdentity(service: HalfFrom): Promise<Identity | null> {
+    from = service;
+    const found = await read();
+    if (!found) return null;
+    const { boxKey, ticket, recoveryCodes, usedRecoveries } = await open(found);
+    return { ...(await whoAmI())!, ticket, recoveryCodes, usedRecoveries, boxKey: await importBoxKey(new Uint8Array(boxKey)) };
+}
+
+/** Keeps the two parts apart, each under its key. */
+async function write({ device, publicKeys }: Pick<Kept, 'device' | 'publicKeys'>, secrets: Secrets, { boxKey, ticket, recoveryCodes, usedRecoveries }: Shut) {
+    const { signingKey, clinic, organisation, half, lent } = secrets;
+    // A new key each time, so that none that is left opens what was kept before keys were split.
+    const cipher = await newCipher();
+    await put({
+        device, publicKeys, cipher,
+        secrets: await lock(cipher, { signingKey, clinic, organisation, half, lent } satisfies Secrets),
+        shut: await lock(whole!.key, { boxKey, ticket, recoveryCodes, usedRecoveries } satisfies Shut)
+    });
+}
+
+const newCipher = () => globalThis.crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 
 type Details = Pick<Identity, 'ticket' | 'recoveryCodes' | 'usedRecoveries' | 'organisation'>;
 
@@ -111,21 +205,29 @@ export async function newIdentity(kind: DeviceKind) {
         device, publicKeys: keys.publicKeys,
         signingKey: await importSigningKey(signing), boxKey: await importBoxKey(box)
     };
-    const keep = async (details: Details = {}) => seal(
-        { device, publicKeys: keys.publicKeys, cipher: await globalThis.crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']) },
-        { signingKey: [...signing], boxKey: [...box], ...details });
+    /** Before the service is asked for its half, so that an answer that is lost loses no keys. The first opening splits them. */
+    const keep = async (details: Details = {}) => {
+        const cipher = await newCipher();
+        whole = null;
+        await put({ device, publicKeys: keys.publicKeys, cipher, secrets: await lock(cipher, { signingKey: [...signing], boxKey: [...box], ...details } satisfies Secrets) });
+    };
     return { identity, keep };
 }
 
-/** Changes what is kept beside the keys. */
-export async function updateIdentity(details: Details) {
-    const found = await unsealed();
-    if (!found) throw new Error('This browser is not a device yet');
-    const { device, publicKeys, cipher } = found.kept;
-    await seal({ device, publicKeys, cipher }, { ...found.secrets, ...details });
+/** Changes what is kept beside the keys, once `loadIdentity` has been called. */
+export async function updateIdentity({ organisation, ...details }: Details) {
+    const found = await read();
+    if (!found || !from) throw new Error('This browser is not a device yet');
+    const shut = { ...await open(found), ...details };
+    const now = (await read())!;
+    const secrets = { ...now.secrets, organisation: organisation ?? now.secrets.organisation };
+    if (now.kept.shut) await write(now.kept, secrets, shut);
+    // Not split yet, for want of the service.
+    else await put({ ...now.kept, secrets: await lock(now.kept.cipher, { ...secrets, ...shut } satisfies Secrets) });
 }
 
 export async function forgetIdentity() {
+    whole = null;
     await sessionKeeper.save(null);
     await use('readwrite', (store) => store.delete('identity'));
 }

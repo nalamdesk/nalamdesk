@@ -128,9 +128,9 @@ adds or removes one, and the service and every device follow it from there.
 its join code must carry.
 
 A removed device is refused from its next request on, and the same save moves
-the clinic to a new key, sealed separately to each device that stays. The
-removed device keeps what it had already fetched, and can still open that copy
-without internet.
+the clinic to a new key, sealed separately to each device that stays. What a
+browser had already fetched stays on it, but shut (next section). The clinic
+computer keeps its whole key, and can still open its copy without internet.
 
 A service working with the removed device could keep the removal from a device
 that has not seen it. That device would go on saving under the old key, which
@@ -140,6 +140,42 @@ a hash of the new key and its own id (`keyHeld`), which neither the service nor
 the removed device can make, and Settings → Devices marks every device that has
 not. A device that is only switched off is marked too. A device that recovers
 with a code after every other was lost has no device to compare with.
+
+## The key to a device's copy, in two halves
+
+What opens the records in a browser (the join code, and the key that later
+clinic keys are sealed to) is locked with a key that nobody keeps whole
+(`device/split.ts`, `device/identity.ts`). The browser has one half. The service
+gives the other each time the pages open (`GET …/half`), and stops once the
+device is removed. The page joins them in memory.
+
+- The service's half opens nothing alone, and the browser's never leaves it, so
+  the service still cannot read anything.
+- The service works its half out from one secret and the device's public keys
+  (`.half-key` in the data folder), and keeps none. The secret is copied and
+  restored with everything else there. **Without it no browser opens its copy**,
+  and only a recovery code lets anyone back in.
+- A device the service does not know, because its journal was restored from an
+  older copy, is still given its half: it has entries to give back. It must sign
+  with the keys that the half is worked out from, so it is of use to no other.
+- A browser from before this is split the next time it opens with the service in
+  reach. Until then, and in what the browser has not yet cleared from its files,
+  the whole is there as before.
+- This does not take back what was seen, copied or exported while the device was
+  allowed, nor shut a page that is held open without the service.
+- A build that opens without internet keeps the service's half for three days.
+
+For the outside review: whoever copies the files of a browser **and** has the
+service's half (a dishonest service) has what the browser has.
+
+## Devices nobody opens
+
+Each device notes, once a day, that it had the records open
+(`device/device-use.ts`). One that has not for 30 days, counting only days on
+which some device did, is removed when an administrator is next signed in on
+another. A closed organisation loses none, and the device in use is never
+removed. The notes are in the records, so the service has no say in it. A phone that wakes to answer ABDM counts as
+in use.
 
 ## Allowing a new device without a code
 

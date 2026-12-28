@@ -28,6 +28,17 @@ export interface ClinicCloudTransport {
     send(method: 'GET' | 'PUT' | 'POST' | 'DELETE', path: string, body?: unknown): Promise<CloudResponse>;
 }
 
+export interface ListingDetails {
+    name: string;
+    city: string;
+    specialty?: string;
+    doctor?: string;
+    address?: string;
+    phone?: string;
+    slug?: string;
+    hours?: [string, string][][];
+}
+
 export interface ClinicSealingKey {
     clinicId(): string;
     /** Raw 32-byte X25519 public key, base64. */
@@ -60,7 +71,8 @@ export interface BookingRequest {
 export type Decision = 'accepted' | 'declined';
 
 export class BookingError extends Error {
-    constructor(readonly code: string, message: string) {
+    /** `status` is the answer's, when the service gave one this class does not name. */
+    constructor(readonly code: string, message: string, readonly status?: number) {
         super(message);
     }
 }
@@ -105,13 +117,25 @@ export class BookingInboxService implements MailboxHandler {
 
     // ---- Listing and slots ----
 
-    async enableListing(listing: { name: string; city: string; specialty?: string }): Promise<void> {
-        await this.expectOk(await this.deps.transport.send('PUT', '/api/clinic/listing', {
-            name: listing.name,
-            city: listing.city,
+    /**
+     * Puts the clinic in the directory, or updates what its page says. Fields
+     * left out stay as the cloud has them. Returns the page's address.
+     */
+    async enableListing(listing: ListingDetails): Promise<string | undefined> {
+        const response = await this.deps.transport.send('PUT', '/api/clinic/listing', {
+            ...listing,
             specialty: listing.specialty || undefined,
+            slug: listing.slug || undefined,
             sealingPublicKey: this.deps.key.publicKeyRaw()
-        }));
+        });
+        if (response.status === 409 && response.body?.error === 'slug_taken') {
+            throw new BookingError('slug_taken', 'Another clinic already uses that page address. Choose a different one.');
+        }
+        if (response.status === 409 && response.body?.error === 'slug_limit') {
+            throw new BookingError('slug_limit', 'This clinic has changed its page address too many times. Use an earlier one.');
+        }
+        await this.expectOk(response);
+        return typeof response.body?.slug === 'string' ? response.body.slug : undefined;
     }
 
     async disableListing(): Promise<void> {
@@ -213,6 +237,6 @@ export class BookingInboxService implements MailboxHandler {
     private async expectOk(response: CloudResponse): Promise<CloudResponse> {
         if (response.status >= 200 && response.status < 300) return response;
         const code = String(response.body?.error || `http_${response.status}`);
-        throw new BookingError(code, `Online booking request failed (${code}).`);
+        throw new BookingError(code, `Online booking request failed (${code}).`, response.status);
     }
 }

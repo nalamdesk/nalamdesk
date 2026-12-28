@@ -5,7 +5,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { FideliusService } from '../src/main/services/FideliusService';
 import { FAKE_CODE, fakeCloud } from '../src/sealed/testing/fake-cloud';
-import { letIn, press, setUpAndEnter } from './helpers';
+import { letIn, openHours, press, setUpAndEnter } from './helpers';
 
 const desktop = path.join(__dirname, '..');
 const PORT = 3918;
@@ -105,16 +105,13 @@ test('a browser alone pairs the clinic, and any other one answers its bookings, 
     const date = `${next.getFullYear()}-${two(next.getMonth() + 1)}-${two(next.getDate())}`;
     await sidebar(second, 'Online Booking');
     await expect(second.getByTestId('booking-setup-banner')).toBeHidden();
-    await second.locator('input[type="date"]').first().fill(date);
-    await press(second, '10:00');
-    await press(second, 'Update Availability');
-    await expect(second.getByText(`Slots for ${date} are now published.`)).toBeVisible();
+    await openHours(second, next);
 
     cloud.book({ ref: '7K3P9QXA2B4M', name: PATIENT, phone: '9333300000', date, time: '10:00', reason: 'Fever' });
+    await second.getByRole('tab', { name: 'Requests' }).click();
     await second.getByTitle('Refresh').click();
     await expect(second.getByRole('heading', { name: PATIENT })).toBeVisible();
-    await press(second, 'Accept');
-    await second.getByRole('dialog').getByRole('button', { name: 'Accept', exact: true }).click();
+    await press(second, 'Confirm');
     await expect(second.getByText(`Appointment created for ${PATIENT}.`)).toBeVisible();
     expect(cloud.decisions.get('7K3P9QXA2B4M')).toBe('ACCEPTED');
 

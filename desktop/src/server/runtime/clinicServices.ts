@@ -8,6 +8,7 @@ import { HiuService } from '../../main/services/HiuService';
 import { HipService } from '../../main/services/HipService';
 import { serverUnit } from '../../main/services/unit';
 import { CloudLink } from '../../main/cloud/CloudLink';
+import { publishHours } from '../../main/booking/publishHours';
 import { AbdmMailboxProcessor } from '../../main/cloud/AbdmMailboxProcessor';
 import type { CloudDeviceRow } from '../../main/cloud/DeviceIdentity';
 import type { Audience } from '../../main/cloud/SignedCloudClient';
@@ -259,7 +260,18 @@ export function createClinicServices(deps: ClinicServicesDeps): ClinicServices {
         });
     }
 
+    // Days pass and appointments are booked here, so each listed facility's
+    // open times go out again from its weekly hours.
+    const publishOpenTimes = (): void => {
+        for (const [facilityId, link] of links) {
+            if (link.pairing.status().state !== 'paired' || !reader.getSettings(facilityId)?.cloud_enabled) continue;
+            runWork(async () => { await publishHours(link.booking, facilityScoped(db, facilityId) as any); })
+                .catch((error) => warn(`[Booking] Open times were not published: ${(error as Error).message}`));
+        }
+    };
+
     let retentionJob: CronJob | null = null;
+    let publishJob: CronJob | null = null;
     return {
         get cloudLink() { return currentLink(); },
         cloudLinkFor: linkFor,
@@ -280,10 +292,21 @@ export function createClinicServices(deps: ClinicServicesDeps): ClinicServices {
             started = true;
             // Items saved before the last shutdown.
             drainAbdmMailbox();
+            publishOpenTimes();
+            if (!publishJob) {
+                try {
+                    publishJob = new CronJob('7 * * * *', publishOpenTimes);
+                    publishJob.start();
+                } catch (error) {
+                    warn(`[Booking] Could not schedule publishing: ${(error as Error).message}`);
+                }
+            }
         },
         stop() {
             retentionJob?.stop();
             retentionJob = null;
+            publishJob?.stop();
+            publishJob = null;
             started = false;
             for (const link of links.values()) link.stop();
         }

@@ -1,5 +1,6 @@
 import { MIGRATIONS, FACILITY_SETTING_COLUMNS } from '../schema/migrations';
 import { currentFacilityId, DEFAULT_FACILITY_ID } from '../../shared/request-context';
+import { cleanProfile, type BookingProfile } from '../../shared/booking-profile';
 
 export { DEFAULT_FACILITY_ID };
 
@@ -660,6 +661,23 @@ export class DatabaseService {
     }
 
     // ... (existing code)
+
+    /** The facility's NalamBook page and opening hours; defaults until saved. */
+    getBookingProfile(facilityId: number = currentFacilityId()): BookingProfile {
+        const row = this.db.prepare('SELECT booking_profile, name FROM facilities WHERE id = ?')
+            .get(Number(facilityId) || DEFAULT_FACILITY_ID) as any;
+        let saved: unknown = null;
+        try { saved = row?.booking_profile ? JSON.parse(row.booking_profile) : null; } catch { saved = null; }
+        const profile = cleanProfile(saved);
+        // Only the name is offered: nothing else goes public without being typed.
+        return saved ? profile : { ...profile, name: row?.name ?? '' };
+    }
+
+    saveBookingProfile(profile: BookingProfile, facilityId: number = currentFacilityId()): void {
+        const result = this.db.prepare('UPDATE facilities SET booking_profile = ? WHERE id = ?')
+            .run(JSON.stringify(cleanProfile(profile)), Number(facilityId) || DEFAULT_FACILITY_ID);
+        if (Number(result?.changes ?? 1) === 0) throw new Error('Unknown facility.');
+    }
 
     getPublicSettings(facilityId: number = currentFacilityId()) {
         return this.settingsView(['clinic_name', 'doctor_name', 'logo_path', 'cloud_enabled', 'standards_mode'], facilityId);

@@ -1,5 +1,7 @@
 import type { DatabaseService } from '../../main/services/DatabaseService';
-import { BookingError } from '../../main/booking/BookingInboxService';
+import { BookingError, type ListingDetails } from '../../main/booking/BookingInboxService';
+import { publishHours } from '../../main/booking/publishHours';
+import { cleanProfile, hasHours, type BookingProfile } from '../../shared/booking-profile';
 import { serverUnit, type Unit } from '../../main/services/unit';
 import type { ClinicServices } from './clinicServices';
 
@@ -65,6 +67,27 @@ export function createCloudMethods(db: DatabaseService, services: CloudMethodSer
     const requirePaired = () => {
         if (!link().pairing.isPaired()) throw new Error('This facility is not paired with NalamDesk Cloud.');
     };
+    const hoursStore = () => ({
+        getBookingProfile: () => db.getBookingProfile(),
+        getAppointments: (date: string) => db.getAppointments(date) as { time?: string; status?: string }[]
+    });
+    const publish = () => publishHours(link().booking, hoursStore(), unit);
+    /** What the page shows. A field left empty is left out, unless `clear` says to empty it. */
+    const listing = (profile: BookingProfile, clear?: BookingProfile): ListingDetails => {
+        const field = (key: 'doctor' | 'address' | 'phone') => profile[key] || (clear?.[key] ? '' : undefined);
+        return {
+            name: profile.name,
+            city: profile.city,
+            specialty: profile.specialty || undefined,
+            doctor: field('doctor'),
+            address: field('address'),
+            phone: field('phone'),
+            slug: profile.slug || undefined,
+            hours: hasHours(profile) || (clear && hasHours(clear)) ? profile.hours : undefined
+        };
+    };
+    const bookingError = (error: unknown) =>
+        error instanceof BookingError ? new Error(`${error.code}: ${error.message}`) : error;
     return {
         cloudGetStatus: { access: 'user', run: () => status() },
         cloudListFacilities: { access: 'admin', run: () => services.cloudFacilities() },
@@ -106,9 +129,16 @@ export function createCloudMethods(db: DatabaseService, services: CloudMethodSer
                 const name = text(body['name']).trim();
                 const city = text(body['city']).trim();
                 if (!name || !city) throw new Error('Clinic name and city are required.');
-                await link().booking.enableListing({ name, city, specialty: text(body['specialty']).trim() || undefined });
+                const saved = await unit(() => db.getBookingProfile());
+                const profile = cleanProfile({ ...saved, name, city, specialty: text(body['specialty']) });
+                const slug = await link().booking.enableListing(listing(profile)).catch((error) => { throw bookingError(error); });
                 const clinicId = link().pairing.status().clinicId ?? null;
-                await unit(() => db.saveSettings({ cloud_enabled: 1, cloud_clinic_id: clinicId }));
+                await unit(() => {
+                    db.saveBookingProfile({ ...profile, slug: slug ?? profile.slug });
+                    db.saveSettings({ cloud_enabled: 1, cloud_clinic_id: clinicId });
+                });
+                // The listing stands even if the times do not go out now; they are tried again hourly.
+                await publish().catch(() => undefined);
                 return status();
             }
         },
@@ -118,6 +148,44 @@ export function createCloudMethods(db: DatabaseService, services: CloudMethodSer
                 if (link().pairing.isPaired()) await link().booking.disableListing();
                 await unit(() => db.saveSettings({ cloud_enabled: 0 }));
                 return status();
+            }
+        },
+        cloudGetBookingProfile: {
+            access: 'user',
+            async run() {
+                return { profile: await unit(() => db.getBookingProfile()), siteUrl: link().bookingSiteUrl() };
+            }
+        },
+        // Saves the page and hours here, then updates the page and the open
+        // times patients see, when this facility takes requests.
+        cloudSaveBookingProfile: {
+            access: 'admin',
+            async run(args) {
+                const before = await unit(() => db.getBookingProfile());
+                let profile = cleanProfile({ ...before, ...input(args) });
+                const paired = link().pairing.isPaired();
+                const listed = paired && status().listingEnabled && !!profile.name && !!profile.city;
+                let failure: unknown;
+                if (listed) {
+                    try {
+                        const slug = await link().booking.enableListing(listing(profile, before));
+                        profile = { ...profile, slug: slug ?? profile.slug };
+                    } catch (error) {
+                        // What NalamBook refuses is not saved. Offline or a service
+                        // that is down: saved here, to be sent again.
+                        if (error instanceof BookingError && !((error.status ?? 0) >= 500 || error.status === 429)) {
+                            if (error.code === 'bad_request') throw new Error('NalamBook did not accept these details. Check the phone number and address.');
+                            throw bookingError(error);
+                        }
+                        failure = error;
+                    }
+                }
+                await unit(() => db.saveBookingProfile(profile));
+                if (failure) throw new Error('Saved on this computer, but NalamBook could not be updated. Save again when online.');
+                const published = listed ? await publish().catch(() => {
+                    throw new Error('Saved, but the open times could not be sent to NalamBook. They are tried again every hour.');
+                }) : null;
+                return { profile, listed, published };
             }
         },
         cloudPublishSlots: {

@@ -212,6 +212,11 @@ export class CloudLink {
         return response.status === 200;
     }
 
+    /** Where patients find NalamBook, or null in a build without online booking. */
+    bookingSiteUrl(): string | null {
+        return this.deps.baseUrl('booking');
+    }
+
     /** For the settings screen: is the doorbell live, and when was mail last checked. */
     mailboxStatus(): { doorbell: DoorbellState; lastCheckedAt: number | null } {
         return { doorbell: this.doorbell.state(), lastCheckedAt: this.mailbox.lastCheckedAt() };

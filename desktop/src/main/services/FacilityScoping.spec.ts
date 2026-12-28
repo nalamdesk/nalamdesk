@@ -40,6 +40,13 @@ describe('facility scoping (#195)', () => {
             VALUES (?, 10, 10, 'finished', ?)`).run(patientId, facilityId).lastInsertRowid);
     }
 
+    it('keeps each facility\'s booking page and hours apart', () => {
+        expect(at(BRANCH, () => service.getBookingProfile())).toMatchObject({ name: 'Anna Nagar', slug: '', weeks: 2 });
+        at(BRANCH, () => service.saveBookingProfile({ ...at(BRANCH, () => service.getBookingProfile()), city: 'Chennai', hours: [[['09:00', '12:00']], [], [], [], [], [], []] }));
+        expect(at(BRANCH, () => service.getBookingProfile())).toMatchObject({ city: 'Chennai', hours: expect.arrayContaining([[['09:00', '12:00']]]) });
+        expect(at(MAIN, () => service.getBookingProfile()).city).toBe('');
+    });
+
     it('keeps one queue per facility and stamps each entry with its facility and department', () => {
         at(MAIN, () => service.addToQueue(1, 1, 10));
         at(BRANCH, () => service.addToQueue(1, { urgency: 'routine', department_id: 2 }, 10));

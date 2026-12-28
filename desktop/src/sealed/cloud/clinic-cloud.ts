@@ -27,6 +27,8 @@ import { HIU_ON_REQUEST_PATH, HiuService, type HiuDeps, type HiuTransfer } from 
 import type { Unit } from '../../main/services/unit';
 import { ABDM_IDENTITY_METHODS, abdmIdentityMethod } from '../../server/runtime/abdmIdentityMethods';
 import { createCloudMethods, type ClinicMethod } from '../../server/runtime/cloudMethods';
+import { publishHours } from '../../main/booking/publishHours';
+import type { BookingProfile } from '../../shared/booking-profile';
 import { parseClinicalBundle } from '../../shared/fhir/parser';
 import { runWithContext } from '../../shared/request-context';
 import {
@@ -65,6 +67,7 @@ const MOCK = 'mock-';
 /** New mail is looked for this often while nothing announces it. */
 const POLL_MS = 30000;
 /** A failed save is tried again after this long, doubling up to the second. */
+const PUBLISH_EVERY_MS = 60 * 60_000;
 const RECHECK_MS = 2000;
 const RECHECK_MAX_MS = 30000;
 /** How often a gateway answer is tried while its item waits in the mailbox. */
@@ -621,11 +624,19 @@ export function clinicCloud(device: SealedDevice, host: CloudHost) {
         return { facilityId: facility.id, code: facility.code, name: facility.name, state, hfrId: hfrId ?? null, label: label ?? null, listingEnabled };
     });
 
+    /** What the open times are worked out from, read inside a step. */
+    const hoursStore = {
+        getBookingProfile: () => inStep((records) => records.getBookingProfile()),
+        getAppointments: (date: string) => inStep((records) => records.getAppointments(date) as { time?: string; status?: string }[])
+    };
+
     /** A server's cloud methods, on this device's links; what they write goes in a step. */
     const { get: methodsFor } = perFacility((facilityId): Record<string, ClinicMethod> => createCloudMethods({
         saveSettings: (settings: unknown) => inStep((records) => records.saveSettings(settings)),
         updateAppointmentRequestStatus: (id: string, value: string) => inStep((records) => records.updateAppointmentRequestStatus(id, value)),
-        acceptAppointmentRequest: (id: string, slot: { date: string; time: string }) => inStep((records) => records.acceptAppointmentRequest(id, slot))
+        acceptAppointmentRequest: (id: string, slot: { date: string; time: string }) => inStep((records) => records.acceptAppointmentRequest(id, slot)),
+        ...hoursStore,
+        saveBookingProfile: (profile: BookingProfile) => inStep((records) => records.saveBookingProfile(profile))
     } as unknown as DatabaseService, {
         get cloudLink() { return linkFor(facilityId); },
         cloudStatus: (id = facilityId) => status(id),
@@ -700,6 +711,7 @@ export function clinicCloud(device: SealedDevice, host: CloudHost) {
     // network does; and after a sleep it can seem live when it is not.
     const every = pollSeconds ? pollSeconds * 1000 : POLL_MS;
     let looked = Date.now();
+    let published = 0;
     const look = async () => {
         const slept = Date.now() - looked > 2 * every;
         looked = Date.now();
@@ -708,6 +720,14 @@ export function clinicCloud(device: SealedDevice, host: CloudHost) {
         for (const link of links.values()) {
             if (link.pairing.status().state !== 'paired') continue;
             if (slept || link.mailboxStatus().doorbell !== 'live') link.checkMailbox().catch(() => undefined);
+        }
+        // Days pass and appointments are booked here, so the open times go out again.
+        if (Date.now() - published < PUBLISH_EVERY_MS) return;
+        published = Date.now();
+        for (const [facilityId, link] of links) {
+            if (link.pairing.status().state !== 'paired' || !known.settings.get(facilityId)?.cloud_enabled) continue;
+            publishHours(link.booking, hoursStore, unitFor(facilityId))
+                .catch((error) => console.warn('[sealed] the open times were not published', error));
         }
     };
     const watch = setInterval(() => void look().catch((error) => console.warn('[sealed] mail was not looked for', error)), every);

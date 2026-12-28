@@ -8,10 +8,11 @@ import { publicHttpsUrl, publicPost } from './publicPost.js';
 export const DELIVERY = { path: '/hip/deliver', bodyBytes: 5 * 1024 * 1024, timeoutMs: 25_000 };
 
 /** A page of records as ABDM shapes it: only the encrypted parts and what opens them for the requester. */
-function isEncryptedPage(payload: unknown): boolean {
+function isEncryptedPage(payload: unknown): payload is string {
+    if (typeof payload !== 'string') return false;
     let page: any;
     try {
-        page = JSON.parse(String(payload));
+        page = JSON.parse(payload);
     } catch {
         return false;
     }
@@ -62,9 +63,10 @@ export function registerDeliveryRoute(app: Hono, deps: {
         try {
             body = JSON.parse(new TextDecoder().decode(raw));
         } catch { /* refused below */ }
-        if (!isEncryptedPage(body?.payload)) return answer(400, 'bad_request');
+        const payload = body?.payload;
+        if (!isEncryptedPage(payload)) return answer(400, 'bad_request');
         const url = publicHttpsUrl(body?.url);
         if (!url) return answer(400, 'bad_address');
-        return await post(url, body!.payload as string, DELIVERY.timeoutMs) ? answer(200) : answer(502, 'not_delivered');
+        return await post(url, payload, DELIVERY.timeoutMs) ? answer(200) : answer(502, 'not_delivered');
     });
 }

@@ -12,18 +12,21 @@ const NOT_PUBLIC = (() => {
         ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['224.0.0.0', 3]] as const) {
         list.addSubnet(prefix, bits, 'ipv4');
     }
-    // NAT64 and 6to4 addresses carry an IPv4 address of any kind.
-    for (const [prefix, bits] of [['::', 96], ['64:ff9b::', 96], ['2002::', 16], ['fc00::', 7], ['fe80::', 10], ['ff00::', 8]] as const) {
+    // Special-use blocks, Teredo among them, documentation, and 6to4.
+    for (const [prefix, bits] of [['2001::', 23], ['2001:db8::', 32], ['2002::', 16], ['3fff::', 20]] as const) {
         list.addSubnet(prefix, bits, 'ipv6');
     }
     return list;
 })();
+/** Every other IPv6 block is private, or like NAT64 can carry an IPv4 address of any kind. */
+const GLOBAL_IPV6 = new net.BlockList();
+GLOBAL_IPV6.addSubnet('2000::', 3, 'ipv6');
 
 export function isPublicAddress(address: string): boolean {
     const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address);
     const ip = mapped ? mapped[1]! : address;
     if (net.isIPv4(ip)) return !NOT_PUBLIC.check(ip, 'ipv4');
-    return net.isIPv6(ip) && !NOT_PUBLIC.check(ip, 'ipv6');
+    return net.isIPv6(ip) && GLOBAL_IPV6.check(ip, 'ipv6') && !NOT_PUBLIC.check(ip, 'ipv6');
 }
 
 /** The address as sent to, or null when records may not go there. */

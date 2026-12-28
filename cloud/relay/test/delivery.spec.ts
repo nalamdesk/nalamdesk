@@ -29,7 +29,7 @@ describe('delivering records a browser encrypted', () => {
     it('refuses what is not encrypted, and any address that is not a public HTTPS one', async () => {
         const postPublic = vi.fn(async () => true);
         const h = await harness({ postPublic, abdmLimiter: { allow: () => true } });
-        for (const payload of [undefined, 'text', '{}', page('{"resourceType":"Bundle"}'), page('')]) {
+        for (const payload of [undefined, 'text', '{}', page('{"resourceType":"Bundle"}'), page(''), [page()]]) {
             expect((await send(h.app, { url: URL_, payload })).status).toBe(400);
         }
         for (const url of ['http://hiu.example.in/x', 'https://127.0.0.1/x', 'https://localhost/x', 'https://[::1]/x', 'https://u:p@hiu.example.in/', 5]) {
@@ -51,10 +51,11 @@ describe('delivering records a browser encrypted', () => {
     });
 
     it('connects only to public addresses, with the answer it checked', async () => {
-        for (const address of ['10.0.0.1', '169.254.169.254', '127.0.0.1', '::1', '::ffff:10.0.0.1', '64:ff9b::a00:1', '2002:a00:1::', 'fd00::1', 'nonsense']) {
+        for (const address of ['10.0.0.1', '169.254.169.254', '127.0.0.1', '::1', '::ffff:10.0.0.1', '64:ff9b::a00:1', '64:ff9b:1:a00:1::', '::ffff:0:a00:1', '::ffff:a00:1', '2001::1', '2002:a00:1::', 'fd00::1', 'nonsense']) {
             expect(isPublicAddress(address), address).toBe(false);
         }
         expect(isPublicAddress('13.232.0.1')).toBe(true);
+        expect(isPublicAddress('2406:da1a::1')).toBe(true);
         expect(publicHttpsUrl(URL_)).toBe(URL_);
         const lookup = publicLookup((_host, callback) => callback(null, [{ address: '13.232.0.1', family: 4 }, { address: '10.0.0.1', family: 4 }]));
         const error = await new Promise<any>((resolve) => lookup('hiu.example.in', { all: true }, (refused) => resolve(refused)));
@@ -71,7 +72,7 @@ describe('calls from the hosted app in a browser', () => {
 
     it('are allowed from its own address only', async () => {
         const h = await harness({ webOrigins: [origin] });
-        for (const path of ['/abdm/gateway/x', '/inbox', '/inbox/ack', '/hip/deliver', '/pairing/request', '/device/rotate-key']) {
+        for (const path of ['/abdm/gateway/x', '/inbox', '/inbox/ack', '/hip/deliver']) {
             const response = await ask(h.app, path, origin);
             expect(response.headers.get('access-control-allow-origin'), path).toBe(origin);
             expect(response.headers.get('access-control-allow-headers')).toContain('x-nd-signature');
@@ -86,7 +87,7 @@ describe('calls from the hosted app in a browser', () => {
 
     it('reach neither ABDM\'s own routes nor the staff console, and nothing where no address is set', async () => {
         const h = await harness({ webOrigins: [origin] });
-        for (const path of ['/api/v3/hip/patient/care-context/discover', '/hiu/data-push/abc', '/ops/api/devices']) {
+        for (const path of ['/api/v3/hip/patient/care-context/discover', '/hiu/data-push/abc', '/ops/api/devices', '/pairing/request', '/device/rotate-key']) {
             expect((await ask(h.app, path, origin)).headers.get('access-control-allow-origin'), path).toBeNull();
         }
         const none = await harness();

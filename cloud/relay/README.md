@@ -24,9 +24,9 @@ Function (Node 24, arm64) and on a local Node server.
 | `/ops/api/*` | Ops console | Cognito access token from the ops pool, `ops` group: list, approve and reject pairing requests; list and revoke devices. |
 | `GET /health` | Load balancer | Liveness. |
 
-The hosted app's pages call these routes from a browser. `webOrigins` in `cloud/config` names the addresses
+The hosted app's pages call `/abdm/*`, `/inbox`, `/inbox/ack` and `/hip/deliver` from a browser. `webOrigins` in `cloud/config` names the addresses
 allowed to (`WEB_ORIGINS`), and the mailbox bucket allows the same ones to download large mail. Their calls
-are signed like a desktop's; ABDM's own routes and the ops console are not opened to them.
+are signed like a desktop's; pairing, key rotation, ABDM's own routes and the ops console are not opened to them.
 
 Logs hold metadata only (route, path, facility, status, timing); see `src/log.ts`.
 

@@ -97,7 +97,7 @@ export function createRelayApp(deps: RelayDeps): Hono {
             exposeHeaders: ['retry-after'],
             maxAge: 7200
         });
-        for (const path of ['/abdm/*', '/inbox', '/inbox/ack', '/hip/deliver', '/pairing/*', '/device/rotate-key']) app.use(path, browsers);
+        for (const path of ['/abdm/*', '/inbox', '/inbox/ack', '/hip/deliver']) app.use(path, browsers);
     }
 
     app.get('/health', (c) => c.json({ ok: true }));

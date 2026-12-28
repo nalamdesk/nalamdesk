@@ -115,19 +115,25 @@ export interface SlotStore {
     hold(clinicId: string, slotId: string, ref: string, untilMs: number, nowMs: number): Promise<boolean>;
     /** Held by `ref` -> booked. */
     book(clinicId: string, slotId: string, ref: string): Promise<boolean>;
-    /** Held by `ref` -> available. */
+    /** Held or booked by `ref` -> available. */
     release(clinicId: string, slotId: string, ref: string): Promise<boolean>;
 }
 
-export type BookingStatus = 'requested' | 'accepted' | 'declined';
+export type BookingStatus = 'requested' | 'accepted' | 'declined' | 'cancelled';
 
 export interface Booking {
     ref: string;
     clinicId: string;
     slotId: string | null;
     status: BookingStatus;
-    /** HMAC of the browser's phone digest under a server pepper; never the number. Dropped once decided. */
+    /**
+     * HMAC of the browser's phone digest under a server pepper; never the number.
+     * A confirmed visit keeps it, so only that number can cancel; a decline or a
+     * cancellation drops it.
+     */
     phoneKey?: string;
+    /** Attempts to cancel with a phone number, right or wrong. */
+    cancelTries?: number;
     createdAt: number;
     decidedAt?: number;
     /** The confirmed date and time, once the clinic accepts. Never a name, phone or reason. */
@@ -150,5 +156,9 @@ export interface BookingStore {
     /** Requests still waiting for this phone at this clinic. */
     countOpen(clinicId: string, phoneKey: string, nowMs: number): Promise<number>;
     /** requested -> accepted/declined; false if it was already decided. */
-    decide(ref: string, status: Exclude<BookingStatus, 'requested'>, outcome: Decided): Promise<boolean>;
+    decide(ref: string, status: 'accepted' | 'declined', outcome: Decided): Promise<boolean>;
+    /** requested or accepted -> cancelled; false if it was declined or already cancelled. */
+    cancel(ref: string, outcome: Pick<Decided, 'decidedAt' | 'expiresAt'>): Promise<boolean>;
+    /** Counts one attempt to cancel; false once `max` have been made. */
+    takeCancelTry(ref: string, max: number): Promise<boolean>;
 }

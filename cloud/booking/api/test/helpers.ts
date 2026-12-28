@@ -100,6 +100,10 @@ export async function harness(overrides: Partial<BookingDeps> = {}) {
         });
     };
 
+    const post = (path: string, body: unknown) => app.request(path, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
+    });
+
     const clinicCall = (method: string, path: string, body?: unknown) => app.request(path, {
         method,
         headers: { 'content-type': 'application/json', 'x-nd-device': 'dev-1', 'x-nd-signature': 'sig' },
@@ -107,7 +111,7 @@ export async function harness(overrides: Partial<BookingDeps> = {}) {
     });
 
     return {
-        app, clinics, slots, bookings, mailbox, removed, rings, logs, clinic, sealFor, book, clinicCall,
+        app, clinics, slots, bookings, mailbox, removed, rings, logs, clinic, sealFor, book, post, clinicCall,
         revoke: (deviceId: string) => { revoked.add(deviceId); },
         revokeAfterPut: (deviceId: string) => { afterPut = () => { revoked.add(deviceId); }; },
         setAuth: (value: DeviceAuthResult) => { auth = value; },

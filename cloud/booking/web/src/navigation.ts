@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 export interface Place {
     path: string;
     /** What a link carried along, such as the time picked in the directory. */
-    state: { slotId?: string; callback?: boolean; step?: 'details' } | null;
+    state: { slotId?: string; callback?: boolean; step?: 'details'; replaces?: string } | null;
 }
 
 const here = (): Place => ({ path: window.location.pathname, state: window.history.state });

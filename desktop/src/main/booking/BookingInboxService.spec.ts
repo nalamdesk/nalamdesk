@@ -60,6 +60,8 @@ function setup() {
                 if (saveFails) throw new Error('disk full');
                 saved.push(req);
             },
+            getAppointmentRequest: (id) => saved.find((r) => r.id === id),
+            cancelAppointmentRequest: (id, status = 'cancelled') => { statuses[id] = status; },
             updateAppointmentRequestStatus: (id, status) => { statuses[id] = status; },
             acceptAppointmentRequest: (id, slot) => { accepted.push({ id, ...slot }); statuses[id] = 'accepted'; }
         }
@@ -79,7 +81,44 @@ describeUnits('BookingInboxService', () => {
     it('opens a booking request and saves it under its reference', () => {
         const h = setup();
         expect(h.service.handle({ id: 'm1', type: 'booking-request', sealed: h.booking() })).toBe('saved');
-        expect(h.saved).toEqual([{ id: REF, patient_name: 'Asha Raman', phone: '9876543210', date: '2026-10-20', time: '10:00', reason: 'Fever' }]);
+        expect(h.saved).toEqual([{ id: REF, patient_name: 'Asha Raman', phone: '9876543210', date: '2026-10-20', time: '10:00', reason: 'Fever', replaces: null }]);
+    });
+
+    it('marks a visit the patient called off', () => {
+        const h = setup();
+        const note = h.booking({ kind: 'cancel' });
+        // Its request is older mail not saved yet, so it waits for it.
+        expect(h.service.handle({ id: 'm2', type: 'booking-request', sealed: note })).toBe('retry');
+        h.service.handle({ id: 'm1', type: 'booking-request', sealed: h.booking() });
+        expect(h.service.handle({ id: 'm2', type: 'booking-request', sealed: note })).toBe('saved');
+        expect(h.statuses).toEqual({ [REF]: 'cancelled' });
+        expect(h.saved).toHaveLength(1);
+    });
+
+    it('ignores a cancellation without the number the visit was booked with', () => {
+        const h = setup();
+        h.service.handle({ id: 'm1', type: 'booking-request', sealed: h.booking() });
+        for (const phone of ['9000000000', undefined]) {
+            const note = h.booking({ kind: 'cancel', phone });
+            expect(h.service.handle({ id: 'm2', type: 'booking-request', sealed: note })).toBe('dropped');
+        }
+        expect(h.statuses).toEqual({});
+    });
+
+    it('lets the old visit go when the same phone\'s new time is confirmed', async () => {
+        const h = setup();
+        const old = 'AAAAAAAAAAAA';
+        for (const [replaces, phone] of [[old, '9876543210'], [old, '9000000000']]) {
+            h.saved.length = 0;
+            h.sent.length = 0;
+            delete h.statuses[old];
+            h.saved.push({ id: old, phone: '9876543210', replaces: null }, { id: REF, phone, replaces });
+            await h.service.decide(REF, 'accepted', { date: '2026-10-21', time: '11:00' });
+            const same = phone === '9876543210';
+            expect((h.sent[0]!.body as { replaces?: string }).replaces).toBe(same ? old : undefined);
+            // Another person's reference is not theirs to cancel.
+            expect(h.statuses[old]).toBe(same ? 'moved' : undefined);
+        }
     });
 
     it('saves call-back requests with no slot', () => {

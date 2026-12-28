@@ -8,7 +8,7 @@ export interface SavedVisit {
     clinicName: string;
     date: string | null;
     time: string | null;
-    status: 'Requested' | 'Accepted' | 'Declined';
+    status: 'Requested' | 'Accepted' | 'Declined' | 'Cancelled';
     savedAt: number;
 }
 

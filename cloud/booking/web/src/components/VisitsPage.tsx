@@ -5,7 +5,7 @@ import { savedVisits, type SavedVisit } from '../lib/visits';
 import { navigate, onLinkClick } from '../navigation';
 import { Icon } from './Icon';
 
-const STATUS = { Requested: 'waiting', Accepted: 'confirmed', Declined: 'not available' } as const;
+const STATUS = { Requested: 'waiting', Accepted: 'confirmed', Declined: 'not available', Cancelled: 'cancelled' } as const;
 
 export function VisitList({ visits }: { visits: SavedVisit[] }) {
     return (

@@ -93,7 +93,11 @@ describe('DynamoDB adapters', () => {
     it('records the visit with a decision and moves the TTL with it', async () => {
         const { client, sent } = fakeClient(() => ({}));
         await new DynamoBookingStore(client, 'bookings').decide('R', 'accepted', { decidedAt: 1, expiresAt: 5000, visit: { date: '2026-10-20', time: '10:00' } });
-        expect(sent[0]!.input.UpdateExpression).toBe('SET #s = :status, decidedAt = :decided, expiresAt = :expires, #ttl = :ttl, visit = :visit REMOVE phoneIndex, phoneKey');
+        expect(sent[0]!.input.UpdateExpression).toBe('SET #s = :status, decidedAt = :decided, expiresAt = :expires, #ttl = :ttl, visit = :visit REMOVE phoneIndex');
         expect(sent[0]!.input.ExpressionAttributeValues).toMatchObject({ ':expires': 5000, ':ttl': 5 });
+        await new DynamoBookingStore(client, 'bookings').decide('R', 'declined', { decidedAt: 1, expiresAt: 5000 });
+        expect(sent[1]!.input.UpdateExpression).toBe('SET #s = :status, decidedAt = :decided, expiresAt = :expires, #ttl = :ttl REMOVE phoneIndex, phoneKey');
+        await new DynamoBookingStore(client, 'bookings').takeCancelTry('R', 10);
+        expect(sent[2]!.input).toMatchObject({ UpdateExpression: 'ADD cancelTries :one', ExpressionAttributeValues: { ':one': 1, ':max': 10 } });
     });
 });

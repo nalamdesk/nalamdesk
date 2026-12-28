@@ -179,7 +179,7 @@ describe('GET /api/booking/:ref', () => {
             ref,
             status: 'Requested',
             clinicName: 'Arogya Clinic',
-            clinic: { clinicId: CLINIC_ID, slug: CLINIC_ID, name: 'Arogya Clinic', city: 'Chennai', specialty: 'General Practice' },
+            clinic: { clinicId: CLINIC_ID, slug: CLINIC_ID, name: 'Arogya Clinic', city: 'Chennai', specialty: 'General Practice', sealingPublicKey: h.clinic.publicRaw },
             slot: { date: TOMORROW, time: '10:00' },
             requestedAt: NOW,
             decidedAt: null

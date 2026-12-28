@@ -47,7 +47,9 @@ export interface ClinicSealingKey {
 }
 
 export interface BookingRequestStore {
-    saveAppointmentRequest(req: { id: string; patient_name: string; phone: string; date: string | null; time: string | null; reason: string }): unknown;
+    saveAppointmentRequest(req: { id: string; patient_name: string; phone: string; date: string | null; time: string | null; reason: string; replaces: string | null }): unknown;
+    getAppointmentRequest(id: string): { id: string; phone: string; replaces: string | null } | undefined;
+    cancelAppointmentRequest(id: string, status?: 'cancelled' | 'moved'): unknown;
     updateAppointmentRequestStatus(id: string, status: string): unknown;
     /** Books the appointment and marks the request accepted in one transaction; a repeat does nothing. */
     acceptAppointmentRequest(id: string, slot: AppointmentSlot): unknown;
@@ -66,6 +68,8 @@ export interface BookingRequest {
     name: string;
     phone: string;
     reason: string;
+    /** The visit this one is instead of. */
+    replaces: string | null;
 }
 
 export type Decision = 'accepted' | 'declined';
@@ -100,8 +104,26 @@ export function parseBookingPayload(plain: Buffer, clinicId: string): BookingReq
         time: hasSlot ? slot.time : null,
         name,
         phone,
-        reason: text(payload.reason, 300)
+        reason: text(payload.reason, 300),
+        replaces: typeof payload.replaces === 'string' && REF_PATTERN.test(payload.replaces) && payload.replaces !== payload.ref ? payload.replaces : null
     };
+}
+
+export interface CancelledVisit {
+    ref: string;
+    /** The number the patient gave, checked against the request's. */
+    phone: string;
+}
+
+/** A patient's note that a visit is off, or null for any other payload. */
+export function parseCancelNote(plain: Buffer, clinicId: string): CancelledVisit | null {
+    const payload = JSON.parse(plain.toString('utf8'));
+    if (payload?.kind !== 'cancel') return null;
+    if (payload.v !== 1 || typeof payload.ref !== 'string' || !REF_PATTERN.test(payload.ref)) throw new Error('bad_ref');
+    if (payload.clinicId !== clinicId) throw new Error('wrong_clinic');
+    const phone = typeof payload.phone === 'string' ? payload.phone.replace(/\D/g, '') : '';
+    if (phone.length < 10 || phone.length > 15) throw new Error('bad_contact');
+    return { ref: payload.ref, phone };
 }
 
 export interface BookingInboxDeps {
@@ -158,9 +180,12 @@ export class BookingInboxService implements MailboxHandler {
     /** Opens and saves one `booking-request` item from the mailbox. */
     handle(item: MailboxItem): HandleResult {
         const clinicId = this.deps.key.clinicId();
-        let request: BookingRequest;
+        let request: BookingRequest | null = null;
+        let cancelled: CancelledVisit | null;
         try {
-            request = parseBookingPayload(openSealed(item.sealed, this.deps.key.privateKey(), clinicId, BOOKING_TYPE), clinicId);
+            const plain = openSealed(item.sealed, this.deps.key.privateKey(), clinicId, BOOKING_TYPE);
+            cancelled = parseCancelNote(plain, clinicId);
+            if (!cancelled) request = parseBookingPayload(plain, clinicId);
         } catch (error) {
             // It will never open (wrong key, tampered, malformed), so drop it
             // rather than fetch it every 30 minutes until it expires.
@@ -168,20 +193,40 @@ export class BookingInboxService implements MailboxHandler {
             return 'dropped';
         }
         try {
-            this.deps.store.saveAppointmentRequest({
-                id: request.ref,
-                patient_name: request.name,
-                phone: request.phone,
-                date: request.date,
-                time: request.time,
-                reason: request.reason
-            });
+            if (cancelled) return this.calledOff(cancelled);
+            if (request) {
+                this.deps.store.saveAppointmentRequest({
+                    id: request.ref,
+                    patient_name: request.name,
+                    phone: request.phone,
+                    date: request.date,
+                    time: request.time,
+                    reason: request.reason,
+                    replaces: request.replaces
+                });
+            }
             return 'saved';
         } catch (error) {
             // Not acknowledged, so the next fetch tries again.
             log.error('[Booking] Could not save a booking request', error);
             return 'retry';
         }
+    }
+
+    /**
+     * A note that a visit is off counts only with the number it was booked
+     * with: the reference alone travels in shared links.
+     */
+    private calledOff({ ref, phone }: CancelledVisit): HandleResult {
+        const request = this.deps.store.getAppointmentRequest(ref);
+        // The request is older mail that is not saved yet: come back to this.
+        if (!request) return 'retry';
+        if (request.phone !== phone) {
+            log.warn('[Booking] Ignoring a cancellation that does not have the booking\'s phone number');
+            return 'dropped';
+        }
+        this.deps.store.cancelAppointmentRequest(ref);
+        return 'saved';
     }
 
     // ---- Accept / decline ----
@@ -199,17 +244,20 @@ export class BookingInboxService implements MailboxHandler {
         // The confirmed time goes with an acceptance, so the patient's page shows
         // it, including a time set for a call-back.
         const visit = decision === 'accepted' && slot ? { visit: { date: slot.date, time: slot.time } } : {};
-        const response = await this.deps.transport.send('POST', `/api/clinic/bookings/${ref}/decision`, { decision, ...visit });
+        // A change of time lets the old visit go, when it was the same person's.
+        const replaces = decision === 'accepted' ? await this.unit(() => this.replacedBy(ref)) : null;
+        const response = await this.deps.transport.send('POST', `/api/clinic/bookings/${ref}/decision`, { decision, ...visit, ...(replaces && { replaces }) });
         if (response.status === 409 && response.body?.error === 'already_decided') {
             const status = String(response.body?.status || '').toLowerCase();
             if (status === 'accepted' && decision === 'accepted' && slot) {
                 // An earlier acceptance reached the cloud but not this computer.
-                await this.unit(() => this.deps.store.acceptAppointmentRequest(ref, slot));
+                await this.unit(() => this.accept(ref, slot, replaces));
                 return;
             }
             if (status === 'accepted' || status === 'declined') {
                 await this.unit(() => this.deps.store.updateAppointmentRequestStatus(ref, status === 'declined' ? 'rejected' : status));
             }
+            if (status === 'cancelled') await this.unit(() => this.deps.store.cancelAppointmentRequest(ref));
             throw new BookingError('already_decided', `This request was already ${status || 'decided'}.`);
         }
         if (response.status === 409 && response.body?.error === 'slot_lost') {
@@ -224,10 +272,21 @@ export class BookingInboxService implements MailboxHandler {
         }
         await this.expectOk(response);
         await this.unit(() => {
-            if (decision === 'accepted' && slot) this.deps.store.acceptAppointmentRequest(ref, slot);
+            if (decision === 'accepted' && slot) this.accept(ref, slot, replaces);
             // The renderer already uses `rejected` for a declined request.
             else this.deps.store.updateAppointmentRequestStatus(ref, decision === 'declined' ? 'rejected' : 'accepted');
         });
+    }
+
+    private replacedBy(ref: string): string | null {
+        const request = this.deps.store.getAppointmentRequest(ref);
+        const old = request?.replaces ? this.deps.store.getAppointmentRequest(request.replaces) : undefined;
+        return old && old.phone === request!.phone ? old.id : null;
+    }
+
+    private accept(ref: string, slot: AppointmentSlot, replaces: string | null): void {
+        this.deps.store.acceptAppointmentRequest(ref, slot);
+        if (replaces) this.deps.store.cancelAppointmentRequest(replaces, 'moved');
     }
 
     private unit<T>(work: () => T): Promise<T> {

@@ -367,7 +367,7 @@ describe('files the devices keep on the service', () => {
     const put = (device: string, name: string, contents: Uint8Array, version: string) => call(device, 'PUT', `files/${name}?version=${version}`, contents);
 
     it('are changed only by a device that has seen what is there, and removed for good', async () => {
-        expect((await call('desk', 'GET', 'files/index')).status).toBe(404);
+        expect((await call('desk', 'GET', 'files/index')).status).toBe(204);
         expect((await put('desk', 'index', bytes('one'), 'none')).status).toBe(201);
         expect((await put('doctor', 'index', bytes('two'), 'none')).status).toBe(409);
         const read = new Uint8Array(await (await call('doctor', 'GET', 'files/index')).arrayBuffer());

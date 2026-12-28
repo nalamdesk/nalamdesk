@@ -198,7 +198,7 @@ export class JournalClient {
 
     async file(name: string): Promise<Uint8Array | null> {
         const response = await this.send('GET', `files/${name}`, undefined, AbortSignal.timeout(FILE_TIMEOUT_MS));
-        if (response.status === 404) return null;
+        if (response.status === 204) return null;
         return read(await this.expect(Promise.resolve(response)));
     }
 

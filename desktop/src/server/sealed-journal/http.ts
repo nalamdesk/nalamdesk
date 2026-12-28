@@ -272,7 +272,8 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
 
     app.get('/v1/clinics/:clinic/files/:name', { onRequest }, async (request, reply) => {
         const contents = await journal.file(caller(request).clinic, fileName(request));
-        if (!contents) throw new Refused('No such file', 404);
+        // Nothing kept there yet is an ordinary answer, which a browser should not log as a fault.
+        if (!contents) return reply.status(204).header('cache-control', 'no-store').send();
         return reply.type(OCTETS).header('cache-control', 'no-store').send(contents);
     });
 

@@ -15,7 +15,7 @@ export interface StageConfig {
     gatewayIssuer: string;
     autoApprove: boolean;
     planDefault: string;
-    /** Addresses of the hosted app, whose pages call the relay from a browser; comma-separated. */
+    /** Addresses of the hosted app, whose pages call the relay and NalamBook from a browser; comma-separated. */
     webOrigins: string;
 }
 

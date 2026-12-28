@@ -20,6 +20,8 @@ export interface BookingStackProps extends cdk.StackProps {
     zoneName: string;
     /** Directory holding the bundled index.js (see lib/bundle.ts). */
     codeDir: string;
+    /** Addresses of the hosted app whose pages call the clinic routes, comma-separated. */
+    webOrigins?: string;
     /** Built site (cloud/booking/web/dist). Omit in tests. */
     siteDir?: string;
     /**
@@ -278,7 +280,8 @@ export class BookingStack extends cdk.Stack {
                     MAILBOX_TABLE: mailboxTable,
                     MAILBOX_BUCKET: mailboxBucket.bucketName,
                     IOT_DATA_ENDPOINT: core('iot-data-endpoint'),
-                    DOORBELL_TOPIC_PREFIX: doorbellTopicPrefix
+                    DOORBELL_TOPIC_PREFIX: doorbellTopicPrefix,
+                    ...(props.webOrigins ? { WEB_ORIGINS: props.webOrigins } : {})
                 },
                 telemetryConfig: { loggingConfig: { logGroup: logGroup.logGroupName, applicationLogLevel: 'INFO', systemLogLevel: 'WARN' } }
             }

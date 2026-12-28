@@ -18,6 +18,7 @@ export function addBooking(app: cdk.App): BookingStack {
         stage,
         zoneName,
         codeDir: bundleApi(),
+        webOrigins: app.node.tryGetContext('webOrigins'),
         siteDir: app.node.tryGetContext('siteDir') ?? path.resolve(here, '../../web/dist'),
         onFlatRatePlan: String(app.node.tryGetContext('onFlatRatePlan') ?? 'true') !== 'false'
     });

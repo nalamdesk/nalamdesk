@@ -170,6 +170,11 @@ jobs:
         if: steps.config.outputs.ready == 'true' && env.DEPLOY_BOOKING == 'true'
         run: |
           invalid=$(aws ssm get-parameters --names "/nalamdesk/$STAGE/booking/phone-pepper" "/nalamdesk/$STAGE/booking/web-acl-arn" --query 'InvalidParameters' --output text)
+          # The test stage's distribution is not on CloudFront's Free plan, so it has no web ACL to keep attached.
+          if [ "$STAGE" = "sandbox" ] && [ "$invalid" = "/nalamdesk/sandbox/booking/web-acl-arn" ]; then
+            echo "BOOKING_OFF_PLAN=true" >> "$GITHUB_ENV"
+            exit 0
+          fi
           if [ -n "$invalid" ] && [ "$invalid" != "None" ]; then
             echo "::error::Create these Parameter Store values first (docs/architecture/cloud-relay.md, NalamBook): $invalid"
             exit 1
@@ -182,6 +187,7 @@ jobs:
         run: |
           args=(-c "stage=$STAGE" -c "budgetEmail=$BUDGET_EMAIL")
           [ -n "$HOSTED_ZONE_ID" ] && args+=(-c "hostedZoneId=$HOSTED_ZONE_ID")
+          [ "$BOOKING_OFF_PLAN" = "true" ] && args+=(-c onFlatRatePlan=false)
           npx cdk deploy --all --require-approval never --progress events --outputs-file "$RUNNER_TEMP/outputs.json" "${args[@]}"
           # From the deploy's own outputs: the deploy role may not read the stacks' parameters.
           node -e '

@@ -1,6 +1,7 @@
 import * as crypto from 'node:crypto';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
+import { cors } from 'hono/cors';
 import { stdoutLogger, type BookingLogEntry, type BookingLogger } from './log.js';
 import type {
     ActiveDevices,
@@ -38,6 +39,8 @@ export interface BookingDeps {
     doorbell: Doorbell;
     /** Server secret that turns the browser's phone digest into a per-clinic key. */
     phonePepper: Uint8Array;
+    /** Addresses of the hosted app, whose pages may call the clinic routes from a browser. */
+    webOrigins?: string[];
     logger?: BookingLogger;
     nowMs?: () => number;
 }
@@ -110,6 +113,18 @@ export function createBookingApp(deps: BookingDeps): Hono {
         await next();
         if (!c.res.headers.has('Cache-Control')) c.res.headers.set('Cache-Control', 'no-store');
     });
+
+    // The hosted app's browsers sign their calls like any paired computer; this
+    // only lets the page read the answers. No cookie is ever used.
+    if (deps.webOrigins?.length) {
+        app.use('/api/clinic/*', cors({
+            origin: deps.webOrigins,
+            allowMethods: ['GET', 'POST', 'PUT', 'DELETE'],
+            allowHeaders: ['content-type', 'x-hip-id', 'x-nd-device', 'x-nd-timestamp', 'x-nd-nonce', 'x-nd-signature'],
+            exposeHeaders: ['retry-after'],
+            maxAge: 7200
+        }));
+    }
 
     app.get('/api/health', (c) => c.json({ ok: true }));
 

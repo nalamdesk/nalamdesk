@@ -189,7 +189,7 @@ jobs:
           build-args: |
             NALAMDESK_BUILD_COMMIT=${{ github.sha }}
             NALAMDESK_RELAY_URL=${{ vars.NALAMDESK_TEST_RELAY_URL || 'https://abdm-sandbox.cloud.nalamdesk.com' }}
-          # No booking address: that service is not running for testing, so the pages do not offer it.
+            NALAMDESK_BOOKING_API_URL=${{ vars.NALAMDESK_TEST_BOOKING_API_URL || 'https://book-sandbox.cloud.nalamdesk.com' }}
           # Its first layers are the server image's.
           cache-from: type=gha,scope=server-arm64
 

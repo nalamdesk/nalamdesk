@@ -26,6 +26,8 @@ input[type='file'] { padding-top: 0.75rem; }
 label.check { flex-direction: row; align-items: flex-start; gap: 0.6rem; font-weight: 400; color: var(--muted); }
 label.check input { width: 20px; min-height: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--blue); flex: none; }
 a { color: var(--blue); }
+fieldset { display: flex; flex-direction: column; gap: 1.1rem; min-width: 0; margin: 0; padding: 1rem; border: 1px solid var(--line); border-radius: 8px; background: #f8fafc; }
+legend { padding: 0 0.4rem; font-weight: 700; }
 button { min-height: 48px; padding: 0 1.25rem; border: 1px solid var(--blue); border-radius: 8px; background: var(--blue); color: #fff; font: 600 1rem 'Inter Variable', Inter, sans-serif; cursor: pointer; }
 button:disabled { opacity: 0.55; cursor: default; }
 button.ghost { background: #fff; border-color: var(--line); color: var(--ink); font-size: 0.95rem; }
@@ -33,6 +35,8 @@ button.link { min-height: 44px; padding: 0; border: 0; background: none; color: 
 .links { display: flex; flex-direction: column; border-top: 1px solid var(--line); padding-top: 0.5rem; }
 .row { display: flex; flex-wrap: wrap; gap: 0.75rem; }
 .row button { flex: 1 1 9rem; }
+#copy-codes { flex-basis: 100%; }
+#codes-actions { display: flex; flex-direction: column; gap: 1rem; }
 .number { border: 1px solid var(--line); border-radius: 8px; background: #f8fafc; padding: 0.9rem; text-align: center; font: 700 1.75rem ui-monospace, Menlo, monospace; letter-spacing: 2px; }
 .id { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; border-bottom: 1px solid var(--line); padding-bottom: 0.85rem; font-size: 0.875rem; color: var(--muted); }
 .id strong { font: 700 1.1rem ui-monospace, Menlo, monospace; color: var(--ink); }

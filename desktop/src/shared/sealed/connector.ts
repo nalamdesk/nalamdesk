@@ -71,7 +71,7 @@ export function assertSandbox(address: string | null, stage: 'abdm-sandbox' | 'b
     if (!address) return;
     const { hostname } = new URL(address);
     if (hostname.startsWith(`${stage}.`) || hostname === 'localhost' || hostname === '127.0.0.1') return;
-    throw new Error(`The clinic computer works only with the ABDM sandbox while sealed records are being tried. ${hostname} is not a sandbox address.`);
+    throw new Error(`The clinic computer works only with the ABDM sandbox for now. ${hostname} is not a sandbox address.`);
 }
 
 /** The NalamDesk Cloud addresses the connector uses; null where this build has none. */

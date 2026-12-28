@@ -94,10 +94,10 @@ test('the computer made the clinic computer answers its own window', async () =>
     await expect(page.getByTestId('cloud-link').getByLabel('HFR facility ID')).toBeVisible();
 
     // And a save still gets through while both hold their streams open.
-    await page.evaluate(() => { location.hash = '#/dashboard'; });
+    await page.evaluate(() => { location.hash = '#/getting-started'; });
     await page.getByRole('button', { name: 'Load demo data' }).first().click();
     await page.getByRole('dialog').getByRole('button', { name: 'Load demo data' }).click();
-    await expect(page.getByText('You are exploring demo data')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Remove demo data' })).toBeVisible();
     await app.close();
 });
 

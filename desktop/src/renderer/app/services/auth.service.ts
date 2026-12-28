@@ -195,6 +195,7 @@ export class AuthService {
             username: user?.username,
             role: user?.role,
             name: user?.name,
+            ...(user?.is_root ? { is_root: true } : {}),
             ...(Number(user?.facilityId) > 0 ? { facilityId: Number(user.facilityId) } : {}),
             ...(user?.specialty ? { specialty: user.specialty } : {}),
             ...(user?.license_number ? { license_number: user.license_number } : {}),

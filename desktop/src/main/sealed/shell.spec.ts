@@ -15,7 +15,7 @@ describe('the sealed switch', () => {
         expect(sealedService(on, false)).toBe('https://records.example.in');
     });
 
-    it('switches an installed app only if it was built with sealed records', () => {
+    it('switches an installed app only if it was built for hosted organisations', () => {
         expect(sealedService(on, true, false)).toBeNull();
         expect(sealedService(on, true, true)).toBe('https://records.example.in');
         expect(sealedService({}, true, true)).toBeNull();

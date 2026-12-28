@@ -6,7 +6,8 @@
  */
 import type { RecordsClient } from '../worker/records-client';
 
-export async function openScreens(records: RecordsClient, who: { username: string; password: string } | null): Promise<void> {
+export async function openScreens(records: RecordsClient, who: { username: string; password: string } | null,
+    home: 'dashboard' | 'getting-started' = 'dashboard'): Promise<void> {
     // The screens' own sign-in, unless it has been done here.
     let page = 'login';
     if (who) {
@@ -19,7 +20,7 @@ export async function openScreens(records: RecordsClient, who: { username: strin
                 const { token, refreshToken, expiresIn, user, facilityId } = signedIn;
                 sessionStorage.setItem('nalamdesk_session', JSON.stringify({ token, refreshToken, expiresAt: Date.now() + expiresIn * 1000 }));
                 sessionStorage.setItem('nalamdesk_user', JSON.stringify({ ...user, facilityId }));
-                page = user.password_reset_required ? 'change-password' : 'dashboard';
+                page = user.password_reset_required ? 'change-password' : home;
             }
         } catch (error) {
             // The screens' own sign-in is still there to try, and to say what is wrong.

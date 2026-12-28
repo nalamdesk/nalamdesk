@@ -1,6 +1,6 @@
 import { Component, NgZone, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
 
 import { DataService } from '../services/api.service';
@@ -11,6 +11,7 @@ import { DialogService } from '../shared/services/dialog.service';
 import { ToastService } from '../shared/services/toast.service';
 import { QueueCountService } from '../shared/services/queue-count.service';
 import { TourService } from '../shared/services/tour.service';
+import { changeDemoData, confirmDemoChange, type DemoChange } from '../shared/demo-data';
 import { ServerConnectionService } from '../services/server-connection.service';
 import { CloudOfferService } from '../services/cloud-offer.service';
 import { localDateISO } from '../../../shared/local-date';
@@ -35,7 +36,7 @@ export function greetingForLocalHour(hour: number): string {
   // ... (template omitted, same as before) 
   selector: 'app-dashboard',
   standalone: true,
-  imports: [CommonModule, QueueBoardComponent, TranslatePipe, HomePhoneComponent, SetupChecklistComponent],
+  imports: [CommonModule, QueueBoardComponent, TranslatePipe, HomePhoneComponent, SetupChecklistComponent, RouterLink],
   template: `
     <!-- Notices both layouts show. -->
     <ng-template #notices>
@@ -66,7 +67,10 @@ export function greetingForLocalHour(hour: number): string {
           <div class="flex-1">
             <h2 class="text-lg font-bold text-gray-800" *ngIf="!demoSeeded">{{ 'Welcome to NalamDesk' | t }}</h2>
             <h2 class="text-lg font-bold text-gray-800" *ngIf="demoSeeded">You are exploring demo data</h2>
-            <p class="text-sm text-gray-600 mt-1" *ngIf="!demoSeeded">
+            <p class="text-sm text-gray-600 mt-1" *ngIf="!demoSeeded && sealed && isAdmin">
+              Add your HFR ID and staff, take the tour, or try it with demo data. You can open this again from your menu, under Getting started.
+            </p>
+            <p class="text-sm text-gray-600 mt-1" *ngIf="!demoSeeded && !(sealed && isAdmin)">
               Take a 2-minute guided tour of the queue, patients, visits, and settings — or load a demo clinic to click through with realistic data.
             </p>
             <p class="text-sm text-gray-600 mt-1" *ngIf="demoSeeded">
@@ -74,10 +78,13 @@ export function greetingForLocalHour(hour: number): string {
             </p>
           </div>
           <div class="flex flex-wrap items-center gap-2 shrink-0">
-            <button (click)="startTour()" class="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors">
+            <a *ngIf="sealed && isAdmin && !demoSeeded" routerLink="/getting-started" class="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors">
+              {{ 'Getting started' | t }}
+            </a>
+            <button *ngIf="demoSeeded || !(sealed && isAdmin)" (click)="startTour()" class="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors">
               {{ demoSeeded ? 'Take the tour' : ('Start guided tour' | t) }}
             </button>
-            <button *ngIf="!demoSeeded && currentUser?.role === 'admin'" (click)="loadDemoData()" [disabled]="demoSeedLoading"
+            <button *ngIf="!demoSeeded && !sealed && currentUser?.role === 'admin'" (click)="loadDemoData()" [disabled]="demoSeedLoading"
                     class="px-4 py-2 text-sm font-medium rounded border border-blue-300 text-blue-700 hover:bg-blue-100 disabled:opacity-50 transition-colors">
               {{ demoSeedLoading ? 'Loading...' : ('Load demo data' | t) }}
             </button>
@@ -566,58 +573,20 @@ export class DashboardComponent implements OnInit, OnDestroy {
     this.showWelcomeBanner = false;
   }
 
-  async loadDemoData(): Promise<void> {
-    await this.runDemoMutation({
-      method: 'seedDemoData',
-      confirmTitle: 'Load demo clinic data?',
-      confirmMessage: 'Adds 160 made-up patients with visits, bills, lab results, appointments and pharmacy stock, so you can explore every page. This data was generated with AI and is not about any real person or clinic. Only available while the clinic is empty, and removable in one click.',
-      confirmText: 'Load demo data',
-      cancelText: 'Cancel',
-      successMessage: 'Demo clinic loaded.',
-      successTitle: 'Welcome',
-      failureTitle: 'Load failed',
-      failureMessage: 'Could not load demo data.'
-    });
+  loadDemoData(): Promise<void> {
+    return this.changeDemo('load');
   }
 
-  async removeDemoData(): Promise<void> {
-    await this.runDemoMutation({
-      method: 'clearDemoData',
-      confirmTitle: 'Remove demo data?',
-      confirmMessage: 'Deletes the demo patients, everything recorded for them (including anything you added to their charts), and the demo stock. Patients you added yourself stay.',
-      confirmText: 'Remove',
-      cancelText: 'Keep',
-      successMessage: 'Demo data removed.',
-      successTitle: 'Done',
-      failureTitle: 'Remove failed',
-      failureMessage: 'Could not remove demo data.'
-    });
+  removeDemoData(): Promise<void> {
+    return this.changeDemo('remove');
   }
 
-  private async runDemoMutation(options: {
-    method: string; confirmTitle: string; confirmMessage: string; confirmText: string; cancelText: string;
-    successMessage: string; successTitle: string; failureTitle: string; failureMessage: string;
-  }): Promise<void> {
+  private async changeDemo(change: DemoChange): Promise<void> {
     if (!this.isAdmin || this.demoSeedLoading) return;
-    const confirmed = await this.dialogService?.open({
-      title: options.confirmTitle,
-      message: options.confirmMessage,
-      type: 'confirm',
-      confirmText: options.confirmText,
-      cancelText: options.cancelText
-    });
-    if (!confirmed) return;
+    if (!await confirmDemoChange(change, this.dialogService)) return;
     this.demoSeedLoading = true;
     try {
-      await this.dataService.invoke(options.method);
-      this.toastService?.success(options.successMessage, options.successTitle);
-      await this.loadData();
-    } catch (e) {
-      await this.dialogService?.open({
-        title: options.failureTitle,
-        message: e instanceof Error ? e.message : options.failureMessage,
-        type: 'error'
-      });
+      await changeDemoData(change, () => this.loadData(), { data: this.dataService, dialog: this.dialogService, toast: this.toastService });
     } finally {
       this.ngZone.run(() => { this.demoSeedLoading = false; });
     }

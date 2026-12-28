@@ -9,7 +9,7 @@ import { RecordsClient } from '../worker/records-client';
 import type { DeviceKind } from '../device/identity';
 import { PRIVACY_URL, TERMS_URL } from '../../shared/terms';
 import { readRecoveryCode } from '../../shared/sealed/recovery';
-import { recoverySheet } from '../../shared/sealed/recovery-sheet';
+import { recoverySheet, recoveryText } from '../../shared/sealed/recovery-sheet';
 import { apartText, entered, workName } from '../offline/banner';
 import { openScreens } from './open-screens';
 
@@ -43,6 +43,8 @@ if (__SEALED_OFFLINE__) {
 }
 
 let open = false;
+/** An organisation made just now opens on what is left to set up. */
+let made = false;
 /** Who is being signed in, kept only until the screens have them. */
 let credentials: { username: string; password: string } | null = null;
 
@@ -59,7 +61,7 @@ async function resume() {
 /** On to NalamDesk itself, signed in if someone has just said who they are. */
 async function enter() {
     status('Opening NalamDesk…');
-    await openScreens(records, credentials);
+    await openScreens(records, credentials, made ? 'getting-started' : 'dashboard');
     credentials = null;
 }
 
@@ -101,6 +103,13 @@ async function showCodes(codes: string[]) {
     const organisation = await organisationId();
     element('your-organisation').textContent = organisation;
     element('codes-actions').hidden = false;
+    element('copy-codes').onclick = async () => {
+        const button = element('copy-codes');
+        const label = 'Copy ID and codes';
+        await navigator.clipboard.writeText(recoveryText(organisation, codes))
+            .then(() => { button.textContent = 'Copied'; }, () => { button.textContent = 'Could not copy'; });
+        setTimeout(() => { button.textContent = label; }, 2000);
+    };
     element('download-codes').onclick = () => {
         const link = document.createElement('a');
         link.href = URL.createObjectURL(new Blob([recoverySheet(organisation, codes, new Date()) as BlobPart], { type: 'application/pdf' }));
@@ -209,8 +218,24 @@ async function signIn() {
     looking = setTimeout(look, 1000);
 }
 
-/** An invitation sets an organisation up; a recovery code brings one back. */
 let invitation = '';
+
+/** The link from sign-up holds the invitation, and after the # the names already given. */
+function setUpByLink(invite: string) {
+    invitation = invite;
+    const given = new URLSearchParams(location.hash.slice(1));
+    element<HTMLInputElement>('organisation-name').value = given.get('organisation') ?? '';
+    element<HTMLInputElement>('admin-name').value = given.get('name') ?? '';
+    // Accepted here, as nobody passes the page that asks for a code.
+    document.querySelectorAll<HTMLElement>('.by-link').forEach((label) => {
+        label.hidden = false;
+        label.querySelector('input')!.required = true;
+    });
+    status('');
+    view('setup');
+}
+
+/** An invitation sets an organisation up; a recovery code brings one back. */
 async function useCode() {
     const code = field('entered-code');
     const recovery = await readRecoveryCode(code).then(() => true, () => false);
@@ -235,6 +260,7 @@ async function setUp() {
         admin: { name: field('admin-name'), username, password }
     });
     credentials = { username, password };
+    made = true;
     element<HTMLInputElement>('admin-password').value = '';
     await arrive(standing);
 }
@@ -342,7 +368,6 @@ records.onApart = (apart) => { element('apart').textContent = apartText(apart); 
 records.onAlarm = stopped;
 
 element<HTMLInputElement>('organisation').value = asked.get('organisation') ?? '';
-if (asked.has('invite')) element<HTMLInputElement>('entered-code').value = asked.get('invite')!;
 
 // Not tried on an iPhone yet, so nothing is offered there.
 if (/iPhone|iPod/.test(navigator.userAgent)) {
@@ -350,9 +375,9 @@ if (/iPhone|iPod/.test(navigator.userAgent)) {
 } else {
     act(async () => {
         const standing = await records.request('standing', undefined);
-        if (standing.state !== 'member' && asked.has('invite')) {
-            status('');
-            view('code');
+        const invite = asked.get('invite');
+        if (standing.state !== 'member' && invite) {
+            setUpByLink(invite);
             return;
         }
         await arrive(standing);

@@ -17,6 +17,7 @@ export const TA: Record<string, string> = {
     "Profile": "சுயவிவரம்",
     "Visit": "வருகை",
     "Change password": "கடவுச்சொல்லை மாற்று",
+    "Getting started": "தொடங்குங்கள்",
     "Take a product tour": "செயலி அறிமுகம்",
     "Manage Profile": "சுயவிவரத்தை நிர்வகி",
     "Logout": "வெளியேறு",

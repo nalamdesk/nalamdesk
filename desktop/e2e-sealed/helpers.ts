@@ -44,6 +44,18 @@ export async function setUp(page: Page, invite: string, username: string, passwo
     return { codes: await shown.allTextContents(), organisation: (await page.locator('#your-organisation').textContent())! };
 }
 
+/** The same from the link in the approval email, which gives the names. */
+export async function setUpByLink(page: Page, origin: string, invite: string, username: string, password: string) {
+    await page.goto(`${origin}/app.html?invite=${encodeURIComponent(invite)}#organisation=Link%20Clinic&name=Dr.%20Link`);
+    await expect(page.locator('#organisation-name')).toHaveValue('Link Clinic');
+    await expect(page.locator('#admin-name')).toHaveValue('Dr. Link');
+    await page.locator('#admin-username').fill(username);
+    await page.locator('#admin-password').fill(password);
+    await page.locator('#setup .by-link input').check();
+    await press(page, 'Create organisation');
+    await expect(page.locator('#recovery-codes li')).toHaveCount(5);
+}
+
 /** Sets an organisation up and goes on into NalamDesk, signed in as its administrator. */
 export async function setUpAndEnter(page: Page, invite: string, username: string, password: string) {
     const made = await setUp(page, invite, username, password);

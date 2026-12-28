@@ -10,7 +10,7 @@ export function sealedProblem(): string | null {
   return (globalThis as { nalamdeskSealed?: { problem?(): string | null } }).nalamdeskSealed?.problem?.() ?? null;
 }
 
-export const SEALED_NOT_AVAILABLE = 'Not available with sealed records yet';
+export const SEALED_NOT_AVAILABLE = 'Not available for hosted organisations yet';
 
 /** The Devices page's way to the sealed records; undefined in the ordinary app. */
 export function sealedSettings(): SealedSettings | undefined {

@@ -336,7 +336,6 @@ test('walks every screen on a sealed device with made-up details', async ({ page
             await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
             await visible(page.getByText(/Saved successfully/), MEDIUM);
             await textShown(page.locator('[data-testid="cloud-link-unavailable"]'), /Choose a clinic computer/);
-            await textShown(page.locator('[data-testid="server-version-unavailable"]'), /not available with sealed records/i);
         });
 
         await tab('settings/users', async () => {
@@ -369,8 +368,7 @@ test('walks every screen on a sealed device with made-up details', async ({ page
         await tab('settings/backup', async () => {
             await page.getByRole('button', { name: 'Data & Backup', exact: true }).click();
             await visible(page.getByRole('heading', { name: 'Data Redundancy', exact: true }), MEDIUM);
-            await textShown(page.locator('[data-testid="sealed-backup-unavailable"]'), /not available with sealed records/i);
-            await textShown(page.locator('[data-testid="cloud-backup-unavailable"]'), /not available with sealed records/i);
+            await textShown(page.locator('[data-testid="sealed-backup-unavailable"]'), /encrypted and saved to NalamDesk/);
         });
 
         await tab('settings/devices', async () => {

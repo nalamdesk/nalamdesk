@@ -152,6 +152,12 @@ function isTextEntry(target: EventTarget | null): boolean {
               {{ 'Dashboard' | t }}
             </a>
           </li>
+          <li *ngIf="sealed && currentUser?.role === 'admin'">
+            <a routerLink="/getting-started" routerLinkActive="active" class="group" (click)="closeDrawer()">
+              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg>
+              {{ 'Getting started' | t }}
+            </a>
+          </li>
           
           <li class="menu-title px-2 uppercase tracking-wider font-bold text-[11px] max-md:text-xs text-gray-500 mt-4">{{ 'Patient Management' | t }}</li>
 
@@ -300,7 +306,7 @@ function isTextEntry(target: EventTarget | null): boolean {
 export class MainLayoutComponent implements OnInit, OnDestroy {
   readonly sealed = isSealedRecords();
   get roleName(): string {
-    return roleLabel(this.currentUser?.role);
+    return this.currentUser?.is_root ? 'Root user' : roleLabel(this.currentUser?.role);
   }
 
   /** Sidebar badge: live count served by QueueCountService (0 pre-login). */

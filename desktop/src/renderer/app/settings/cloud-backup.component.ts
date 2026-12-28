@@ -32,10 +32,8 @@ const NEEDS: Record<NonNullable<CloudBackupView['needs']>, string> = {
   standalone: true,
   imports: [CommonModule, FormsModule, LegalLinksComponent],
   template: `
-    <div *ngIf="sealed || view?.available" class="bg-white p-4 md:p-6 rounded-lg shadow-sm border border-gray-200 mb-6" data-testid="cloud-backup">
+    <div *ngIf="view?.available" class="bg-white p-4 md:p-6 rounded-lg shadow-sm border border-gray-200 mb-6" data-testid="cloud-backup">
       <h3 class="text-lg font-medium text-gray-800 mb-2">Private Cloud Backup</h3>
-      <p *ngIf="sealed" class="text-sm text-gray-600" data-testid="cloud-backup-unavailable">Cloud backup is not available with sealed records yet.</p>
-      <ng-container *ngIf="!sealed">
       <p class="text-sm text-gray-500 mb-4">
         Each daily backup is also uploaded to NalamDesk Cloud, encrypted on this computer first. Only your recovery code
         opens it, and NalamDesk does not have the code. If you lose the code, nobody can recover the backup.
@@ -92,7 +90,6 @@ const NEEDS: Record<NonNullable<CloudBackupView['needs']>, string> = {
         <button *ngIf="v.enabled" type="button" class="btn btn-ghost btn-xs text-gray-500 mt-3" [disabled]="busy" (click)="disable()">
           Turn off
         </button>
-      </ng-container>
       </ng-container>
     </div>
   `

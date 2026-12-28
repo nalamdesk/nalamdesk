@@ -1,7 +1,7 @@
 import { ConditionalCheckFailedException } from '@aws-sdk/client-dynamodb';
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { describe, expect, it } from 'vitest';
-import { DynamoBookingStore, DynamoSlotStore } from '../src/dynamo.js';
+import { DynamoBookingStore, DynamoClinicStore, DynamoSlotStore } from '../src/dynamo.js';
 
 function fakeClient(respond: (name: string, input: Record<string, any>) => unknown) {
     const sent: { name: string; input: Record<string, any> }[] = [];
@@ -55,5 +55,30 @@ describe('DynamoDB adapters', () => {
         const list = await new DynamoSlotStore(client, 'slots').listBetween('c1', '2026-10-20', '2026-10-21');
         expect(list).toHaveLength(1);
         expect(sent[0]!.input.ExpressionAttributeValues).toEqual({ ':c': 'c1', ':from': '2026-10-20T', ':to': '2026-10-21T~' });
+    });
+
+    it('claims a slug only when it is free or already the clinic\'s', async () => {
+        const { client, sent } = fakeClient(() => ({}));
+        expect(await new DynamoClinicStore(client, 'clinics').claimSlug('arogya', 'c1')).toBe(true);
+        expect(sent[0]!.input).toMatchObject({ Item: { clinicId: 'slug#arogya', owner: 'c1' }, ConditionExpression: 'attribute_not_exists(clinicId) OR #owner = :me' });
+        expect(await new DynamoClinicStore(fakeClient(conditionFailed).client, 'clinics').claimSlug('arogya', 'c2')).toBe(false);
+    });
+
+    it('writes only the listing fields it was given', async () => {
+        const { client, sent } = fakeClient(() => ({}));
+        await new DynamoClinicStore(client, 'clinics').upsertListing('c1', {
+            name: 'A', city: 'B', specialty: 'C', sealingPublicKey: 'k', deviceId: 'd', phone: '', doctor: undefined
+        }, 5);
+        const { ExpressionAttributeNames: names, UpdateExpression: update } = sent[0]!.input;
+        expect(Object.values(names)).toEqual(expect.arrayContaining(['name', 'city', 'phone', 'listed', 'lastSeenAt', 'online']));
+        expect(Object.values(names)).not.toContain('doctor');
+        expect(update).toContain('#online = if_not_exists(#online, :no)');
+    });
+
+    it('records the visit with a decision and moves the TTL with it', async () => {
+        const { client, sent } = fakeClient(() => ({}));
+        await new DynamoBookingStore(client, 'bookings').decide('R', 'accepted', { decidedAt: 1, expiresAt: 5000, visit: { date: '2026-10-20', time: '10:00' } });
+        expect(sent[0]!.input.UpdateExpression).toBe('SET #s = :status, decidedAt = :decided, expiresAt = :expires, #ttl = :ttl, visit = :visit REMOVE phoneIndex, phoneKey');
+        expect(sent[0]!.input.ExpressionAttributeValues).toMatchObject({ ':expires': 5000, ':ttl': 5 });
     });
 });

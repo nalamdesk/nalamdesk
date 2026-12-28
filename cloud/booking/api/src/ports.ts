@@ -44,6 +44,16 @@ export interface ClinicListing {
     sealingPublicKey: string;
     /** The paired desktop that published the listing and holds the private key. */
     deviceId: string;
+    /** The clinic's own address on the site, `/<slug>`. */
+    slug?: string;
+    /** Every slug this clinic has claimed; old ones keep working so printed posters do. */
+    slugs?: string[];
+    // What patients see on the clinic's page. All optional: an empty string clears one.
+    doctor?: string;
+    address?: string;
+    phone?: string;
+    /** Opening hours, Monday first: seven days of `[from, to]` pairs. */
+    hours?: [string, string][][];
 }
 
 export interface Clinic extends ClinicListing {
@@ -59,7 +69,12 @@ export interface ClinicStore {
     get(clinicId: string): Promise<Clinic | null>;
     /** Every listed clinic. The directory is small, so filtering happens in the app. */
     listListed(): Promise<Clinic[]>;
+    /** Optional fields left out of `listing` keep their stored values. */
     upsertListing(clinicId: string, listing: ClinicListing, nowMs: number): Promise<void>;
+    /** Conditional write: true if the slug is free or already this clinic's. */
+    claimSlug(slug: string, clinicId: string): Promise<boolean>;
+    /** The clinic that claimed `slug`. */
+    slugOwner(slug: string): Promise<string | null>;
     unlist(clinicId: string, nowMs: number): Promise<void>;
     touch(clinicId: string, nowMs: number): Promise<void>;
     setPresence(clinicId: string, online: boolean, atMs: number): Promise<void>;
@@ -109,8 +124,17 @@ export interface Booking {
     /** HMAC of the browser's phone digest under a server pepper; never the number. Dropped once decided. */
     phoneKey?: string;
     createdAt: number;
+    decidedAt?: number;
+    /** The confirmed date and time, once the clinic accepts. Never a name, phone or reason. */
+    visit?: { date: string; time: string };
     /** Epoch ms; the record reads as gone afterwards and DynamoDB TTL removes it. */
     expiresAt: number;
+}
+
+export interface Decided {
+    decidedAt: number;
+    expiresAt: number;
+    visit?: { date: string; time: string };
 }
 
 export interface BookingStore {
@@ -121,5 +145,5 @@ export interface BookingStore {
     /** Requests still waiting for this phone at this clinic. */
     countOpen(clinicId: string, phoneKey: string, nowMs: number): Promise<number>;
     /** requested -> accepted/declined; false if it was already decided. */
-    decide(ref: string, status: Exclude<BookingStatus, 'requested'>): Promise<boolean>;
+    decide(ref: string, status: Exclude<BookingStatus, 'requested'>, outcome: Decided): Promise<boolean>;
 }

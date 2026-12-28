@@ -1,15 +1,25 @@
 import { onLinkClick } from '../navigation';
+import { Icon } from './Icon';
 
-export function SiteHeader() {
+export function SiteHeader({ back }: { back?: { label: string; onClick: () => void } }) {
     return (
-        <header className="mx-auto flex w-full max-w-3xl items-center justify-between gap-4 px-5 py-5 sm:px-8">
-            <a href="/" onClick={onLinkClick('/')} className="flex items-baseline gap-2 rounded-[6px]">
-                <span className="font-display text-2xl font-semibold tracking-tight text-ink">NalamBook</span>
-                <span className="text-sm text-muted">by NalamDesk</span>
-            </a>
-            <a href="/booking" onClick={onLinkClick('/booking')} className="rounded-[6px] text-[0.9375rem] font-semibold text-brand-deep underline underline-offset-4">
-                Check a request
-            </a>
+        <header className="border-b border-line max-md:border-b-0">
+            <div className="mx-auto flex min-h-[60px] max-w-[1120px] items-center justify-between gap-4 px-5 md:min-h-[72px] md:px-6">
+                <div className="flex items-center gap-1">
+                    {back && (
+                        <button type="button" onClick={back.onClick} aria-label={back.label} className="-ml-3 grid size-11 cursor-pointer place-items-center rounded-[10px]">
+                            <Icon name="back" className="size-6" />
+                        </button>
+                    )}
+                    <a href="/" onClick={onLinkClick('/')} className="flex min-h-[44px] items-center gap-2 rounded-[6px]">
+                        <img src="/mark.svg" alt="" width="28" height="28" />
+                        <span className="font-display text-[1.25rem] font-bold tracking-tight">NalamBook</span>
+                    </a>
+                </div>
+                <a href="/visits" onClick={onLinkClick('/visits')} className="flex min-h-[44px] items-center rounded-[6px] text-[0.9375rem] font-semibold hover:text-brand">
+                    Your visits
+                </a>
+            </div>
         </header>
     );
 }
@@ -17,12 +27,9 @@ export function SiteHeader() {
 export function SiteFooter() {
     return (
         <footer className="border-t border-line">
-            <div className="mx-auto max-w-3xl px-5 py-8 text-sm text-muted sm:px-8 [&>p]:max-w-[54ch]">
-                <p>
-                    Your name, phone number and reason are locked to the clinic you choose before they leave this device.
-                    NalamBook passes on only that locked copy and deletes it after 48 hours if the clinic has not collected it.
-                </p>
-                <p className="mt-3">© 2026 NalamDesk Health Platform. NalamBook is the booking site for clinics that run NalamDesk.</p>
+            <div className="mx-auto flex max-w-[1120px] flex-wrap items-center justify-between gap-x-6 px-5 py-3 text-[0.9375rem] text-muted md:px-6">
+                <span>NalamBook by NalamDesk</span>
+                <a href="/privacy" onClick={onLinkClick('/privacy')} className="flex min-h-[44px] items-center underline underline-offset-4">Privacy</a>
             </div>
         </footer>
     );

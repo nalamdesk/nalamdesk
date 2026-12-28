@@ -16,6 +16,7 @@ export const LIMITS = {
     bookBodyBytes: 12 * 1024,
     clinicBodyBytes: 64 * 1024,
     textField: 80,
+    addressField: 200,
     publishDays: 14,
     slotsPerDay: 96
 };
@@ -61,6 +62,44 @@ export function cleanText(value: unknown, max = LIMITS.textField): string | null
     if (typeof value !== 'string') return null;
     const trimmed = value.replace(/\s+/g, ' ').trim();
     return trimmed.length > 0 && trimmed.length <= max ? trimmed : null;
+}
+
+/** Lowercase words and dashes, 3 to 40 characters. */
+export const SLUG = /^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/;
+/** Paths the site and API use themselves. */
+export const RESERVED_SLUGS = new Set(['api', 'assets', 'booking', 'visits', 'privacy', 'terms', 'about', 'help', 'clinic', 'clinics', 'login', 'admin', 'nalamdesk', 'nalambook']);
+export const MAX_SLUGS = 5;
+const PHONE = /^[+]?[0-9 ()-]{6,20}$/;
+
+/** A clinic name as a slug, or null when too little of it is in Latin letters. */
+export function slugify(name: string): string | null {
+    const slug = name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 37).replace(/-+$/, '');
+    return SLUG.test(slug) ? slug : null;
+}
+
+/**
+ * An optional listing field: undefined when not sent (keep what is stored),
+ * '' to clear it, the cleaned text, or null when it is not acceptable.
+ */
+export function optionalText(value: unknown, max: number): string | null | undefined {
+    if (value === undefined || value === null) return undefined;
+    if (typeof value === 'string' && value.trim() === '') return '';
+    return cleanText(value, max);
+}
+
+export function optionalPhone(value: unknown): string | null | undefined {
+    const text = optionalText(value, 20);
+    return text && !PHONE.test(text) ? null : text;
+}
+
+/** Seven days, Monday first, of up to four `[from, to]` pairs. */
+export function optionalHours(value: unknown): [string, string][][] | null | undefined {
+    if (value === undefined || value === null) return undefined;
+    const valid = Array.isArray(value) && value.length === 7 && value.every((day) => Array.isArray(day) && day.length <= 4
+        && day.every((pair) => Array.isArray(pair) && pair.length === 2
+            && pair.every((time) => typeof time === 'string' && TIME.test(time)) && pair[0] < pair[1]));
+    return valid ? (value as [string, string][][]) : null;
 }
 
 export function slotIdOf(date: string, time: string): string {

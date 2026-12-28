@@ -1,18 +1,30 @@
 import { sha256Hex } from './booking';
 
-export interface ClinicSummary {
-    clinicId: string;
-    name: string;
-    city: string;
-    specialty: string;
-    online: boolean;
-    sealingPublicKey: string;
-}
-
 export interface OpenSlot {
     slotId: string;
     date: string;
     time: string;
+}
+
+export interface ClinicDetails {
+    clinicId: string;
+    /** The clinic's own address on this site. */
+    slug: string;
+    name: string;
+    city: string;
+    specialty: string;
+    doctor?: string;
+    address?: string;
+    phone?: string;
+    /** Monday first: seven days of `[from, to]` pairs. */
+    hours?: [string, string][][];
+}
+
+export interface ClinicSummary extends ClinicDetails {
+    online: boolean;
+    sealingPublicKey: string;
+    /** The next few open times. */
+    next: OpenSlot[];
 }
 
 export type BookingStatus = 'Requested' | 'Accepted' | 'Declined';
@@ -37,6 +49,10 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export async function listClinics(): Promise<ClinicSummary[]> {
     return (await call<{ clinics: ClinicSummary[] }>('/api/clinics')).clinics;
+}
+
+export async function findClinic(slug: string): Promise<ClinicSummary> {
+    return (await call<{ clinic: ClinicSummary }>(`/api/clinics/${encodeURIComponent(slug)}`)).clinic;
 }
 
 export async function listSlots(clinicId: string): Promise<OpenSlot[]> {
@@ -67,6 +83,17 @@ export async function submitBooking(request: BookRequest): Promise<{ ref: string
     });
 }
 
-export async function bookingStatus(ref: string): Promise<{ ref: string; status: BookingStatus; clinicName: string | null }> {
+export interface Visit {
+    ref: string;
+    status: BookingStatus;
+    clinicName: string | null;
+    clinic: ClinicDetails | null;
+    /** The time asked for, or the one the clinic gave. Null while a call-back has none. */
+    slot: { date: string; time: string } | null;
+    requestedAt: number;
+    decidedAt: number | null;
+}
+
+export async function bookingStatus(ref: string): Promise<Visit> {
     return call(`/api/booking/${encodeURIComponent(ref)}`);
 }

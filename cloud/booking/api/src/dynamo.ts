@@ -1,6 +1,6 @@
 // DynamoDB adapters for the booking stack's own tables. Table names come from
 // the CDK stack (infra/), which also sets TTL on `ttl` and the phone index.
-//   clinics:  PK clinicId
+//   clinics:  PK clinicId; `slug#<slug>` rows record which clinic owns a slug
 //   slots:    PK clinicId, SK slotId (`YYYY-MM-DDTHH:MM`)
 //   bookings: PK ref, GSI `byPhone` on phoneIndex (`clinicId#phoneKey`), TTL `ttl`
 import { ConditionalCheckFailedException, DynamoDBClient } from '@aws-sdk/client-dynamodb';
@@ -13,7 +13,7 @@ import {
     ScanCommand,
     UpdateCommand
 } from '@aws-sdk/lib-dynamodb';
-import type { Booking, BookingStore, Clinic, ClinicListing, ClinicStore, Slot, SlotStore } from './ports.js';
+import type { Booking, BookingStore, Clinic, ClinicListing, ClinicStore, Decided, Slot, SlotStore } from './ports.js';
 import { slotIdOf } from './validate.js';
 
 export interface BookingTables {
@@ -66,22 +66,40 @@ export class DynamoClinicStore implements ClinicStore {
     }
 
     async upsertListing(clinicId: string, listing: ClinicListing, nowMs: number) {
+        const { deviceId, sealingPublicKey, ...rest } = listing;
+        const values: Record<string, unknown> = { ...rest, deviceId, sealingPublicKey, listed: true, lastSeenAt: nowMs };
+        if (listing.slug) values.slugs = listing.slugs;
+        const names: Record<string, string> = { '#online': 'online' };
+        const bound: Record<string, unknown> = { ':no': false };
+        const sets = Object.entries(values).filter(([, v]) => v !== undefined).map(([key, value], i) => {
+            names[`#f${i}`] = key;
+            bound[`:v${i}`] = value;
+            return `#f${i} = :v${i}`;
+        });
         await this.db.send(new UpdateCommand({
             TableName: this.table,
             Key: { clinicId },
-            UpdateExpression: 'SET #name = :name, city = :city, specialty = :specialty, sealingPublicKey = :key, deviceId = :device, listed = :yes, lastSeenAt = :now, online = if_not_exists(online, :no)',
-            ExpressionAttributeNames: { '#name': 'name' },
-            ExpressionAttributeValues: {
-                ':name': listing.name,
-                ':city': listing.city,
-                ':specialty': listing.specialty,
-                ':key': listing.sealingPublicKey,
-                ':device': listing.deviceId,
-                ':yes': true,
-                ':no': false,
-                ':now': nowMs
-            }
+            UpdateExpression: `SET ${sets.join(', ')}, #online = if_not_exists(#online, :no)`,
+            ExpressionAttributeNames: names,
+            ExpressionAttributeValues: bound
         }));
+    }
+
+    // A slug is its own row in this table. `#` is not allowed in a clinic ID,
+    // and the row has no `listed`, so the directory scan skips it.
+    claimSlug(slug: string, clinicId: string) {
+        return conditional(() => this.db.send(new PutCommand({
+            TableName: this.table,
+            Item: { clinicId: `slug#${slug}`, owner: clinicId },
+            ConditionExpression: 'attribute_not_exists(clinicId) OR #owner = :me',
+            ExpressionAttributeNames: { '#owner': 'owner' },
+            ExpressionAttributeValues: { ':me': clinicId }
+        })));
+    }
+
+    async slugOwner(slug: string) {
+        const { Item } = await this.db.send(new GetCommand({ TableName: this.table, Key: { clinicId: `slug#${slug}` } }));
+        return (Item?.owner as string | undefined) ?? null;
     }
 
     async unlist(clinicId: string, nowMs: number) {
@@ -229,16 +247,29 @@ export class DynamoBookingStore implements BookingStore {
         return Count ?? 0;
     }
 
-    decide(ref: string, status: 'accepted' | 'declined') {
+    decide(ref: string, status: 'accepted' | 'declined', outcome: Decided) {
         // A decided request no longer counts toward the phone limit, so its
         // phone key is dropped with the decision.
+        const names: Record<string, string> = { '#s': 'status', '#ttl': 'ttl' };
+        const values: Record<string, unknown> = {
+            ':status': status,
+            ':requested': 'requested',
+            ':decided': outcome.decidedAt,
+            ':expires': outcome.expiresAt,
+            ':ttl': epochSeconds(outcome.expiresAt)
+        };
+        let set = 'SET #s = :status, decidedAt = :decided, expiresAt = :expires, #ttl = :ttl';
+        if (outcome.visit) {
+            set += ', visit = :visit';
+            values[':visit'] = outcome.visit;
+        }
         return conditional(() => this.db.send(new UpdateCommand({
             TableName: this.table,
             Key: { ref },
-            UpdateExpression: 'SET #s = :status REMOVE phoneIndex, phoneKey',
+            UpdateExpression: `${set} REMOVE phoneIndex, phoneKey`,
             ConditionExpression: '#s = :requested',
-            ExpressionAttributeNames: { '#s': 'status' },
-            ExpressionAttributeValues: { ':status': status, ':requested': 'requested' }
+            ExpressionAttributeNames: names,
+            ExpressionAttributeValues: values
         })));
     }
 }

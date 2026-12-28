@@ -71,7 +71,8 @@ export interface BookingRequest {
 export type Decision = 'accepted' | 'declined';
 
 export class BookingError extends Error {
-    constructor(readonly code: string, message: string) {
+    /** `status` is the answer's, when the service gave one this class does not name. */
+    constructor(readonly code: string, message: string, readonly status?: number) {
         super(message);
     }
 }
@@ -236,6 +237,6 @@ export class BookingInboxService implements MailboxHandler {
     private async expectOk(response: CloudResponse): Promise<CloudResponse> {
         if (response.status >= 200 && response.status < 300) return response;
         const code = String(response.body?.error || `http_${response.status}`);
-        throw new BookingError(code, `Online booking request failed (${code}).`);
+        throw new BookingError(code, `Online booking request failed (${code}).`, response.status);
     }
 }

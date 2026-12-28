@@ -421,6 +421,8 @@ export const HI: Record<string, string> = {
   'Copy': 'कॉपी करें',
   'Share on WhatsApp': 'WhatsApp पर साझा करें',
   'See the page': 'पेज देखें',
+  '{day} from': '{day} से',
+  '{day} to': '{day} तक',
   'Press Save below to get your link.': 'अपना लिंक पाने के लिए नीचे Save दबाएँ।',
   'The link appears once you turn on Taking requests.': 'अनुरोध लेना चालू करने पर लिंक दिखेगा।',
   'What patients see': 'मरीज़ क्या देखते हैं',

@@ -238,6 +238,11 @@ describe('the clinic\'s NalamBook page and hours', () => {
         booking.enableListing.mockRejectedValueOnce(new BookingError('slug_taken', 'Taken.'));
         await expect(methods['cloudSaveBookingProfile']!.run([page], admin)).rejects.toThrow('slug_taken: Taken.');
         expect(db.saveBookingProfile).not.toHaveBeenCalled();
+        booking.enableListing.mockRejectedValueOnce(new BookingError('bad_request', 'Failed.', 400));
+        await expect(methods['cloudSaveBookingProfile']!.run([page], admin)).rejects.toThrow('did not accept these details');
+        expect(db.saveBookingProfile).not.toHaveBeenCalled();
+        booking.enableListing.mockRejectedValueOnce(new BookingError('http_503', 'Failed.', 503));
+        await expect(methods['cloudSaveBookingProfile']!.run([page], admin)).rejects.toThrow('Saved on this computer');
         booking.enableListing.mockRejectedValueOnce(new Error('offline'));
         await expect(methods['cloudSaveBookingProfile']!.run([page], admin)).rejects.toThrow('Saved on this computer');
         expect(db.saveBookingProfile).toHaveBeenCalled();

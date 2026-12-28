@@ -171,8 +171,12 @@ export function createCloudMethods(db: DatabaseService, services: CloudMethodSer
                         const slug = await link().booking.enableListing(listing(profile, before));
                         profile = { ...profile, slug: slug ?? profile.slug };
                     } catch (error) {
-                        // An address that cannot be had is not saved; anything else is, and goes out later.
-                        if (error instanceof BookingError && (error.code === 'slug_taken' || error.code === 'slug_limit')) throw bookingError(error);
+                        // What NalamBook refuses is not saved. Offline or a service
+                        // that is down: saved here, to be sent again.
+                        if (error instanceof BookingError && !((error.status ?? 0) >= 500 || error.status === 429)) {
+                            if (error.code === 'bad_request') throw new Error('NalamBook did not accept these details. Check the phone number and address.');
+                            throw bookingError(error);
+                        }
                         failure = error;
                     }
                 }

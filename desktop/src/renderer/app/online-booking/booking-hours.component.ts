@@ -34,15 +34,15 @@ const FIRST_HOURS: HourRange = ['09:00', '13:00'];
               <span *ngIf="profile.hours[day].length === 0" class="text-gray-600">{{ 'Closed' | t }}</span>
               <ng-container *ngFor="let range of profile.hours[day]; index as i; trackBy: byIndex">
                 <div class="flex items-center gap-1.5">
-                  <input type="time" [name]="'from' + day + '-' + i" [(ngModel)]="range[0]" class="input input-bordered input-sm h-11 min-w-0 flex-1 px-2 sm:max-w-[8.5rem] max-sm:[&::-webkit-calendar-picker-indicator]:hidden" [disabled]="readOnly" [attr.aria-label]="name + ' from'" />
+                  <input type="time" [name]="'from' + day + '-' + i" [(ngModel)]="range[0]" class="input input-bordered input-sm h-11 min-w-0 flex-1 px-2 sm:max-w-[8.5rem] max-sm:[&::-webkit-calendar-picker-indicator]:hidden" [disabled]="readOnly" [attr.aria-label]="'{day} from' | t:{ day: (name | t) }" />
                   <span aria-hidden="true">–</span>
-                  <input type="time" [name]="'to' + day + '-' + i" [(ngModel)]="range[1]" class="input input-bordered input-sm h-11 min-w-0 flex-1 px-2 sm:max-w-[8.5rem] max-sm:[&::-webkit-calendar-picker-indicator]:hidden" [disabled]="readOnly" [attr.aria-label]="name + ' to'" />
-                  <button type="button" class="btn btn-ghost btn-sm btn-square h-11 w-11 shrink-0" (click)="removeRange(day, i)" [disabled]="readOnly" [attr.aria-label]="('Remove' | t) + ' ' + name">✕</button>
+                  <input type="time" [name]="'to' + day + '-' + i" [(ngModel)]="range[1]" class="input input-bordered input-sm h-11 min-w-0 flex-1 px-2 sm:max-w-[8.5rem] max-sm:[&::-webkit-calendar-picker-indicator]:hidden" [disabled]="readOnly" [attr.aria-label]="'{day} to' | t:{ day: (name | t) }" />
+                  <button type="button" class="btn btn-ghost btn-sm btn-square h-11 w-11 shrink-0" (click)="removeRange(day, i)" [disabled]="readOnly" [attr.aria-label]="('Remove' | t) + ' ' + (name | t)">✕</button>
                 </div>
                 <span *ngIf="range[0] >= range[1]" class="text-sm text-red-700">{{ 'Ends before it starts.' | t }}</span>
               </ng-container>
             </div>
-            <button *ngIf="profile.hours[day].length > 0 && profile.hours[day].length < maxRanges" type="button" class="btn btn-ghost btn-sm ml-auto h-11 text-primary" (click)="addRange(day)" [disabled]="readOnly" [attr.aria-label]="('Add hours' | t) + ' ' + name">+ {{ 'Add hours' | t }}</button>
+            <button *ngIf="profile.hours[day].length > 0 && profile.hours[day].length < maxRanges" type="button" class="btn btn-ghost btn-sm ml-auto h-11 text-primary" (click)="addRange(day)" [disabled]="readOnly" [attr.aria-label]="('Add hours' | t) + ' ' + (name | t)">+ {{ 'Add hours' | t }}</button>
           </li>
         </ul>
 

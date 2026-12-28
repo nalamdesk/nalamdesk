@@ -421,6 +421,8 @@ export const TA: Record<string, string> = {
   'Copy': 'நகலெடு',
   'Share on WhatsApp': 'WhatsApp-இல் பகிர்',
   'See the page': 'பக்கத்தைப் பார்',
+  '{day} from': '{day} தொடக்கம்',
+  '{day} to': '{day} முடிவு',
   'Press Save below to get your link.': 'உங்கள் இணைப்பைப் பெற கீழே உள்ள Save ஐ அழுத்தவும்.',
   'The link appears once you turn on Taking requests.': 'கோரிக்கைகளை ஏற்பதை இயக்கியதும் இணைப்பு தோன்றும்.',
   'What patients see': 'நோயாளிகள் பார்ப்பது',

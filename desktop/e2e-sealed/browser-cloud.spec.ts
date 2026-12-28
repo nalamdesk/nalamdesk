@@ -3,6 +3,7 @@ import { ChildProcess, execFileSync, spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { FideliusService } from '../src/main/services/FideliusService';
 import { FAKE_CODE, fakeCloud } from '../src/sealed/testing/fake-cloud';
 import { letIn, press, setUpAndEnter } from './helpers';
 
@@ -15,6 +16,9 @@ const PASSWORD = 'a long made-up password';
 const HFR = 'IN3310000001';
 const PATIENT = 'Booked Testpatient';
 const VISITOR = 'Counter Testpatient';
+const REFERRED = 'Referred Testpatient';
+/** Words only the other hospital's record holds. */
+const THEIR_WORDS = 'Made-up Discharge Summary';
 
 let data: string;
 let journal: ChildProcess;
@@ -57,8 +61,8 @@ const picture = async (page: Page, name: string) => {
     if (process.env['SEALED_SHOTS']) await page.screenshot({ path: path.join(process.env['SEALED_SHOTS'], `${name}.png`), fullPage: true });
 };
 
-test('a browser alone pairs the clinic, and any other one answers its bookings and visitors', async ({ browser }) => {
-    test.setTimeout(300_000);
+test('a browser alone pairs the clinic, and any other one answers its bookings, visitors and other hospitals', async ({ browser }) => {
+    test.setTimeout(480_000);
     const first = await machine(browser, 'first');
     const { organisation } = await setUpAndEnter(first, invitation(), 'doctor', PASSWORD);
     const second = await machine(browser, 'second');
@@ -122,4 +126,69 @@ test('a browser alone pairs the clinic, and any other one answers its bookings a
     await expect.poll(() => cloud.shareAnswers.length).toBe(1);
     await expect.poll(() => cloud.waiting()).toEqual([]);
     await picture(second, 'queue-scan');
+
+    // Another hospital's records, asked for with the patient's consent.
+    await sidebar(second, 'Patients');
+    await press(second, '+ Add Patient');
+    const form = second.getByRole('dialog', { name: 'Patient registration' });
+    await form.locator('#pf-name').fill(REFERRED);
+    await form.locator('#pf-mobile').fill('9333300002');
+    await form.locator('#pf-age').fill('40');
+    await form.locator('#pf-gender').selectOption('Female');
+    await press(second, 'Save only');
+    await second.locator('.ag-row', { hasText: REFERRED }).first().getByText(REFERRED, { exact: true }).click();
+    await second.getByRole('button', { name: /^External/ }).click();
+    await press(second, 'Request records');
+    await second.getByPlaceholder('name@abdm').fill('referred@sbx');
+    await press(second, 'Send request');
+    const sent = (address: string) => cloud.gatewayCalls.filter((call) => call.path === address);
+    const once = async (address: string) => {
+        await expect.poll(() => sent(address).length, { timeout: 60_000 }).toBe(1);
+        return sent(address)[0];
+    };
+    const taken = () => expect.poll(() => cloud.waiting(), { timeout: 60_000 }).toEqual([]);
+    const HIU = '/api/v3/hiu';
+    cloud.callback(`${HIU}/consent/request/on-init`, { consentRequest: { id: 'consent-request-1' },
+        response: { requestId: (await once('/consent/v3/request/init')).headers['request-id'] } }, 'cb-init');
+    await taken();
+    const say = (status: string) => cloud.callback(`${HIU}/consent/request/notify`,
+        { notification: { consentRequestId: 'consent-request-1', status, consentArtefacts: [{ id: 'artefact-1' }] } }, `cb-${status}`);
+    say('GRANTED');
+    cloud.callback(`${HIU}/consent/on-fetch`, {
+        response: { requestId: (await once('/consent/v3/fetch')).headers['request-id'] },
+        consent: { status: 'GRANTED', consentDetail: { consentId: 'artefact-1', hip: { id: 'IN9910000009' }, permission: { dataEraseAt: '2099-01-01T00:00:00Z' } } }
+    }, 'cb-details');
+    await taken();
+    await second.getByRole('button', { name: /^Visits/ }).first().click();
+    await second.getByRole('button', { name: /^External/ }).click();
+    await press(second, 'Fetch');
+    await expect(second.getByText('Asked 1 facility for records.')).toBeVisible();
+    const asked = await once('/data-flow/v3/health-information/request');
+    cloud.callback(`${HIU}/health-information/on-request`, { response: { requestId: asked.headers['request-id'] },
+        hiRequest: { transactionId: 'txn-1', sessionStatus: 'ACKNOWLEDGED' } }, 'cb-asked');
+    const sealed = new FideliusService().encryptBundle({
+        resourceType: 'Bundle', type: 'document', timestamp: '2026-09-01T00:00:00Z',
+        entry: [
+            { resource: { resourceType: 'Composition', title: THEIR_WORDS, date: '2026-09-01T00:00:00Z' } },
+            { resource: { resourceType: 'Condition', code: { text: 'Made-up asthma' }, clinicalStatus: 'active' } }
+        ]
+    }, asked.body.hiRequest.keyMaterial);
+    cloud.push({ pageNumber: 1, pageCount: 1, transactionId: 'txn-1', keyMaterial: sealed.keyMaterial,
+        entries: [{ content: sealed.encryptedData, careContextReference: 'THEIRS-1' }] });
+    // The page looks for it by itself.
+    await expect(second.getByText(THEIR_WORDS)).toBeVisible({ timeout: 90_000 });
+    await picture(second, 'outside-record');
+    // Our service holds it, and cannot read it.
+    const [clinic] = fs.readdirSync(data).filter((name) => name.startsWith('clinic-'));
+    const kept = () => fs.readdirSync(path.join(data, clinic, 'files'));
+    expect(kept()).toHaveLength(2);
+    for (const name of kept()) expect(fs.readFileSync(path.join(data, clinic, 'files', name)).includes(THEIR_WORDS)).toBe(false);
+
+    // The patient takes the consent back.
+    say('REVOKED');
+    await expect.poll(kept, { timeout: 60_000 }).toEqual(['index']);
+    await second.getByRole('button', { name: /^Visits/ }).first().click();
+    await second.getByRole('button', { name: /^External/ }).click();
+    await expect(second.getByText('expired', { exact: true })).toBeVisible();
+    await expect(second.getByText(THEIR_WORDS)).toHaveCount(0);
 });

@@ -28,6 +28,10 @@ import { PatientChartPhoneComponent } from './patient-chart-phone.component';
 import { isPhone } from '../../shared/phone';
 import { documentName, fileDate, finishPrint, preparePrint } from '../../shared/print/print';
 
+/** How long, and how often, the outside records are looked at again after asking for them. */
+const ARRIVALS_MS = 5 * 60 * 1000;
+const ARRIVALS_EVERY_MS = 10_000;
+
 @Component({
     selector: 'app-patient-details',
     standalone: true,
@@ -1088,7 +1092,7 @@ export class PatientDetailsComponent implements OnInit, OnDestroy {
     loadingExternal = false;
     externalError = '';
     externalNotice = '';
-    /** Why the clinic computer's records cannot be shown: a state, not a fault of this screen. */
+    /** Why sealed records' outside records cannot be shown now: a state, not a fault of this screen. */
     externalUnavailable = '';
     showConsentForm = false;
     /** False in a release built without ABDM: no health ID, outside records or sharing. */
@@ -1121,23 +1125,40 @@ export class PatientDetailsComponent implements OnInit, OnDestroy {
         await this.loadExternal();
     }
 
-    async loadExternal(): Promise<void> {
+    private arrivals: ReturnType<typeof setInterval> | null = null;
+
+    /** For a few minutes after asking, looks for what other facilities send while the tab is open. */
+    private watchArrivals(): void {
+        this.stopWatching();
+        const until = Date.now() + ARRIVALS_MS;
+        this.arrivals = setInterval(() => {
+            if (this.activeTab !== 'external' || Date.now() > until) this.stopWatching();
+            else void this.loadExternal(true);
+        }, ARRIVALS_EVERY_MS);
+    }
+
+    private stopWatching(): void {
+        if (this.arrivals) clearInterval(this.arrivals);
+        this.arrivals = null;
+    }
+
+    async loadExternal(quietly = false): Promise<void> {
         if (!this.patientId) return;
-        this.loadingExternal = true;
+        this.loadingExternal = !quietly;
         this.externalError = '';
         this.externalUnavailable = '';
         try {
             const [consents, records] = await Promise.all([
                 this.dataService.invoke<any[]>('abdmHiuGetConsents', { patientId: this.patientId }).catch(() => []),
                 this.dataService.invoke<any[]>('abdmHiuGetExternalRecords', { patientId: this.patientId }).catch((e) => {
-                    // Sealed records' outside records are on the clinic computer, which may be off.
+                    // Sealed records' outside records are on our service, or on a clinic computer that may be off.
                     if (this.sealed) this.externalUnavailable = e instanceof Error ? e.message : 'Could not load outside records.';
                     return [];
                 })
             ]);
             this.ngZone.run(() => {
                 this.externalConsents = consents || [];
-                // The clinic computer says how many were too large to send.
+                // Says how many were too large to show at once.
                 const omitted = (records || []).find((record: any) => record.omitted)?.omitted;
                 this.externalRecords = (records || []).filter((record: any) => !record.omitted);
                 if (omitted) this.externalNotice = `${omitted} older outside record(s) are too large to show here.`;
@@ -1200,6 +1221,7 @@ export class PatientDetailsComponent implements OnInit, OnDestroy {
             // Through ABDM, each facility sends its records later.
             if (typeof result?.requested === 'number') {
                 this.externalNotice = `Asked ${result.requested} ${result.requested === 1 ? 'facility' : 'facilities'} for records. They appear here as they arrive.`;
+                if (this.sealed) this.watchArrivals();
             }
             await this.loadExternal();
         } catch (e) {
@@ -1210,7 +1232,7 @@ export class PatientDetailsComponent implements OnInit, OnDestroy {
     async clearExternalCache(): Promise<void> {
         const confirmed = await this.dialogService.open({
             title: 'Clear outside records?',
-            message: `Cached records from other facilities will be permanently removed from ${this.sealed ? 'the clinic computer' : 'this device'}.`,
+            message: `Cached records from other facilities will be permanently removed from ${this.sealed ? 'every device of your organisation' : 'this device'}.`,
             type: 'confirm',
             confirmText: 'Clear',
             cancelText: 'Keep'
@@ -1634,12 +1656,14 @@ export class PatientDetailsComponent implements OnInit, OnDestroy {
 
     ngOnDestroy() {
         finishPrint();
+        this.stopWatching();
     }
 
     ngOnInit() {
         void abdmAvailable(this.dataService).then((found) => this.ngZone.run(() => { this.hasAbdm = found; }));
         this.currentUser = this.authService.getUser();
         this.route.params.subscribe(params => {
+            this.stopWatching();
             this.patientId = +params['id'];
             this.loadData();
         });

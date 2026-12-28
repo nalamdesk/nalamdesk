@@ -118,6 +118,9 @@ describe('ClinicsStack', () => {
         expect(stack.findOutputs('SealedUrl').SealedUrl!.Value).toBe('https://sealed.clinics-sandbox.example.in/app.html');
         const statements = Object.values(stack.findResources('AWS::IAM::Policy')).flatMap((p: any) => p.Properties.PolicyDocument.Statement);
         expect(JSON.stringify(statements)).toContain('/sealed/*');
+        // Where the pages fetch large mail from.
+        expect(JSON.stringify(stack.findParameters('*'))).toContain('/nalamdesk/sandbox/core/mailbox-bucket-name');
+        expect(JSON.stringify(template.findParameters('*'))).not.toContain('mailbox-bucket-name');
         // The server can remove what is there, and not the versions kept of it.
         const hostStatements = Object.entries(stack.findResources('AWS::IAM::Policy')).filter(([name]) => name.startsWith('HostRole'))
             .flatMap(([, p]: [string, any]) => p.Properties.PolicyDocument.Statement) as Array<{ Action: string | string[] }>;

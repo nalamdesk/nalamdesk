@@ -6,6 +6,7 @@
 import { concatBytes, SealedError } from '../../shared/sealed/bytes';
 import { CallHeader, readCallHeader, verifyCall } from '../../shared/sealed/calls';
 import { changeDevices, Devices, epochOf } from '../../shared/sealed/devices';
+import { type ListedFile, versionOf } from '../../shared/sealed/files';
 import { EnvelopeHeader, EnvelopeKind, NO_ENTRY, readHeader, Roster, verifySignature } from '../../shared/sealed/envelope';
 import { link, packStep, Position, Step, stepOf } from '../../shared/sealed/history';
 import { isRecoveryDevice, LOCATOR_PATTERN, RECOVERY_CODES } from '../../shared/sealed/recovery';
@@ -29,6 +30,10 @@ const CHAIN_PAGE = 100_000;
  * fresh one after a device is removed.
  */
 export const CLINIC_BYTES = 1024 * 1024 * 1024;
+
+/** What its files may take, apart from its saves, and how many there may be. */
+export const FILES_BYTES = 512 * 1024 * 1024;
+const MAX_FILES = 5000;
 
 export interface Listener {
     device: string;
@@ -68,6 +73,8 @@ interface Clinic {
     bytes: number;
     /** Writes run one at a time. */
     tail: Promise<unknown>;
+    /** And so do changes to its files. */
+    fileTail: Promise<unknown>;
     listeners: Set<Listener>;
     waiting: Waiter[];
     holder: { device: string; timer: NodeJS.Timeout } | null;
@@ -82,7 +89,7 @@ export class Journal {
     private readonly clinics = new Map<string, Promise<Clinic | null>>();
 
     constructor(private readonly store: JournalStore, private readonly turnMs = TURN_MS, private readonly callWaitMs?: number,
-        private readonly clinicBytes = CLINIC_BYTES) { }
+        private readonly clinicBytes = CLINIC_BYTES, private readonly filesBytes = FILES_BYTES) { }
 
     /** Whether the folder the journal lives in can be written. */
     healthy(): Promise<boolean> {
@@ -149,7 +156,7 @@ export class Journal {
         const last = await this.store.lastEntry(id);
         const clinic: Clinic = {
             id, devices: { current: devices, former: {} }, roster: await importRoster(devices), steps: [], heads: [NO_ENTRY], epochs: [0], bytes: 0,
-            tail: Promise.resolve(), listeners: new Set(), waiting: [], holder: null, calls: new Calls(this.callWaitMs)
+            tail: Promise.resolve(), fileTail: Promise.resolve(), listeners: new Set(), waiting: [], holder: null, calls: new Calls(this.callWaitMs)
         };
         for (let n = 1; n <= last; n++) await this.extend(clinic, await this.store.entry(id, n));
         // In case the service stopped between a removal and this, or a copy brought one back.
@@ -355,6 +362,46 @@ export class Journal {
 
     latestSnapshot(clinic: Clinic) {
         return this.store.latestSnapshot(clinic.id);
+    }
+
+    file(clinic: Clinic, name: string): Promise<Uint8Array | null> {
+        return this.store.file(clinic.id, name);
+    }
+
+    /** Writes a file if its contents are still those of `version`. `'changed'` means another device was first. */
+    putFile(clinic: Clinic, name: string, contents: Uint8Array, version: string, device: string): Promise<'stored' | 'changed'> {
+        return this.changeFiles(clinic, device, async () => {
+            if (await versionOf(await this.store.file(clinic.id, name)) !== version) return 'changed';
+            const others = (await this.store.files(clinic.id)).filter((file) => file.name !== name);
+            if (others.length >= MAX_FILES || others.reduce((sum, file) => sum + file.bytes, contents.length) > this.filesBytes) {
+                throw new Refused('This organisation has no space left for files on the service.', 507);
+            }
+            await this.store.replaceFile(clinic.id, name, contents);
+            return 'stored';
+        });
+    }
+
+    removeFile(clinic: Clinic, name: string, device: string): Promise<void> {
+        return this.changeFiles(clinic, device, () => this.store.removeFile(clinic.id, name));
+    }
+
+    listFiles(clinic: Clinic, device: string): Promise<ListedFile[]> {
+        // In turn, since it clears half-written files.
+        return this.changeFiles(clinic, device, async () => (await this.store.files(clinic.id))
+            .map(({ name, writtenAt }) => ({ name, ageMs: Math.max(0, Date.now() - writtenAt) })));
+    }
+
+    /** One change at a time, apart from the saves, which do not wait for a large file. */
+    private changeFiles<T>(clinic: Clinic, device: string, work: () => Promise<T>): Promise<T> {
+        const result = clinic.fileTail.then(() => {
+            // It may have been removed while the file was arriving.
+            if (!Object.prototype.hasOwnProperty.call(clinic.devices.current, device)) {
+                throw new Refused('This device was removed from the organisation', 403);
+            }
+            return work();
+        });
+        clinic.fileTail = result.catch(() => undefined);
+        return result;
     }
 
     organisationOf(clinic: Clinic) {

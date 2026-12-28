@@ -372,7 +372,13 @@ first sandbox test host.
   `/nalamdesk/sandbox/clinics/sealed/invite`. More:
   `npm run clinic -- sealed-invite --stage sandbox --reason "..."`, and
   `--cancel <invitation>` takes an unused one back.
-- Limits: 1 GB of saves and 3000 requests a minute for each clinic, and 1200
+- Records from other hospitals are sealed files that the clinic's devices put
+  there and remove when the patient's consent ends. They are left out of the
+  copies below, so removing one removes it everywhere; if the server is lost,
+  staff fetch them again. Large ones arrive through the relay's mailbox bucket,
+  which the deploy names to the service (`NALAMDESK_MAILBOX_URL`) so that its
+  page headers let the pages read from it.
+- Limits: 1 GB of saves, 512 MB of such files and 3000 requests a minute for each clinic, and 1200
   requests a minute from one address.
 - A clinic that asks to leave is removed with
   `npm run clinic -- sealed-delete --stage sandbox --clinic <number> --reason "..."`.

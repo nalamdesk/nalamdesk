@@ -10,9 +10,9 @@ import { DatabaseService } from '../../main/services/DatabaseService';
 import { auditContext } from '../../main/services/AuditContext';
 import { invokeDbMethod } from '../../shared/ipc-db-args';
 import type { RequestContext } from '../../shared/request-context';
-import { compress, decompress, fromBase64Url, SealedError, sha256, sha256Hex, toBase64Url } from '../../shared/sealed/bytes';
+import { compress, concatBytes, decompress, fromBase64Url, SealedError, sha256, sha256Hex, toBase64Url } from '../../shared/sealed/bytes';
 import { changeDevices, Devices, epochOf } from '../../shared/sealed/devices';
-import { CLINIC_KEY_BYTES, keyHeld, unwrapKey, wrapKey } from '../../shared/sealed/keys';
+import { CLINIC_KEY_BYTES, fileKey, keyHeld, unwrapKey, wrapKey } from '../../shared/sealed/keys';
 import { isRecoveryDevice } from '../../shared/sealed/recovery';
 import { importClinicKey, importRoster } from '../../shared/sealed/ticket';
 import { readHeader, seal, unseal, DeviceChange, Roster, verifySignature } from '../../shared/sealed/envelope';
@@ -989,6 +989,39 @@ export class SealedDevice {
             at: () => this.position.n,
             reach: (n) => this.reach(n)
         };
+    }
+
+    /** The files this organisation's devices keep on the service, apart from the records and removable. */
+    get files(): JournalClient { return this.options.journal; }
+
+    /** Milliseconds since 1970, by the service's clock where this device's is far out. */
+    now(): number { return this.options.journal.nowMs(); }
+
+    /** Seals something kept beside the records, for `purpose` only, under the clinic key now in use. */
+    async sealFile(purpose: string, plain: Uint8Array): Promise<Uint8Array> {
+        const epoch = this.epoch;
+        const head = new Uint8Array(4);
+        new DataView(head.buffer).setUint32(0, epoch);
+        const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
+        const sealed = await globalThis.crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: head }, await this.fileKey(purpose, epoch), plain);
+        return concatBytes([head, iv, new Uint8Array(sealed)]);
+    }
+
+    async openFile(purpose: string, sealed: Uint8Array): Promise<Uint8Array> {
+        if (sealed.length < 32) throw new Error('The file is cut short');
+        const head = sealed.slice(0, 4);
+        const epoch = new DataView(head.buffer).getUint32(0);
+        // Sealed after a removal that this device has yet to hear of.
+        if (epoch > this.epoch) await this.reach(this.at.n + 1);
+        const key = await this.fileKey(purpose, epoch);
+        return new Uint8Array(await globalThis.crypto.subtle.decrypt(
+            { name: 'AES-GCM', iv: sealed.slice(4, 16), additionalData: head }, key, sealed.slice(16)));
+    }
+
+    private fileKey(purpose: string, epoch: number): Promise<CryptoKey> {
+        const raw = this.keys[epoch];
+        if (!raw) throw new Error('This device has not caught up yet. Try again.');
+        return fileKey(raw, purpose, { clinic: this.options.clinic, epoch });
     }
 
     /** A hash of the whole database, the same on devices that are level. */

@@ -268,12 +268,12 @@ describe('nalamdesk-host', () => {
             expect(log()).not.toContain('s3 sync');
         });
 
-        it('copies the sealed saves to S3, and no invitations', () => {
+        it('copies the sealed saves to S3, and neither invitations nor files that a consent can end', () => {
             on();
             run('sealed-setup');
             fs.writeFileSync(path.join(dir, 'log'), '');
             expect(run('offsite').status).toBe(0);
-            expect(log()).toContain(`aws s3 sync ${dir}/srv/sealed/data/ s3://backups/sealed/ --exclude *.tmp --exclude .invites/* --only-show-errors`);
+            expect(log()).toContain(`aws s3 sync ${dir}/srv/sealed/data/ s3://backups/sealed/ --exclude *.tmp --exclude .invites/* --exclude */files/* --only-show-errors`);
         });
 
         it('takes what the service has dropped out of the copy, but never from a disk holding no clinic', () => {

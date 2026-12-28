@@ -6,6 +6,7 @@
  *     snapshots/<n>      sealed copies of the database as of entry n
  *     recovery/<device>  where the recovery of that recovery device is filed
  *     organisation       the Organisation ID that staff find the clinic by
+ *     files/<name>       sealed files the devices change and remove, not copied to backups
  *
  * Beside the clinics, under names no clinic can take:
  *
@@ -23,6 +24,7 @@ import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { fromBase64Url, toBase64Url } from '../../shared/sealed/bytes';
 import { ID_PATTERN } from '../../shared/sealed/envelope';
 import { ORGANISATION_PATTERN } from '../../shared/sealed/join';
+import { FILE_NAME_PATTERN } from '../../shared/sealed/files';
 import { DEVICE_KEY_BYTES } from '../../shared/sealed/keys';
 import { LOCATOR_PATTERN } from '../../shared/sealed/recovery';
 
@@ -281,6 +283,55 @@ export class JournalStore {
         }
     }
 
+    file(clinic: string, name: string): Promise<Buffer | null> {
+        return fs.readFile(this.filePath(clinic, name)).catch((error) => {
+            if (isMissing(error)) return null;
+            throw error;
+        });
+    }
+
+    /** Unlike everything else here, it takes the place of what was there. */
+    async replaceFile(clinic: string, name: string, contents: Uint8Array): Promise<void> {
+        const file = this.filePath(clinic, name);
+        await fs.mkdir(path.dirname(file), { recursive: true });
+        const temporary = await this.writeTemporary(file, contents);
+        try {
+            await fs.rename(temporary, file);
+        } catch (error) {
+            await fs.rm(temporary, { force: true });
+            throw error;
+        }
+        await syncFolder(path.dirname(file));
+    }
+
+    removeFile(clinic: string, name: string): Promise<void> {
+        return fs.rm(this.filePath(clinic, name), { force: true });
+    }
+
+    /** What the devices keep, with when each file was last written. Clears what a crash left half written. */
+    async files(clinic: string): Promise<Array<{ name: string; bytes: number; writtenAt: number }>> {
+        const folder = this.folder(clinic, 'files');
+        const names = await fs.readdir(folder).catch((error) => {
+            if (isMissing(error)) return [] as string[];
+            throw error;
+        });
+        const found = [];
+        for (const name of names) {
+            if (!FILE_NAME_PATTERN.test(name)) {
+                await fs.rm(path.join(folder, name), { force: true });
+                continue;
+            }
+            const { size, mtimeMs } = await fs.stat(path.join(folder, name));
+            found.push({ name, bytes: size, writtenAt: mtimeMs });
+        }
+        return found;
+    }
+
+    private filePath(clinic: string, name: string) {
+        if (!FILE_NAME_PATTERN.test(name)) throw new Error('Not a file name');
+        return this.folder(clinic, 'files', name);
+    }
+
     private async numbers(clinic: string, kind: 'entries' | 'snapshots'): Promise<number[]> {
         const names = await fs.readdir(this.folder(clinic, kind));
         return names.map(numberOf).filter((n): n is number => n !== null).sort((a, b) => a - b);
@@ -288,14 +339,7 @@ export class JournalStore {
 
     /** Writes a file that must not exist yet. False when it does. */
     private async writeNew(file: string, contents: Uint8Array): Promise<boolean> {
-        const temporary = `${file}.${randomUUID()}.tmp`;
-        const handle = await fs.open(temporary, 'wx', 0o600);
-        try {
-            await handle.writeFile(contents);
-            await handle.sync();
-        } finally {
-            await handle.close();
-        }
+        const temporary = await this.writeTemporary(file, contents);
         try {
             // Unlike a rename, a link never replaces what is there.
             await fs.link(temporary, file);
@@ -307,6 +351,18 @@ export class JournalStore {
         }
         await syncFolder(path.dirname(file));
         return true;
+    }
+
+    private async writeTemporary(file: string, contents: Uint8Array): Promise<string> {
+        const temporary = `${file}.${randomUUID()}.tmp`;
+        const handle = await fs.open(temporary, 'wx', 0o600);
+        try {
+            await handle.writeFile(contents);
+            await handle.sync();
+        } finally {
+            await handle.close();
+        }
+        return temporary;
     }
 }
 

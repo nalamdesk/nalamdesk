@@ -30,10 +30,11 @@ import { createCloudMethods, type ClinicMethod } from '../../server/runtime/clou
 import { parseClinicalBundle } from '../../shared/fhir/parser';
 import { runWithContext } from '../../shared/request-context';
 import {
-    assertSandbox, CONNECTOR_METHODS, connectorAllows, NEEDS_CLINIC_COMPUTER, NO_CLINIC_COMPUTER,
+    assertSandbox, CONNECTOR_METHODS, connectorAllows,
     NOT_THE_CLINIC_COMPUTER, OUTDATED_CONNECTOR, type ConnectorOptions, type KeyWrapper
 } from '../../shared/sealed/connector';
 import type { CallHandler } from '../device/calls';
+import { JournalError } from '../device/journal-client';
 import { OUTDATED, SealedDevice } from '../device/sealed-device';
 import type { DatabaseService } from '../../main/services/DatabaseService';
 import { keyEpochs, noteKeyEpoch } from './key-epoch';
@@ -52,10 +53,12 @@ interface Known {
 /** Only here to complete the store: the connector applies ABDM items itself. */
 const notYet = (): never => { throw new Error('The clinic computer cannot take this yet'); };
 
-/** Outside records past their time go at start, hourly and before every read. */
+/** Outside records whose consent ended go at start, hourly, after every callback and before every read. */
 const SWEEP_MS = 60 * 60 * 1000;
 /** A reply holds no more of them than this, the oldest left out. */
 const MAX_OUTSIDE_BYTES = 6 * 1024 * 1024;
+/** What our service answers when a file is too large, or the organisation has no space left. */
+const NO_ROOM = [413, 507];
 /** The file for records made up while no gateway is connected. */
 const MOCK = 'mock-';
 
@@ -78,8 +81,9 @@ export interface CloudHost {
     /** The clinic computer works while it is the chosen one; a browser while there is none. */
     role: 'clinic-computer' | 'browser';
     keyStore: KeyWrapper;
-    /** Null where records from other hospitals cannot be kept, so they are not asked for. */
-    outside: OutsideRecords | null;
+    outside: OutsideRecords;
+    /** Clears what is kept for the cloud work once it is another device's. */
+    replaced?: () => Promise<void>;
     /** Sends encrypted records to their requester; through the relay when not given. */
     post?: (url: string, body: string) => Promise<boolean>;
     encrypt?: (value: string, publicKeyPem: string) => Promise<string>;
@@ -101,7 +105,8 @@ export function clinicCloud(device: SealedDevice, host: CloudHost) {
         const chosen = records.getSealedConnector()?.device;
         return host.role === 'browser' ? !chosen : chosen === device.id;
     };
-    let swept = false;
+    /** For which state of the choice the outside records were last looked through. */
+    let swept: boolean | null = null;
     let known: Known = { chosen: false, facilities: [], rows: new Map(), settings: new Map(), epochs: new Map() };
     const links = new Map<number, CloudLink>();
     let reading: Promise<unknown> = Promise.resolve();
@@ -215,8 +220,8 @@ export function clinicCloud(device: SealedDevice, host: CloudHost) {
         fetchFn: async (url, init) => ({ ok: await postFor(facilityId)(url, init.body) })
     }));
 
-    // Asking other hospitals for records. Its keys are this computer's alone,
-    // one pair a request, and what arrives never enters the shared records.
+    // Asking other hospitals for records. Each request has a key pair of its
+    // own, and what arrives never enters the shared records.
     const hius = perFacility((facilityId) => new HiuService({
         unit: unitFor(facilityId),
         store: inRecords as HiuDeps['store'],
@@ -225,10 +230,7 @@ export function clinicCloud(device: SealedDevice, host: CloudHost) {
         hiuId: () => linkFor(facilityId).pairing.status().hfrId ?? null,
         dataPushUrl: () => known.rows.get(facilityId)?.data_push_url ?? null,
         requester: (userId) => inStep((records) => records.getHiuRequester(userId)),
-        requestKeys: async (requestId) => {
-            if (!outside) throw new Error(NO_CLINIC_COMPUTER);
-            return outside.newRequest(requestId);
-        },
+        requestKeys: (requestId) => outside.newRequest(requestId),
         detailsFirst: true
     }));
     const hiuFor = hius.get;
@@ -245,22 +247,25 @@ export function clinicCloud(device: SealedDevice, host: CloudHost) {
         if (file.artefactId.startsWith(MOCK)) return false;
         const artefact = records.findHiuArtefact('id', file.artefactId) as any;
         if (!artefact || artefact.status !== 'granted') return true;
-        return !!artefact.data_erase_at && !(Date.parse(artefact.data_erase_at) > Date.now());
+        return !!artefact.data_erase_at && !(Date.parse(artefact.data_erase_at) > device.now());
     };
 
-    /** Drops what is past its time. Worked out from the records as they are now. */
-    const sweep = async (): Promise<void> => {
-        if (!outside) return;
-        const files = await outside.files();
+    /** Drops what no consent covers any more. Worked out from the records as they are now. */
+    const dropEnded = async (): Promise<void> => {
         const gone: string[] = [];
-        for (const file of files) {
+        for (const file of await outside.files()) {
+            const at = file.at ?? 0;
+            if (device.at.n < at) await device.reach(at);
+            // Still behind the device that wrote it: its consent may be news here.
+            if (device.at.n < at) continue;
             if (await readIn(file.facilityId, (records) => ended(records, file))) gone.push(file.artefactId);
         }
         await outside.remove(gone);
-        await outside.tidy();
     };
-    const sweepQuietly = () => sweep().catch((error) => console.warn('[sealed] outside records were not swept', error));
-    const sweeping = setInterval(sweepQuietly, SWEEP_MS);
+    const quietly = (work: Promise<void>) => work.catch((error) => console.warn('[sealed] outside records were not swept', error));
+    /** Also what is past its time whatever the consent says, and what was left behind. */
+    const sweep = () => quietly(dropEnded().then(() => outside.tidy()));
+    const sweeping = setInterval(sweep, SWEEP_MS);
 
     /** Takes in the records as they are now, and starts or stops links to match. */
     const refresh = (): Promise<void> => {
@@ -272,15 +277,14 @@ export function clinicCloud(device: SealedDevice, host: CloudHost) {
                 links.clear();
                 hips.clear();
                 hius.clear();
-                // Another computer does this now, or none does.
-                await outside?.clear();
-                return;
+                await host.replaced?.();
+            } else {
+                for (const { id } of known.facilities) if (known.rows.get(id)) linkFor(id);
+                replaceOldKeys();
             }
-            for (const { id } of known.facilities) if (known.rows.get(id)) linkFor(id);
-            replaceOldKeys();
-            if (!swept) {
-                swept = true;
-                void sweepQuietly();
+            if (swept !== known.chosen) {
+                swept = known.chosen;
+                void sweep();
             }
         });
         reading = next.catch(() => undefined);
@@ -431,7 +435,7 @@ export function clinicCloud(device: SealedDevice, host: CloudHost) {
         const once = row.path === HIP_HI_REQUEST_PATH;
         if (once) void outcome.reply?.().catch((error) => console.warn('[sealed] the records were not sent', error));
         // A consent may have just ended; and a push may have been waiting for this.
-        await sweepQuietly();
+        await quietly(dropEnded());
         if (row.path === HIU_ON_REQUEST_PATH) setTimeout(() => links.get(facilityId)?.checkMailbox().catch(() => undefined), 0);
         return outcome.reply && !once ? answer(facilityId, row.id, outcome.reply) : 'saved';
     };
@@ -462,9 +466,10 @@ export function clinicCloud(device: SealedDevice, host: CloudHost) {
     };
 
     /**
-     * A page of records: opened with its request's keys, written to this
-     * computer's files, and only then marked as received in the records.
-     * Nothing of what it held is logged or saved there.
+     * A page of records: opened with its request's keys, written to the outside
+     * files, and only then marked as received in the records. Nothing of what
+     * it held is logged or saved there. Every open browser may do it at once:
+     * the files take it once, and so do the records.
      */
     const applyPush = async (facilityId: number, row: AbdmInboxRow): Promise<HandleResult> => {
         let body: any = null;
@@ -472,14 +477,14 @@ export function clinicCloud(device: SealedDevice, host: CloudHost) {
         const transactionId = String(body?.transactionId ?? '').trim();
         try {
             const found = await pushFor(facilityId, row, body, transactionId);
-            if ('done' in found) return 'saved';
+            if ('done' in found) return applied.has(row.id) ? 'saved' : leave(row.id);
             if ('early' in found) {
                 if (found.early) return 'retry';
                 await noted(facilityId, row, 'failed', () => null);
                 return 'saved';
             }
             const { transfer } = found;
-            const pair = transfer.requestId ? await outside?.request(transfer.requestId) : null;
+            const pair = transfer.requestId ? await outside.request(transfer.requestId) : null;
             const envelopes = envelopesOf(body);
             const refs = envelopes.map((envelope) => envelope.careContextRef);
             let records: Array<{ careContextRef: string | null; bundleJson: string }> | null = null;
@@ -499,16 +504,26 @@ export function clinicCloud(device: SealedDevice, host: CloudHost) {
                 console.warn('[sealed] a data push could not be opened');
             }
             if (records) {
-                await outside!.add({ artefactId: transfer.artefactId, consentId: Number(transfer.consent.id), facilityId }, records);
+                const file = { artefactId: transfer.artefactId, consentId: Number(transfer.consent.id), facilityId, at: device.at.n };
+                try {
+                    await outside.add(file, records);
+                } catch (error) {
+                    // There is no room for it, and trying again would not make any.
+                    if (!(error instanceof JournalError && NO_ROOM.includes(error.status))) throw error;
+                    console.warn('[sealed] there was no room for a data push');
+                    records = null;
+                }
             }
             const tell = await noted(facilityId, row, records ? 'processed' : 'failed',
                 () => hiuFor(facilityId).completeTransfer(transfer, refs, !!records, transactionId));
             if (transfer.requestId) {
                 const count = Number(body?.pageCount) || 1;
-                if (records) await outside!.pageKept(transfer.requestId, Number(body?.pageNumber) || 1, count);
-                else await outside?.endRequest(transfer.requestId);
+                if (records) await outside.pageKept(transfer.requestId, Number(body?.pageNumber) || 1, count);
+                else await outside.endRequest(transfer.requestId);
             }
-            await sweepQuietly();
+            await quietly(dropEnded());
+            if (tell === undefined) return leave(row.id);
+            applied.add(row.id);
             // Saying how it went can be said again, so it is until the gateway takes it.
             return tell ? answer(facilityId, row.id, tell) : 'saved';
         } catch (error) {
@@ -518,12 +533,12 @@ export function clinicCloud(device: SealedDevice, host: CloudHost) {
         }
     };
 
-    /** Notes a push as taken; returns what then tells the consent manager how it went. */
+    /** Notes a push as taken; returns what then tells the consent manager how it went, or undefined if another device had taken it. */
     const noted = async (
         facilityId: number, row: AbdmInboxRow, status: 'processed' | 'failed', finish: () => (() => Promise<void>) | null
     ) => {
         return unitFor(facilityId)(() => {
-            if (inStep((records) => records.hasAbdmMailboxItem(row.id))) return null;
+            if (inStep((records) => records.hasAbdmMailboxItem(row.id))) return undefined;
             const after = finish();
             inStep((records) => {
                 records.saveAbdmInboxItem({ ...row, payload: '' });
@@ -535,7 +550,8 @@ export function clinicCloud(device: SealedDevice, host: CloudHost) {
 
     /** The files of a patient's consents, looked up now so that merged charts keep working. */
     const filesOf = async (facilityId: number, patientId: number) => {
-        const files = (await outside!.files()).filter((file) => file.facilityId === facilityId);
+        // One written further on than this device has got may be of a consent that has ended since.
+        const files = (await outside.files()).filter((file) => file.facilityId === facilityId && (file.at ?? 0) <= device.at.n);
         return readIn(facilityId, (records) => {
             const consents = new Set((records.getConsents(patientId) as any[]).map((consent) => Number(consent.id)));
             return files.filter((file) => consents.has(file.consentId)).map((file) => ({
@@ -547,10 +563,10 @@ export function clinicCloud(device: SealedDevice, host: CloudHost) {
     };
 
     const externalRecords = async (facilityId: number, patientId: number) => {
-        await sweep();
+        await dropEnded();
         const found: any[] = [];
         for (const file of await filesOf(facilityId, patientId)) {
-            for (const record of await outside!.read(file.artefactId)) {
+            for (const record of await outside.read(file.artefactId)) {
                 const keep = Date.parse(record.fetchedAt) + KEEP_MS;
                 const erase = file.eraseAt ? Date.parse(file.eraseAt) : Number.NaN;
                 const shown = {
@@ -572,7 +588,7 @@ export function clinicCloud(device: SealedDevice, host: CloudHost) {
 
     const clearExternalRecords = async (facilityId: number, patientId: number, userId: number) => {
         const files = await filesOf(facilityId, patientId);
-        await outside!.remove(files.map((file) => file.artefactId));
+        await outside.remove(files.map((file) => file.artefactId));
         await unitFor(facilityId)(() => inStep((records) =>
             records.logAudit('DELETE', 'abdm_fetched_records', patientId, userId, 'HIU external-records cache cleared')));
         return { changes: files.length };
@@ -584,7 +600,7 @@ export function clinicCloud(device: SealedDevice, host: CloudHost) {
         if (!consent) throw new Error('Consent request not found.');
         if (consent.status !== 'granted') throw new Error('Records can only be fetched for a granted consent.');
         const bundleJson = JSON.stringify(hiuFor(facilityId).buildMockClinicalBundle(consent));
-        await outside!.add({ artefactId: `${MOCK}${consentId}`, consentId, facilityId }, [{ careContextRef: null, bundleJson }]);
+        await outside.add({ artefactId: `${MOCK}${consentId}`, consentId, facilityId, at: device.at.n }, [{ careContextRef: null, bundleJson }]);
         return { stored: 1 };
     };
 
@@ -657,7 +673,6 @@ export function clinicCloud(device: SealedDevice, host: CloudHost) {
     const handle: CallHandler = async ({ method, args, actor }) => {
         // A newer page asking for what this code does not have.
         if (!Object.prototype.hasOwnProperty.call(CONNECTOR_METHODS, method)) throw new Error(OUTDATED_CONNECTOR);
-        if (!outside && NEEDS_CLINIC_COMPUTER.includes(method)) throw new Error(NO_CLINIC_COMPUTER);
         try {
             const role = await device.run((records) => {
                 if (!mine(records)) throw new Error(NOT_THE_CLINIC_COMPUTER);

@@ -4,6 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { sha256, toBase64Url } from '../../shared/sealed/bytes';
 import { EnvelopeHeader, NO_ENTRY, readHeader, seal } from '../../shared/sealed/envelope';
+import { versionOf } from '../../shared/sealed/files';
 import { follow } from '../../shared/sealed/history';
 import { importClinicKey } from '../../shared/sealed/ticket';
 import { FrameReader, readFrames, signRequest } from '../../shared/sealed/wire';
@@ -73,8 +74,8 @@ describe('the pages\' headers', () => {
         await fs.mkdir(path.join(web, 'screens'), { recursive: true });
         for (const file of ['records.worker.js', 'app.html', 'screens/index.html']) await fs.writeFile(path.join(web, file), '');
         const { cloud } = readSettings({ NALAMDESK_SEALED_RECORDS: '1', NALAMDESK_SEALED_DATA: root,
-            NALAMDESK_RELAY_URL: 'https://abdm-sandbox.example.in/', NALAMDESK_BOOKING_API_URL: '' });
-        expect(cloud).toEqual(['https://abdm-sandbox.example.in']);
+            NALAMDESK_RELAY_URL: 'https://abdm-sandbox.example.in/', NALAMDESK_BOOKING_API_URL: '', NALAMDESK_MAILBOX_URL: 'https://mail.example.in' });
+        expect(cloud).toEqual(['https://abdm-sandbox.example.in', 'https://mail.example.in']);
         const policy = async (options: { cloud?: string[] }, file: string) => {
             const server = createJournalServer(new Journal(new JournalStore(root), 300), { webRoot: web, ...options });
             const answer = await server.inject(file);
@@ -82,7 +83,7 @@ describe('the pages\' headers', () => {
             expect(answer.statusCode).toBe(200);
             return answer.headers['content-security-policy'];
         };
-        expect(await policy({ cloud }, '/records.worker.js')).toMatch(/; connect-src 'self' https:\/\/abdm-sandbox\.example\.in$/);
+        expect(await policy({ cloud }, '/records.worker.js')).toMatch(/; connect-src 'self' https:\/\/abdm-sandbox\.example\.in https:\/\/mail\.example\.in$/);
         for (const file of ['/app.html', '/screens/index.html']) expect(await policy({ cloud }, file)).not.toContain('connect-src');
         expect(await policy({}, '/records.worker.js')).not.toContain('connect-src');
     });
@@ -357,5 +358,54 @@ describe('sealed journal', () => {
         }
         expect(await store.recovery(stays)).not.toBeNull();
         expect(await fs.readdir(root)).toContain('clinic-stays');
+    });
+});
+
+describe('files the devices keep on the service', () => {
+    const NAME = 'a'.repeat(32);
+    const bytes = (text: string) => new TextEncoder().encode(text);
+    const put = (device: string, name: string, contents: Uint8Array, version: string) => call(device, 'PUT', `files/${name}?version=${version}`, contents);
+
+    it('are changed only by a device that has seen what is there, and removed for good', async () => {
+        expect((await call('desk', 'GET', 'files/index')).status).toBe(204);
+        expect((await put('desk', 'index', bytes('one'), 'none')).status).toBe(201);
+        expect((await put('doctor', 'index', bytes('two'), 'none')).status).toBe(409);
+        const read = new Uint8Array(await (await call('doctor', 'GET', 'files/index')).arrayBuffer());
+        expect(read).toEqual(bytes('one'));
+        const both = await Promise.all(['two', 'three'].map(async (text) => put('doctor', 'index', bytes(text), await versionOf(read))));
+        expect(both.map(({ status }) => status).sort()).toEqual([201, 409]);
+
+        expect((await put('desk', NAME, bytes('sealed'), 'none')).status).toBe(201);
+        const { files } = await (await call('desk', 'GET', 'files')).json();
+        expect(files.map((file: { name: string }) => file.name).sort()).toEqual([NAME, 'index']);
+        expect(files[0].ageMs).toBeLessThan(60_000);
+        expect((await call('doctor', 'DELETE', `files/${NAME}`)).status).toBe(204);
+        expect((await call('doctor', 'DELETE', `files/${NAME}`)).status).toBe(204);
+        expect(await fs.readdir(path.join(root, CLINIC, 'files'))).toEqual(['index']);
+    });
+
+    it('take no other name, no stranger and no more than their space', async () => {
+        for (const name of ['clinic.json', '..%2Fclinic.json', 'A'.repeat(32), `${NAME}.tmp`]) {
+            for (const method of ['GET', 'PUT', 'DELETE']) {
+                expect((await call('desk', method, `files/${name}`, method === 'PUT' ? bytes('x') : undefined)).status, `${method} ${name}`).toBe(400);
+            }
+        }
+        expect((await call('desk', 'GET', 'files/index', undefined, undefined, undefined, signers['doctor'])).status).toBe(401);
+        const small = new Journal(new JournalStore(root), 300, undefined, undefined, 10);
+        const clinic = (await small.clinic(CLINIC))!;
+        expect(await small.putFile(clinic, NAME, bytes('12345678'), 'none', 'desk')).toBe('stored');
+        await expect(small.putFile(clinic, 'index', bytes('123'), 'none', 'desk')).rejects.toMatchObject({ status: 507 });
+        // What it replaces does not count.
+        expect(await small.putFile(clinic, NAME, bytes('1234567890'), await versionOf(bytes('12345678')), 'desk')).toBe('stored');
+        await expect(small.putFile(clinic, 'index', bytes('1'), 'none', 'removed')).rejects.toMatchObject({ status: 403 });
+    });
+
+    it('go with the clinic, and what a crash left half written goes with the next look', async () => {
+        await put('desk', 'index', bytes('one'), 'none');
+        await fs.writeFile(path.join(root, CLINIC, 'files', `${NAME}.half.tmp`), 'x');
+        expect((await (await call('desk', 'GET', 'files')).json()).files).toHaveLength(1);
+        expect(await fs.readdir(path.join(root, CLINIC, 'files'))).toEqual(['index']);
+        await store.eraseClinic(CLINIC);
+        await expect(fs.access(path.join(root, CLINIC))).rejects.toThrow();
     });
 });

@@ -7,7 +7,6 @@ import { FideliusService } from '../../main/services/FideliusService';
 import { createJournalServer } from '../../server/sealed-journal/http';
 import { Journal } from '../../server/sealed-journal/journal';
 import { JournalStore } from '../../server/sealed-journal/store';
-import { NEEDS_CLINIC_COMPUTER, NO_CLINIC_COMPUTER } from '../../shared/sealed/connector';
 import { MemoryStore } from '../device/local-store';
 import type { SealedDevice } from '../device/sealed-device';
 import { StaffSession } from '../device/staff';
@@ -190,14 +189,145 @@ describe('ABDM and online booking from an open browser', { timeout: 40000 }, () 
         expect(cloud.newKeys.length ? cloud.newKeys.at(-1) : row.signing_public).toBe(row.signing_public);
     });
 
-    it('says what still needs a clinic computer, and leaves the work to one that is chosen', async () => {
+    it('leaves the work to a clinic computer that is chosen', async () => {
         const { desk } = await paired();
-        for (const method of NEEDS_CLINIC_COMPUTER) await expect(desk.ask(method, { patientId: 1, consentId: 1 }), method).rejects.toThrow(NO_CLINIC_COMPUTER);
         await desk.device.run((records: any) => records.saveSealedConnector('connector-made-up', 'Front desk', 1));
         await expect(desk.ask('cloudGetStatus')).rejects.toThrow();
         const item = cloud.book({ ref: '7K3P9QXA2B4P', name: 'Booked Testpatient', phone: '9333300000', date: '2027-01-01', time: '10:00' });
         await new Promise((done) => setTimeout(done, 2500));
         expect(cloud.waiting()).toEqual([item]);
+    });
+});
+
+/** Words only the other hospital's record holds. */
+const THEIR_WORDS = 'Made-up Secretive Diagnosis';
+const HIU = '/api/v3/hiu';
+
+/** The desk's browser has asked for a patient's records, and the patient has granted it. */
+async function granted(dataEraseAt = '2099-01-01T00:00:00Z') {
+    const { desk, phone } = await paired();
+    await desk.device.run((records: any) => {
+        records.db.prepare(`INSERT INTO patients (id, uuid, name, mobile, gender, dob, abha_address)
+            VALUES (901, 'uuid-901', 'Asking Testpatient', '9222200000', 'Female', '1990-04-01', 'asking.test@sbx')`).run();
+    });
+    const { id } = await desk.ask('abdmHiuRequestConsent', { patientId: 901, abhaAddress: 'asking.test@sbx', hiTypes: ['OPConsultation'] });
+    const [init] = sentTo('/consent/v3/request/init');
+    cloud.callback(`${HIU}/consent/request/on-init`,
+        { consentRequest: { id: 'request-abdm-1' }, response: { requestId: init.headers['request-id'] } }, 'cb-oninit');
+    await soon(async () => expect(await phone.rows('SELECT * FROM abdm_consents WHERE status = \'requested\'')).toHaveLength(1));
+    const say = (status: string) => cloud.callback(`${HIU}/consent/request/notify`,
+        { notification: { consentRequestId: 'request-abdm-1', status, consentArtefacts: [{ id: 'artefact-1' }] } }, `cb-${status}`);
+    await soon(() => expect(cloud.waiting()).toEqual([]));
+    say('GRANTED');
+    await soon(() => expect(sentTo('/consent/v3/fetch')).toHaveLength(1));
+    cloud.callback(`${HIU}/consent/on-fetch`, {
+        response: { requestId: sentTo('/consent/v3/fetch')[0].headers['request-id'] },
+        consent: { status: 'GRANTED', consentDetail: { consentId: 'artefact-1', hip: { id: 'IN9910000009' }, permission: { dataEraseAt } } }
+    }, 'cb-onfetch');
+    await soon(() => expect(cloud.waiting()).toEqual([]));
+    const request = async () => {
+        expect(await desk.ask('abdmHiuFetchRecords', { consentId: id })).toEqual({ requested: 1 });
+        return sentTo('/data-flow/v3/health-information/request').at(-1)!;
+    };
+    /** The hospital answers a request, with a record for each title. */
+    const send = async ({ headers, body }: Awaited<ReturnType<typeof request>>, transactionId: string, ...titles: string[]) => {
+        cloud.callback(`${HIU}/health-information/on-request`,
+            { response: { requestId: headers['request-id'] }, hiRequest: { transactionId, sessionStatus: 'ACKNOWLEDGED' } }, `cb-${transactionId}`);
+        titles.forEach((title, at) => {
+            const bundle = { resourceType: 'Bundle', type: 'document', entry: [{ resource: { resourceType: 'Composition', title, date: '2026-09-01T00:00:00Z' } }] };
+            const sealed = new FideliusService().encryptBundle(bundle, body.hiRequest.keyMaterial);
+            cloud.push({
+                pageNumber: at + 1, pageCount: titles.length, transactionId,
+                entries: [{ content: sealed.encryptedData, careContextReference: `THEIRS-${at}` }], keyMaterial: sealed.keyMaterial
+            });
+        });
+    };
+    const seen = async (from: typeof desk) => (await from.ask<any[]>('abdmHiuGetExternalRecords', { patientId: 901 })).map((record) => record.parsed.title).sort();
+    return { desk, phone, request, send, seen, say };
+}
+const filesKept = () => fs.readdir(path.join(root, 'journal', clinic.id, 'files'));
+
+describe('records from other hospitals, in browsers', { timeout: 40000 }, () => {
+    it('are asked for on one device and read on every one, with nothing readable on our service', async () => {
+        const { desk, phone, request, send, seen } = await granted();
+        await send(await request(), 'txn-a', THEIR_WORDS, 'Page two');
+        await soon(async () => expect(await seen(phone)).toEqual([THEIR_WORDS, 'Page two']));
+        expect(await seen(desk)).toEqual([THEIR_WORDS, 'Page two']);
+        await soon(() => expect(sentTo('/data-flow/v3/health-information/notify').length).toBeGreaterThan(0));
+        await soon(() => expect(cloud.waiting()).toEqual([]));
+        expect(sentTo('/data-flow/v3/health-information/notify').every(({ body }) =>
+            body.notification.statusNotification.sessionStatus === 'RECEIVED')).toBe(true);
+        expect(await desk.rows('SELECT transfer_status FROM abdm_hiu_artefacts')).toEqual([{ transfer_status: 'transferred' }]);
+
+        // The shared records say it came, and hold none of it.
+        expect(await desk.rows('SELECT * FROM abdm_fetched_records')).toEqual([]);
+        expect(Buffer.from(await desk.device.copy()).includes(THEIR_WORDS)).toBe(false);
+        for (const entry of await fs.readdir(root, { recursive: true, withFileTypes: true })) {
+            if (entry.isFile()) expect((await fs.readFile(path.join(entry.parentPath, entry.name))).includes(THEIR_WORDS), entry.name).toBe(false);
+        }
+    });
+
+    it('are gone from our service and every device once the patient takes the consent back', async () => {
+        const { desk, phone, request, send, seen, say } = await granted();
+        await send(await request(), 'txn-a', THEIR_WORDS);
+        await soon(async () => expect(await seen(phone)).toEqual([THEIR_WORDS]));
+        // Another write may be half way: the list of pages still to come changes after each.
+        await soon(async () => expect(await filesKept()).toHaveLength(2));
+        say('REVOKED');
+        await soon(async () => expect(await filesKept()).toEqual(['index']));
+        expect(await seen(desk)).toEqual([]);
+        expect(await seen(phone)).toEqual([]);
+    });
+
+    it('are gone at the consent\'s own time, with nobody saying so', async () => {
+        const eraseAt = Date.now() + 12_000;
+        const { phone, request, send, seen } = await granted(new Date(eraseAt).toISOString());
+        await send(await request(), 'txn-a', THEIR_WORDS);
+        await soon(async () => expect(await seen(phone)).toEqual([THEIR_WORDS]));
+        expect(Date.now()).toBeLessThan(eraseAt);
+        await new Promise((done) => setTimeout(done, eraseAt - Date.now() + 100));
+        expect(await seen(phone)).toEqual([]);
+        await soon(async () => expect(await filesKept()).toEqual(['index']));
+    });
+
+    it('can still be read after a device is removed, whose key no longer opens the list of them', async () => {
+        const { desk, phone, request, send, seen } = await granted();
+        await send(await request(), 'txn-a', THEIR_WORDS);
+        await soon(async () => expect(await seen(phone)).toEqual([THEIR_WORDS]));
+        await soon(() => expect(cloud.waiting()).toEqual([]));
+        await desk.device.removeDevice('phone');
+        await expect(phone.device.files.file('index')).rejects.toThrow('removed');
+        await desk.ask('abdmHiuFetchRecords', { consentId: 1 }).catch(() => undefined);
+        await send(await request(), 'txn-b', 'After the removal');
+        await soon(async () => expect(await seen(desk)).toEqual([THEIR_WORDS, 'After the removal'].sort()));
+        const index = await fs.readFile(path.join(root, 'journal', clinic.id, 'files', 'index'));
+        expect(index.readUInt32BE(0)).toBe(1);
+        await expect(phone.device.openFile('outside records', index)).rejects.toThrow('caught up');
+        await expect(desk.device.openFile('something else', index)).rejects.toThrow();
+    });
+
+    it('are neither dropped nor shown by a device that has yet to hear of their consent', async () => {
+        const { desk, phone, request, send, seen } = await granted();
+        await send(await request(), 'txn-a', THEIR_WORDS);
+        await soon(async () => expect(await seen(phone)).toEqual([THEIR_WORDS]));
+        const [index] = JSON.parse(`[${Buffer.from(await desk.device.openFile('outside records',
+            (await desk.device.files.file('index'))!)).toString()}]`);
+        expect(index.files['artefact-1'].at).toBeGreaterThan(0);
+        // One that opened its own old copy, and cannot hear more.
+        vi.spyOn(phone.device, 'at', 'get').mockReturnValue({ n: 1, head: '' });
+        vi.spyOn(phone.device, 'reach').mockResolvedValue();
+        await phone.device.run((records: any) => { records.db.prepare('SELECT 1').get(); });
+        expect(await seen(phone)).toEqual([]);
+        vi.restoreAllMocks();
+        expect(await seen(desk)).toEqual([THEIR_WORDS]);
+    });
+
+    it('are let go when a clinic computer is chosen, which keeps its own', async () => {
+        const { desk, phone, request, send, seen } = await granted();
+        await send(await request(), 'txn-a', THEIR_WORDS);
+        await soon(async () => expect(await seen(phone)).toEqual([THEIR_WORDS]));
+        await desk.device.run((records: any) => records.saveSealedConnector('connector-made-up', 'Front desk', 1));
+        await soon(async () => expect(await filesKept()).toEqual(['index']));
     });
 });
 

@@ -13,7 +13,7 @@ ExecStart=/usr/bin/docker run --rm --name nd-sealed --network nd-sealed \
     --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:size=16m \
     --log-opt max-size=10m --log-opt max-file=3 \
     -v ${DATA_ROOT}/sealed/data:/var/lib/sealed \
-    -e NALAMDESK_SEALED_RECORDS=1 \
+    -e NALAMDESK_SEALED_RECORDS=1 -e NALAMDESK_MAILBOX_URL=${SEALED_MAILBOX_URL} \
     ${SEALED_IMAGE}
 ExecStop=/usr/bin/docker stop -t 10 nd-sealed
 TimeoutStopSec=30

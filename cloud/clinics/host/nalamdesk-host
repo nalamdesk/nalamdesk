@@ -1299,7 +1299,9 @@ cmd_offsite() {
 #
 # One service for every clinic in the trial (desktop/src/server/sealed-journal).
 # Its container has no way out. What it keeps is sealed on the clinics' devices,
-# so the copy in S3 is as unreadable as the one here. Invitations are not copied.
+# so the copy in S3 is as unreadable as the one here. Invitations are not copied,
+# nor the devices' files: a patient's consent can end what they hold at any time,
+# and an old copy would outlast it.
 
 sealed_on() {
     [ -n "$SEALED" ] || die "the sealed records trial is not on for this host"
@@ -1330,7 +1332,7 @@ cmd_sealed_prepare() {
 offsite_sealed() {
     [ -n "$SEALED" ] && [ -d "$SEALED_DIR/data" ] || return 0
     "$AWS" s3 sync "$SEALED_DIR/data/" "s3://$BACKUP_BUCKET/sealed/" \
-        --exclude '*.tmp' --exclude '.invites/*' --only-show-errors || return 1
+        --exclude '*.tmp' --exclude '.invites/*' --exclude '*/files/*' --only-show-errors || return 1
     # Snapshots and recoveries the service has dropped go from the copy too, and
     # for good 7 days later. Saves are never dropped. Not from a disk that holds
     # no clinic: it may be one that failed to mount.

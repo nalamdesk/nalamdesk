@@ -12,6 +12,8 @@ export interface OutsideFile {
     artefactId: string;
     consentId: number;
     facilityId: number;
+    /** How far the shared records had got on the device that wrote it: one behind that may not know the consent yet. */
+    at?: number;
 }
 
 /** The key pair made for one records request. */
@@ -39,5 +41,4 @@ export interface OutsideRecords {
     /** Notes a page as kept; the keys go once every page has been. */
     pageKept(requestId: string, page: number, count: number): Promise<void>;
     endRequest(requestId: string): Promise<void>;
-    clear(): Promise<void>;
 }

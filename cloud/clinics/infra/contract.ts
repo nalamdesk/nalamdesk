@@ -2,7 +2,7 @@
 // (cloud/core/lib/contract.ts). Keep it in step.
 export type Stage = 'sandbox' | 'production';
 
-export const coreParam = (stage: Stage, name: 'hosted-zone-id') => `/nalamdesk/${stage}/core/${name}`;
+export const coreParam = (stage: Stage, name: 'hosted-zone-id' | 'mailbox-bucket-name') => `/nalamdesk/${stage}/core/${name}`;
 
 export function parseStage(value: unknown): Stage {
     if (value === undefined || value === 'sandbox') return 'sandbox';

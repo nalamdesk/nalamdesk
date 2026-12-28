@@ -378,6 +378,16 @@ first sandbox test host.
   staff fetch them again. Large ones arrive through the relay's mailbox bucket,
   which the deploy names to the service (`NALAMDESK_MAILBOX_URL`) so that its
   page headers let the pages read from it.
+- Every save, and everything else the service keeps for good, reaches
+  `s3://<backups bucket>/sealed/` before a device is told it is saved, so a lost
+  server loses nothing that was confirmed. S3 decides which save takes a number
+  (`If-None-Match`). While S3 cannot be reached, nothing can be saved.
+- The secret behind the devices' half keys (`sealed/.half-key`) is in S3 before
+  any device is given a half. The service does not start when S3 cannot be asked
+  about it, or holds a different one from the disk.
+- The service has no way out of its own. Caddy passes its requests to that
+  bucket's `sealed/` and nowhere else (`nd-caddy:8082`), signed with a key for a
+  role that reaches only those files. The host renews the key every 15 minutes.
 - Limits: 1 GB of saves, 512 MB of such files and 3000 requests a minute for each clinic, and 1200
   requests a minute from one address.
 - A clinic that asks to leave is removed with
@@ -386,11 +396,14 @@ first sandbox test host.
   the old versions last 7 days; a production host's disk snapshots also last 7.
   This cannot be undone. Snapshots and recovery codes that the service drops
   leave S3 the same way.
-- The sealed saves go to `s3://<backups bucket>/sealed/` with the hourly clinic
-  backups. A new server brings them back once. Devices refuse a copy older than
-  what they have seen.
+- A new server brings the copy back once. The files that a consent can end are
+  not in it.
+- A save that two whole copies of the records cover, that has 1,000 newer ones
+  and is a week old, is cleared from the disk and S3 (old versions go 7 days
+  later). Its step in the history is kept.
 - Every five minutes `sealed-check` restarts a service that does not answer and
-  sends one alert, also when its disk is 80% full.
+  sends one alert, also when its disk is 80% full or the key to S3 was not
+  renewed.
 
 A deploy to a server that is already there keeps its machine image, and the
 workflow stops before changing anything if the server would be replaced.

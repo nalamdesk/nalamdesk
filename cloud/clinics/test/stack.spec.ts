@@ -126,6 +126,12 @@ describe('ClinicsStack', () => {
             .flatMap(([, p]: [string, any]) => p.Properties.PolicyDocument.Statement) as Array<{ Action: string | string[] }>;
         const deletes = hostStatements.flatMap((statement) => [statement.Action].flat()).filter((action) => action.startsWith('s3:Delete'));
         expect(deletes).toEqual(['s3:DeleteObject']);
+        // The service's own role reaches its copy and nothing else.
+        const storeStatements = Object.entries(stack.findResources('AWS::IAM::Policy')).filter(([name]) => name.startsWith('SealedStoreRole'))
+            .flatMap(([, p]: [string, any]) => p.Properties.PolicyDocument.Statement);
+        expect(storeStatements).toHaveLength(1);
+        expect(storeStatements[0].Action).toEqual(['s3:PutObject', 's3:GetObject', 's3:DeleteObject']);
+        expect(JSON.stringify(storeStatements[0].Resource)).toContain('/sealed/*');
         expect(synth('a', { test: trial.test }).findOutputs('SealedUrl')).toEqual({});
         expect(() => synth('a', { ...trial, test: undefined })).toThrow(/trial/);
         expect(() => synth('a', { ...trial, stage: 'production' })).toThrow(/trial/);

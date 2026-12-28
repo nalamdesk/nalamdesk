@@ -60,6 +60,7 @@ install -m 644 "$HERE"/nalamdesk-clinic@.service "$HERE"/nalamdesk-caddy.service
     "$HERE"/nalamdesk-demo.service "$HERE"/nalamdesk-demo-reset.service "$HERE"/nalamdesk-demo-reset.timer \
     "$HERE"/nalamdesk-signup.service "$HERE"/nalamdesk-signups.service "$HERE"/nalamdesk-signups.path "$HERE"/nalamdesk-signups.timer \
     "$HERE"/nalamdesk-sealed.service "$HERE"/nalamdesk-sealed-check.service "$HERE"/nalamdesk-sealed-check.timer \
+    "$HERE"/nalamdesk-sealed-credentials.service "$HERE"/nalamdesk-sealed-credentials.timer \
     /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now nalamdesk-imds-block.service nalamdesk-offsite.timer nalamdesk-recover.timer nalamdesk-deadlines.timer nalamdesk-requests.timer >/dev/null 2>&1
@@ -119,7 +120,7 @@ fi
 if [ -n "${SEALED:-}" ]; then
     /opt/nalamdesk-host/nalamdesk-host sealed-setup || echo "the sealed records trial did not start" >&2
 else
-    systemctl disable --now nalamdesk-sealed-check.timer nalamdesk-sealed.service >/dev/null 2>&1 || true
+    systemctl disable --now nalamdesk-sealed-check.timer nalamdesk-sealed-credentials.timer nalamdesk-sealed.service >/dev/null 2>&1 || true
 fi
 
 # Bring back any clinic S3 holds, then make sure the demo clinic exists.

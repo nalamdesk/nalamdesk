@@ -175,8 +175,21 @@ export class ClinicsStack extends Stack {
             throw new Error('Sealed records are a trial with made-up data: only on the first sandbox test host, from a commit.');
         }
         const sealed = props.sealedImageArchive ? new Asset(this, 'SealedImage', { path: props.sealedImageArchive }) : undefined;
+        let sealedStore: iam.Role | undefined;
         if (sealed) {
             sealed.grantRead(role);
+            // The service takes this role to write each save to S3: the sealed
+            // copy and nothing else, unlike the host's role, which reaches the
+            // clinics' keys.
+            sealedStore = new iam.Role(this, 'SealedStoreRole', {
+                assumedBy: new iam.ArnPrincipal(role.roleArn),
+                description: 'NalamDesk sealed records: its copy in S3'
+            });
+            sealedStore.addToPolicy(new iam.PolicyStatement({
+                actions: ['s3:PutObject', 's3:GetObject', 's3:DeleteObject'],
+                resources: [bucket.arnForObjects('sealed/*')]
+            }));
+            sealedStore.grantAssumeRole(role);
             bucket.grantPut(role, 'sealed/*');
             bucket.grantRead(role, 'sealed/*');
             // To remove a clinic that leaves. Versions stay 7 days, and the
@@ -204,6 +217,7 @@ export class ClinicsStack extends Stack {
             `SEALED=${sealed ? '1' : ''}`,
             `SEALED_IMAGE=${sealed ? `nalamdesk-sealed:commit-${props.sourceRef}` : ''}`,
             `SEALED_IMAGE_ARCHIVE=${sealed?.s3ObjectUrl ?? ''}`,
+            `SEALED_STORE_ROLE=${sealedStore?.roleArn ?? ''}`,
             // Mail too large for the relay's answer comes from here, which the pages must be let call.
             `SEALED_MAILBOX_URL=${sealed ? `https://${StringParameter.valueForStringParameter(this, coreParam(stage, 'mailbox-bucket-name'))}.s3.${this.region}.amazonaws.com` : ''}`,
             // From host/caddy.Dockerfile; deploy-clinics.yml publishes it under this tag.

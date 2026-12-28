@@ -232,7 +232,8 @@ describe('nalamdesk-host', () => {
         const SEALED_REF = 'nalamdesk-sealed:commit-abc';
         const invite = '/nalamdesk/sandbox/clinics/sealed/invite';
         const on = () => {
-            fs.appendFileSync(path.join(dir, 'host.env'), ['SEALED=1', `SEALED_IMAGE=${SEALED_REF}`, 'SEALED_IMAGE_ARCHIVE=s3://assets/sealed.tar.gz', 'SEALED_DISK=', ''].join('\n'));
+            fs.appendFileSync(path.join(dir, 'host.env'), ['SEALED=1', `SEALED_IMAGE=${SEALED_REF}`, 'SEALED_IMAGE_ARCHIVE=s3://assets/sealed.tar.gz', 'SEALED_DISK=',
+                'SEALED_STORE_ROLE=arn:aws:iam::1:role/sealed', 'AWS_DEFAULT_REGION=ap-south-1', ''].join('\n'));
             fs.writeFileSync(path.join(dir, 'stubs', 'archive-image'), `${SEALED_REF}\n`);
         };
         const caddyfile = () => fs.readFileSync(path.join(dir, 'caddy', 'Caddyfile'), 'utf8');
@@ -255,6 +256,12 @@ describe('nalamdesk-host', () => {
             expect(log()).toContain('docker network create --internal nd-sealed');
             expect(log()).toContain('systemctl restart nalamdesk-sealed.service');
             expect(log()).toContain('docker network connect nd-sealed nd-caddy');
+            // The service asks for S3 through Caddy as it starts, so Caddy is ready for it first.
+            const restarted = log().indexOf('systemctl restart nalamdesk-sealed.service');
+            for (const first of ['docker network connect nd-sealed nd-caddy', 'docker exec nd-caddy caddy reload']) {
+                expect(log().indexOf(first)).toBeGreaterThan(-1);
+                expect(log().indexOf(first)).toBeLessThan(restarted);
+            }
             expect(caddyfile()).toContain('sealed.clinics-sandbox.example.in {\n\trate_limit {\n\t\tzone nd-sealed {\n\t\t\tkey {remote_host}');
             expect(caddyfile()).toContain('reverse_proxy nd-sealed:3900 {\n\t\tflush_interval -1');
             expect(fs.readFileSync(param(invite), 'utf8')).toBe('AAAAAAAAAAAAAAAAAAAAAA');
@@ -268,30 +275,36 @@ describe('nalamdesk-host', () => {
             expect(log()).not.toContain('s3 sync');
         });
 
-        it('copies the sealed saves to S3, and neither invitations nor files that a consent can end', () => {
+        it('copies what an earlier server had not yet sent, once, with the service stopped', () => {
             on();
             run('sealed-setup');
+            const sync = `aws s3 sync ${dir}/srv/sealed/data/ s3://backups/sealed/ --exclude *.tmp --exclude .half-key --exclude .invites/* --exclude */files/* --only-show-errors`;
+            const at = (line: string) => log().indexOf(line);
+            expect(at('systemctl stop nalamdesk-sealed.service')).toBeGreaterThan(-1);
+            expect(at(sync)).toBeGreaterThan(at('systemctl stop nalamdesk-sealed.service'));
+            expect(at('systemctl restart nalamdesk-sealed.service')).toBeGreaterThan(at(sync));
             fs.writeFileSync(path.join(dir, 'log'), '');
+            run('sealed-setup');
             expect(run('offsite').status).toBe(0);
-            expect(log()).toContain(`aws s3 sync ${dir}/srv/sealed/data/ s3://backups/sealed/ --exclude *.tmp --exclude .invites/* --exclude */files/* --only-show-errors`);
+            // The service sends each save itself from then on, and nothing else does.
+            expect(log()).not.toContain('s3://backups/sealed/ ');
         });
 
-        it('takes what the service has dropped out of the copy, but never from a disk holding no clinic', () => {
+        it('gives the service a key to the copy alone, and a way to it and nowhere else', () => {
             on();
-            run('sealed-setup');
-            fs.writeFileSync(path.join(dir, 'log'), '');
-            expect(run('offsite').status).toBe(0);
-            expect(log()).not.toContain('--delete');
-            const clinic = path.join(dir, 'srv', 'sealed', 'data', 'clinic-0123456789abcdef');
-            fs.mkdirSync(clinic, { recursive: true });
-            fs.writeFileSync(path.join(clinic, 'clinic.json'), '{}');
-            expect(run('offsite').status).toBe(0);
-            expect(log()).toContain('s3://backups/sealed/ --delete --exclude * --include */snapshots/* --include */recovery/* --include .recovery/* --exclude *.tmp');
-            // Not while an earlier server's copy is only partly back.
-            fs.rmSync(path.join(dir, 'srv', 'sealed', 'restored'));
-            fs.writeFileSync(path.join(dir, 'log'), '');
-            expect(run('offsite').status).toBe(0);
-            expect(log()).not.toContain('--delete');
+            expect(run('sealed-setup').status).toBe(0);
+            expect(run('sealed-prepare').status).toBe(0);
+            expect(log()).toContain('aws sts assume-role --role-arn arn:aws:iam::1:role/sealed --role-session-name nalamdesk-sealed --duration-seconds 3600');
+            const file = path.join(dir, 'run', 'sealed', 'credentials.json');
+            expect(JSON.parse(fs.readFileSync(file, 'utf8')).Credentials.SessionToken).toBe('t');
+            expect(fs.statSync(file).mode & 0o777).toBe(0o400);
+            expect(log()).toContain('systemctl enable --now nalamdesk-sealed-check.timer nalamdesk-sealed-credentials.timer');
+            const store = 'backups.s3.ap-south-1.amazonaws.com';
+            expect(caddyfile()).toContain(`http://nd-caddy:8082 {\n\thandle /sealed/* {\n\t\treverse_proxy https://${store} {\n\t\t\theader_up Host ${store}\n\t\t}\n\t}\n\thandle {\n\t\trespond 404`);
+            // A renewal that fails leaves the key in use, and says so.
+            fs.writeFileSync(path.join(dir, 'stubs', 'no-role'), '');
+            expect(run('sealed-credentials').status).not.toBe(0);
+            expect(fs.existsSync(file)).toBe(true);
         });
 
         it('removes a clinic that left, from the service and from the copy', () => {
@@ -327,6 +340,7 @@ describe('nalamdesk-host', () => {
             hostSetting('SEALED_DISK', '');
             fs.appendFileSync(path.join(dir, 'host.env'), 'ALERT_TOPIC_ARN=arn:aws:sns:x:1:alerts\nSEALED_FULL_PERCENT=101\n');
             fs.mkdirSync(path.join(dir, 'srv', 'sealed', 'data'), { recursive: true });
+            expect(run('sealed-credentials').status).toBe(0);
             fs.writeFileSync(path.join(dir, 'stubs', 'sealed-down'), '');
             expect(run('sealed-check').status).toBe(0);
             expect(run('sealed-check').status).toBe(0);
@@ -340,6 +354,18 @@ describe('nalamdesk-host', () => {
             expect(log()).not.toContain('restart');
             fs.writeFileSync(path.join(dir, 'stubs', 'sealed-down'), '');
             run('sealed-check');
+            expect(log()).toContain('sns publish');
+        });
+
+        it('says when the key to the copy has not been renewed', () => {
+            on();
+            fs.appendFileSync(path.join(dir, 'host.env'), 'ALERT_TOPIC_ARN=arn:aws:sns:x:1:alerts\nSEALED_FULL_PERCENT=101\n');
+            fs.mkdirSync(path.join(dir, 'srv', 'sealed', 'data'), { recursive: true });
+            expect(run('sealed-credentials').status).toBe(0);
+            const file = path.join(dir, 'run', 'sealed', 'credentials.json');
+            const old = new Date(Date.now() - 50 * 60_000);
+            fs.utimesSync(file, old, old);
+            expect(run('sealed-check').status).toBe(0);
             expect(log()).toContain('sns publish');
         });
 

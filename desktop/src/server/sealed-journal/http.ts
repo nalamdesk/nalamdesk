@@ -233,7 +233,7 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
         const { clinic, device } = caller(request);
         const from = after(request);
         if (await journal.append(clinic, body(request), device) === 'stored') return reply.status(201).send();
-        return reply.status(409).type(OCTETS).send(framed(await journal.entriesAfter(clinic, from)));
+        return reply.status(409).type(OCTETS).send(framed(await journal.entriesMissed(clinic, from)));
     });
 
     // An entry the journal lost when it was restored from an older copy.
@@ -248,7 +248,7 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
         const left = new AbortController();
         reply.raw.on('close', () => left.abort());
         await journal.turn(clinic, device, left.signal);
-        return reply.type(OCTETS).send(framed(await journal.entriesAfter(clinic, from)));
+        return reply.type(OCTETS).send(framed(await journal.entriesMissed(clinic, from)));
     });
 
     app.put('/v1/clinics/:clinic/snapshot', { onRequest, bodyLimit: MAX_SNAPSHOT_BYTES }, async (request, reply) => {
@@ -367,6 +367,8 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
         const { clinic, device } = caller(request);
         const from = after(request);
         if (clinic.listeners.size >= MAX_LISTENERS) throw new Refused('Too many connections for this organisation', 429);
+        // Refused now, while a status can still be sent, if the saves it wants are gone.
+        await journal.entriesAfter(clinic, from, 1);
         const { stream, send, started } = openStream(reply);
         // Listening before reading what was missed loses nothing; a device skips repeats.
         const stop = journal.listen(clinic, { device, send, drop: () => stream.destroy() });

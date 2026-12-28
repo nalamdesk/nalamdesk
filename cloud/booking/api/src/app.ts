@@ -87,7 +87,8 @@ function slotParts(slotId: string | null): { date: string; time: string } | null
 const STATUS_LABEL: Record<BookingStatus, string> = {
     requested: 'Requested',
     accepted: 'Accepted',
-    declined: 'Declined'
+    declined: 'Declined',
+    cancelled: 'Cancelled'
 };
 
 function refuse(c: Context, status: number, code: string, extra: Record<string, unknown> = {}): Response {
@@ -339,11 +340,71 @@ export function createBookingApp(deps: BookingDeps): Hono {
             ref,
             status: STATUS_LABEL[booking.status],
             clinicName: clinic?.name ?? null,
-            clinic: clinic ? publicDetails(clinic) : null,
+            // With the key, so the page can seal a note that the visit is off.
+            clinic: clinic ? { ...publicDetails(clinic), sealingPublicKey: clinic.sealingPublicKey } : null,
             slot: booking.visit ?? slotParts(booking.slotId),
             requestedAt: booking.createdAt,
             decidedAt: booking.decidedAt ?? null
         });
+    });
+
+    /** Marks a visit off and frees its time. Safe to repeat. */
+    const cancelBooking = async (ref: string) => {
+        const before = await deps.bookings.get(ref);
+        if (!before) return false;
+        const now = nowMs();
+        if (!(await deps.bookings.cancel(ref, { decidedAt: now, expiresAt: Math.min(before.expiresAt, now + POLICY.requestTtlMs) }))) return false;
+        // Read again: an acceptance may have given it a time just before.
+        const booking = (await deps.bookings.get(ref)) ?? before;
+        const held = new Set([booking.slotId, booking.visit ? slotIdOf(booking.visit.date, booking.visit.time) : null]);
+        for (const slotId of held) {
+            if (slotId) await deps.slots.release(booking.clinicId, slotId, ref);
+        }
+        return true;
+    };
+
+    // The patient calls a visit off. The clinic is told by a sealed note in
+    // its mailbox, like the request itself, so no name travels in the clear.
+    app.post('/api/booking/:ref/cancel', bodyLimit({
+        maxSize: LIMITS.bookBodyBytes,
+        onError: (c) => refuse(c, 413, 'body_too_large')
+    }), async (c) => {
+        const started = nowMs();
+        noStore(c);
+        const path = '/api/booking/:ref/cancel';
+        const ref = c.req.param('ref').toUpperCase();
+        const body = await readJson(c);
+        const sealed = body?.sealed;
+        const sealedTo = body?.sealedTo;
+        const fail = (status: number, code: string, extra: Record<string, unknown> = {}, clinicId?: string) => {
+            timed({ route: 'status', path, clinicId, status, code }, started);
+            return refuse(c, status, code, extra);
+        };
+        if (!BOOKING_REF.test(ref) || !isSealedEnvelope(sealed) || !isX25519PublicKey(sealedTo)) return fail(400, 'bad_request');
+        const booking = await deps.bookings.get(ref);
+        if (!booking || booking.expiresAt <= nowMs()) return fail(404, 'unknown_ref');
+        const { clinicId } = booking;
+        const done = () => {
+            timed({ route: 'status', path, clinicId, status: 200 }, started);
+            return c.json({ ref, status: STATUS_LABEL.cancelled });
+        };
+        if (booking.status === 'cancelled') return done();
+        if (booking.status === 'declined') return fail(409, 'already_decided', { status: STATUS_LABEL.declined }, clinicId);
+        const clinic = await deps.clinics.get(clinicId);
+        if (!clinic) return fail(404, 'unknown_clinic', {}, clinicId);
+        const active = clinic.deviceId ? await deps.activeDevices.isActive(clinic.deviceId, clinicId).catch(() => false) : false;
+        if (!active) return fail(503, 'clinic_unavailable', {}, clinicId);
+        if (sealedTo !== clinic.sealingPublicKey) return fail(409, 'clinic_key_changed', { sealingPublicKey: clinic.sealingPublicKey }, clinicId);
+        // The note first: a visit must not read as cancelled when the clinic
+        // was never told.
+        try {
+            await deps.mailbox.put({ clinicId, type: 'booking-request', sealed });
+        } catch {
+            return fail(503, 'mailbox_unavailable', {}, clinicId);
+        }
+        await cancelBooking(ref);
+        deps.doorbell.ring(clinicId).catch(() => undefined);
+        return done();
     });
 
     // ---- Signed by the clinic's paired desktop ----
@@ -506,6 +567,7 @@ export function createBookingApp(deps: BookingDeps): Hono {
         const given = body?.visit as { date?: unknown; time?: unknown } | undefined;
         const givenOk = given === undefined || given === null
             || (isCalendarDate(given.date) && typeof given.time === 'string' && TIME.test(given.time));
+        const replaces = typeof body?.replaces === 'string' && BOOKING_REF.test(body.replaces) ? body.replaces : null;
         const path = '/api/clinic/bookings/:ref/decision';
         const fail = (status: number, code: string, extra: Record<string, unknown> = {}) => {
             timed({ route: 'clinic', path, clinicId, status, code }, started);
@@ -514,9 +576,18 @@ export function createBookingApp(deps: BookingDeps): Hono {
         if (!BOOKING_REF.test(ref) || (decision !== 'accepted' && decision !== 'declined') || !givenOk) return fail(400, 'bad_request');
         const booking = await deps.bookings.get(ref);
         if (!booking || booking.clinicId !== clinicId || booking.expiresAt <= nowMs()) return fail(404, 'unknown_ref');
+        // A new time for a visit: the old one is let go once this one is confirmed.
+        const moved = async () => {
+            if (decision !== 'accepted' || !replaces || replaces === ref) return;
+            const old = await deps.bookings.get(replaces);
+            if (old?.clinicId === clinicId) await cancelBooking(replaces);
+        };
         if (booking.status !== 'requested') {
             // A retried decision is fine; changing one is not.
-            if (booking.status === decision) return c.json({ ref, status: STATUS_LABEL[booking.status] });
+            if (booking.status === decision) {
+                await moved();
+                return c.json({ ref, status: STATUS_LABEL[booking.status] });
+            }
             return fail(409, 'already_decided', { status: STATUS_LABEL[booking.status] });
         }
 
@@ -540,9 +611,15 @@ export function createBookingApp(deps: BookingDeps): Hono {
 
         if (!(await deps.bookings.decide(ref, decision, { decidedAt: nowMs(), expiresAt, visit }))) {
             const latest = await deps.bookings.get(ref);
-            if (latest?.status === decision) return c.json({ ref, status: STATUS_LABEL[decision] });
-            return fail(409, 'already_decided');
+            if (latest?.status === decision) {
+                await moved();
+                return c.json({ ref, status: STATUS_LABEL[decision] });
+            }
+            // Cancelled while this was being accepted: give the time back.
+            if (latest?.status === 'cancelled' && visit) await deps.slots.release(clinicId, slotIdOf(visit.date, visit.time), ref);
+            return fail(409, 'already_decided', latest ? { status: STATUS_LABEL[latest.status] } : {});
         }
+        await moved();
         timed({ route: 'clinic', path, clinicId, status: 200 }, started);
         return c.json({ ref, status: STATUS_LABEL[decision] });
     });

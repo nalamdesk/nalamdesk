@@ -115,11 +115,11 @@ export interface SlotStore {
     hold(clinicId: string, slotId: string, ref: string, untilMs: number, nowMs: number): Promise<boolean>;
     /** Held by `ref` -> booked. */
     book(clinicId: string, slotId: string, ref: string): Promise<boolean>;
-    /** Held by `ref` -> available. */
+    /** Held or booked by `ref` -> available. */
     release(clinicId: string, slotId: string, ref: string): Promise<boolean>;
 }
 
-export type BookingStatus = 'requested' | 'accepted' | 'declined';
+export type BookingStatus = 'requested' | 'accepted' | 'declined' | 'cancelled';
 
 export interface Booking {
     ref: string;
@@ -150,5 +150,7 @@ export interface BookingStore {
     /** Requests still waiting for this phone at this clinic. */
     countOpen(clinicId: string, phoneKey: string, nowMs: number): Promise<number>;
     /** requested -> accepted/declined; false if it was already decided. */
-    decide(ref: string, status: Exclude<BookingStatus, 'requested'>, outcome: Decided): Promise<boolean>;
+    decide(ref: string, status: 'accepted' | 'declined', outcome: Decided): Promise<boolean>;
+    /** requested or accepted -> cancelled; false if it was declined or already cancelled. */
+    cancel(ref: string, outcome: Pick<Decided, 'decidedAt' | 'expiresAt'>): Promise<boolean>;
 }

@@ -229,9 +229,9 @@ export class DynamoSlotStore implements SlotStore {
             TableName: this.table,
             Key: { clinicId, slotId },
             UpdateExpression: 'SET #s = :available REMOVE #ref, heldUntil',
-            ConditionExpression: '#s = :held AND #ref = :ref',
+            ConditionExpression: '#s IN (:held, :booked) AND #ref = :ref',
             ExpressionAttributeNames: { '#s': 'state', '#ref': 'ref' },
-            ExpressionAttributeValues: { ':available': 'available', ':held': 'held', ':ref': ref }
+            ExpressionAttributeValues: { ':available': 'available', ':held': 'held', ':booked': 'booked', ':ref': ref }
         })));
     }
 }
@@ -270,6 +270,20 @@ export class DynamoBookingStore implements BookingStore {
             Select: 'COUNT'
         }));
         return Count ?? 0;
+    }
+
+    cancel(ref: string, outcome: Pick<Decided, 'decidedAt' | 'expiresAt'>) {
+        return conditional(() => this.db.send(new UpdateCommand({
+            TableName: this.table,
+            Key: { ref },
+            UpdateExpression: 'SET #s = :cancelled, decidedAt = :decided, expiresAt = :expires, #ttl = :ttl REMOVE phoneIndex, phoneKey',
+            ConditionExpression: '#s IN (:requested, :accepted)',
+            ExpressionAttributeNames: { '#s': 'status', '#ttl': 'ttl' },
+            ExpressionAttributeValues: {
+                ':cancelled': 'cancelled', ':requested': 'requested', ':accepted': 'accepted',
+                ':decided': outcome.decidedAt, ':expires': outcome.expiresAt, ':ttl': epochSeconds(outcome.expiresAt)
+            }
+        })));
     }
 
     decide(ref: string, status: 'accepted' | 'declined', outcome: Decided) {

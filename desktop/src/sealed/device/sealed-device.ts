@@ -1008,6 +1008,7 @@ export class SealedDevice {
     }
 
     async openFile(purpose: string, sealed: Uint8Array): Promise<Uint8Array> {
+        if (sealed.length < 32) throw new Error('The file is cut short');
         const head = sealed.slice(0, 4);
         const epoch = new DataView(head.buffer).getUint32(0);
         // Sealed after a removal that this device has yet to hear of.

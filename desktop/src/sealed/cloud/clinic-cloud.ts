@@ -550,7 +550,8 @@ export function clinicCloud(device: SealedDevice, host: CloudHost) {
 
     /** The files of a patient's consents, looked up now so that merged charts keep working. */
     const filesOf = async (facilityId: number, patientId: number) => {
-        const files = (await outside.files()).filter((file) => file.facilityId === facilityId);
+        // One written further on than this device has got may be of a consent that has ended since.
+        const files = (await outside.files()).filter((file) => file.facilityId === facilityId && (file.at ?? 0) <= device.at.n);
         return readIn(facilityId, (records) => {
             const consents = new Set((records.getConsents(patientId) as any[]).map((consent) => Number(consent.id)));
             return files.filter((file) => consents.has(file.consentId)).map((file) => ({

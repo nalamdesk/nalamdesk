@@ -305,7 +305,7 @@ describe('records from other hospitals, in browsers', { timeout: 40000 }, () => 
         await expect(desk.device.openFile('something else', index)).rejects.toThrow();
     });
 
-    it('are not dropped by a device that has yet to hear of their consent', async () => {
+    it('are neither dropped nor shown by a device that has yet to hear of their consent', async () => {
         const { desk, phone, request, send, seen } = await granted();
         await send(await request(), 'txn-a', THEIR_WORDS);
         await soon(async () => expect(await seen(phone)).toEqual([THEIR_WORDS]));
@@ -316,7 +316,7 @@ describe('records from other hospitals, in browsers', { timeout: 40000 }, () => 
         vi.spyOn(phone.device, 'at', 'get').mockReturnValue({ n: 1, head: '' });
         vi.spyOn(phone.device, 'reach').mockResolvedValue();
         await phone.device.run((records: any) => { records.db.prepare('SELECT 1').get(); });
-        await seen(phone);
+        expect(await seen(phone)).toEqual([]);
         vi.restoreAllMocks();
         expect(await seen(desk)).toEqual([THEIR_WORDS]);
     });

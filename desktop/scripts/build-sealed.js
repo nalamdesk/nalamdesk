@@ -73,7 +73,25 @@ async function buildServiceWorker(browser) {
     });
 }
 
+/** Where the pages reach ABDM and online booking. Without an address a build has neither. */
+function cloudAddresses() {
+    const read = (name, stage) => {
+        const value = process.env[name];
+        if (!value) return null;
+        const url = new URL(value);
+        const local = ['localhost', '127.0.0.1'].includes(url.hostname);
+        if (!local && (url.protocol !== 'https:' || !url.hostname.startsWith(`${stage}.`))) throw new Error(`${name} must be a sandbox address for now`);
+        return url.origin;
+    };
+    return {
+        relayUrl: read('NALAMDESK_RELAY_URL', 'abdm-sandbox'),
+        bookingUrl: read('NALAMDESK_BOOKING_API_URL', 'book-sandbox'),
+        appVersion: require('../package.json').version
+    };
+}
+
 async function build() {
+    const cloud = JSON.stringify(cloudAddresses());
     fs.rmSync(web, { recursive: true, force: true });
     fs.mkdirSync(web, { recursive: true });
     buildScreens();
@@ -92,9 +110,11 @@ async function build() {
         entryPoints: [path.join(source, 'worker', 'records.worker.ts')],
         outfile: path.join(web, 'records.worker.js'),
         // Saving without internet, off until the outside review has covered it.
-        define: { __SEALED_OFFLINE__: String(process.env.NALAMDESK_SEALED_OFFLINE === '1') },
+        define: { __SEALED_OFFLINE__: String(process.env.NALAMDESK_SEALED_OFFLINE === '1'), __CLOUD__: cloud },
+        inject: [shim('buffer')],
         alias: {
-            'node:async_hooks': shim('async-hooks'), 'node:crypto': shim('crypto'), argon2: shim('argon2'), 'node:fs': shim('fs'),
+            'electron-log': shim('electron-log'), 'node:dns': shim('network'), 'node:https': shim('network'), 'node:net': shim('network'),
+            mqtt: shim('network'), 'node:async_hooks': shim('async-hooks'), 'node:crypto': shim('crypto'), argon2: shim('argon2'), 'node:fs': shim('fs'),
             '@cedar-policy/cedar-wasm/nodejs': shim('cedar')
         }
     });

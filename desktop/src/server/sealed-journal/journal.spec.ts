@@ -67,6 +67,27 @@ const numbers = (envelopes: Uint8Array[]) => envelopes.map((e) => readHeader(e).
 /** The head of a history that holds only `first`. */
 const headAfter = async (first: Uint8Array) => (await follow({ n: 0, head: NO_ENTRY }, first)).head;
 
+describe('the pages\' headers', () => {
+    it('let the code that holds the records call NalamDesk Cloud, and no page', async () => {
+        const web = path.join(root, 'web');
+        await fs.mkdir(path.join(web, 'screens'), { recursive: true });
+        for (const file of ['records.worker.js', 'app.html', 'screens/index.html']) await fs.writeFile(path.join(web, file), '');
+        const { cloud } = readSettings({ NALAMDESK_SEALED_RECORDS: '1', NALAMDESK_SEALED_DATA: root,
+            NALAMDESK_RELAY_URL: 'https://abdm-sandbox.example.in/', NALAMDESK_BOOKING_API_URL: '' });
+        expect(cloud).toEqual(['https://abdm-sandbox.example.in']);
+        const policy = async (options: { cloud?: string[] }, file: string) => {
+            const server = createJournalServer(new Journal(new JournalStore(root), 300), { webRoot: web, ...options });
+            const answer = await server.inject(file);
+            await server.close();
+            expect(answer.statusCode).toBe(200);
+            return answer.headers['content-security-policy'];
+        };
+        expect(await policy({ cloud }, '/records.worker.js')).toMatch(/; connect-src 'self' https:\/\/abdm-sandbox\.example\.in$/);
+        for (const file of ['/app.html', '/screens/index.html']) expect(await policy({ cloud }, file)).not.toContain('connect-src');
+        expect(await policy({}, '/records.worker.js')).not.toContain('connect-src');
+    });
+});
+
 describe('sealed journal', () => {
     it('stores entries in one order and gives back what a device missed', async () => {
         const first = await entry('desk', 1, NO_ENTRY);
@@ -232,7 +253,7 @@ describe('sealed journal', () => {
         expect(() => readSettings({})).toThrow('switched off');
         expect(() => readSettings({ NALAMDESK_SEALED_RECORDS: '1' })).toThrow('NALAMDESK_SEALED_DATA');
         expect(readSettings({ NALAMDESK_SEALED_RECORDS: '1', NALAMDESK_SEALED_DATA: '/x' })).toEqual({
-            data: '/x', port: 3900, host: '127.0.0.1', webRoot: undefined, clinicBytes: 1024 ** 3, perMinute: 3000
+            cloud: [], data: '/x', port: 3900, host: '127.0.0.1', webRoot: undefined, clinicBytes: 1024 ** 3, perMinute: 3000
         });
         expect(() => readSettings({ NALAMDESK_SEALED_RECORDS: '1', NALAMDESK_SEALED_DATA: '/x', NALAMDESK_SEALED_CLINIC_BYTES: 'lots' }))
             .toThrow('whole number');

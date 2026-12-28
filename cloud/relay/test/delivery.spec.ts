@@ -72,7 +72,7 @@ describe('calls from the hosted app in a browser', () => {
 
     it('are allowed from its own address only', async () => {
         const h = await harness({ webOrigins: [origin] });
-        for (const path of ['/abdm/gateway/x', '/inbox', '/inbox/ack', '/hip/deliver']) {
+        for (const path of ['/abdm/gateway/x', '/inbox', '/inbox/ack', '/hip/deliver', '/pairing/request', '/pairing/activate', '/device/rotate-key']) {
             const response = await ask(h.app, path, origin);
             expect(response.headers.get('access-control-allow-origin'), path).toBe(origin);
             expect(response.headers.get('access-control-allow-headers')).toContain('x-nd-signature');
@@ -87,7 +87,7 @@ describe('calls from the hosted app in a browser', () => {
 
     it('reach neither ABDM\'s own routes nor the staff console, and nothing where no address is set', async () => {
         const h = await harness({ webOrigins: [origin] });
-        for (const path of ['/api/v3/hip/patient/care-context/discover', '/hiu/data-push/abc', '/ops/api/devices', '/pairing/request', '/device/rotate-key']) {
+        for (const path of ['/api/v3/hip/patient/care-context/discover', '/hiu/data-push/abc', '/ops/api/devices', '/ops/api/requests', '/device/iot-certificate']) {
             expect((await ask(h.app, path, origin)).headers.get('access-control-allow-origin'), path).toBeNull();
         }
         const none = await harness();

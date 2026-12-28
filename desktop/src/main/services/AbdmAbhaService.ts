@@ -6,6 +6,8 @@ export interface AbdmAbhaDeps {
     /** The relay connection; without one every call is served by the mock. */
     relay?: Pick<AbdmRelayService, 'isMockMode' | 'send'>;
     nowMs?: () => number;
+    /** RSA-OAEP with ABDM's key, where Node's own is not there. */
+    encrypt?: (value: string, publicKeyPem: string) => Promise<string>;
 }
 
 export interface AbdmOtpRequest {
@@ -224,7 +226,8 @@ export class AbdmAbhaService {
 
     // RSA-encrypts a value on live calls; mock traffic stays plaintext.
     private async sealed(value: string, snapshot: Snapshot): Promise<string> {
-        return snapshot.mock ? value : AbdmRelayService.encryptWithPublicKey(value, await this.getGatewayPublicKey(snapshot));
+        if (snapshot.mock) return value;
+        return (this.deps.encrypt ?? AbdmRelayService.encryptWithPublicKey)(value, await this.getGatewayPublicKey(snapshot));
     }
 
     // Fetches (and caches) the ABHA public key used to encrypt enrollment

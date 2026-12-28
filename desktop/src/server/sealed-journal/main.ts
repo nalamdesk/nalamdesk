@@ -4,7 +4,8 @@
  *
  *     NALAMDESK_SEALED_RECORDS=1 NALAMDESK_SEALED_DATA=/var/lib/journal node main.js
  *
- * NALAMDESK_SEALED_WEB may name a built web folder to serve beside it. It
+ * NALAMDESK_SEALED_WEB may name a built web folder to serve beside it, and
+ * NALAMDESK_RELAY_URL and NALAMDESK_BOOKING_API_URL what it was built with. It
  * listens for plain HTTP on this computer; put TLS in front of it, which a
  * browser also needs before it will open sealed records.
  */
@@ -26,17 +27,18 @@ export function readSettings(env: NodeJS.ProcessEnv) {
         if (!Number.isSafeInteger(value) || value < 1) throw new Error(`${name} must be a whole number above zero`);
         return value;
     };
+    const cloud = [env['NALAMDESK_RELAY_URL'], env['NALAMDESK_BOOKING_API_URL']].filter((url) => !!url).map((url) => new URL(url!).origin);
     return {
-        data, port, host: env['NALAMDESK_SEALED_HOST'] ?? '127.0.0.1', webRoot: env['NALAMDESK_SEALED_WEB'] || undefined,
+        cloud, data, port, host: env['NALAMDESK_SEALED_HOST'] ?? '127.0.0.1', webRoot: env['NALAMDESK_SEALED_WEB'] || undefined,
         clinicBytes: limit('NALAMDESK_SEALED_CLINIC_BYTES', CLINIC_BYTES),
         perMinute: limit('NALAMDESK_SEALED_CLINIC_REQUESTS', CLINIC_REQUESTS_PER_MINUTE)
     };
 }
 
 export async function start(env: NodeJS.ProcessEnv = process.env) {
-    const { data, port, host, webRoot, clinicBytes, perMinute } = readSettings(env);
+    const { cloud, data, port, host, webRoot, clinicBytes, perMinute } = readSettings(env);
     const journal = new Journal(new JournalStore(data), undefined, undefined, clinicBytes);
-    const app = createJournalServer(journal, { webRoot: webRoot && path.resolve(webRoot), perMinute });
+    const app = createJournalServer(journal, { webRoot: webRoot && path.resolve(webRoot), cloud, perMinute });
     const address = await app.listen({ port, host });
     console.log(`[journal] listening on ${address}`);
     return { app, address };

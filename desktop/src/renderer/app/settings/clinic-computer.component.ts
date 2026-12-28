@@ -1,22 +1,25 @@
 import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import type { ClinicComputer, ClinicComputerStatus } from '../../../shared/sealed/connector';
+import { CloudOfferService } from '../services/cloud-offer.service';
 import { DialogService } from '../shared/services/dialog.service';
 
 const bridge = () => (globalThis as { nalamdeskSealed?: { computer?: ClinicComputer } }).nalamdeskSealed?.computer;
 
 /**
- * With sealed records, one computer does ABDM and online booking for every
- * device. An administrator chooses it here, on that computer.
+ * With sealed records, any open page does ABDM and online booking. A clinic
+ * computer is for an organisation that wants them running when every page is
+ * closed: an administrator chooses it here, in the NalamDesk app on that
+ * computer, so a browser shows this only once one is chosen.
  */
 @Component({
   selector: 'app-clinic-computer',
   standalone: true,
   imports: [CommonModule],
   template: `
-  <div class="bg-white p-4 md:p-6 rounded-lg shadow-sm border border-gray-200 mt-6" data-testid="clinic-computer">
-    <h3 class="text-lg font-medium text-gray-800">ABDM and online booking</h3>
-    <p class="text-sm text-gray-500 mb-4">These work through a clinic computer: one that stays on with the NalamDesk app running, for every device you use. Our servers cannot do it, because only your devices can open your records.</p>
+  <div *ngIf="error || status?.here || status?.chosen" class="bg-white p-4 md:p-6 rounded-lg shadow-sm border border-gray-200 mt-6" data-testid="clinic-computer">
+    <h3 class="text-lg font-medium text-gray-800">Clinic computer (optional)</h3>
+    <p class="text-sm text-gray-500 mb-4">ABDM and online booking work while NalamDesk is open on any of your devices. To keep them going when every page is closed, choose a computer that stays on with the NalamDesk app running.</p>
 
     <p *ngIf="error" class="text-sm text-red-600 mb-3" role="alert">{{ error }}</p>
 
@@ -28,7 +31,6 @@ const bridge = () => (globalThis as { nalamdeskSealed?: { computer?: ClinicCompu
         <ng-template #none>No clinic computer is chosen yet.</ng-template>
       </p>
       <p *ngIf="warning" class="text-sm text-amber-700 mt-1" data-testid="clinic-computer-warning">{{ warning }}</p>
-      <p *ngIf="!s.here" class="text-sm text-gray-500 mt-2">The app is not available for hosted organisations yet. Once it is, choose the computer here and pair it with your HFR ID.</p>
 
       <div class="flex flex-wrap gap-2 mt-3">
         <p *ngIf="s.here" class="basis-full text-sm text-gray-500">Closing the window leaves NalamDesk running in the tray.</p>
@@ -44,7 +46,7 @@ export class ClinicComputerComponent implements OnInit {
   error = '';
   busy = false;
 
-  constructor(private dialog: DialogService) { }
+  constructor(private dialog: DialogService, private offer: CloudOfferService) { }
 
   ngOnInit() {
     return this.load();
@@ -86,7 +88,7 @@ export class ClinicComputerComponent implements OnInit {
     } catch (error: any) {
       this.error = error?.message || 'That did not work.';
     } finally {
-      await this.load();
+      await Promise.all([this.load(), this.offer.refresh()]);
       this.busy = false;
     }
   }
@@ -98,7 +100,7 @@ export class ClinicComputerComponent implements OnInit {
   async remove() {
     const confirmed = await this.dialog.open({
       title: 'Stop using the clinic computer?',
-      message: `${this.status!.chosen!.label} stops doing ABDM and online booking and is removed from the organisation's devices.`,
+      message: `${this.status!.chosen!.label} is removed from the organisation's devices. ABDM and online booking then work only while NalamDesk is open on a device. You may need to pair again.`,
       type: 'confirm',
       confirmText: 'Stop using it',
       cancelText: 'Cancel'

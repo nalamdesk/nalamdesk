@@ -164,6 +164,9 @@ export class SealedDevice {
 
     get id(): string { return this.options.device; }
 
+    /** How many devices have been removed; the clinic key in use was made at the last removal. */
+    get epoch(): number { return epochOf(this.known); }
+
     private get mayPart(): boolean { return !!this.options.offline && !!this.options.store.putWaiting; }
 
     /** How many saves are only on this device, and whether it is cut off from the service. */

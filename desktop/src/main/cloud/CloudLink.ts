@@ -11,6 +11,8 @@ import { SignedCloudClient, type AbdmRelaySend, type Audience } from './SignedCl
 
 // Hourly: cheap when nothing is due.
 const ROTATION_CHECK_MS = 60 * 60 * 1000;
+// The relay gives the requester 25 seconds.
+const DELIVER_TIMEOUT_MS = 30_000;
 // A sealed envelope is base64 JSON around base64 ciphertext, so the relay's
 // 5 MiB data push grows to about 8.9 MiB.
 const MAX_DOWNLOAD_BYTES = 16 * 1024 * 1024;
@@ -101,6 +103,10 @@ export interface CloudLinkDeps {
     unit?: Unit;
     /** Applies an opened ABDM item itself, in place of saving it for the mailbox processor. */
     applyAbdm?: (row: AbdmInboxRow) => Promise<HandleResult>;
+    /** False where MQTT cannot be used, as in a browser: whoever runs the link then looks for mail itself. */
+    doorbell?: boolean;
+    /** True when the signing key must be replaced now, whatever its age. */
+    keyDue?: () => boolean;
 }
 
 /**
@@ -133,6 +139,7 @@ export class CloudLink {
             appVersion: deps.appVersion,
             nowMs: deps.nowMs,
             runWork: deps.runWork,
+            keyDue: deps.keyDue,
             onChange: (status) => {
                 this.apply(status);
                 deps.onPairingChange?.(status);
@@ -199,6 +206,12 @@ export class CloudLink {
         return (method, path, body, headers) => this.client.signed('relay', method, path, body, { hipId, headers });
     }
 
+    /** Passes records already encrypted for their requester on through the relay, for a browser. True once they are taken. */
+    async deliver(url: string, payload: string): Promise<boolean> {
+        const response = await this.client.signed('relay', 'POST', '/hip/deliver', { url, payload }, { timeoutMs: DELIVER_TIMEOUT_MS });
+        return response.status === 200;
+    }
+
     /** For the settings screen: is the doorbell live, and when was mail last checked. */
     mailboxStatus(): { doorbell: DoorbellState; lastCheckedAt: number | null } {
         return { doorbell: this.doorbell.state(), lastCheckedAt: this.mailbox.lastCheckedAt() };
@@ -232,7 +245,7 @@ export class CloudLink {
             return;
         }
         this.mailbox.start();
-        this.doorbell.start();
+        if (this.deps.doorbell !== false) this.doorbell.start();
         if (!this.stopRotation) this.stopRotation = scheduleRotation(() => this.pairing.rotateSigningKeyIfDue());
     }
 }

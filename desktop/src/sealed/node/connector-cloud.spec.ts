@@ -7,7 +7,7 @@ import { createJournalServer } from '../../server/sealed-journal/http';
 import { Journal } from '../../server/sealed-journal/journal';
 import { JournalStore } from '../../server/sealed-journal/store';
 import {
-    ConnectorOptions, KeyWrapper, NO_CLINIC_COMPUTER, NOT_THE_CLINIC_COMPUTER, OUTDATED_CONNECTOR
+    ConnectorOptions, KeyWrapper, NO_CLOUD, NOT_THE_CLINIC_COMPUTER, OUTDATED_CONNECTOR
 } from '../../shared/sealed/connector';
 import { decodeJoinRequest, encodeTicket } from '../../shared/sealed/ticket';
 import { MemoryStore } from '../device/local-store';
@@ -97,9 +97,9 @@ async function setUp(cloud: ConnectorOptions['cloud'] = { ...CLOUD, fetch: relay
 const whenConnected = <T>(ask: () => Promise<T>) => vi.waitFor(ask, { timeout: 8000, interval: 200 });
 
 describe('asking the clinic computer', () => {
-    it('needs a clinic computer to be chosen', async () => {
+    it('needs a clinic computer where no page does the cloud work', async () => {
         const { admin } = await setUp(undefined, false);
-        await expect(admin.call('cloudGetStatus', [])).rejects.toThrow(NO_CLINIC_COMPUTER);
+        await expect(admin.call('cloudGetStatus', [])).rejects.toThrow(NO_CLOUD);
     });
 
     it('tells any person at the clinic how the cloud connection stands', async () => {

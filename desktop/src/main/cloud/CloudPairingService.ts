@@ -68,6 +68,8 @@ export interface CloudPairingDeps {
      */
     runWork?: <T>(work: () => Promise<T>) => Promise<T>;
     nowMs?: () => number;
+    /** True when the signing key must be replaced now, whatever its age. */
+    keyDue?: () => boolean;
 }
 
 interface LoadedKeys {
@@ -472,8 +474,8 @@ export class CloudPairingService {
     // ---- Key rotation ----
 
     /**
-     * Replaces the signing key once it is a year old. The new key is saved
-     * first, with the old one kept beside it, so a crash mid-rotation can be
+     * Replaces the signing key once it is a year old, or as soon as `keyDue`
+     * says so. The new key is saved first, with the old one kept beside it, so a crash mid-rotation can be
      * finished on the next start. The relay call is signed by the old key and
      * carries the new key's proof over the rotation message; the relay keeps
      * the old key valid for 10 minutes for calls in flight.
@@ -486,7 +488,7 @@ export class CloudPairingService {
         const keys = this.keys();
         if (!keys || keys.row.state !== 'paired' || !keys.row.device_id) return false;
         if (keys.row.previous_signing_public) return this.finishRotation(keys);
-        if (this.nowMs() - keys.row.signing_created_at < SIGNING_KEY_MAX_AGE_MS) return false;
+        if (this.nowMs() - keys.row.signing_created_at < SIGNING_KEY_MAX_AGE_MS && !this.deps.keyDue?.()) return false;
         const next = newSigningKey();
         const now = this.nowMs();
         const wrapped = protectPrivateKey(this.deps.keyStore, next.privateKey);

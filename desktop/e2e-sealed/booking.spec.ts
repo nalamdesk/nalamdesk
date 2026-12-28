@@ -83,7 +83,6 @@ test('a request booked online appears on a second browser, which accepts it', as
     await first.getByTestId('clinic-computer').getByRole('button', { name: 'Use this computer', exact: true }).click();
     await expect(first.getByTestId('clinic-computer-chosen')).toContainText('which is this one');
     await first.locator('#cloud-hfr').fill('IN3310000001');
-    await first.locator('#cloud-label').fill('Front desk');
     await first.getByTestId('cloud-link-terms').check();
     await press(first, 'Request pairing');
     await first.locator('#cloud-code').fill(FAKE_CODE);

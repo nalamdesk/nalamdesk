@@ -51,6 +51,10 @@ export const CONNECTOR_METHODS: Readonly<Record<string, ConnectorAccess>> = {
     abdmHiuGetExternalRecords: 'policy',
     abdmHiuClearExternalRecords: 'policy'
 };
+/** What a browser cannot do yet: only a clinic computer has somewhere to keep other hospitals' records. */
+export const NEEDS_CLINIC_COMPUTER: readonly string[] = [
+    'abdmHiuRequestConsent', 'abdmHiuFetchRecords', 'abdmHiuGetExternalRecords', 'abdmHiuClearExternalRecords'
+];
 /** The `policy` methods are decided by AccessPolicy, which needs the records. */
 export const connectorAllows = (access: Exclude<ConnectorAccess, 'policy'>, role: string) =>
     access === 'user' || role === 'admin' || (access === 'desk' && (role === 'doctor' || role === 'receptionist'));
@@ -59,19 +63,20 @@ export const connectorAllows = (access: Exclude<ConnectorAccess, 'policy'>, role
 export const OUTDATED = 'NalamDesk has been updated. Reload this page to carry on.';
 export const UPDATE_NEEDS_SERVICE = 'NalamDesk has been updated. Connect to the internet once, so that the records can be brought up to date.';
 
-export const NO_CLINIC_COMPUTER = 'Choose a clinic computer in Settings to use ABDM and online booking.';
+export const NO_CLINIC_COMPUTER = 'Asking other hospitals for records is not available for hosted organisations yet.';
+export const NO_CLOUD = 'ABDM and online booking are not running on this device. Reload the page.';
 export const NOT_THE_CLINIC_COMPUTER = 'That computer is not the clinic computer any more. Try again.';
 export const OUTDATED_CONNECTOR = 'The clinic computer needs an update. Open NalamDesk on it.';
 
 /**
- * While sealed records are being tried, the clinic computer works only with the
+ * While sealed records are being tried, ABDM and booking work only with the
  * sandbox: the relay and booking service of that stage, or ones on this computer.
  */
 export function assertSandbox(address: string | null, stage: 'abdm-sandbox' | 'book-sandbox'): void {
     if (!address) return;
     const { hostname } = new URL(address);
     if (hostname.startsWith(`${stage}.`) || hostname === 'localhost' || hostname === '127.0.0.1') return;
-    throw new Error(`The clinic computer works only with the ABDM sandbox for now. ${hostname} is not a sandbox address.`);
+    throw new Error(`ABDM and online booking work only with the ABDM sandbox for now. ${hostname} is not a sandbox address.`);
 }
 
 /** The NalamDesk Cloud addresses the connector uses; null where this build has none. */

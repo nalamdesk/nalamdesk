@@ -34,7 +34,8 @@ function seal(plain: unknown, recipient: string, type: string): string {
     })).toString('base64');
 }
 
-export async function fakeCloud() {
+/** `port` 0 takes any that is free. */
+export async function fakeCloud(port = 0) {
     let sealingKey = '';
     let inbox: Array<{ id: string; type: string; sealed: string }> = [];
     let slots: Array<{ slotId: string; date: string; time: string; state: string }> = [];
@@ -44,6 +45,8 @@ export async function fakeCloud() {
     const acknowledged: string[] = [];
     const shareAnswers: any[] = [];
     const gatewayCalls: Array<{ path: string; body: any; headers: http.IncomingHttpHeaders }> = [];
+    const newKeys: string[] = [];
+    const delivered: Array<{ url: string; payload: string }> = [];
     let refusals = 0;
     let refused = '';
 
@@ -54,12 +57,21 @@ export async function fakeCloud() {
             if (path.endsWith('/patient-share/v3/on-share')) shareAnswers.push(body);
             return [202, {}];
         }
+        if (path === '/pairing/request' && method === 'POST') sealingKey = body.sealingPublicKey;
         if (path === '/pairing/request' && method === 'POST') return [202, { requestId: 'request-1', expiresAt: Date.now() + 3_600_000 }];
         if (path === '/pairing/request' && method === 'DELETE') return [204, null];
         if (path === '/pairing/activate') {
             return body.code === FAKE_CODE.replace('-', '')
                 ? [200, { deviceId: 'cloud-device-1', clinicId: CLINIC_ID, hipId: body.hfrId, dataPushUrl: 'https://relay.example.in/push/made-up' }]
                 : [403, { error: 'bad_code', attemptsLeft: 4 }];
+        }
+        if (path === '/device/rotate-key') {
+            newKeys.push(body.signingPublicKey);
+            return [204, null];
+        }
+        if (path === '/hip/deliver') {
+            delivered.push(body);
+            return [200, { ok: true }];
         }
         if (path === '/inbox') return [200, { items: inbox, more: false }];
         if (path === '/inbox/ack') {
@@ -93,13 +105,20 @@ export async function fakeCloud() {
         request.on('data', (chunk) => chunks.push(chunk));
         request.on('end', () => {
             if (unreachable) return void request.socket.destroy();
+            // As the real services do for the hosted app's pages.
+            if (request.headers.origin) {
+                response.setHeader('access-control-allow-origin', request.headers.origin);
+                response.setHeader('access-control-allow-methods', 'GET, POST, PUT, DELETE');
+                response.setHeader('access-control-allow-headers', String(request.headers['access-control-request-headers'] ?? ''));
+            }
+            if (request.method === 'OPTIONS') return void response.writeHead(204).end();
             const text = Buffer.concat(chunks).toString();
             const [status, answer] = route(request.method!, request.url!.split('?')[0], text ? JSON.parse(text) : {}, request.headers);
             response.writeHead(status, { 'content-type': 'application/json' });
             response.end(status === 204 ? undefined : JSON.stringify(answer));
         });
     });
-    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    await new Promise<void>((done) => server.listen(port, '127.0.0.1', done));
     const push = (type: string, plain: unknown) => {
         const id = `item${++items}`;
         inbox.push({ id, type, sealed: seal(plain, sealingKey, type) });
@@ -116,6 +135,10 @@ export async function fakeCloud() {
         shareAnswers,
         /** The gateway refuses the next `times` calls to a path ending in `ending`. */
         refuse: (times: number, ending: string) => { refusals = times; refused = ending; },
+        /** Signing keys that replaced an earlier one. */
+        newKeys,
+        /** Encrypted records passed on to a requester. */
+        delivered,
         /** Every call the clinic made to the gateway, in order. */
         gatewayCalls,
         /** A patient shares their profile at the counter. The clinic must be listed, as for a booking. */

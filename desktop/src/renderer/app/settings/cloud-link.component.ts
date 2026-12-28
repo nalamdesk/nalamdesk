@@ -6,7 +6,6 @@ import { AuthService } from '../services/auth.service';
 import { CloudService } from '../services/cloud.service';
 import { LegalLinksComponent } from '../shared/components/legal-links.component';
 import { isSealedRecords } from '../services/sealed-mode';
-import { NO_CLINIC_COMPUTER } from '../../../shared/sealed/connector';
 import { signedInFacility, type FacilityAdminData } from './facilities-admin.component';
 
 /**
@@ -22,10 +21,10 @@ import { signedInFacility, type FacilityAdminData } from './facilities-admin.com
     imports: [CommonModule, FormsModule, LegalLinksComponent],
     template: `
     <div *ngIf="shown" class="bg-white p-4 md:p-6 rounded-lg shadow-sm border border-gray-200 mt-6" data-testid="cloud-link">
-      <h3 class="text-lg font-medium text-gray-800">NalamDesk Cloud</h3>
-      <p class="text-sm text-gray-500 mb-4">Pairs this facility with its HFR ID, for ABDM and online booking. Each facility pairs on its own HFR ID; switch facility to pair another.</p>
+      <h3 class="text-lg font-medium text-gray-800">{{ sealed ? 'Connect to ABDM' : 'NalamDesk Cloud' }}</h3>
+      <p class="text-sm text-gray-500 mb-4">Pairs this facility with its HFR ID, for ABDM{{ offersBooking ? ' and online booking' : '' }}. Each facility pairs on its own HFR ID; switch facility to pair another.</p>
 
-      <!-- With sealed records: the clinic computer is off. -->
+      <!-- With sealed records: a clinic computer is chosen, and off. -->
       <p *ngIf="loadError" class="text-sm text-gray-600 mb-3" data-testid="cloud-link-unavailable">{{ loadError }}</p>
       <p *ngIf="error" class="text-sm text-red-600 mb-3" role="alert">{{ error }}</p>
 
@@ -36,23 +35,24 @@ import { signedInFacility, type FacilityAdminData } from './facilities-admin.com
           <!-- Not paired -->
           <div *ngIf="s.state === 'unpaired'">
             <ng-container *ngIf="isAdmin; else adminOnly">
-              <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <p *ngIf="sealed && savedHfrId" class="text-sm text-gray-700" data-testid="cloud-saved-hfr">HFR ID <span class="font-mono font-medium">{{ savedHfrId }}</span></p>
+              <div *ngIf="!(sealed && savedHfrId)" class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label class="block text-sm font-medium text-gray-700 mb-1" for="cloud-hfr">HFR facility ID</label>
                   <input id="cloud-hfr" class="input input-bordered w-full font-mono" [(ngModel)]="hfrId" placeholder="IN2710000123" maxlength="12" autocomplete="off" />
                 </div>
-                <div>
-                  <label class="block text-sm font-medium text-gray-700 mb-1" for="cloud-label">{{ sealed ? 'Name for the clinic computer' : 'Name for this computer' }}</label>
+                <div *ngIf="!sealed">
+                  <label class="block text-sm font-medium text-gray-700 mb-1" for="cloud-label">Name for this computer</label>
                   <input id="cloud-label" class="input input-bordered w-full" [(ngModel)]="label" placeholder="Reception PC" maxlength="60" />
                 </div>
               </div>
-              <p class="text-xs text-gray-500 mt-2">If another computer is paired for this HFR ID, it stops working once this one is paired.</p>
+              <p class="text-xs text-gray-500 mt-2">{{ sealed ? 'If this HFR ID is paired with another NalamDesk, that one stops reaching ABDM once this one is paired.' : 'If another computer is paired for this HFR ID, it stops working once this one is paired.' }}</p>
               <label class="flex items-start gap-2 cursor-pointer text-xs text-gray-600 mt-3">
                 <input type="checkbox" class="mt-0.5" [(ngModel)]="acceptedTerms" data-testid="cloud-link-terms">
                 <span>I accept the Terms of Use for NalamDesk Cloud services, such as ABDM and online booking.</span>
               </label>
               <p class="text-xs mt-1 link-primary"><app-legal-links></app-legal-links></p>
-              <button type="button" class="btn btn-primary btn-sm mt-3" [disabled]="busy || !hfrId || !label || !acceptedTerms" (click)="request()">Request pairing</button>
+              <button type="button" class="btn btn-primary btn-sm mt-3" [disabled]="busy || !hfrId || !(label || sealed) || !acceptedTerms" (click)="request()">Request pairing</button>
             </ng-container>
           </div>
 
@@ -76,19 +76,19 @@ import { signedInFacility, type FacilityAdminData } from './facilities-admin.com
           <div *ngIf="s.state === 'paired'">
             <div class="bg-green-50 border border-green-200 rounded p-3 text-sm text-green-900">
               Paired as <strong>{{ s.label }}</strong> for <span class="font-mono">{{ s.hfrId }}</span> since {{ s.pairedAt | date:'mediumDate' }}.
-              <span class="block text-xs mt-1 text-green-800">To unpair, ask NalamDesk support, or pair the replacement computer.</span>
+              <span class="block text-xs mt-1 text-green-800">{{ sealed ? 'To unpair, ask NalamDesk support.' : 'To unpair, ask NalamDesk support, or pair the replacement computer.' }}</span>
             </div>
 
             <div class="flex flex-wrap items-center gap-3 mt-3 text-sm text-gray-600" data-testid="cloud-mailbox">
               <span>
                 <ng-container *ngIf="s.mailbox?.doorbell === 'live'; else polling">New ABDM messages and bookings arrive as they are sent.</ng-container>
-                <ng-template #polling>Checking for new messages every 30 minutes.</ng-template>
+                <ng-template #polling>{{ sealed ? 'New messages arrive within a minute while NalamDesk is open on any device. While it is closed everywhere, they wait.' : 'Checking for new messages every 30 minutes.' }}</ng-template>
                 <span *ngIf="s.mailbox?.lastCheckedAt as checked" class="text-gray-500"> Last checked {{ checked | date:'shortTime' }}.</span>
               </span>
               <button type="button" class="btn btn-ghost btn-xs" [disabled]="checking" (click)="checkNow()">{{ checking ? 'Checking…' : 'Check now' }}</button>
             </div>
 
-            <div class="mt-4 pt-4 border-t border-gray-100">
+            <div *ngIf="offersBooking" class="mt-4 pt-4 border-t border-gray-100">
               <div class="flex items-center justify-between">
                 <div>
                   <h4 class="font-medium text-gray-800">Online booking</h4>
@@ -111,8 +111,8 @@ import { signedInFacility, type FacilityAdminData } from './facilities-admin.com
           <!-- Revoked, or keys unreadable -->
           <div *ngIf="s.state === 'revoked' || s.state === 'keys_unavailable'">
             <div class="bg-red-50 border border-red-200 rounded p-3 text-sm text-red-900 mb-3">
-              <ng-container *ngIf="s.state === 'revoked'">This computer is no longer paired: another computer was paired for <span class="font-mono">{{ s.hfrId }}</span>, or NalamDesk revoked it.</ng-container>
-              <ng-container *ngIf="s.state === 'keys_unavailable'">{{ s.message }}</ng-container>
+              <ng-container *ngIf="s.state === 'revoked'">{{ sealed ? 'This facility is no longer paired: another NalamDesk was paired for' : 'This computer is no longer paired: another computer was paired for' }} <span class="font-mono">{{ s.hfrId }}</span>, or NalamDesk revoked it.</ng-container>
+              <ng-container *ngIf="s.state === 'keys_unavailable'">{{ sealed ? 'The keys for this pairing were kept on a clinic computer that is no longer used. Pair again.' : s.message }}</ng-container>
             </div>
             <button *ngIf="isAdmin; else adminOnly" type="button" class="btn btn-outline btn-sm" [disabled]="busy" (click)="forget()">Start over</button>
           </div>
@@ -145,6 +145,8 @@ export class CloudLinkComponent implements OnInit, OnDestroy {
 
     status: CloudStatus | null = null;
     hfrId = '';
+    /** Already on the facility, so with sealed records it is not asked for again. */
+    savedHfrId = '';
     label = '';
     acceptedTerms = false;
     code = '';
@@ -174,12 +176,21 @@ export class CloudLinkComponent implements OnInit, OnDestroy {
     private async fillHfrId(): Promise<void> {
         const found = await this.data?.invoke<FacilityAdminData>('getFacilityAdmin').catch(() => null);
         const here = signedInFacility(found?.facilities ?? [], this.auth?.getUser()?.facilityId);
-        this.ngZone.run(() => { this.hfrId ||= here?.abdm_hfr_id ?? ''; });
+        this.ngZone.run(() => {
+            this.hfrId ||= here?.abdm_hfr_id ?? '';
+            this.savedHfrId = here?.abdm_hfr_id ?? '';
+            if (this.sealed) this.label ||= here?.name ?? '';
+        });
     }
 
-    /** With sealed records, only once there is a clinic computer: the card above says what it needs. */
+    /** With sealed records, once it is known how things stand. */
     get shown(): boolean {
-        return !this.sealed || !!this.status || (!!this.loadError && this.loadError !== NO_CLINIC_COMPUTER);
+        return !this.sealed || !!this.status || !!this.loadError;
+    }
+
+    /** False where this build has no booking service. */
+    get offersBooking(): boolean {
+        return this.status?.offered?.booking !== false;
     }
 
     ngOnDestroy() {
@@ -229,7 +240,7 @@ export class CloudLinkComponent implements OnInit, OnDestroy {
     }
 
     request() {
-        return this.run(() => this.cloud.requestPairing(this.hfrId.trim().toUpperCase(), this.label.trim()));
+        return this.run(() => this.cloud.requestPairing(this.hfrId.trim().toUpperCase(), this.label.trim() || 'NalamDesk'));
     }
 
     async activate() {

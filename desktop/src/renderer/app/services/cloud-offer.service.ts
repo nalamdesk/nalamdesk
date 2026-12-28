@@ -18,6 +18,13 @@ export class CloudOfferService {
         return this.loading;
     }
 
+    /** Another device answers from now on: asks it, and has the pairing card start afresh. */
+    refresh(): Promise<void> {
+        this.pairing.set(false);
+        this.loading = null;
+        return this.load();
+    }
+
     private async ask(): Promise<void> {
         try {
             const status = await this.cloud.getStatus();

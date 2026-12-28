@@ -357,6 +357,10 @@ jobs:
 
       - name: Build
         run: npm run build:sealed && npm run build:main
+        # The made-up cloud of e2e-sealed/browser-cloud.spec.ts.
+        env:
+          NALAMDESK_RELAY_URL: http://localhost:3917
+          NALAMDESK_BOOKING_API_URL: http://localhost:3917
 
       - name: Install Browsers
         run: npx playwright install --with-deps chromium firefox webkit

@@ -93,6 +93,12 @@ export interface Operations {
     chooseConnector: { arg: { device: string; label: string }; result: void };
     removeConnector: { arg: undefined; result: void };
     devices: { arg: undefined; result: DeviceList };
+    /** This browser was woken for mail that this page is to answer. */
+    mail: { arg: undefined; result: void };
+    /** What to subscribe to pushes with; null while no facility is paired from these browsers. */
+    wakeKey: { arg: undefined; result: string | null };
+    /** By `endpoint` this browser is woken when ABDM asks and no page is open. */
+    wake: { arg: { endpoint: string; on: boolean }; result: void };
     checkCode: { arg: undefined; result: { n: number; code: string } };
     /** The Organisation ID, which staff sign in with. */
     organisation: { arg: undefined; result: string };

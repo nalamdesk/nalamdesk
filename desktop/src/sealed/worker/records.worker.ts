@@ -18,6 +18,7 @@ import { SealedDevice, type SealedDeviceOptions } from '../device/sealed-device'
 import { screensApi } from '../device/screens-api';
 import { StaffSession } from '../device/staff';
 import { browserCloud } from './browser-cloud';
+import { hold, recordsName } from './hold';
 import type { DeviceList, OpenRequest, Operations, Reply, Request, Standing } from './protocol';
 import { verify } from './shims/argon2';
 import { cedarReady } from './shims/cedar';
@@ -41,25 +42,6 @@ const stopCloud = () => {
     cloud?.stop();
     cloud = null;
 };
-
-/**
- * Two tabs writing one local copy would confuse what the device has seen, so
- * one holds the records at a time. Freed when the tab closes.
- */
-function hold(name: string): Promise<void> {
-    const locks = scope.navigator.locks;
-    if (!locks) return Promise.resolve();
-    return new Promise((resolve, reject) => {
-        void locks.request(name, { ifAvailable: true }, (lock: unknown) => {
-            if (!lock) {
-                reject(new Error('NalamDesk is already open in another tab on this device'));
-                return undefined;
-            }
-            resolve();
-            return new Promise<void>((done) => { release = done; });
-        });
-    });
-}
 
 interface Membership {
     origin: string;
@@ -87,8 +69,8 @@ const tellDownload: SealedDeviceOptions['onDownload'] = ({ done, of, waiting }) 
 async function openDevice({ origin, ticket: code, device: id, signingKey, boxKey }: Membership) {
     if (device) throw new Error('The records are already open');
     const ticket = decodeTicket(code);
-    const name = `nalamdesk-sealed-${ticket.clinic}-${id}`;
-    await hold(name);
+    const name = recordsName(ticket.clinic, id);
+    release = await hold(scope.navigator.locks, name);
     let opening: SealedDevice | undefined;
     try {
         opening = new SealedDevice({
@@ -405,8 +387,8 @@ async function forget() {
     staff = null;
     screens = null;
     release?.();
-    await deleteDisks(`nalamdesk-sealed-${clinic}-${me.device}`);
-    await deleteDatabase(`nalamdesk-sealed-${clinic}-${me.device}`);
+    await deleteDisks(recordsName(clinic, me.device));
+    await deleteDatabase(recordsName(clinic, me.device));
     await forgetIdentity();
 }
 
@@ -449,6 +431,9 @@ function run(request: Request): unknown {
         case 'joinNumber': return joinNumberOf(request.arg.request);
         case 'allowJoin': return allowJoin(request.arg.request, request.arg.name);
         case 'refuseJoin': return refuseJoin(request.arg.request);
+        case 'mail': return cloud?.answerMail();
+        case 'wakeKey': return cloud?.waking.key();
+        case 'wake': return request.arg.on ? cloud?.waking.start(request.arg.endpoint) : cloud?.waking.stop(request.arg.endpoint);
         case 'checkCode': return opened().checkCode();
         case 'apart': return opened().apart;
         case 'review': return signedIn().review();

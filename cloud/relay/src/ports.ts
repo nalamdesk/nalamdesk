@@ -114,6 +114,32 @@ export interface Doorbell {
     ring(clinicId: string): Promise<void>;
 }
 
+/** A phone's browser, by the address its push service gave it. */
+export interface WakePhone {
+    id: string;
+    endpoint: string;
+}
+
+export interface WakeKey {
+    /** `publicKey` as browsers take it: the raw point in base64url. */
+    load(): Promise<{ privateKey: CryptoKey; publicKey: string }>;
+}
+
+/** The phones each pairing wakes, and when a page last looked for its mail. */
+export interface WakeLedger {
+    phones(deviceId: string): Promise<{ phones: WakePhone[]; openAt: number }>;
+    /** False when there are too many already. */
+    add(deviceId: string, phone: WakePhone): Promise<boolean>;
+    remove(deviceId: string, id: string): Promise<void>;
+    pageOpen(deviceId: string): Promise<void>;
+}
+
+export interface Waker {
+    publicKey(): Promise<string>;
+    /** Sends every phone of the pairing an empty push. */
+    wake(deviceId: string): Promise<void>;
+}
+
 export interface VendorCredentials {
     /** Reads the vendor Client ID and secret (from Parameter Store in AWS). */
     load(): Promise<{ clientId: string; clientSecret: string }>;

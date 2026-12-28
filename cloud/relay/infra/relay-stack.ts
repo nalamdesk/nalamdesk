@@ -125,9 +125,16 @@ export class RelayStack extends Stack {
             resources: (['abdm-client-id', 'abdm-client-secret', 'pairing-pepper'] as const).map((name) =>
                 this.formatArn({ service: 'ssm', resource: 'parameter', resourceName: relayParam(stage, name).slice(1) }))
         }));
+        // What wakes staff phones is signed with a key the relay makes once and never replaces.
+        if (props.webOrigins) {
+            role.addToPolicy(new PolicyStatement({
+                actions: ['ssm:GetParameter', 'ssm:PutParameter'],
+                resources: [this.formatArn({ service: 'ssm', resource: 'parameter', resourceName: relayParam(stage, 'wake-key').slice(1) })]
+            }));
+        }
         // SecureString with the AWS managed aws/ssm key, only through SSM.
         role.addToPolicy(new PolicyStatement({
-            actions: ['kms:Decrypt'],
+            actions: ['kms:Decrypt', ...(props.webOrigins ? ['kms:Encrypt'] : [])],
             resources: [this.formatArn({ service: 'kms', resource: 'key', resourceName: '*' })],
             conditions: { StringEquals: { 'kms:ViaService': `ssm.${this.region}.amazonaws.com` } }
         }));
@@ -243,7 +250,7 @@ export class RelayStack extends Stack {
                     IOT_DATA_ENDPOINT: core('iot-data-endpoint'),
                     IOT_POLICY_NAME: iotPolicyName,
                     DOORBELL_TOPIC_PREFIX: doorbellTopicPrefix,
-                    ...(props.webOrigins ? { WEB_ORIGINS: props.webOrigins } : {}),
+                    ...(props.webOrigins ? { WEB_ORIGINS: props.webOrigins, WAKE_KEY_PARAM: relayParam(stage, 'wake-key') } : {}),
                     ...(props.gatewayIssuer ? { ABDM_GATEWAY_ISSUER: props.gatewayIssuer } : {})
                 },
                 telemetryConfig: {

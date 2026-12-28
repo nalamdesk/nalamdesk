@@ -23,11 +23,20 @@ export interface Disk {
     close(): void;
 }
 
+/** Thrown by a read that `Disks.load` is to fetch. */
+export class NotReadYet extends Error {}
+
 export interface Disks {
     pages: Disk;
     logs: [Disk, Disk];
     /** How many pages read before may stay in memory, besides what SQLite keeps itself. */
     cachedPages?: number;
+    /**
+     * Only on disks that cannot be read without waiting, which nothing is
+     * written to. A read that finds nothing fails, and this fetches what it
+     * wanted, for the work to be done over. False when nothing was wanted.
+     */
+    load?(): Promise<boolean>;
 }
 
 const NONCE = 12;

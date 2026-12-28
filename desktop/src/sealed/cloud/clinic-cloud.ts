@@ -370,6 +370,9 @@ export function clinicCloud(device: SealedDevice, host: CloudHost) {
         relay: () => linkFor(facilityId).abdmRelay()
     }));
 
+    /** Records on their way to who asked for them. */
+    const sending = new Set<Promise<void>>();
+
     /** An answer the gateway has not taken, by mailbox item. */
     const unanswered = new Map<string, { reply: () => Promise<void>; tries: number }>();
     /** When mail that another device took was first found still waiting. */
@@ -433,7 +436,11 @@ export function clinicCloud(device: SealedDevice, host: CloudHost) {
         // Records are sent once, as a server sends them: sending a transfer
         // again would hand them over twice. Every other answer is tried again.
         const once = row.path === HIP_HI_REQUEST_PATH;
-        if (once) void outcome.reply?.().catch((error) => console.warn('[sealed] the records were not sent', error));
+        if (once && outcome.reply) {
+            const sent: Promise<void> = outcome.reply().catch((error) => console.warn('[sealed] the records were not sent', error))
+                .finally(() => { sending.delete(sent); });
+            sending.add(sent);
+        }
         // A consent may have just ended; and a push may have been waiting for this.
         await quietly(dropEnded());
         if (row.path === HIU_ON_REQUEST_PATH) setTimeout(() => links.get(facilityId)?.checkMailbox().catch(() => undefined), 0);
@@ -712,9 +719,43 @@ export function clinicCloud(device: SealedDevice, host: CloudHost) {
     };
     const watch = setInterval(() => void look().catch((error) => console.warn('[sealed] mail was not looked for', error)), every);
 
+    const pairedLinks = () => [...links.values()].filter((link) => link.pairing.status().state === 'paired');
+
+    /** Looks for mail now, and resolves once what it found has been answered. */
+    const answerMail = async (): Promise<void> => {
+        await refresh();
+        await Promise.all(pairedLinks().map((link) => link.checkMailbox()));
+        // Also what is being tried again, or waits for the item before it.
+        while (!stopped && (sending.size || rechecks.size)) {
+            if (sending.size) await Promise.all(sending);
+            else await new Promise((resolve) => setTimeout(resolve, 200));
+        }
+    };
+
+    /** A signed call to the relay for each facility: they pair, and are asked about, one by one. */
+    const eachPairing = async (method: 'GET' | 'POST', path: string, body?: object) => {
+        await refresh();
+        const answers = [];
+        for (const link of pairedLinks()) {
+            const response = await link.client.signed('relay', method, path, body);
+            if (response.status === 409) throw new Error('Too many phones already answer ABDM for this organisation. Turn it off on another one first.');
+            if (response.status < 200 || response.status >= 300) throw new Error('NalamDesk Cloud could not be reached. Try again.');
+            answers.push(response.body);
+        }
+        return answers;
+    };
+
     return {
         refresh,
         handle,
+        answerMail,
+        /** Being woken when there is mail and no page is open: `endpoint` is where this browser is reached. */
+        waking: {
+            /** Null while there is nothing to be woken for. */
+            key: async (): Promise<string | null> => (await eachPairing('GET', '/device/wake'))[0]?.key ?? null,
+            start: async (endpoint: string) => { await eachPairing('POST', '/device/wake', { endpoint }); },
+            stop: async (endpoint: string) => { await eachPairing('POST', '/device/wake/stop', { endpoint }); }
+        },
         stop() {
             stopped = true;
             clearInterval(watch);

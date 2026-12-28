@@ -9,6 +9,8 @@ export interface InboxRouteDeps {
     inbox: Inbox;
     certificates: DeviceCertificates;
     doorbell: DoorbellConnection;
+    /** Told when an open page looks for mail, so that phones are left alone. */
+    pageOpen?: (deviceId: string) => Promise<void>;
 }
 
 const CSR = /^-----BEGIN CERTIFICATE REQUEST-----\r?\n[A-Za-z0-9+/=\r\n]+-----END CERTIFICATE REQUEST-----\r?\n?$/;
@@ -57,8 +59,11 @@ export function registerInboxRoutes(app: Hono, deps: InboxRouteDeps, ctx: {
             r.done({ hipId: r.auth.hipId, status: 400, code: 'bad_request' });
             return refuse(c, 400, 'bad_request');
         }
+        // Not a phone that was woken: the next item must wake it again.
+        const noted = c.req.header('x-nd-woken') ? undefined : deps.pageOpen?.(r.auth.deviceId).catch(() => undefined);
         try {
             const page = after === undefined ? await deps.inbox.list(r.auth.clinicId) : await deps.inbox.list(r.auth.clinicId, after);
+            await noted;
             r.done({ hipId: r.auth.hipId, status: 200 });
             c.header('cache-control', 'no-store');
             return c.json(page);

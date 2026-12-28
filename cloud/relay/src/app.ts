@@ -15,6 +15,7 @@ import { registerInboxRoutes, type InboxRouteDeps } from './inboxRoutes.js';
 import { registerPairingRoutes, type PairingRouteDeps } from './pairingRoutes.js';
 import type { publicPost } from './publicPost.js';
 import { seal } from './seal.js';
+import { registerWakeRoutes, type WakeRouteDeps } from './wakeRoutes.js';
 
 export interface RelayDeps {
     env: AbdmEnvironment;
@@ -34,6 +35,8 @@ export interface RelayDeps {
     pairing?: PairingRouteDeps;
     /** The desktop's mailbox and doorbell certificate endpoints (#155). */
     inbox?: InboxRouteDeps;
+    /** Phones of the hosted app that are woken when mail arrives. */
+    wake?: WakeRouteDeps;
     /** Addresses of the hosted app, whose pages may call the relay from a browser. */
     webOrigins?: string[];
     /** Sends a page of encrypted records to its requester. */
@@ -47,7 +50,9 @@ export const LIMITS = {
     proxyBodyBytes: 256 * 1024,
     callbackBodyBytes: 256 * 1024,
     dataPushBodyBytes: 5 * 1024 * 1024,
-    upstreamTimeoutMs: 25_000
+    upstreamTimeoutMs: 25_000,
+    // The gateway's callback is answered after this whatever the push services do.
+    wakeMs: 2000
 };
 
 // Desktop headers that may travel upstream. Authorization, X-CM-ID,
@@ -65,6 +70,9 @@ const HIP_ID = /^[A-Za-z0-9._-]{1,64}$/;
 function refuse(c: Context, status: number, code: string, extra: Record<string, unknown> = {}): Response {
     return c.json({ error: code, ...extra }, status as 400);
 }
+
+/** Only our own codes are logged: a failed request's message can hold a phone's address. */
+const pushFailure = (error: unknown) => /^push_refused_\d{3}$/.exec((error as Error)?.message)?.[0] ?? 'push_failed';
 
 /**
  * The zero-knowledge ABDM relay as a plain Hono app, so it runs unchanged on
@@ -93,12 +101,12 @@ export function createRelayApp(deps: RelayDeps): Hono {
         const browsers = cors({
             origin: deps.webOrigins,
             allowMethods: ['GET', 'POST', 'DELETE'],
-            allowHeaders: ['content-type', 'x-hip-id', 'x-nd-device', 'x-nd-timestamp', 'x-nd-nonce', 'x-nd-signature',
+            allowHeaders: ['content-type', 'x-hip-id', 'x-nd-device', 'x-nd-timestamp', 'x-nd-nonce', 'x-nd-signature', 'x-nd-woken',
                 'request-id', 'x-link-token', 'transaction_id', 'x-token'],
             exposeHeaders: ['retry-after'],
             maxAge: 7200
         });
-        for (const path of ['/abdm/*', '/inbox', '/inbox/ack', '/hip/deliver', '/pairing/*', '/device/rotate-key']) app.use(path, browsers);
+        for (const path of ['/abdm/*', '/inbox', '/inbox/ack', '/hip/deliver', '/pairing/*', '/device/rotate-key', '/device/wake', '/device/wake/stop']) app.use(path, browsers);
     }
 
     app.get('/health', (c) => c.json({ ok: true }));
@@ -225,6 +233,14 @@ export function createRelayApp(deps: RelayDeps): Hono {
             throw new Error('facility_changed');
         }
         deps.doorbell.ring(facility.clinicId).catch(() => undefined);
+        // Waited for, as this environment may be frozen once the callback is answered.
+        if (deps.wake && facility.deviceId) {
+            const { waker } = deps.wake;
+            await Promise.race([
+                waker.wake(facility.deviceId).catch((error) => log({ route: 'device', path: '/device/wake', hipId: facility.hipId, status: 502, code: pushFailure(error), ms: 0 })),
+                new Promise((resolve) => setTimeout(resolve, LIMITS.wakeMs).unref())
+            ]);
+        }
     }
 
     app.post('/api/v3/*', bodyLimit({
@@ -303,7 +319,8 @@ export function createRelayApp(deps: RelayDeps): Hono {
 
     registerDeliveryRoute(app, { devices: deps.devices, limiter: abdmLimiter, plans: deps.plans, log, nowMs, post: deps.postPublic });
     if (deps.pairing) registerPairingRoutes(app, deps.pairing, { devices: deps.devices, log, nowMs });
-    if (deps.inbox) registerInboxRoutes(app, deps.inbox, { devices: deps.devices, log, nowMs });
+    if (deps.inbox) registerInboxRoutes(app, { pageOpen: (id) => deps.wake?.ledger.pageOpen(id) ?? Promise.resolve(), ...deps.inbox }, { devices: deps.devices, log, nowMs });
+    if (deps.wake) registerWakeRoutes(app, deps.wake, { devices: deps.devices, log, nowMs });
 
     app.notFound((c) => refuse(c, 404, 'not_found'));
     app.onError((_error, c) => refuse(c, 500, 'internal_error'));

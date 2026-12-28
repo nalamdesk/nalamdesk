@@ -24,9 +24,10 @@ export const coreParam = (stage: Stage, name: CoreParamName) => `/nalamdesk/${st
 
 /**
  * Vendor credentials and the pairing-code pepper, created out of band
- * (CloudFormation cannot create a SecureString).
+ * (CloudFormation cannot create a SecureString). `wake-key` the relay makes
+ * itself, the first time a phone asks to be woken.
  */
-export const relayParam = (stage: Stage, name: 'abdm-client-id' | 'abdm-client-secret' | 'pairing-pepper' | 'web-acl-arn') => `/nalamdesk/${stage}/relay/${name}`;
+export const relayParam = (stage: Stage, name: 'abdm-client-id' | 'abdm-client-secret' | 'pairing-pepper' | 'web-acl-arn' | 'wake-key') => `/nalamdesk/${stage}/relay/${name}`;
 
 export function parseStage(value: unknown): Stage {
     if (value === undefined || value === 'sandbox') return 'sandbox';

@@ -129,6 +129,9 @@ export { OUTDATED, UPDATE_NEEDS_SERVICE };
 
 const schemaOf = (db: BrowserDatabase) => Number(db.pragma('user_version', { simple: true }) || 0);
 
+/** From here on, finding one patient's visits among them all takes a while. */
+const MANY_VISITS = 5000;
+
 /** Code that is older than the records must not touch them. */
 function assertUnderstood(db: BrowserDatabase) {
     if (schemaOf(db) > DatabaseService.latestSchemaVersion()) throw new SealedError(OUTDATED);
@@ -165,6 +168,9 @@ async function partsOf(header: EnvelopeHeader, list?: Uint8Array): Promise<strin
 }
 
 const isRemoval = (error: unknown) => error instanceof JournalError && error.status === 403;
+
+/** Said where only a copy already on this device will do, and there is none. */
+const NOTHING_KEPT = 'This device keeps no copy of the records that can be read here';
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -285,6 +291,7 @@ export class SealedDevice {
                 lap('readLocal');
                 const onDisk = await this.openDisk(stored);
                 const local = onDisk || !!stored.snapshot;
+                if (!local && this.load) throw new Error(NOTHING_KEPT);
                 if (!onDisk) {
                     let copy: Copy | null = stored.snapshot && { envelope: stored.snapshot };
                     if (!copy) {
@@ -304,7 +311,7 @@ export class SealedDevice {
                 lap('replay');
                 let offline = false;
                 try {
-                    if (local) await this.jumpAhead();
+                    if (local && !this.load) await this.jumpAhead();
                     await this.catchUp();
                     await this.assertJournalHoldsOurs();
                 } catch (error) {
@@ -314,10 +321,11 @@ export class SealedDevice {
                 assertReaches(this.position, this.known);
                 lap('catchUp');
                 if (schemaOf(this.database) < DatabaseService.latestSchemaVersion()) {
-                    if (offline) throw new Error(UPDATE_NEEDS_SERVICE);
+                    if (offline || this.load) throw new Error(UPDATE_NEEDS_SERVICE);
                     await this.upgrade();
                     lap('upgrade');
                 }
+                if (!offline && !this.load) await this.indexVisits();
                 if (stored.entries.filter((entry) => readHeader(entry).n > since).length > KEPT_ENTRIES) await this.keepSnapshot();
                 // Only now, so that what is kept holds nothing of the waiting saves.
                 if (this.mayPart) {
@@ -369,6 +377,23 @@ export class SealedDevice {
         });
     }
 
+    /**
+     * Once there are many visits, finding one patient's without this reads them
+     * all, which a phone woken for ABDM cannot. Made here, not in a migration, so
+     * that only sealed records have it. Tried again at the next opening.
+     */
+    private async indexVisits(): Promise<void> {
+        const made = () => this.database.prepare(`SELECT 1 FROM sqlite_master WHERE name = 'sealed_visits_patient'`).get();
+        const { last } = this.database.prepare('SELECT MAX(id) AS last FROM visits').get() as { last: number | null };
+        if ((last ?? 0) < MANY_VISITS || made()) return;
+        try {
+            await this.save(async () => { this.database.exec('CREATE INDEX IF NOT EXISTS sealed_visits_patient ON visits(patient_id)'); });
+        } catch (error) {
+            if (error instanceof SealedError || isRemoval(error)) throw error;
+            console.warn('[sealed] the visits were not indexed', error);
+        }
+    }
+
     private async save<T>(work: (records: DatabaseService) => T | Promise<T>, as: SaveAs = {}): Promise<T> {
         if (this.cutOff) return this.saveApart(work, as);
         for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
@@ -382,6 +407,16 @@ export class SealedDevice {
                 failure = { error };
             }
             const changes = db.takeChanges();
+            const again = await this.load?.().catch((error) => {
+                if (changes) db.undo(changes);
+                throw error;
+            });
+            if (again) {
+                if (changes) db.undo(changes);
+                else db.reload();
+                attempt--;
+                continue;
+            }
             // A method that wrote and then threw keeps what it wrote, as on a server.
             try {
                 if (changes && !await this.commit(changes)) continue;
@@ -708,7 +743,7 @@ export class SealedDevice {
             await this.keep(envelope);
             await this.settle();
             const every = this.options.snapshotEvery ?? SNAPSHOT_EVERY;
-            if (this.position.n % every === 0) void this.publishSnapshot().catch((error) => console.warn('[sealed] snapshot not published', error));
+            if (this.position.n % every === 0 && !this.load) void this.publishSnapshot().catch((error) => console.warn('[sealed] snapshot not published', error));
             return true;
         }
         db.undo(changes);
@@ -819,7 +854,7 @@ export class SealedDevice {
     private async place(size: number, copy: Whole | InParts, at: Position, known: Anchor): Promise<PageFile> {
         this.disk = null;
         const { disk } = this.options.store;
-        if (disk) {
+        if (disk && !this.load) {
             const file = await this.placeOnDisk(disk, size, copy, at, known);
             if (file) {
                 this.disk = { file, n: at.n };
@@ -911,14 +946,28 @@ export class SealedDevice {
         assertAgrees(at, this.known);
         this.assertStillApproved(this.known);
         this.disk = { file, n: at.n };
-        this.install(file, at);
+        await this.withPages(() => this.install(file!, at));
         return true;
+    }
+
+    /** Set where the disk cannot be read without waiting: see `Disks`. */
+    private get load(): (() => Promise<boolean>) | undefined { return this.options.store.disk?.disks.load; }
+
+    /** Does `work` over until every page it wants is there. It must leave the database as it was when it fails. */
+    private async withPages(work: () => void | Promise<void>): Promise<void> {
+        for (;;) {
+            try {
+                return await work();
+            } catch (error) {
+                if (!await this.load?.()) throw error;
+            }
+        }
     }
 
     /** Brings the database on the disk up to date, when there is enough to make it worthwhile. */
     private async settle(now = false) {
         // What is not in the history yet stays off the disk.
-        if (!this.disk || this.applied.length) return;
+        if (!this.disk || this.applied.length || this.load) return;
         const { file, n } = this.disk;
         if (this.position.n === n && !file.unsettled) return;
         if (!now && this.position.n - n < SETTLE_EVERY && file.unsettled < SETTLE_BYTES) return;
@@ -1035,9 +1084,20 @@ export class SealedDevice {
         const { plain } = await unseal(await this.cipher(e), await this.signer(d, signers), envelope, { c: this.options.clinic, k: 'entry' });
         const reached = fresh && r ? await this.changed(this.known, r, d, plain) : this.known;
         if (!r) {
-            await applyChanges(db.file, plain);
-            db.reload();
-            assertUnderstood(db);
+            await this.withPages(async () => {
+                if (this.load) db.record();
+                try {
+                    await applyChanges(db.file, plain);
+                    db.reload();
+                    assertUnderstood(db);
+                } catch (error) {
+                    const part = this.load && db.file.takeChanges();
+                    if (part) db.undo(part);
+                    else db.reload();
+                    throw error;
+                }
+                if (this.load) db.file.takeChanges();
+            });
         }
         this.position = next;
         if (fresh) this.known = { ...reached, ...next };

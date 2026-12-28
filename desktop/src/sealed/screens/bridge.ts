@@ -10,6 +10,7 @@ import { RecordsClient } from '../worker/records-client';
 import { apartText } from '../offline/banner';
 import { type AskRecords, clinicComputer } from './clinic-computer';
 import { sealedSettings } from './settings-bridge';
+import { waking } from './waking';
 
 const records = new RecordsClient('/records.worker.js');
 const streams = new Set<(text: string) => void>();
@@ -129,7 +130,8 @@ const ask: AskRecords = async (op, arg) => {
     return records.request(op, arg);
 };
 const chooser = clinicComputer(ask, desktop);
-const settings = sealedSettings(ask, () => publish('resync', {}));
+const wake = waking(ask, { offline: __SEALED_OFFLINE__, desktop: !!desktop });
+const settings = sealedSettings(ask, () => publish('resync', {}), wake.screen);
 // This page's own choice changes what the other cards show, and no other device's save tells it.
 const changed = <T>(work: Promise<T>) => work.finally(() => publish('resync', {}));
 const computer: ClinicComputer = {
@@ -141,4 +143,4 @@ const computer: ClinicComputer = {
 (globalThis as { nalamdeskSealed?: { transport: ServerTransport; computer: ClinicComputer; settings: SealedSettings; problem(): string | null } })
     .nalamdeskSealed = { transport, computer, settings, problem: () => problem };
 // Now, so that the records are opening while the screens load. A failure is noted above.
-void ready().catch(() => undefined);
+void ready().then(() => desktop ? undefined : wake.renew()).catch((error) => console.warn('[sealed] this browser may not be woken for ABDM', error));

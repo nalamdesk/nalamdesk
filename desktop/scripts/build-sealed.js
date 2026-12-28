@@ -14,6 +14,9 @@ const web = path.join(root, 'dist', 'sealed-web');
 const connector = path.join(root, 'dist', 'sealed-connector');
 const shim = (name) => path.join(source, 'worker', 'shims', `${name}.ts`);
 
+/** Whether the pages open and save without internet: off until the outside review has covered it. */
+const offline = String(process.env.NALAMDESK_SEALED_OFFLINE === '1');
+
 function buildScreens() {
     const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
     const shell = process.platform === 'win32';
@@ -67,6 +70,7 @@ async function buildServiceWorker(browser) {
     await esbuild.build({
         ...browser, format: 'iife', entryPoints: [path.join(source, 'app', 'sw.ts')], outfile: path.join(web, 'sw.js'),
         define: {
+            __SEALED_OFFLINE__: offline,
             __FILES__: JSON.stringify(files.map((file) => `/${path.relative(web, file).split(path.sep).join('/')}`)),
             __BUILD__: JSON.stringify(hash.digest('hex').slice(0, 16))
         }
@@ -102,26 +106,30 @@ async function build() {
     await esbuild.build({
         ...browser, format: 'iife',
         entryPoints: [path.join(source, 'screens', 'bridge.ts')],
-        define: { __SEALED_OFFLINE__: String(process.env.NALAMDESK_SEALED_OFFLINE === '1') },
+        define: { __SEALED_OFFLINE__: offline },
         outfile: path.join(web, 'screens', 'bridge.js')
     });
-    await esbuild.build({
+    // The records code, in a page's worker and in the service worker of a phone woken for ABDM.
+    const records = {
         ...browser,
-        entryPoints: [path.join(source, 'worker', 'records.worker.ts')],
-        outfile: path.join(web, 'records.worker.js'),
         // Saving without internet, off until the outside review has covered it.
-        define: { __SEALED_OFFLINE__: String(process.env.NALAMDESK_SEALED_OFFLINE === '1'), __CLOUD__: cloud },
+        define: { __SEALED_OFFLINE__: offline, __CLOUD__: cloud },
         inject: [shim('buffer')],
         alias: {
             'electron-log': shim('electron-log'), 'node:dns': shim('network'), 'node:https': shim('network'), 'node:net': shim('network'),
             mqtt: shim('network'), 'node:async_hooks': shim('async-hooks'), 'node:crypto': shim('crypto'), argon2: shim('argon2'), 'node:fs': shim('fs'),
             '@cedar-policy/cedar-wasm/nodejs': shim('cedar')
         }
+    };
+    await esbuild.build({ ...records, entryPoints: [path.join(source, 'worker', 'records.worker.ts')], outfile: path.join(web, 'records.worker.js') });
+    await esbuild.build({
+        ...records, format: 'iife', entryPoints: [path.join(source, 'worker', 'answer.ts')], outfile: path.join(web, 'answer.js'),
+        define: { ...records.define, 'import.meta.url': 'location.href' }
     });
     await esbuild.build({ ...browser, entryPoints: [path.join(source, 'check', 'check.ts')], outfile: path.join(web, 'check.js') });
     fs.copyFileSync(path.join(source, 'check', 'check.html'), path.join(web, 'check.html'));
     await esbuild.build({ ...browser, entryPoints: [path.join(source, 'app', 'app.ts')], outfile: path.join(web, 'app.js'),
-        define: { __SEALED_OFFLINE__: String(process.env.NALAMDESK_SEALED_OFFLINE === '1') } });
+        define: { __SEALED_OFFLINE__: offline } });
     fs.copyFileSync(path.join(source, 'app', 'index.html'), path.join(web, 'app.html'));
     // With NalamDesk's own type and mark.
     await esbuild.build({ ...browser, entryPoints: [path.join(source, 'app', 'app.css')], outfile: path.join(web, 'app.css'), loader: { '.woff2': 'file' } });
@@ -129,7 +137,7 @@ async function build() {
     fs.copyFileSync(require.resolve('@sqlite.org/sqlite-wasm/sqlite3.wasm'), path.join(web, 'sqlite3.wasm'));
     fs.copyFileSync(path.join(root, 'node_modules', '@cedar-policy', 'cedar-wasm', 'web', 'cedar_wasm_bg.wasm'), path.join(web, 'cedar.wasm'));
     // Last, so that it lists every file of the pages.
-    if (process.env.NALAMDESK_SEALED_OFFLINE === '1') await buildServiceWorker(browser);
+    await buildServiceWorker(browser);
     fs.rmSync(connector, { recursive: true, force: true });
     await esbuild.build({
         entryPoints: [path.join(source, 'node', 'connector-device.ts')],

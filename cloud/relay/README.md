@@ -20,11 +20,12 @@ Function (Node 24, arm64) and on a local Node server.
 | `POST /device/rotate-key` | Paired desktop | Signed. Replaces the signing key, with proof from the new key; the old key stays valid for 10 minutes, and another rotation waits until then. |
 | `GET /inbox`, `POST /inbox/ack` | Paired desktop | Signed. Lists the clinic's sealed mail, oldest first; acknowledging deletes it. See [Mailbox and doorbell](#mailbox-and-doorbell). |
 | `POST /device/iot-certificate` | Paired desktop | Signed. Issues the doorbell certificate for a P-256 CSR and returns it with the IoT endpoint, client ID and topic. |
+| `GET /device/wake`, `POST /device/wake`, `POST /device/wake/stop` | Hosted app | Signed like the mailbox. The key to subscribe with, and a phone's push address to keep or drop. See [Waking phones](#waking-phones). |
 | `GET /ops/` | NalamDesk staff | The ops console page and, before sign-in, what the sign-in will ask for. |
 | `/ops/api/*` | Ops console | Cognito access token from the ops pool, `ops` group: list, approve and reject pairing requests; list and revoke devices. |
 | `GET /health` | Load balancer | Liveness. |
 
-The hosted app's pages call `/abdm/*`, `/inbox`, `/inbox/ack`, `/hip/deliver`, `/pairing/*` and `/device/rotate-key` from a browser. `webOrigins` in `cloud/config` names the addresses
+The hosted app's pages call `/abdm/*`, `/inbox`, `/inbox/ack`, `/hip/deliver`, `/pairing/*`, `/device/rotate-key` and `/device/wake` from a browser. `webOrigins` in `cloud/config` names the addresses
 allowed to (`WEB_ORIGINS`), and the mailbox bucket allows the same ones to download large mail. Their calls
 are signed like a desktop's, and a pairing needs the code from the ops console; the list of addresses only lets a page read the
 answers. ABDM's own routes, the doorbell certificate and the ops console are not opened to them.
@@ -107,6 +108,20 @@ wording of its own pages change. Those pages carry NalamDesk's colours and logo
   is attached; revocation reads that set consistently after marking the device revoked. A
   certificate request racing a revocation therefore either fails with `device_revoked` or has
   its certificate retired by the revocation.
+
+## Waking phones
+
+`src/wake.ts`. Hosted organisations have nothing installed that stays on, so while every page is closed nobody
+would answer ABDM. A phone can offer to: its browser gives it an address at a push service, which it
+registers here for each facility, and when mail is stored for that facility every such phone gets an
+empty push. It then fetches and answers the mail itself. The push service (Google, Apple, Mozilla or
+Microsoft) learns that a phone was woken by NalamDesk, and nothing else.
+
+- The addresses are kept on the pairing's device row, at most 20, and go with it. One the push service says is gone (404 or 410) is dropped.
+- Only the push services in `PUSH_HOSTS` are ever called.
+- An iPhone shows a notice for every push, so it is not woken within 75 seconds of an open page looking for mail (`pageOpenAt`).
+- Pushes are signed (VAPID) with a key the relay makes the first time it is needed and keeps in `/nalamdesk/<stage>/relay/wake-key`. If it is ever lost, phones subscribe again the next time NalamDesk is opened on them.
+- The callback is answered after two seconds at most, whatever the push services do.
 
 ## Sealing format
 

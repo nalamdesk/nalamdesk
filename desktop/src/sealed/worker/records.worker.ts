@@ -12,6 +12,7 @@ import { JoinAttempt, JoinReview } from '../device/join';
 import { forgetIdentity, loadIdentity, newIdentity, updateIdentity, sessionKeeper } from '../device/identity';
 import { assertRecoveryCodeOf, endUsedRecoveries, recover, replaceRecoveryCodes, restore, signUp } from '../device/sign-up';
 import { JournalClient, JournalError } from '../device/journal-client';
+import { deleteDisks, openDisks } from '../device/browser-disks';
 import { deleteDatabase, IndexedDbStore } from '../device/local-store';
 import { SealedDevice } from '../device/sealed-device';
 import { screensApi } from '../device/screens-api';
@@ -88,7 +89,7 @@ async function openDevice({ origin, ticket: code, device: id, signingKey, boxKey
             journal: new JournalClient({ origin, clinic: ticket.clinic, device: id, signingKey }),
             offline: __SEALED_OFFLINE__,
             onApart: (apart) => scope.postMessage({ event: 'apart', ...apart }),
-            store: await IndexedDbStore.open(name),
+            store: await IndexedDbStore.open(name, await openDisks(name)),
             onChange: () => {
                 scope.postMessage({ event: 'changed', n: opening!.at.n });
                 readCloud();
@@ -387,6 +388,7 @@ async function forget() {
     staff = null;
     screens = null;
     release?.();
+    await deleteDisks(`nalamdesk-sealed-${clinic}-${me.device}`);
     await deleteDatabase(`nalamdesk-sealed-${clinic}-${me.device}`);
     await forgetIdentity();
 }

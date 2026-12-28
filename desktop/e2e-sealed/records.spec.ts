@@ -39,6 +39,15 @@ async function open(page: Page, device: string) {
     await expect(results(page)).toContainText(/open: \d+ ms/);
 }
 
+/** How many bytes of the database this browser keeps as a file of its own, sealed. */
+const onDisk = (page: Page) => page.evaluate(async () => {
+    let bytes = 0;
+    for await (const folder of (await navigator.storage.getDirectory() as any).values()) {
+        if (folder.kind === 'directory') bytes += (await (await folder.getFileHandle('pages')).getFile()).size;
+    }
+    return bytes;
+});
+
 test('two devices save and see each other, and confirmed saves survive closing mid-save', async ({ browser }) => {
     const desk = await browser.newContext();
     const doctor = await browser.newContext();
@@ -67,6 +76,8 @@ test('two devices save and see each other, and confirmed saves survive closing m
     const again = await desk.newPage();
     await open(again, 'desk');
     await expect(results(again)).toContainText('Later open');
+    // The others may hold it in memory where the test's private window has no such files.
+    if (browser.browserType().name() === 'chromium') expect(await onDisk(again)).toBeGreaterThan(0);
     await again.getByRole('button', { name: 'Check' }).click();
     await expect(results(again)).toContainText(/Confirmed saves present: (\d+) of \1, PASS/);
     await expect(results(again)).not.toContainText('ERROR');

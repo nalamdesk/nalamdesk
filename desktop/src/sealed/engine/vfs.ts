@@ -1,9 +1,9 @@
 /**
- * Hands SQLite the in-memory `PageFile`s as its disk. One connection opens a
+ * Hands SQLite `PageFile`s as its disk. One connection opens a
  * file at a time, so there is nothing to lock.
  */
 import type { Sqlite3 } from './load-sqlite';
-import { PAGE_SIZE, PageFile } from './page-file';
+import { MemoryFile, PAGE_SIZE, PageFile } from './page-file';
 
 export const VFS_NAME = 'nalamdesk-pages';
 
@@ -42,7 +42,12 @@ export function installPageVfs(sqlite3: Sqlite3): FileTable {
             const to = Number(out);
             const have = Math.max(0, Math.min(count, source.size - from));
             const heap = wasm.heap8u();
-            if (have > 0) heap.set(source.bytes().subarray(from, from + have), to);
+            try {
+                if (have > 0) source.read(heap.subarray(to, to + have), from);
+            } catch (error) {
+                console.warn('[sealed] a page could not be read', error);
+                return capi.SQLITE_IOERR_READ;
+            }
             if (have === count) return 0;
             heap.fill(0, to + have, to + count);
             return capi.SQLITE_IOERR_SHORT_READ;
@@ -78,7 +83,7 @@ export function installPageVfs(sqlite3: Sqlite3): FileTable {
             const path = name ? wasm.cstrToJs(name) : `temporary-${++temporary}`;
             let contents = files.get(path);
             if (!contents) {
-                contents = new PageFile();
+                contents = new MemoryFile();
                 if (name) files.set(path, contents);
             }
             handles.set(file, contents);

@@ -5,7 +5,7 @@ import { assertAgrees, assertReaches, checkCode, follow, link, stepOf } from './
 import { applyChanges, Changes, packChanges, PAGE_SIZE } from './pages';
 import { ClinicTicket, decodeTicket, encodeTicket, importClinicKey, importRoster } from './ticket';
 import { unwrapKey, wrapKey } from './keys';
-import { PageFile } from '../../sealed/engine/page-file';
+import { MemoryFile, type PageFile } from '../../sealed/engine/page-file';
 
 const subtle = globalThis.crypto.subtle;
 const text = (value: string) => new TextEncoder().encode(value);
@@ -70,7 +70,7 @@ describe('sealed envelopes', () => {
 describe('packed saves', () => {
     const page = (value: number) => new Uint8Array(PAGE_SIZE).fill(value);
     const base = () => {
-        const file = new PageFile();
+        const file = new MemoryFile();
         [1, 2, 3].forEach((v, i) => file.write(page(v), i * PAGE_SIZE));
         return file;
     };

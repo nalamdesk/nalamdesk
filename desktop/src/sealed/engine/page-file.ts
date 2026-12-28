@@ -1,7 +1,8 @@
 /**
- * The database file of the browser engine: a growable block of memory that
- * remembers what each page held before a save first wrote to it, so the save
- * can be sent on page by page, or taken back.
+ * The database file of the browser engine. It remembers what each page held
+ * before a save first wrote to it, so the save can be sent on page by page, or
+ * taken back. `MemoryFile` is one block of memory; `disk-file.ts` keeps the
+ * pages on the device instead.
  */
 export const PAGE_SIZE = 4096;
 
@@ -27,25 +28,25 @@ interface Recording {
 
 const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((value, i) => value === b[i]);
 
-export class PageFile {
-    private buffer: Uint8Array;
-    private length: number;
+export abstract class PageFile {
+    protected length = 0;
     private recording: Recording | null = null;
-
-    constructor(bytes?: Uint8Array) {
-        this.buffer = bytes ? bytes.slice() : new Uint8Array(0);
-        this.length = this.buffer.length;
-    }
 
     get size() { return this.length; }
 
-    /** The whole file. A view: copy it before the next write if it must last. */
-    bytes(): Uint8Array { return this.buffer.subarray(0, this.length); }
+    /** The whole file. Copy it before the next write if it must last. */
+    abstract bytes(): Uint8Array;
 
-    /** One page, as far as the file reaches. A view. */
-    page(index: number): Uint8Array {
-        return this.buffer.subarray(index * PAGE_SIZE, Math.min((index + 1) * PAGE_SIZE, this.length));
-    }
+    /** One page, as far as the file reaches. Copy it before the next write if it must last. */
+    abstract page(index: number): Uint8Array;
+
+    /** Fills `into` with what is at `offset`, which must be inside the file. */
+    abstract read(into: Uint8Array, offset: number): void;
+
+    protected abstract put(source: Uint8Array, offset: number): void;
+    protected abstract clear(from: number, to: number): void;
+    /** Makes room for `size` bytes, or lets go of what is past it. */
+    protected abstract resize(size: number): void;
 
     record() {
         if (this.recording) throw new Error('A save is already being recorded');
@@ -56,25 +57,26 @@ export class PageFile {
 
     write(source: Uint8Array, offset: number) {
         const end = offset + source.length;
-        this.reserve(end);
+        if (end > this.length) this.resize(end);
         this.note(offset, end);
         // A write past the end leaves a gap that must read as zeroes, not as
         // whatever the file held before it was cut short.
         if (offset > this.length) {
             this.note(this.length, offset);
-            this.buffer.fill(0, this.length, offset);
+            this.clear(this.length, offset);
         }
-        this.buffer.set(source, offset);
+        this.put(source, offset);
         if (end > this.length) this.length = end;
     }
 
     truncate(size: number) {
         if (size < this.length) {
             this.note(size, this.length);
+            this.resize(size);
         } else if (size > this.length) {
-            this.reserve(size);
+            this.resize(size);
             this.note(this.length, size);
-            this.buffer.fill(0, this.length, size);
+            this.clear(this.length, size);
         }
         this.length = size;
     }
@@ -96,10 +98,10 @@ export class PageFile {
 
     /** Puts the file back as it was before the recorded save. */
     undo(changes: PageChanges) {
-        this.reserve(changes.sizeBefore);
+        this.resize(changes.sizeBefore);
         this.length = changes.sizeBefore;
         for (const [index, before] of changes.touched) {
-            if (before) this.buffer.set(before, index * PAGE_SIZE);
+            if (before) this.put(before, index * PAGE_SIZE);
         }
     }
 
@@ -108,14 +110,40 @@ export class PageFile {
         if (!recording) return;
         for (let index = Math.floor(from / PAGE_SIZE); index * PAGE_SIZE < to; index++) {
             if (recording.before.has(index)) continue;
-            const start = index * PAGE_SIZE;
-            recording.before.set(index, start < recording.size
-                ? this.buffer.slice(start, Math.min(start + PAGE_SIZE, recording.size))
-                : null);
+            recording.before.set(index, index * PAGE_SIZE < recording.size ? this.page(index).slice() : null);
         }
     }
+}
 
-    private reserve(size: number) {
+export class MemoryFile extends PageFile {
+    private buffer: Uint8Array;
+
+    constructor(bytes?: Uint8Array) {
+        super();
+        this.buffer = bytes ? bytes.slice() : new Uint8Array(0);
+        this.length = this.buffer.length;
+    }
+
+    /** A view. */
+    bytes(): Uint8Array { return this.buffer.subarray(0, this.length); }
+
+    page(index: number): Uint8Array {
+        return this.buffer.subarray(index * PAGE_SIZE, Math.min((index + 1) * PAGE_SIZE, this.length));
+    }
+
+    read(into: Uint8Array, offset: number) {
+        into.set(this.buffer.subarray(offset, offset + into.length));
+    }
+
+    protected put(source: Uint8Array, offset: number) {
+        this.buffer.set(source, offset);
+    }
+
+    protected clear(from: number, to: number) {
+        this.buffer.fill(0, from, to);
+    }
+
+    protected resize(size: number) {
         if (this.buffer.length >= size) return;
         const next = new Uint8Array(Math.max(size, Math.ceil(this.buffer.length * 1.25), 1 << 20));
         next.set(this.buffer.subarray(0, this.length));

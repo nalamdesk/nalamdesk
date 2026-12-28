@@ -1,11 +1,12 @@
 /** The screens' Devices page, answered by the records worker. */
-import type { SealedSettings } from '../../shared/sealed/devices-screen';
+import type { SealedSettings, Waking } from '../../shared/sealed/devices-screen';
 import type { AskRecords } from './clinic-computer';
 
-export function sealedSettings(records: AskRecords, changed: () => void): SealedSettings {
+export function sealedSettings(records: AskRecords, changed: () => void, waking: Waking): SealedSettings {
     // No other device's save tells this page of its own change.
     const after = <T>(work: Promise<T>) => work.finally(changed);
     return {
+        waking,
         organisation: () => records('organisation', undefined),
         devices: () => records('devicesView', undefined),
         rename: (device, name) => after(records('nameDevice', { device, name })),

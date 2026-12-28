@@ -7,7 +7,7 @@ import { Journal } from '../../server/sealed-journal/journal';
 import { JournalStore } from '../../server/sealed-journal/store';
 import { loadSqlite, Sqlite3 } from '../engine/load-sqlite';
 import { addDevice, madeUpClinic, MadeUpClinic } from '../testing/made-up-clinic';
-import { memoryDisks } from '../testing/memory-disks';
+import { laterDisks, memoryDisks } from '../testing/memory-disks';
 import { MemoryStore } from './local-store';
 
 let sqlite3: Sqlite3;
@@ -60,7 +60,67 @@ const register = (on: Opened, i: number) =>
     on.call('savePatient', [{ name: `Kept ${i}`, age: 30, gender: 'Female', mobile: `9${String(i).padStart(9, '0')}` }], desk);
 const databaseOf = async (device: Opened) => (await device.fingerprint()).database;
 
+/** The same storage as a service worker finds it: the files cannot be read at once, nor written. */
+function asleep(store: MemoryStore) {
+    const disks = laterDisks(store.disk!.disks);
+    const view: MemoryStore = Object.create(store, { disk: { value: { ...store.disk, disks } } });
+    return { view, disks, handBack: () => { store.known = view.known; } };
+}
+
 describe('A database kept on the device', () => {
+    it('can be read and saved to with no page open, and the page goes on from there', async () => {
+        const store = new MemoryStore(memoryDisks());
+        const page = await open('desk', store);
+        for (let i = 0; i < 60; i++) await register(page, i);
+        page.close();
+        const doctor = await open('doctor', new MemoryStore(memoryDisks()));
+        await register(doctor, 60);
+        const { pages, logs } = store.disk!.disks as ReturnType<typeof memoryDisks>;
+        const before = [pages, ...logs].map((disk) => Buffer.from(disk.bytes));
+
+        const { view, disks, handBack } = asleep(store);
+        const woken = await open('desk', view);
+        expect(woken.at.n).toBe(61);
+        expect(disks.loads).toBeGreaterThan(0);
+        await register(woken, 61);
+        await doctor.reach(62);
+        expect(doctor.at).toEqual(woken.at);
+        woken.close();
+        handBack();
+        expect([pages, ...logs].every((disk, i) => before[i].equals(disk.bytes))).toBe(true);
+
+        online = false;
+        const again = await open('desk', store);
+        expect(again.at.n).toBe(62);
+        expect(await databaseOf(again)).toBe(await databaseOf(doctor));
+    });
+
+    it('finds one patient among a great many visits without reading them all', async () => {
+        const store = new MemoryStore(memoryDisks());
+        const page = await open('desk', store);
+        await register(page, 0);
+        await page.run((records) => {
+            const add = (records as any).db.prepare(`INSERT INTO visits (patient_id, facility_id, date, status, care_context_ref, diagnosis)
+                VALUES (1, 1, '2026-01-01', 'finished', ?, ?)`);
+            for (let i = 0; i < 6000; i++) add.run(`CC-${i}`, 'Made-up words '.repeat(30));
+        });
+        page.close();
+        // The next opening makes the index.
+        (await open('desk', store)).close();
+
+        const { view, disks } = asleep(store);
+        const woken = await open('desk', view);
+        const before = disks.loads;
+        expect(await woken.run((records) => records.getHipCareContexts(999))).toEqual([]);
+        expect(disks.loads - before).toBeLessThan(10);
+    });
+
+    it('is not fetched whole with no page open', async () => {
+        const { view } = asleep(new MemoryStore(memoryDisks()));
+        await expect(open('desk', view)).rejects.toThrow('keeps no copy');
+        expect(snapshotsFetched).toBe(0);
+    });
+
     it('is opened from there without the internet, with the saves since it was last brought up to date', async () => {
         const store = new MemoryStore(memoryDisks());
         const first = await open('desk', store);

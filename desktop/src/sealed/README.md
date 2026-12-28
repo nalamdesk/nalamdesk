@@ -277,7 +277,8 @@ records worker, and nothing else, call them.
 - Each page looks at the mailbox every 30 seconds. Two pages may take the same
   item; the save that records it counts once, and the other leaves it for two
   minutes, so that the one that took it can answer. While every page is closed,
-  mail waits (48 hours at the relay).
+  mail waits (48 hours at the relay), unless a device was asked to wake for it
+  (below).
 - What a browser cannot do itself goes through the relay already encrypted:
   records for another hospital are sealed here with Fidelius and passed on by
   `POST /hip/deliver`, and Aadhaar and mobile numbers are encrypted with ABDM's
@@ -288,6 +289,30 @@ records worker, and nothing else, call them.
 
 `e2e-sealed/browser-cloud.spec.ts` pairs, takes a booking and reads another
 hospital's record this way in real browsers.
+
+### Answering while every page is closed
+
+A device can be told to, under Settings, Devices. It is off until then, and
+offered only once a facility is paired. The relay then wakes that browser with
+an empty push for each item of mail (`cloud/relay/README.md`, Waking phones),
+and its service worker (`app/sw.ts`) opens the records, answers the mail and
+closes them again (`worker/answer.ts`), in 25 seconds at most.
+
+- The keys are the ones the device holds already, and what is woken is our own
+  code on that device. Neither the relay nor the push service learns more than
+  that there is mail, which the relay stored and cannot read.
+- One worker holds the records at a time (`worker/hold.ts`). If a page has them
+  open, the page is told to look at once. A page that opens meanwhile waits for
+  the woken one, which is done in a moment.
+- A service worker cannot open the records' files at once, nor write to them. It
+  reads them piece by piece as SQLite asks (`laterDisks`), holding 96 MB at
+  most, and keeps what it saves as entries, which a page writes to its files the
+  next time one opens. What needs more than that is left for a page.
+- Browsers ask that a push be shown. The notice says that a request was
+  answered, or waits, and nothing about a patient.
+- A phone that was removed finds that out when it is woken, and stops.
+- A push reaches a phone that is on and online; a computer's browser must also
+  be running, if only in the background. The desktop app is not woken.
 
 ## Records from other hospitals
 
@@ -425,8 +450,8 @@ accounts, devices, settings and the rest still need the service.
 - When the service answers, the device catches up and lays the waiting saves on
   top (`offline/join.ts`). A save that no longer fits is not forced in: it is
   listed under Needs a look on `/app.html`, for someone to enter again.
-- A service worker (`app/sw.ts`) keeps the built files, never the records, so
-  that the pages open without the service.
+- The service worker (`app/sw.ts`) then also keeps the built files, never the
+  records, so that the pages open without the service.
 
 The service and the saved format are the same as without it. The clinic computer
 of the desktop app does not save apart.

@@ -8,6 +8,7 @@ import * as http from 'node:http';
 
 export const FAKE_CODE = 'ABCD-2345';
 const CLINIC_ID = 'clinic-made-up';
+const WAKE_KEY = crypto.createECDH('prime256v1').generateKeys('base64url');
 
 export interface FakeBooking {
     ref: string;
@@ -41,6 +42,7 @@ export async function fakeCloud(port = 0) {
     let slots: Array<{ slotId: string; date: string; time: string; state: string }> = [];
     let items = 0;
     let unreachable = false;
+    const phones = new Set<string>();
     const decisions = new Map<string, string>();
     const acknowledged: string[] = [];
     const shareAnswers: any[] = [];
@@ -67,6 +69,12 @@ export async function fakeCloud(port = 0) {
         }
         if (path === '/device/rotate-key') {
             newKeys.push(body.signingPublicKey);
+            return [204, null];
+        }
+        if (path === '/device/wake' && method === 'GET') return [200, { key: WAKE_KEY }];
+        if (path === '/device/wake' || path === '/device/wake/stop') {
+            if (path === '/device/wake') phones.add(body.endpoint);
+            else phones.delete(body.endpoint);
             return [204, null];
         }
         if (path === '/hip/deliver') {
@@ -135,6 +143,8 @@ export async function fakeCloud(port = 0) {
         shareAnswers,
         /** The gateway refuses the next `times` calls to a path ending in `ending`. */
         refuse: (times: number, ending: string) => { refusals = times; refused = ending; },
+        /** Where the browsers are that asked to be woken. Nothing wakes them: a spec does. */
+        phones,
         /** Signing keys that replaced an earlier one. */
         newKeys,
         /** Encrypted records passed on to a requester. */

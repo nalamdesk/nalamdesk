@@ -5,7 +5,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { FideliusService } from '../src/main/services/FideliusService';
 import { FAKE_CODE, fakeCloud } from '../src/sealed/testing/fake-cloud';
-import { letIn, openHours, press, setUpAndEnter } from './helpers';
+import { letIn, openHours, press, setUpAndEnter, signInToScreens } from './helpers';
 
 const desktop = path.join(__dirname, '..');
 const PORT = 3918;
@@ -16,6 +16,7 @@ const PASSWORD = 'a long made-up password';
 const HFR = 'IN3310000001';
 const PATIENT = 'Booked Testpatient';
 const VISITOR = 'Counter Testpatient';
+const LATE = 'Midnight Testpatient';
 const REFERRED = 'Referred Testpatient';
 /** Words only the other hospital's record holds. */
 const THEIR_WORDS = 'Made-up Discharge Summary';
@@ -60,6 +61,35 @@ const sidebar = (page: Page, name: string) => page.getByRole('link', { name, exa
 const picture = async (page: Page, name: string) => {
     if (process.env['SEALED_SHOTS']) await page.screenshot({ path: path.join(process.env['SEALED_SHOTS'], `${name}.png`), fullPage: true });
 };
+
+/** A push service, which a browser under test has none of. */
+function madeUpPushes() {
+    const made = () => {
+        const endpoint = localStorage.getItem('made-up-push');
+        return endpoint && { endpoint, options: { applicationServerKey: null },
+            unsubscribe: async () => { localStorage.removeItem('made-up-push'); return true; } };
+    };
+    Object.assign(PushManager.prototype, {
+        getSubscription: async () => made(),
+        subscribe: async () => {
+            localStorage.setItem('made-up-push', 'https://fcm.googleapis.com/fcm/send/made-up');
+            return made();
+        }
+    });
+}
+
+/** Wakes the browser's service worker, as its push service would. */
+async function wake(page: Page) {
+    const browser = await page.context().newCDPSession(page);
+    const registered = new Promise<string>((resolve) => {
+        browser.on('ServiceWorker.workerRegistrationUpdated', ({ registrations }) => {
+            const found = registrations.find((one) => one.scopeURL === `${origin}/` && !one.isDeleted);
+            if (found) resolve(found.registrationId);
+        });
+    });
+    await browser.send('ServiceWorker.enable');
+    await browser.send('ServiceWorker.deliverPushMessage', { origin, registrationId: await registered, data: '' });
+}
 
 test('a browser alone pairs the clinic, and any other one answers its bookings, visitors and other hospitals', async ({ browser }) => {
     test.setTimeout(480_000);
@@ -188,4 +218,55 @@ test('a browser alone pairs the clinic, and any other one answers its bookings, 
     await second.getByRole('button', { name: /^External/ }).click();
     await expect(second.getByText('expired', { exact: true })).toBeVisible();
     await expect(second.getByText(THEIR_WORDS)).toHaveCount(0);
+});
+
+/** Pairs from the page a new organisation starts on. */
+async function pair(page: Page) {
+    await page.evaluate(() => { location.hash = '#/getting-started'; });
+    await page.locator('#hfr-id').fill(HFR);
+    await page.getByTestId('start-hfr').getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByTestId('cloud-link-terms').check();
+    await press(page, 'Request pairing');
+    await page.locator('#cloud-code').fill(FAKE_CODE);
+    await press(page, 'Pair');
+    await expect(page.getByTestId('cloud-link')).toContainText('Paired as');
+}
+
+test('a browser that was asked to answers a patient while every page is closed', async ({ browser, browserName }) => {
+    test.skip(browserName !== 'chromium', 'only Chromium lets a test wake a browser');
+    test.setTimeout(240_000);
+    const page = await machine(browser, 'phone');
+    const context = page.context();
+    await context.grantPermissions(['notifications'], { origin });
+    await context.addInitScript(madeUpPushes);
+    context.on('serviceworker', (worker) => worker.on('console', (message) => console.log(`[woken] ${message.text()}`)));
+    await setUpAndEnter(page, invitation(), 'doctor', PASSWORD);
+    await pair(page);
+    await page.evaluate(() => { location.hash = '#/settings'; });
+    await press(page, 'Devices');
+    const waking = page.getByTestId('waking');
+    await waking.getByRole('button', { name: 'Turn on' }).click();
+    await expect(waking.getByRole('button', { name: 'Turn off' })).toBeVisible();
+    expect([...cloud.phones]).toEqual(['https://fcm.googleapis.com/fcm/send/made-up']);
+    await picture(page, 'settings-waking');
+
+    const before = cloud.shareAnswers.length;
+    // Every page is closed, and a patient scans the code.
+    await page.goto('about:blank');
+    cloud.share({ abhaNumber: '91-0000-0000-0002', abhaAddress: 'late@sbx', name: LATE, gender: 'M', dayOfBirth: '1', monthOfBirth: '2',
+        yearOfBirth: '1980', phoneNumber: '9333300003' }, 'share-2');
+    await wake(page);
+    await expect.poll(() => cloud.shareAnswers.length, { timeout: 30_000 }).toBe(before + 1);
+    await expect.poll(() => cloud.waiting()).toEqual([]);
+
+    // What it saved is there when a page opens, and a page that is open is left to answer.
+    await page.goto(`${origin}/app.html`);
+    await signInToScreens(page, 'doctor', PASSWORD);
+    await sidebar(page, 'Queue');
+    await expect(page.getByRole('button', { name: LATE })).toBeVisible({ timeout: 60_000 });
+    await page.evaluate(() => { location.hash = '#/settings'; });
+    await press(page, 'Devices');
+    await waking.getByRole('button', { name: 'Turn off' }).click();
+    await expect(waking.getByRole('button', { name: 'Turn on' })).toBeVisible();
+    expect(cloud.phones.size).toBe(0);
 });

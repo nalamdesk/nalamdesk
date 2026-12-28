@@ -31,7 +31,17 @@ export interface WaitingDevice {
     device: string;
 }
 
+/** Whether this browser is woken to answer ABDM while NalamDesk is closed on every device. */
+export type WakingState = 'on' | 'off' | 'blocked' | 'unsupported' | 'unpaired';
+
+export interface Waking {
+    state(): Promise<WakingState>;
+    turnOn(): Promise<void>;
+    turnOff(): Promise<void>;
+}
+
 export interface SealedSettings {
+    waking: Waking;
     organisation(): Promise<string>;
     devices(): Promise<SealedDevicesView>;
     rename(device: string, name: string): Promise<void>;

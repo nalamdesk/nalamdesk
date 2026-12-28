@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, OnDestroy, OnInit, ViewEncapsulation, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import type { SealedDeviceRow, SealedDevicesView, WaitingDevice } from '../../../shared/sealed/devices-screen';
+import type { SealedDeviceRow, SealedDevicesView, WaitingDevice, WakingState } from '../../../shared/sealed/devices-screen';
 import { recoverySheet, recoveryText } from '../../../shared/sealed/recovery-sheet';
 import { sealedSettings } from '../services/sealed-mode';
 import { DialogDirective } from '../shared/directives/dialog.directive';
@@ -110,6 +110,24 @@ const today = () => new Date().toISOString().slice(0, 10);
           <button type="button" class="btn btn-outline btn-sm" (click)="copyLink()">Copy sign-in link</button>
         </section>
 
+        @if (waking) {
+          <section class="flex flex-wrap items-center gap-4 rounded-lg border border-gray-200 bg-white p-4 md:p-6" data-testid="waking">
+            <div class="min-w-[14rem] flex-1">
+              <h3 class="text-lg font-medium text-gray-800">Answer ABDM when NalamDesk is closed</h3>
+              <p class="text-sm text-gray-500">
+                @switch (waking) {
+                  @case ('on') { This device wakes for a moment to answer, and shows a quiet notification. Keep it on and online. }
+                  @case ('blocked') { Notifications are blocked for NalamDesk. Allow them in this browser's site settings, then open this page again. }
+                  @default { Patients and other hospitals can ask at any hour. Turn this on for one or two devices that stay on and online. }
+                }
+              </p>
+            </div>
+            @if (waking !== 'blocked') {
+              <button type="button" class="btn btn-outline btn-sm" [disabled]="busy" (click)="switchWaking()">{{ waking === 'on' ? 'Turn off' : 'Turn on' }}</button>
+            }
+          </section>
+        }
+
           <section class="rounded-lg border border-gray-200 bg-white p-4 md:p-6">
             <div class="flex flex-wrap items-center gap-4">
               <div class="min-w-[14rem] flex-1">
@@ -198,6 +216,9 @@ export class SealedDevicesComponent implements OnInit, OnDestroy {
   allowName = '';
   renaming = '';
   newName = '';
+  /** Null where this device cannot be woken, or has nothing to be woken for. */
+  waking: Exclude<WakingState, 'unsupported' | 'unpaired'> | null = null;
+  private wakingKnown = false;
   busy = false;
   error = '';
 
@@ -235,6 +256,30 @@ export class SealedDevicesComponent implements OnInit, OnDestroy {
     this.changes.markForCheck();
   }
 
+  private async lookAtWaking(): Promise<void> {
+    try {
+      const state = await this.records.waking.state();
+      this.waking = state === 'unsupported' || state === 'unpaired' ? null : state;
+      this.wakingKnown = true;
+    } catch (error) {
+      // Without a connection it cannot be changed either: `watch` asks again.
+      console.warn('[sealed] it is not known whether this device is woken for ABDM', error);
+      this.waking = null;
+      this.wakingKnown = false;
+    }
+    this.changes.markForCheck();
+  }
+
+  async switchWaking(): Promise<void> {
+    await this.act(async () => {
+      try {
+        await (this.waking === 'on' ? this.records.waking.turnOff() : this.records.waking.turnOn());
+      } finally {
+        await this.lookAtWaking();
+      }
+    });
+  }
+
   /** Looks for new devices, and for the number of the one being checked. */
   private async watch(): Promise<void> {
     // The dialog can be closed, or moved to another device, while either answer is on its way:
@@ -261,6 +306,12 @@ export class SealedDevicesComponent implements OnInit, OnDestroy {
         this.checking = null;
       }
     }
+    // Opened just after a reload, before the sign-in was back.
+    if (!this.view && !this.gone) {
+      await this.load();
+      if (this.view) this.error = '';
+    }
+    if (!this.wakingKnown) await this.lookAtWaking();
     this.changes.markForCheck();
     if (!this.gone) this.timer = setTimeout(() => void this.watch(), LOOK_EVERY);
   }

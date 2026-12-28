@@ -60,6 +60,10 @@ or on `localhost`, so a phone needs the journal behind a TLS proxy. Making the
 two-year clinic takes a few minutes; `--patients` and `--visits` make it
 smaller. `npm run e2e:sealed` runs the page in Chromium, Firefox and WebKit.
 
+WebKit on Linux (GNOME Web, and the build Playwright tests with) crashes on a
+save of more than 64 KB, such as the demo data: its library, libgcrypt, cannot
+sign a longer message with Ed25519. Safari uses Apple's own library instead.
+
 The hosted trial for made-up data is described in
 `docs/architecture/clinic-hosting.md` (its image is `packaging/sealed/Dockerfile`).
 The service limits each clinic's space (`NALAMDESK_SEALED_CLINIC_BYTES`, 1 GB)

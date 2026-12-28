@@ -5,7 +5,7 @@
 
 export const recordsName = (organisation: string, device: string) => `nalamdesk-sealed-${organisation}-${device}`;
 
-/** Held beside the records by a phone that answers ABDM with no page open: it is done in a moment. */
+/** Held by a phone that answers ABDM with no page open, from before it has the records until after: it is done in a moment. */
 export const wokenName = (records: string) => `${records}-woken`;
 
 /** As long as a phone may stay awake for one push, with some to spare for closing. */
@@ -30,8 +30,10 @@ export function take(locks: Locks, name: string, options: LockOptions = { ifAvai
 export async function hold(locks: Locks | undefined, name: string): Promise<() => void> {
     if (!locks) return () => undefined;
     let release = await take(locks, name);
-    if (!release && (await locks.query()).held?.some((lock) => lock.name === wokenName(name))) {
-        release = await take(locks, name, { signal: AbortSignal.timeout(WOKEN_MS + 5000) }).catch(() => null);
+    if (!release) {
+        const woken = (await locks.query()).held?.some((lock) => lock.name === wokenName(name));
+        // With none awake now, one may have finished since the first try.
+        release = await take(locks, name, woken ? { signal: AbortSignal.timeout(WOKEN_MS + 5000) } : undefined).catch(() => null);
     }
     if (!release) throw new Error('NalamDesk is already open in another tab on this device');
     return release;

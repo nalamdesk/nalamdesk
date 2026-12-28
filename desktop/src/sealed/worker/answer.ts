@@ -24,9 +24,12 @@ async function answer(): Promise<Woken> {
     if (!me?.ticket) return 'removed';
     const ticket = decodeTicket(me.ticket);
     const name = recordsName(ticket.clinic, me.device);
-    const release = await take(navigator.locks, name);
-    if (!release) return 'page';
     const releaseWoken = await take(navigator.locks, wokenName(name));
+    const release = await take(navigator.locks, name);
+    if (!release) {
+        releaseWoken?.();
+        return 'page';
+    }
     let device: SealedDevice | null = null;
     const doing: { cloud?: ReturnType<typeof browserCloud> } = {};
     let late: ReturnType<typeof setTimeout>;
@@ -60,8 +63,8 @@ async function answer(): Promise<Woken> {
         clearTimeout(late!);
         doing.cloud?.stop();
         device?.close();
-        releaseWoken?.();
         release();
+        releaseWoken?.();
     }
 }
 

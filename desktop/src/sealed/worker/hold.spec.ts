@@ -34,8 +34,19 @@ describe('holding the records', () => {
         const page = hold(locks, 'records').then(() => { opened = true; });
         await new Promise((resolve) => setTimeout(resolve, 10));
         expect(opened).toBe(false);
-        releaseWoken!();
         release!();
+        releaseWoken!();
         await page;
+    });
+
+    it('opens when the phone finishes just as the page looks for it', async () => {
+        const locks = madeUpLocks();
+        const release = await take(locks, 'records');
+        const query = async () => {
+            release!();
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            return { held: [], pending: [] };
+        };
+        await expect(hold({ request: locks.request, query }, 'records')).resolves.toBeTypeOf('function');
     });
 });

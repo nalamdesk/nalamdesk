@@ -66,10 +66,7 @@ async function answer() {
     let woken: Woken;
     try {
         if (!scope.nalamdeskAnswer) scope.importScripts(ANSWER);
-        do {
-            again = false;
-            woken = await scope.nalamdeskAnswer!();
-        } while (again && woken === 'answered');
+        woken = await scope.nalamdeskAnswer!();
     } catch (error) {
         console.warn('[sealed] ABDM was not answered', error);
         await show('ABDM is waiting for an answer. Open NalamDesk to send it.');
@@ -87,7 +84,13 @@ async function answer() {
 scope.addEventListener('push', (event) => {
     // One that comes meanwhile may be for mail that has been looked past already.
     again = true;
-    event.waitUntil(answering ??= answer().finally(() => { answering = null; }));
+    answering ??= (async () => {
+        while (again) {
+            again = false;
+            await answer();
+        }
+    })().finally(() => { answering = null; });
+    event.waitUntil(answering);
 });
 
 scope.addEventListener('notificationclick', (event) => {

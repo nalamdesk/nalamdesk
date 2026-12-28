@@ -45,7 +45,7 @@ export function registerWakeRoutes(app: Hono, { waker, ledger }: WakeRouteDeps, 
         return result.body ? c.json(result.body) : c.body(null, 204);
     };
 
-    app.get('/device/wake', answer('/device/wake', async () => ({ status: 200, body: { key: await waker.publicKey() } })));
+    app.get('/device/wake', small, answer('/device/wake', async () => ({ status: 200, body: { key: await waker.publicKey() } })));
 
     app.post('/device/wake', small, answer('/device/wake', async (_c, deviceId, body) => {
         const endpoint = readEndpoint(body?.endpoint);

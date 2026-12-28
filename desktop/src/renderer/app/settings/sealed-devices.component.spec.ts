@@ -15,7 +15,7 @@ function held<T>() {
 }
 
 function component(records: Record<string, unknown>) {
-  (globalThis as any).nalamdeskSealed = { settings: records };
+  (globalThis as any).nalamdeskSealed = { settings: { waking: { state: async () => 'unsupported' }, ...records } };
   const injector = Injector.create({ providers: [
     { provide: DialogService, useValue: {} },
     { provide: ToastService, useValue: { success: vi.fn(), show: vi.fn() } },
@@ -61,6 +61,16 @@ describe('SealedDevicesComponent', () => {
     expect(view.view).toEqual(newer);
   });
 
+  it('shows the devices once the sign-in is back after a reload', async () => {
+    const devices = vi.fn().mockRejectedValueOnce(new Error('Sign in first')).mockResolvedValue({ devices: [] });
+    view = component({ waiting: vi.fn().mockResolvedValue([]), devices });
+    await (view as any).load();
+    expect(view.error).toBe('Sign in first');
+    await (view as any).watch();
+    expect(view.view).toEqual({ devices: [] });
+    expect(view.error).toBe('');
+  });
+
   it('does not bring back a request that has been answered', async () => {
     const slow = held<typeof phone[]>();
     view = component({ waiting: vi.fn().mockReturnValue(slow.promise), refuse: vi.fn(), review: vi.fn() });
@@ -72,5 +82,30 @@ describe('SealedDevicesComponent', () => {
     await looking;
 
     expect(view.waiting).toEqual([desk]);
+  });
+
+  it('offers to wake this device only where that can be done, and says why it could not', async () => {
+    const waking = { state: vi.fn().mockResolvedValue('unpaired'), turnOn: vi.fn(), turnOff: vi.fn() };
+    view = component({ waiting: vi.fn().mockResolvedValue([]), devices: vi.fn(), waking });
+    await (view as any).lookAtWaking();
+    expect(view.waking).toBeNull();
+    waking.state.mockRejectedValueOnce(new Error('No connection'));
+    await (view as any).lookAtWaking();
+    expect(view.waking).toBeNull();
+    waking.state.mockResolvedValue('off');
+    await (view as any).watch();
+    expect(view.waking).toBe('off');
+
+    waking.state.mockResolvedValue('blocked');
+    waking.turnOn.mockRejectedValue(new Error('Allow notifications for NalamDesk in this browser first.'));
+    await view.switchWaking();
+    expect(view.error).toBe('Allow notifications for NalamDesk in this browser first.');
+    expect(view.waking).toBe('blocked');
+
+    waking.state.mockResolvedValue('off');
+    view.waking = 'on';
+    await view.switchWaking();
+    expect(waking.turnOff).toHaveBeenCalledOnce();
+    expect(view.waking).toBe('off');
   });
 });

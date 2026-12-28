@@ -1356,12 +1356,13 @@ cmd_sealed_prepare() {
 
 # The service writes each save to S3 itself, before it answers. A server set up
 # before it did has saves S3 may lack: they are copied once, with nothing being
-# saved meanwhile.
+# saved meanwhile. Not .half-key: the service sends that itself as it starts,
+# and never over a different one.
 sealed_copy_once() {
     [ ! -f "$SEALED_DIR/copied" ] || return 0
     systemctl stop nalamdesk-sealed.service >/dev/null 2>&1 || true
     "$AWS" s3 sync "$SEALED_DIR/data/" "s3://$BACKUP_BUCKET/sealed/" \
-        --exclude '*.tmp' --exclude '.invites/*' --exclude '*/files/*' --only-show-errors \
+        --exclude '*.tmp' --exclude '.half-key' --exclude '.invites/*' --exclude '*/files/*' --only-show-errors \
         || die "the sealed records could not be copied to S3, and the service is not started"
     touch "$SEALED_DIR/copied"
 }
@@ -1413,13 +1414,14 @@ cmd_sealed_setup() {
     sealed_copy_once
     ensure_sealed_network
     write_caddyfile
+    # Before the service: it asks for S3 through Caddy as it starts.
+    connect_caddy sealed
+    reload_caddy
     systemctl enable nalamdesk-sealed.service >/dev/null 2>&1
     systemctl restart nalamdesk-sealed.service
     for _ in $(seq 1 30); do sealed_answers && break; sleep 2; done
     sealed_answers || die "the sealed records service did not answer; see: journalctl -u nalamdesk-sealed"
     systemctl enable --now nalamdesk-sealed-check.timer nalamdesk-sealed-credentials.timer >/dev/null 2>&1
-    connect_caddy sealed
-    reload_caddy
     first_invitation || echo "nalamdesk-host: the first invitation was not stored" >&2
     echo "Sealed records trial is at $(sealed_url)/app.html"
 }

@@ -63,7 +63,7 @@ export function ClinicPage({ slug, place }: { slug: string; place: Place }) {
                 wanted.current = undefined;
                 if (picked) setChoice(picked);
                 // The time carried by a reloaded details step has gone.
-                else if (window.history.state?.step === 'details' && !window.history.state.callback) navigate(window.location.pathname, null, { replace: true });
+                else if (window.history.state?.step === 'details' && !window.history.state.callback) navigate(window.location.pathname, window.history.state.replaces ? { replaces: window.history.state.replaces } : null, { replace: true });
                 setDay((current) => picked?.date ?? (current && list.some((s) => s.date === current) ? current : list[0]?.date ?? null));
             })
             .catch(() => setSlots({ state: 'failed' }));
@@ -85,6 +85,8 @@ export function ClinicPage({ slug, place }: { slug: string; place: Place }) {
     }, [clinic]);
 
     const details = place.state?.step === 'details' && choice !== null;
+    // Set when the patient came from a visit to pick another time for it.
+    const replaces = place.state?.replaces;
     const toTimes = () => {
         setError(null);
         window.history.back();
@@ -118,7 +120,7 @@ export function ClinicPage({ slug, place }: { slug: string; place: Place }) {
     const toDetails = () => {
         setError(null);
         const carried = choice === 'callback' ? { callback: true } : { slotId: choice?.slotId };
-        navigate(window.location.pathname, { step: 'details', ...carried });
+        navigate(window.location.pathname, { step: 'details', ...carried, replaces });
     };
 
     const picker = (
@@ -138,6 +140,7 @@ export function ClinicPage({ slug, place }: { slug: string; place: Place }) {
             choice={choice}
             chosen={chosen!}
             form={form}
+            replaces={replaces}
             onChange={toTimes}
             onError={(failure) => {
                 setError(describeError(failure));
@@ -160,6 +163,11 @@ export function ClinicPage({ slug, place }: { slug: string; place: Place }) {
                 </aside>
                 <section className="flex flex-1 flex-col max-md:before:block max-md:before:h-2 max-md:before:bg-band md:min-w-0 md:basis-[560px] md:overflow-hidden md:rounded-2xl md:border md:border-line">
                     <div className="flex-1 px-5 py-5 md:px-7 md:py-6">
+                        {replaces && (
+                            <p className="mb-4 rounded-[10px] bg-wait-wash px-4 py-3 text-wait">
+                                Pick the new time. Your visit stays as it is until the clinic confirms this one. Use the same phone number.
+                            </p>
+                        )}
                         {alert}
                         {details ? detailsStep : picker}
                     </div>
@@ -349,6 +357,7 @@ function DetailsForm(props: {
     choice: Exclude<Choice, null>;
     chosen: string;
     form: ReturnType<typeof useForm>;
+    replaces?: string;
     onChange: () => void;
     onError: (error: unknown) => void;
 }) {
@@ -389,7 +398,8 @@ function DetailsForm(props: {
                     name: cleanName,
                     phone: cleanPhone,
                     reason: form.reason.trim(),
-                    sentAt: new Date().toISOString()
+                    sentAt: new Date().toISOString(),
+                    ...(props.replaces && { replaces: props.replaces })
                 };
                 const sealed = await seal(new TextEncoder().encode(JSON.stringify(payload)), sealingKey, clinic.clinicId);
                 try {

@@ -423,7 +423,7 @@ test('walks every screen on a sealed device with made-up details', async ({ page
 
     await step('online-booking', async () => {
         await clickSidebar('Online Booking');
-        await visible(page.getByRole('heading', { name: 'Online Booking Management', exact: true }), MEDIUM);
+        await visible(page.getByRole('heading', { name: 'Online Booking', exact: true }), MEDIUM);
         await textShown(page.locator('[data-testid="booking-setup-banner"]'), /isn't set up for this clinic/, MEDIUM);
     });
 

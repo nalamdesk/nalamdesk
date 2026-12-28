@@ -104,6 +104,8 @@ export const CLOUD_IPC_CHANNELS: ReadonlyArray<readonly [channel: string, method
     ['cloud:publishSlots', 'cloudPublishSlots'],
     ['cloud:syncNow', 'cloudSyncNow'],
     ['cloud:getPublishedSlots', 'cloudGetPublishedSlots'],
+    ['cloud:getBookingProfile', 'cloudGetBookingProfile'],
+    ['cloud:saveBookingProfile', 'cloudSaveBookingProfile'],
     ['cloud:decide', 'cloudDecide']
 ];
 

@@ -56,6 +56,8 @@ export function readSettings(env: NodeJS.ProcessEnv) {
 export async function start(env: NodeJS.ProcessEnv = process.env) {
     const { s3, cloud, data, port, host, webRoot, clinicBytes, perMinute } = readSettings(env);
     const journal = new Journal(new JournalStore(data, s3 && new S3Offsite(s3)), undefined, undefined, clinicBytes);
+    // Before anyone is answered: a service that cannot tell that its secret is safe does not start.
+    if (s3) await journal.secret();
     const app = createJournalServer(journal, { webRoot: webRoot && path.resolve(webRoot), cloud, perMinute });
     const address = await app.listen({ port, host });
     console.log(`[journal] listening on ${address}`);

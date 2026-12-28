@@ -18,6 +18,8 @@ import { PairingService, type DeviceLifecycle } from './pairing.js';
 import type { PairingRouteDeps } from './pairingRoutes.js';
 import { ParameterStoreCredentials, ParameterStoreSecret } from './parameterStore.js';
 import type { DeviceAuthenticator, Doorbell, FacilityDirectory, Mailbox, VendorCredentials } from './ports.js';
+import { createWaker, DynamoWakeLedger, ParameterStoreWakeKey } from './wake.js';
+import type { WakeRouteDeps } from './wakeRoutes.js';
 
 export interface Adapters {
     devices?: DeviceAuthenticator;
@@ -29,10 +31,12 @@ export interface Adapters {
     inbox?: InboxRouteDeps;
     clinicQuota?: ClinicQuota;
     plans?: Entitlements;
+    /** Waking staff phones. The relay does its work without it. */
+    wake?: WakeRouteDeps;
 }
 
 // Which issue supplies each adapter that is not wired from the environment yet.
-const OWNERS: Record<keyof Adapters, string> = {
+const OWNERS: Record<Exclude<keyof Adapters, 'wake'>, string> = {
     devices: 'device authenticator (DEVICES_TABLE, NONCES_TABLE)',
     facilities: 'facility directory (DEVICES_TABLE)',
     mailbox: 'mailbox (MAILBOX_TABLE, MAILBOX_BUCKET)',
@@ -84,6 +88,13 @@ export function revocationLifecycle(inbox: InboxRouteDeps, nowMs: () => number =
     };
 }
 
+/** Only where pages of the hosted app may call. */
+function wakeFromEnv({ DEVICES_TABLE, WAKE_KEY_PARAM, WEB_ORIGINS, BRIDGE_URL }: NodeJS.ProcessEnv): WakeRouteDeps | undefined {
+    if (!DEVICES_TABLE || !WAKE_KEY_PARAM || !WEB_ORIGINS || !BRIDGE_URL) return undefined;
+    const ledger = new DynamoWakeLedger(DEVICES_TABLE);
+    return { ledger, waker: createWaker({ key: new ParameterStoreWakeKey(WAKE_KEY_PARAM), ledger, contact: BRIDGE_URL }) };
+}
+
 /** Adapters that can be built from environment variables alone. */
 export function adaptersFromEnv(env: NodeJS.ProcessEnv): Adapters {
     const { MAILBOX_TABLE, MAILBOX_BUCKET, IOT_DATA_ENDPOINT, DOORBELL_TOPIC_PREFIX, IOT_POLICY_NAME } = env;
@@ -112,6 +123,7 @@ export function adaptersFromEnv(env: NodeJS.ProcessEnv): Adapters {
         mailbox,
         doorbell: doorbellReady ? new IotDoorbell(IOT_DATA_ENDPOINT as string, DOORBELL_TOPIC_PREFIX as string) : undefined,
         inbox,
+        wake: wakeFromEnv(env),
         credentials: env.ABDM_CLIENT_ID_PARAM && env.ABDM_CLIENT_SECRET_PARAM
             ? new ParameterStoreCredentials({
                 clientIdName: env.ABDM_CLIENT_ID_PARAM,
@@ -127,7 +139,7 @@ export function adaptersFromEnv(env: NodeJS.ProcessEnv): Adapters {
  * missing, so a deployed revision never runs with an open door.
  */
 export function buildServerApp(env: NodeJS.ProcessEnv, adapters: Adapters): { app: Hono; missing: string[] } {
-    const missing = (Object.keys(OWNERS) as (keyof Adapters)[])
+    const missing = (Object.keys(OWNERS) as (keyof typeof OWNERS)[])
         .filter((key) => !adapters[key])
         .map((key) => OWNERS[key]);
     if (missing.length) {
@@ -151,6 +163,7 @@ export function buildServerApp(env: NodeJS.ProcessEnv, adapters: Adapters): { ap
         doorbell: adapters.doorbell!,
         pairing: adapters.pairing,
         inbox: adapters.inbox,
+        wake: adapters.wake,
         clinicQuota: adapters.clinicQuota!,
         plans: adapters.plans!,
         webOrigins: (env.WEB_ORIGINS ?? '').split(',').filter(Boolean),

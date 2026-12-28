@@ -4,6 +4,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { createJournalServer } from '../../server/sealed-journal/http';
+import { start as startService } from '../../server/sealed-journal/main';
 import { CLEARING, Journal } from '../../server/sealed-journal/journal';
 import { S3Offsite } from '../../server/sealed-journal/offsite';
 import { JournalStore } from '../../server/sealed-journal/store';
@@ -258,6 +259,56 @@ describe.each([
         await a.publishSnapshot();
         expect(await onDisk('entries')).toHaveLength(6);
         expect(await onDisk('history')).toEqual([]);
+    });
+});
+
+describe('the secret for the devices\' half keys, with a copy in S3', () => {
+    const NAME = 'sealed/.half-key';
+    const file = () => path.join(root, '.half-key');
+    const service = () => startService({
+        NALAMDESK_SEALED_RECORDS: '1', NALAMDESK_SEALED_DATA: root, NALAMDESK_SEALED_PORT: '0',
+        NALAMDESK_SEALED_BUCKET: 'records', NALAMDESK_SEALED_REGION: 'ap-south-1', NALAMDESK_SEALED_S3_VIA: s3.url,
+        AWS_ACCESS_KEY_ID: 'test', AWS_SECRET_ACCESS_KEY: 'test'
+    });
+    const half = () => new Journal(store).half(clinic.id, 'desk', clinic.devices['desk']);
+
+    it('is in S3 before a half is given, and the same on a new server', async () => {
+        const before = await half();
+        expect(s3.objects.get(NAME)!.equals(await fs.readFile(file()))).toBe(true);
+        await loseTheServer();
+        expect(await half()).toEqual(before);
+    });
+
+    it('is taken from S3 when the disk has none', async () => {
+        const held = Buffer.alloc(32, 7);
+        s3.objects.set(NAME, held);
+        expect((await store.halfKey()).equals(held)).toBe(true);
+        expect((await fs.readFile(file())).equals(held)).toBe(true);
+    });
+
+    it('is sent from the disk when it was made before the copy', async () => {
+        const held = Buffer.alloc(32, 8);
+        await fs.writeFile(file(), held);
+        const running = await service();
+        await running.app.close();
+        expect(s3.objects.get(NAME)!.equals(held)).toBe(true);
+    });
+
+    it('is not made or given while S3 cannot be reached, and is once it can', async () => {
+        const journal = new Journal(store);
+        s3.fail = () => 500;
+        await expect(journal.half(clinic.id, 'desk', clinic.devices['desk'])).rejects.toThrow('could not be confirmed');
+        await expect(fs.access(file())).rejects.toThrow();
+        s3.fail = null;
+        expect(await journal.half(clinic.id, 'desk', clinic.devices['desk'])).toHaveLength(32);
+    });
+
+    it('stops the service from starting when the disk and S3 differ', async () => {
+        await fs.writeFile(file(), Buffer.alloc(32, 1));
+        s3.objects.set(NAME, Buffer.alloc(32, 2));
+        await expect(service()).rejects.toThrow('differs between the disk and S3');
+        expect((await fs.readFile(file())).equals(Buffer.alloc(32, 1))).toBe(true);
+        expect(s3.objects.get(NAME)!.equals(Buffer.alloc(32, 2))).toBe(true);
     });
 });
 

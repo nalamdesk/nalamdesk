@@ -8,6 +8,8 @@ export interface SealedDeviceRow {
     /** What staff call it, where they have given it a name. */
     name: string | null;
     self: boolean;
+    /** The day it last had the records open, as 2026-12-28. Null until that is known. */
+    lastUsed: string | null;
     /** Not yet known to have followed the last removal of a device or recovery code. */
     behind: boolean;
 }
@@ -31,7 +33,17 @@ export interface WaitingDevice {
     device: string;
 }
 
+/** Whether this browser is woken to answer ABDM while NalamDesk is closed on every device. */
+export type WakingState = 'on' | 'off' | 'blocked' | 'unsupported' | 'unpaired';
+
+export interface Waking {
+    state(): Promise<WakingState>;
+    turnOn(): Promise<void>;
+    turnOff(): Promise<void>;
+}
+
 export interface SealedSettings {
+    waking: Waking;
     organisation(): Promise<string>;
     devices(): Promise<SealedDevicesView>;
     rename(device: string, name: string): Promise<void>;

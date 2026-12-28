@@ -24,6 +24,8 @@ export const CONNECTOR_METHODS: Readonly<Record<string, ConnectorAccess>> = {
     cloudDisableListing: 'admin',
     cloudPublishSlots: 'admin',
     cloudGetPublishedSlots: 'user',
+    cloudGetBookingProfile: 'user',
+    cloudSaveBookingProfile: 'admin',
     cloudSyncNow: 'user',
     cloudDecide: 'desk',
     abdmGetConfig: 'policy',

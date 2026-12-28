@@ -38,7 +38,19 @@ keeps on a device is only as safe as the device.
 ## Removing a device
 
 Under **Settings → Devices**, choose **Remove**. It gets nothing saved from then
-on. It keeps what it had already fetched.
+on, and can no longer open what it had already fetched. The optional clinic
+computer is the exception: it can still open its own copy.
+
+Remove a lost or stolen device at once. One that nobody opens for 30 working days
+is removed by itself, the next time an administrator is signed in. Days on which
+nobody used NalamDesk do not count.
+
+## Answering ABDM when NalamDesk is closed
+
+Patients and other hospitals can ask at any hour. On one or two Android phones or
+computers that stay on and online, open **Settings → Devices** and turn on
+**Answer ABDM when NalamDesk is closed**. The device wakes for a moment, answers
+and shows a quiet notification. It is offered once the facility is paired.
 
 ## Forgotten passwords
 

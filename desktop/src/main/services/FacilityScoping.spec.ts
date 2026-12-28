@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DatabaseService } from './DatabaseService';
+import { MIGRATIONS } from '../schema/migrations';
 import { TestDatabase } from '../testing/TestDatabase';
 import { invokeDbMethod } from '../../shared/ipc-db-args';
 import { currentFacilityId, runWithContext, setFallbackFacility } from '../../shared/request-context';
@@ -39,6 +40,13 @@ describe('facility scoping (#195)', () => {
         return Number(db.prepare(`INSERT INTO visits (patient_id, doctor_id, author_id, status, facility_id)
             VALUES (?, 10, 10, 'finished', ?)`).run(patientId, facilityId).lastInsertRowid);
     }
+
+    it('keeps each facility\'s booking page and hours apart', () => {
+        expect(at(BRANCH, () => service.getBookingProfile())).toMatchObject({ name: 'Anna Nagar', slug: '', weeks: 2 });
+        at(BRANCH, () => service.saveBookingProfile({ ...at(BRANCH, () => service.getBookingProfile()), city: 'Chennai', hours: [[['09:00', '12:00']], [], [], [], [], [], []] }));
+        expect(at(BRANCH, () => service.getBookingProfile())).toMatchObject({ city: 'Chennai', hours: expect.arrayContaining([[['09:00', '12:00']]]) });
+        expect(at(MAIN, () => service.getBookingProfile()).city).toBe('');
+    });
 
     it('keeps one queue per facility and stamps each entry with its facility and department', () => {
         at(MAIN, () => service.addToQueue(1, 1, 10));
@@ -206,6 +214,21 @@ describe('facility scoping (#195)', () => {
         expect(at(MAIN, () => service.getAppointmentRequests())).toEqual([]);
         expect(at(BRANCH, () => service.getAppointmentRequests()).map((r: any) => r.id)).toEqual(['req-1']);
         expect(() => at(MAIN, () => service.updateAppointmentRequestStatus('req-1', 'declined'))).toThrow('belongs to another facility');
+
+        // A patient calls it off after it became an appointment.
+        const { appointmentId } = at(BRANCH, () => service.acceptAppointmentRequest('req-1', { date: '2026-11-03', time: '09:00' }));
+        expect(() => at(MAIN, () => service.cancelAppointmentRequest('req-1'))).toThrow('belongs to another facility');
+        at(BRANCH, () => service.cancelAppointmentRequest('req-1'));
+        at(BRANCH, () => service.cancelAppointmentRequest('req-1'));
+        expect(db.prepare('SELECT status FROM appointments WHERE id = ?').get(appointmentId)).toEqual({ status: 'cancelled' });
+        expect(at(BRANCH, () => service.getAppointmentRequest('req-1'))?.status).toBe('cancelled');
+        // A request accepted before the upgrade is linked to its appointment by it.
+        at(BRANCH, () => service.saveAppointmentRequest({ id: 'req-2', patient_name: 'B', phone: '9000000002', date: '2026-11-03', time: '09:15', reason: '' }));
+        const earlier = at(BRANCH, () => service.acceptAppointmentRequest('req-2', { date: '2026-11-03', time: '09:15' })).appointmentId;
+        db.prepare("UPDATE appointment_requests SET appointment_id = NULL WHERE id = 'req-2'").run();
+        MIGRATIONS.find((m) => m.version === 72)!.up(db);
+        at(BRANCH, () => service.cancelAppointmentRequest('req-2'));
+        expect(db.prepare('SELECT status FROM appointments WHERE id = ?').get(earlier)).toEqual({ status: 'cancelled' });
     });
 
     it('lists only the doctors granted at the facility', () => {

@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { FAKE_CODE, fakeCloud } from '../src/sealed/testing/fake-cloud';
-import { inside, letIn, press, setUpAndEnter } from './helpers';
+import { inside, letIn, openHours, press, setUpAndEnter } from './helpers';
 
 const desktop = path.join(__dirname, '..');
 const PORT = 3916;
@@ -98,12 +98,9 @@ test('a request booked online appears on a second browser, which accepts it', as
     const next = new Date(Date.now() + 86_400_000);
     const date = `${next.getFullYear()}-${two(next.getMonth() + 1)}-${two(next.getDate())}`;
     await sidebar(first, 'Online Booking');
-    await expect(first.getByRole('heading', { name: 'Online Booking Management', exact: true })).toBeVisible();
+    await expect(first.getByRole('heading', { name: 'Online Booking', exact: true })).toBeVisible();
     await expect(first.getByTestId('booking-setup-banner')).toBeHidden();
-    await first.locator('input[type="date"]').first().fill(date);
-    await press(first, '10:00');
-    await press(first, 'Update Availability');
-    await expect(first.getByText(`Slots for ${date} are now published.`)).toBeVisible();
+    await openHours(first, next);
 
     cloud.book({ ref: '7K3P9QXA2B4M', name: PATIENT, phone: '9333300000', date, time: '10:00', reason: 'Fever' });
     await inside(second);
@@ -111,12 +108,12 @@ test('a request booked online appears on a second browser, which accepts it', as
     // The clinic computer fetches the mail when asked, as here, or when the relay rings.
     await second.getByTitle('Refresh').click();
     await expect(second.getByRole('heading', { name: PATIENT })).toBeVisible();
+    await first.getByRole('tab', { name: 'Requests' }).click();
     await expect(first.getByRole('heading', { name: PATIENT })).toBeVisible();
-    await press(second, 'Accept');
-    await second.getByRole('dialog').getByRole('button', { name: 'Accept', exact: true }).click();
+    await press(second, 'Confirm');
     await expect(second.getByText(`Appointment created for ${PATIENT}.`)).toBeVisible();
-    await expect(second.getByText('No pending requests.')).toBeVisible();
-    await expect(first.getByText('No pending requests.')).toBeVisible();
+    await expect(second.getByText('No requests waiting.')).toBeVisible();
+    await expect(first.getByText('No requests waiting.')).toBeVisible();
     expect(cloud.decisions.get('7K3P9QXA2B4M')).toBe('ACCEPTED');
     expect(cloud.waiting()).toEqual([]);
 });

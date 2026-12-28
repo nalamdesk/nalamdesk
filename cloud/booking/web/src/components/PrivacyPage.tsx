@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 const SECTIONS = [
     ['Your name, phone number and reason', 'They are locked on your device so that only the clinic you choose can read them. NalamBook passes on the locked copy and deletes it after 48 hours if the clinic has not collected it.'],
     ['Your visit', 'We keep the reference, the clinic, the time and whether it is confirmed, without your name. A request the clinic has not confirmed is removed after 48 hours, a confirmed one the day after the visit.'],
-    ['Your phone number', 'To stop one number from filling a clinic’s day, we keep a scrambled code made from it until the clinic answers.'],
+    ['Your phone number', 'To stop one number from filling a clinic’s day, we keep a scrambled code made from it until the clinic answers. For a confirmed visit we keep it until the visit record is removed, so that only someone who knows your number can cancel it.'],
     ['This device', 'The clinic and time of your visits are saved in this browser so you can find them again. You can remove each one.']
 ] as const;
 

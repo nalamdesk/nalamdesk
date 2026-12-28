@@ -1,4 +1,5 @@
-const RECORDS_CODE = 'records.worker.js';
+/** The worker that holds the records, and the one a phone is woken in. */
+const RECORDS_CODE = ['records.worker.js', 'sw.js'];
 
 /** For the pages of sealed records: nothing from anywhere else, and no inline script. */
 export const PAGE_HEADERS: Record<string, string> = {
@@ -23,6 +24,6 @@ const SCREEN_HEADERS: Record<string, string> = {
  */
 export function headersFor(file: string, cloud: string[] = []): Record<string, string> {
     if (/^screens[/\\]/.test(file)) return SCREEN_HEADERS;
-    if (file !== RECORDS_CODE || !cloud.length) return PAGE_HEADERS;
+    if (!RECORDS_CODE.includes(file) || !cloud.length) return PAGE_HEADERS;
     return { ...PAGE_HEADERS, 'content-security-policy': `${PAGE_HEADERS['content-security-policy']}; connect-src 'self' ${cloud.join(' ')}` };
 }

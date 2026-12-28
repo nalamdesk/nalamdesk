@@ -10,6 +10,7 @@ import { ALLOWED_IPC_METHODS } from '../../shared/access';
 import { abdmSettingsPatch, abdmSettingsView } from '../../shared/abdm-config';
 import { hex } from '../../shared/sealed/bytes';
 import { invokeDbMethod } from '../../shared/ipc-db-args';
+import { UNUSED_DAYS, unusedDevices } from './device-use';
 import { EXPORT_PASSWORD_MIN, sealExport } from './export-file';
 import type { SealedDevice } from './sealed-device';
 import type { CallHandler } from './calls';
@@ -102,6 +103,8 @@ function patientOf(records: DatabaseService, details: string | null): string | n
 export class StaffSession {
     /** Does the cloud work of this device, when there is no clinic computer to ask. */
     cloud: CallHandler | null = null;
+    /** Told once somebody is signed in, also after a reload. */
+    onSignedIn: () => void = () => undefined;
     private who: { userId: number; facilityId: number } | null = null;
     private policy: AccessPolicy | null = null;
 
@@ -134,6 +137,7 @@ export class StaffSession {
             // Signing in reads only, so it works without the service; the note of it may not.
             await this.device.run((records) => records.logAudit('LOGIN', 'users', userId, userId, 'Signed in'), { apart: true, userId })
                 .catch((error) => console.warn('[sealed] the sign-in was not recorded', error));
+            this.onSignedIn();
         }
         return result;
     }
@@ -161,7 +165,10 @@ export class StaffSession {
             return !!account && account.active !== 0
                 && !!records.getFacilityRole(userId, facilityId) && await fingerprint(account.password) === stamp;
         });
-        if (stands) this.who = { userId, facilityId };
+        if (stands) {
+            this.who = { userId, facilityId };
+            this.onSignedIn();
+        }
         return stands;
     }
 
@@ -390,6 +397,15 @@ export class StaffSession {
 
     async noteDeviceAllowed(device: string): Promise<void> {
         await this.device.run((records) => this.logAsAdmin(records, 'DEVICE_ALLOWED', `Allowed ${device}`));
+    }
+
+    /** Removes the devices nobody has opened for a long time, if an administrator is signed in. */
+    async removeUnused(): Promise<void> {
+        if (!this.who || await this.role() !== 'admin') return;
+        for (const id of await unusedDevices(this.device)) {
+            await this.device.removeDevice(id);
+            await this.device.run((records) => this.logAsAdmin(records, 'DEVICE_REMOVED', `Removed ${id}: not opened for ${UNUSED_DAYS} working days`));
+        }
     }
 
     async noteRecoveryReplaced(): Promise<void> {

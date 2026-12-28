@@ -382,6 +382,9 @@ first sandbox test host.
   `s3://<backups bucket>/sealed/` before a device is told it is saved, so a lost
   server loses nothing that was confirmed. S3 decides which save takes a number
   (`If-None-Match`). While S3 cannot be reached, nothing can be saved.
+- The secret behind the devices' half keys (`sealed/.half-key`) is in S3 before
+  any device is given a half. The service does not start when S3 cannot be asked
+  about it, or holds a different one from the disk.
 - The service has no way out of its own. Caddy passes its requests to that
   bucket's `sealed/` and nowhere else (`nd-caddy:8082`), signed with a key for a
   role that reaches only those files. The host renews the key every 15 minutes.

@@ -58,7 +58,7 @@ export class TourService {
             route: '/online-booking',
             selector: 'app-online-booking',
             title: 'Online bookings',
-            body: 'Accept web booking requests into confirmed appointments. Accept books first, then marks the request done.'
+            body: 'Confirm booking requests from NalamBook, set your weekly hours and share your booking link.'
         }
     ];
 

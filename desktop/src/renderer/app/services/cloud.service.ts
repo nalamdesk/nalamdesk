@@ -2,6 +2,7 @@ import { Injectable, Optional } from '@angular/core';
 import { DataService } from './api.service';
 import { ServerConnectionService } from './server-connection.service';
 import type { ServerEventMessage } from '../../../shared/server-client';
+import type { BookingProfile } from '../../../shared/booking-profile';
 
 /**
  * NalamDesk Cloud pairing and online booking. In the desktop app these go
@@ -30,6 +31,15 @@ export class CloudService {
 
     async getPublishedSlots(date: string) {
         return this.call('getPublishedSlots', 'cloudGetPublishedSlots', date);
+    }
+
+    /** The facility's NalamBook page and hours, and where NalamBook lives. */
+    async getBookingProfile(): Promise<{ profile: BookingProfile; siteUrl: string | null }> {
+        return this.call('getBookingProfile', 'cloudGetBookingProfile');
+    }
+
+    async saveBookingProfile(profile: BookingProfile): Promise<{ profile: BookingProfile; listed: boolean; published: number | null }> {
+        return this.call('saveBookingProfile', 'cloudSaveBookingProfile', profile);
     }
 
     async getAppointmentRequests() {

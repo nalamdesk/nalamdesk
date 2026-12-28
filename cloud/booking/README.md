@@ -29,15 +29,17 @@ The desktop side lives in `desktop/src/main/booking/BookingInboxService.ts` (#15
 | `GET /api/clinics/:slug` | Public | One clinic by its page address (or ID). `404 unknown_clinic` if it is not taking requests. |
 | `GET /api/slots/:clinicId` | Public | Open slots for the next 14 days (IST). Cached 30 s. |
 | `POST /api/book` | Public | `{clinicId, ref, slotId \| null, phoneDigest, sealed, sealedTo}`. `sealedTo` is the key the browser sealed to: a stale one gets `409 clinic_key_changed` with the current key, and a listing whose computer was replaced gets `503 clinic_unavailable` until the new one lists the clinic again. Conditional slot hold, sealed item to the mailbox, doorbell. Rate-limited at the edge. |
-| `GET /api/booking/:ref` | Public | `Requested`, `Accepted` or `Declined`, the clinic's public details, the time asked for or confirmed, and when it was sent and answered. No patient details. |
+| `POST /api/booking/:ref/cancel` | Public | `{sealed, sealedTo, phoneDigest}`: with the number the visit was booked with (`403 wrong_phone`; `429 too_many_tries` after 10 tries), a note only the clinic can open goes to its mailbox, then the visit reads `Cancelled` and its time is free again. The clinic's computer checks the number in the note too. Safe to repeat. |
+| `GET /api/booking/:ref` | Public | `Requested`, `Accepted`, `Declined` or `Cancelled`, the clinic's public details, the time asked for or confirmed, and when it was sent and answered. No patient details. |
 | `PUT/DELETE /api/clinic/listing` | Paired desktop | Signed (`cloud/shared`, audience `booking`). Turns the listing on with name, city, specialty and sealing key, and optionally `slug`, `doctor`, `address`, `phone` and weekly `hours`, or off. Returns the slug (`409 slug_taken`, `409 slug_limit`). |
 | `PUT/GET /api/clinic/slots` | Paired desktop | Signed. Replaces open slots on given dates; held and booked slots stay. |
-| `POST /api/clinic/bookings/:ref/decision` | Paired desktop | Signed. `accepted` books the slot, or the `visit` time the clinic gives instead (`409 slot_taken`, `409 slot_lost`); `declined` releases it. |
+| `POST /api/clinic/bookings/:ref/decision` | Paired desktop | Signed. `accepted` books the slot, or the `visit` time the clinic gives instead (`409 slot_taken`, `409 slot_lost`); `declined` releases it. `replaces` names the visit this one is instead of, which is cancelled once this one is accepted. |
 
 **What the cloud keeps.** Clinics (public details, page addresses, public key, presence), slots
 (date, time, state, the holding reference) and a status record per request (reference, clinic,
-slot, status, confirmed time, and a keyed hash of a browser-side phone digest, dropped once the
-clinic decides). No name. The record lasts 48 hours, or until the day after a confirmed visit (at
+slot, status, confirmed time, and a keyed hash of a browser-side phone digest, kept for a
+confirmed visit so only that number can cancel it, and dropped on a decline or a cancellation).
+No name. The record lasts 48 hours, or until the day after a confirmed visit (at
 most 90 days). The sealed request itself goes to the shared 48-hour mailbox.
 
 **Page addresses.** A clinic's page is `/<slug>`. A slug belongs to the clinic that first claims
@@ -87,7 +89,9 @@ The hosted app's pages call `/api/clinic/*` from a browser, signed like a deskto
 
 **CloudFront rate rule.** The Free flat-rate plan includes WAF rate limiting but is not set
 through CloudFormation. After the first deploy, subscribe the distribution to the Free plan and
-add one rate-based rule: path starts with `/api/book`, 10 requests per IP per 5 minutes, block.
+add one rate-based rule: path is exactly `/api/book`, 10 requests per IP per 5 minutes, block. Do
+not match on the prefix: `/api/booking/:ref` is read every 30 seconds by a patient waiting for an
+answer, and a prefix rule would block them.
 
 **To confirm on the first deploy** (the Web Function CloudFormation resources are new): the
 `IamAuth` and `HomeRegion` values, the `nodejs24.x` runtime string, the execution role's trust

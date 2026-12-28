@@ -17,6 +17,7 @@
  *     .invites/<hash>.used    the clinic that used it
  *     .recovery/<locator>     a clinic's recovery, sealed under its code
  *     .organisations/<id>     the clinic with that Organisation ID
+ *     .half-key               the secret for the devices' half keys, never changed
  *
  * A file is complete and on disk before it takes its name, so a crash leaves
  * either the whole entry or none of it.
@@ -38,6 +39,7 @@ import { LOCATOR_PATTERN } from '../../shared/sealed/recovery';
 import type { Offsite } from './offsite';
 
 const SNAPSHOTS_KEPT = 2;
+const HALF_KEY = '.half-key';
 /** A part that no copy names may belong to one still being sent, or being fetched, for this long. */
 const PART_KEPT_MS = 24 * 60 * 60 * 1000;
 
@@ -98,6 +100,23 @@ export class JournalStore {
     private writeDevices(clinic: string, devices: Record<string, Uint8Array>) {
         const json = JSON.stringify({ devices: Object.fromEntries(Object.entries(devices).map(([id, key]) => [id, toBase64Url(key)])) });
         return this.writeNew(this.folder(clinic, 'clinic.json'), Buffer.from(json));
+    }
+
+    /**
+     * What every device's half of its key is worked out from: made once, and
+     * never changed or removed. With a copy in S3 it is there before any device
+     * is given a half: the one there is taken if the disk has none, and two that
+     * differ are refused, since one of them shuts every browser's copy.
+     */
+    async halfKey(): Promise<Buffer> {
+        const file = path.join(this.root, HALF_KEY);
+        const here = await this.readIfThere(file);
+        const key = here ?? randomBytes(32);
+        // Sent even when the disk has it: a journal from before the copy has one that S3 lacks.
+        const there = await this.offsite?.create(HALF_KEY, key);
+        if (there && here) throw new Error(`${HALF_KEY} differs between the disk and S3`);
+        await this.writeHere(file, there ?? key);
+        return fs.readFile(file);
     }
 
     /** A code that lets one clinic sign up. Only its hash is kept. */

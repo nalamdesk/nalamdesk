@@ -256,6 +256,12 @@ describe('nalamdesk-host', () => {
             expect(log()).toContain('docker network create --internal nd-sealed');
             expect(log()).toContain('systemctl restart nalamdesk-sealed.service');
             expect(log()).toContain('docker network connect nd-sealed nd-caddy');
+            // The service asks for S3 through Caddy as it starts, so Caddy is ready for it first.
+            const restarted = log().indexOf('systemctl restart nalamdesk-sealed.service');
+            for (const first of ['docker network connect nd-sealed nd-caddy', 'docker exec nd-caddy caddy reload']) {
+                expect(log().indexOf(first)).toBeGreaterThan(-1);
+                expect(log().indexOf(first)).toBeLessThan(restarted);
+            }
             expect(caddyfile()).toContain('sealed.clinics-sandbox.example.in {\n\trate_limit {\n\t\tzone nd-sealed {\n\t\t\tkey {remote_host}');
             expect(caddyfile()).toContain('reverse_proxy nd-sealed:3900 {\n\t\tflush_interval -1');
             expect(fs.readFileSync(param(invite), 'utf8')).toBe('AAAAAAAAAAAAAAAAAAAAAA');
@@ -272,7 +278,7 @@ describe('nalamdesk-host', () => {
         it('copies what an earlier server had not yet sent, once, with the service stopped', () => {
             on();
             run('sealed-setup');
-            const sync = `aws s3 sync ${dir}/srv/sealed/data/ s3://backups/sealed/ --exclude *.tmp --exclude .invites/* --exclude */files/* --only-show-errors`;
+            const sync = `aws s3 sync ${dir}/srv/sealed/data/ s3://backups/sealed/ --exclude *.tmp --exclude .half-key --exclude .invites/* --exclude */files/* --only-show-errors`;
             const at = (line: string) => log().indexOf(line);
             expect(at('systemctl stop nalamdesk-sealed.service')).toBeGreaterThan(-1);
             expect(at(sync)).toBeGreaterThan(at('systemctl stop nalamdesk-sealed.service'));

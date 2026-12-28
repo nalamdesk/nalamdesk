@@ -27,7 +27,7 @@ export interface ClinicSummary extends ClinicDetails {
     next: OpenSlot[];
 }
 
-export type BookingStatus = 'Requested' | 'Accepted' | 'Declined';
+export type BookingStatus = 'Requested' | 'Accepted' | 'Declined' | 'Cancelled';
 
 export class ApiError extends Error {
     constructor(readonly status: number, readonly code: string, readonly body: Record<string, unknown> = {}) {
@@ -87,7 +87,7 @@ export interface Visit {
     ref: string;
     status: BookingStatus;
     clinicName: string | null;
-    clinic: ClinicDetails | null;
+    clinic: (ClinicDetails & { sealingPublicKey?: string }) | null;
     /** The time asked for, or the one the clinic gave. Null while a call-back has none. */
     slot: { date: string; time: string } | null;
     requestedAt: number;
@@ -96,4 +96,17 @@ export interface Visit {
 
 export async function bookingStatus(ref: string): Promise<Visit> {
     return call(`/api/booking/${encodeURIComponent(ref)}`);
+}
+
+/**
+ * Calls a visit off, with the number it was booked with. `sealed` tells the
+ * clinic which one, in words only it can open.
+ */
+export async function cancelBooking(ref: string, sealed: string, sealedTo: string, phoneDigest: string): Promise<void> {
+    const body = JSON.stringify({ sealed, sealedTo, phoneDigest });
+    await call(`/api/booking/${encodeURIComponent(ref)}/cancel`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-amz-content-sha256': await sha256Hex(body) },
+        body
+    });
 }

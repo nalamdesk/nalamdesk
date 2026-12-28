@@ -3,6 +3,7 @@
  * file at a time, so there is nothing to lock.
  */
 import type { Sqlite3 } from './load-sqlite';
+import { NotReadYet } from './disk-file';
 import { MemoryFile, PAGE_SIZE, PageFile } from './page-file';
 
 export const VFS_NAME = 'nalamdesk-pages';
@@ -45,7 +46,7 @@ export function installPageVfs(sqlite3: Sqlite3): FileTable {
             try {
                 if (have > 0) source.read(heap.subarray(to, to + have), from);
             } catch (error) {
-                console.warn('[sealed] a page could not be read', error);
+                if (!(error instanceof NotReadYet)) console.warn('[sealed] a page could not be read', error);
                 return capi.SQLITE_IOERR_READ;
             }
             if (have === count) return 0;

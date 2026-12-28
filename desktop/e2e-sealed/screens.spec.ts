@@ -195,3 +195,22 @@ test('sets up from the link in the email, and starts from a page that stays in t
     await expect(page.getByTestId('hfr-saved')).toBeVisible();
     await page.context().close();
 });
+
+test('a page left open over an update starts again on the screen that was asked for', async ({ browser }) => {
+    test.setTimeout(120_000);
+    // Without its own copy of the pages, as after the new ones have taken its place.
+    const page = await (await browser.newContext({ serviceWorkers: 'block' })).newPage();
+    page.setDefaultTimeout(30_000);
+    await page.goto(`${origin}/app.html`);
+    await setUpAndEnter(page, invitation(), 'doctor', ADMIN);
+    await expect(page.locator('#hfr-id')).toBeVisible();
+
+    let looked = false;
+    page.on('request', (request) => { looked ||= request.method() === 'HEAD'; });
+    await page.route(/\/screens\/chunk-/, (route) => (looked ? route.continue() : route.fulfill({ status: 404 })));
+    await page.getByRole('link', { name: 'Patients', exact: true }).first().click();
+    await expect(page.locator('app-patient-list')).toBeVisible();
+    expect(looked).toBe(true);
+    await expect(page.getByText('Root user', { exact: true }).first()).toBeAttached();
+    await page.context().close();
+});

@@ -17,6 +17,8 @@ export interface SealedDevicesView {
     devices: SealedDeviceRow[];
     /** How many recovery codes still work. */
     recoveryCodes: number;
+    /** Whether the root user is asking: only they make new codes. */
+    root: boolean;
     /** New codes made on this device that nobody has yet said are saved. */
     newCodes?: string[];
     /** For support: the service's number for the organisation, and where this device has got to. */

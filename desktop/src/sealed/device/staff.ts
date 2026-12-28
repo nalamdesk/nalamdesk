@@ -366,13 +366,21 @@ export class StaffSession {
     }
 
     /**
-     * A new recovery code opens everything from then on, so it takes the
-     * administrator's own password, not only a session left open.
+     * A new recovery code opens everything from then on, and sets a new password
+     * for any administrator. So only the root user makes them, or another could
+     * take that account over, and with the password, not only a session left open.
      */
     async assertMayReplaceRecovery(password: string): Promise<void> {
         await this.device.run(async (records) => {
-            if (this.roleIn(records) !== 'admin') throw new Error('Only an administrator can do that');
+            if (this.who!.userId !== rootOf(records)) throw new Error('Only the root user can make new recovery codes');
             if (!await this.ownPasswordIs(records, password)) throw new Error('That is not your password');
+        });
+    }
+
+    async isRoot(): Promise<boolean> {
+        return this.device.run((records) => {
+            this.roleIn(records);
+            return this.who!.userId === rootOf(records);
         });
     }
 

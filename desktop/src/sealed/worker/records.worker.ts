@@ -291,7 +291,7 @@ async function organisation(): Promise<string> {
 }
 
 async function devicesView(): Promise<SealedDevicesView> {
-    const role = await signedIn().role();
+    const root = await signedIn().isRoot();
     const id = await organisation();
     const names = await signedIn().deviceNames();
     const self = opened().id;
@@ -305,7 +305,8 @@ async function devicesView(): Promise<SealedDevicesView> {
         devices: current.filter((one) => !isRecoveryDevice(one)).sort((a, b) => Number(b === self) - Number(a === self) || a.localeCompare(b))
             .map((one) => ({ device: one, name: names[one] ?? null, self: one === self, behind: behind.includes(one) })),
         recoveryCodes: current.filter(isRecoveryDevice).length,
-        newCodes: role === 'admin' ? (await loadIdentity())!.recoveryCodes : undefined
+        root,
+        newCodes: root ? (await loadIdentity())!.recoveryCodes : undefined
     };
 }
 

@@ -21,7 +21,10 @@ REGION = 'ap-south-1'
 ROOT = '/nalamdesk/sandbox'
 NAMES = [f'{ROOT}/relay/{n}' for n in ('abdm-client-id', 'abdm-client-secret', 'pairing-pepper')]
 NAMES.append(f'{ROOT}/booking/phone-pepper')
-PATHS = [f'{ROOT}/billing', f'{ROOT}/clinics']
+# By name: the billing stack makes billing/url itself and would fail if it existed.
+NAMES += [f'{ROOT}/billing/razorpay-{n}' for n in ('key-id', 'key-secret', 'webhook-secret')]
+# Everything here is made by the host, none of it by a stack.
+PATHS = [f'{ROOT}/clinics']
 
 
 def aws(profile, *args):

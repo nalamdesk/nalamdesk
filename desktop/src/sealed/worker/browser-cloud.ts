@@ -4,6 +4,7 @@
  * and what needs a server of its own goes through the relay, already encrypted.
  */
 import { clinicCloud, type ClinicCloud } from '../cloud/clinic-cloud';
+import { outsideRecords, type OutsideFolder } from '../cloud/outside-records';
 import { sharedKeys } from '../cloud/shared-keys';
 import type { SealedDevice } from '../device/sealed-device';
 
@@ -21,11 +22,26 @@ export async function encryptForAbdm(value: string, publicKeyPem: string): Promi
 /** The desktop app's own pages are not a web address, which the relay would refuse: there the clinic computer does it. */
 const here = (): typeof __CLOUD__ => /^https?:$/.test(location.protocol) ? __CLOUD__ : { ...__CLOUD__, relayUrl: null, bookingUrl: null };
 
+/** What the index of records from other hospitals is sealed for. */
+const OUTSIDE = 'outside records';
+
+/** Files on our service, which every approved device can change and our service cannot read. */
+const serviceFolder = ({ files }: SealedDevice): OutsideFolder => ({
+    read: (name) => files.file(name),
+    write: (name, contents, over) => files.putFile(name, contents, over),
+    remove: (name) => files.removeFile(name),
+    olderThan: async (ms) => (await files.files()).filter((file) => file.ageMs > ms).map((file) => file.name)
+});
+
 export const browserCloud = (device: SealedDevice, options: { cloud?: typeof __CLOUD__; pollSeconds?: number; fetch?: typeof fetch } = {}): ClinicCloud =>
     clinicCloud(device, {
         role: 'browser',
         keyStore: sharedKeys,
-        outside: null,
+        outside: outsideRecords({
+            folder: serviceFolder(device), epoch: () => device.epoch, now: () => device.now(),
+            seal: (plain) => device.sealFile(OUTSIDE, plain),
+            open: (sealed) => device.openFile(OUTSIDE, sealed)
+        }),
         encrypt: encryptForAbdm,
         doorbell: false,
         pollSeconds: options.pollSeconds,

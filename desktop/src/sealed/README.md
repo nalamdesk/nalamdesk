@@ -235,12 +235,36 @@ records worker, and nothing else, call them.
   key.
 - The code a linking patient is read is worked out from the sealing key and the
   request, so every device shows the same one and none is stored.
-- Records from other hospitals cannot be asked for yet: a browser has nowhere
-  to keep them that a consent's end can erase everywhere. Mail too large for
-  the mailbox's table is only ever such records.
+- Records from other hospitals are asked for and read on any device (below).
 
-`e2e-sealed/browser-cloud.spec.ts` pairs and takes a booking this way in real
-browsers.
+`e2e-sealed/browser-cloud.spec.ts` pairs, takes a booking and reads another
+hospital's record this way in real browsers.
+
+## Records from other hospitals
+
+They never enter the shared records, whose old saves are kept for good, because
+a patient can take the consent back (`cloud/outside-records.ts`). Each consent
+artefact has a file under a random key of its own, and an index holds those keys
+and the key pair of each request still open. Every change writes a new file
+under a new key; dropping a key forgets its file. Files go when the consent ends
+or is revoked, at its erase date, after 30 days, or when staff clear them. The
+shared records hold the consent, its status, the hospital and the dates, and no
+clinical content. A medicine a clinician imports becomes part of the clinic's own
+chart.
+
+In browsers the files are on our service (`/v1/clinics/:clinic/files`), sealed,
+and any approved device may write and remove them, unlike saves. The index is
+sealed under a key derived from the clinic key, and again after a device is
+removed. A device writes the index only over the one it read, so two that take
+the same page of records at once keep it once. The files are left out of the
+service's backups. A device that is behind the one that wrote a file catches up
+before it judges whether the consent has ended.
+
+For the outside review: the service sees how many files there are, their sizes
+and when they change. A dishonest one could keep old files and an old index, or
+offer them again. It cannot open them, and a device checks the consent in the
+shared records before showing anything; but a clinic key taken from a device
+would open what the service kept.
 
 ## The clinic computer's device (optional)
 
@@ -296,15 +320,12 @@ tried five times. Linking and sending records run there too, with the code a
 linking patient is read and the gateway's link tokens in its memory only;
 records are pushed to public HTTPS addresses.
 
-Outside records are asked for by the connector, with a key pair and nonce of its
-own for each request, and arrive in its mailbox. They are written to files in
-its `outside/` folder, a file and a random key for each consent artefact, with
-the keys wrapped by the keychain (`sealed/node/outside-records.ts`). The shared
-records hold the consent, its status, the hospital and the dates, and no
-clinical content. Files go when the consent ends or is revoked, at the erase
-date, after 30 days, or when staff clear them. A push that arrives before ABDM
-has confirmed its request waits in the mailbox. A medicine a clinician imports
-becomes part of the clinic's own chart. The connection's state is the
+Records from other hospitals are kept on the clinic computer only, in its
+`outside/` folder, with the index wrapped by the keychain
+(`sealed/node/outside-folder.ts`). Those that browsers kept before it was chosen
+are removed, and its own when it stops being the clinic computer; staff can fetch
+them again while the consent lasts. A push that arrives before ABDM has
+confirmed its request waits in the mailbox. The connection's state is the
 connector's to say; the ABDM settings are read from each device's records.
 
 The connector accepts only the sandbox relay

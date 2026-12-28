@@ -1,9 +1,12 @@
 /** A device's side of the journal's HTTP interface. Every request is signed. */
 import { CALL_WAIT_MS } from '../../shared/sealed/calls';
+import { ListedFile, versionOf } from '../../shared/sealed/files';
 import { Step, unpackSteps } from '../../shared/sealed/history';
 import { readFrames, signRequest } from '../../shared/sealed/wire';
 
 const TIMEOUT_MS = 30_000;
+/** Files are larger than saves. */
+const FILE_TIMEOUT_MS = 120_000;
 const OCTETS = 'application/octet-stream';
 
 /** The journal could not be reached, or did not answer in time. */
@@ -193,6 +196,28 @@ export class JournalClient {
         await this.expect(this.send('DELETE', `joins/${request}`));
     }
 
+    async file(name: string): Promise<Uint8Array | null> {
+        const response = await this.send('GET', `files/${name}`, undefined, AbortSignal.timeout(FILE_TIMEOUT_MS));
+        if (response.status === 404) return null;
+        return read(await this.expect(Promise.resolve(response)));
+    }
+
+    /** Writes a file over the contents last read, or null for none. False when another device was first. */
+    async putFile(name: string, contents: Uint8Array, over: Uint8Array | null): Promise<boolean> {
+        const response = await this.send('PUT', `files/${name}?version=${await versionOf(over)}`, contents, AbortSignal.timeout(FILE_TIMEOUT_MS));
+        if (response.status === 409) return false;
+        await this.expect(Promise.resolve(response));
+        return true;
+    }
+
+    async removeFile(name: string): Promise<void> {
+        await this.expect(this.send('DELETE', `files/${name}`));
+    }
+
+    async files(): Promise<ListedFile[]> {
+        return (await (await this.expect(this.send('GET', 'files'))).json()).files;
+    }
+
     /** A response that stays open and carries each new entry. */
     live(after: number, signal: AbortSignal): Promise<Response> {
         return this.expect(this.send('GET', `live?after=${after}`, undefined, signal));
@@ -214,7 +239,11 @@ export class JournalClient {
 
     /** Seconds since 1970 as far as this device knows, set right by the journal when far out. */
     now(): number {
-        return Math.floor(Date.now() / 1000) + this.clockOffset;
+        return Math.floor(this.nowMs() / 1000);
+    }
+
+    nowMs(): number {
+        return Date.now() + this.clockOffset * 1000;
     }
 
     private async expect(sending: Promise<Response>): Promise<Response> {

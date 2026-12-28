@@ -13,6 +13,7 @@ import { concatBytes, fromBase64Url, toBase64Url } from '../../shared/sealed/byt
 import { MAX_CALL_BYTES, MAX_REPLY_BYTES } from '../../shared/sealed/calls';
 import { ID_PATTERN, readHeader } from '../../shared/sealed/envelope';
 import { COMMITMENT_BYTES, JOIN_NONCE_BYTES } from '../../shared/sealed/join';
+import { FILE_NAME_PATTERN, MAX_FILE_BYTES } from '../../shared/sealed/files';
 import { DEVICE_KEY_BYTES } from '../../shared/sealed/keys';
 import { headersFor } from '../../shared/sealed/page-headers';
 import { LOCATOR_PATTERN, RECOVERY_CODES } from '../../shared/sealed/recovery';
@@ -256,6 +257,36 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
         const newer = entryNumber(request, 'newer');
         if (newer && readHeader(snapshot).n <= newer) throw new Refused('No newer snapshot', 404);
         return reply.type(OCTETS).send(snapshot);
+    });
+
+    const fileName = (request: FastifyRequest) => {
+        const { name } = request.params as { name: string };
+        if (!FILE_NAME_PATTERN.test(name)) throw new Refused('Not a file name', 400);
+        return name;
+    };
+
+    app.get('/v1/clinics/:clinic/files', { onRequest }, async (request, reply) => {
+        const { clinic, device } = caller(request);
+        return reply.header('cache-control', 'no-store').send({ files: await journal.listFiles(clinic, device) });
+    });
+
+    app.get('/v1/clinics/:clinic/files/:name', { onRequest }, async (request, reply) => {
+        const contents = await journal.file(caller(request).clinic, fileName(request));
+        if (!contents) throw new Refused('No such file', 404);
+        return reply.type(OCTETS).header('cache-control', 'no-store').send(contents);
+    });
+
+    app.put('/v1/clinics/:clinic/files/:name', { onRequest, bodyLimit: MAX_FILE_BYTES }, async (request, reply) => {
+        const { clinic, device } = caller(request);
+        const version = String((request.query as Record<string, string | undefined>)['version'] ?? '');
+        const outcome = await journal.putFile(clinic, fileName(request), body(request), version, device);
+        return reply.status(outcome === 'stored' ? 201 : 409).send();
+    });
+
+    app.delete('/v1/clinics/:clinic/files/:name', { onRequest }, async (request, reply) => {
+        const { clinic, device } = caller(request);
+        await journal.removeFile(clinic, fileName(request), device);
+        return reply.status(204).send();
     });
 
     // Held open: what the device missed, then each new entry as it is stored.

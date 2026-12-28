@@ -306,7 +306,8 @@ test('walks every screen on a sealed device with made-up details', async ({ page
         await guarded('patient-details', 'open ABDM external tab', async () => {
             await page.getByRole('button', { name: /^External/ }).click();
             await visible(page.getByRole('button', { name: 'Request records' }));
-            await textShown(page.locator('[data-testid="external-unavailable"]'), /not available for hosted organisations yet/);
+            await visible(page.getByText('No outside records yet.'));
+            await expect.soft(page.getByTestId('external-unavailable')).toHaveCount(0);
         });
     });
 

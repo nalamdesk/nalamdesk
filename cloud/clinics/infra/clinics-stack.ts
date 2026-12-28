@@ -204,6 +204,8 @@ export class ClinicsStack extends Stack {
             `SEALED=${sealed ? '1' : ''}`,
             `SEALED_IMAGE=${sealed ? `nalamdesk-sealed:commit-${props.sourceRef}` : ''}`,
             `SEALED_IMAGE_ARCHIVE=${sealed?.s3ObjectUrl ?? ''}`,
+            // Mail too large for the relay's answer comes from here, which the pages must be let call.
+            `SEALED_MAILBOX_URL=${sealed ? `https://${StringParameter.valueForStringParameter(this, coreParam(stage, 'mailbox-bucket-name'))}.s3.${this.region}.amazonaws.com` : ''}`,
             // From host/caddy.Dockerfile; deploy-clinics.yml publishes it under this tag.
             'CADDY_IMAGE=ghcr.io/nalamdesk/nalamdesk-caddy:2.11-ratelimit-0.1.0',
             `CLINIC_DISK=${props.clinicDisk ?? '2G'}`,

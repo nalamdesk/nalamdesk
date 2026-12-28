@@ -5,7 +5,8 @@
  *     NALAMDESK_SEALED_RECORDS=1 NALAMDESK_SEALED_DATA=/var/lib/journal node main.js
  *
  * NALAMDESK_SEALED_WEB may name a built web folder to serve beside it, and
- * NALAMDESK_RELAY_URL and NALAMDESK_BOOKING_API_URL what it was built with. It
+ * NALAMDESK_RELAY_URL and NALAMDESK_BOOKING_API_URL what it was built with.
+ * NALAMDESK_MAILBOX_URL is where the relay's links to large mail lead. It
  * listens for plain HTTP on this computer; put TLS in front of it, which a
  * browser also needs before it will open sealed records.
  */
@@ -27,7 +28,8 @@ export function readSettings(env: NodeJS.ProcessEnv) {
         if (!Number.isSafeInteger(value) || value < 1) throw new Error(`${name} must be a whole number above zero`);
         return value;
     };
-    const cloud = [env['NALAMDESK_RELAY_URL'], env['NALAMDESK_BOOKING_API_URL']].filter((url) => !!url).map((url) => new URL(url!).origin);
+    const cloud = ['NALAMDESK_RELAY_URL', 'NALAMDESK_BOOKING_API_URL', 'NALAMDESK_MAILBOX_URL']
+        .map((name) => env[name]).filter((url) => !!url).map((url) => new URL(url!).origin);
     return {
         cloud, data, port, host: env['NALAMDESK_SEALED_HOST'] ?? '127.0.0.1', webRoot: env['NALAMDESK_SEALED_WEB'] || undefined,
         clinicBytes: limit('NALAMDESK_SEALED_CLINIC_BYTES', CLINIC_BYTES),

@@ -13,7 +13,7 @@ import { invokeDbMethod } from '../../shared/ipc-db-args';
 import { EXPORT_PASSWORD_MIN, sealExport } from './export-file';
 import type { SealedDevice } from './sealed-device';
 import type { CallHandler } from './calls';
-import { CONNECTOR_METHODS, connectorAllows, isConnector, NEEDS_CLINIC_COMPUTER, NO_CLINIC_COMPUTER, NO_CLOUD } from '../../shared/sealed/connector';
+import { CONNECTOR_METHODS, connectorAllows, isConnector, NO_CLOUD } from '../../shared/sealed/connector';
 
 /**
  * What staff may still do without the internet: the day's work at the desk and
@@ -475,7 +475,6 @@ export class StaffSession {
         if (asked.refused) throw new Error('Your role does not allow that');
         if (asked.to) return this.device.ask(asked.to, method, args, this.who!);
         // With no clinic computer, whichever device is asked does it itself.
-        if (NEEDS_CLINIC_COMPUTER.includes(method)) throw new Error(NO_CLINIC_COMPUTER);
         if (!this.cloud) throw new Error(NO_CLOUD);
         return this.cloud({ method, args, actor: { ...this.who! }, from: this.device.id });
     }

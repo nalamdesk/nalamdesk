@@ -93,12 +93,16 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
         return reply.status(ok ? 200 : 503).header('cache-control', 'no-store').send({ ok });
     });
 
+    const assertClock = (time: number) => {
+        const seconds = Math.floor(now() / 1000);
+        if (Math.abs(seconds - time) > CLOCK_SKEW_SECONDS) throw new Refused(`Clock ${seconds}`, 401);
+    };
+
     /** The clinic and the approved device that signed the request. */
     const signedIn = async (request: FastifyRequest) => {
         const auth = parseAuthorization(request.headers.authorization);
-        const seconds = Math.floor(now() / 1000);
         // Said first, so that a device with a wrong clock can correct itself.
-        if (auth && Math.abs(seconds - auth.time) > CLOCK_SKEW_SECONDS) throw new Refused(`Clock ${seconds}`, 401);
+        if (auth) assertClock(auth.time);
         const clinic = auth && await journal.clinic((request.params as { clinic: string }).clinic).catch(() => null);
         const has = (map: object) => !!auth && Object.prototype.hasOwnProperty.call(map, auth.device);
         const signedBy = async (key: CryptoKey) => verifyRequest(key,
@@ -280,6 +284,39 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
         const { clinic, device } = caller(request);
         const missing = await journal.missingParts(clinic, parsed(unpackNames, body(request)), device);
         return reply.type(OCTETS).send(Buffer.from(packNames(missing)));
+    });
+
+    /**
+     * The other half of the key to what a device keeps. A device let in since the
+     * copy this journal was restored from is unknown here, and must be able to
+     * open its records to give the entries back: it is given its half as well,
+     * which only the holder of the keys it names can ask for. A removed one is
+     * not, and what it gets by naming another clinic or device is another half.
+     * A clinic that was erased gives none, since nobody can say who was removed.
+     */
+    app.get('/v1/clinics/:clinic/half', async (request, reply) => {
+        const auth = parseAuthorization(request.headers.authorization);
+        const given = (request.query as Record<string, string | undefined>)['keys'] ?? '';
+        const publicKeys = /^[A-Za-z0-9_-]+$/.test(given) ? fromBase64Url(given) : new Uint8Array(0);
+        if (!auth || publicKeys.length !== DEVICE_KEY_BYTES) throw new Refused('Not a request for half of a key', 400);
+        const { clinic: id } = request.params as { clinic: string };
+        if (!ID_PATTERN.test(id)) throw new Refused('Not a clinic', 400);
+        // One that cannot be read is an error, not a clinic that is unknown: it may have removed this device.
+        const clinic = await journal.clinic(id);
+        if (!clinic) throw new Refused('Not an approved device', 401);
+        const listed = (map: Record<string, Uint8Array> = {}) => Object.prototype.hasOwnProperty.call(map, auth.device);
+        // Also checks the clock and the signature, and says to a removed device that it is one.
+        if (listed(clinic.devices.current) || listed(clinic.devices.former)) {
+            await onRequest(request);
+            if (!Buffer.from(clinic.devices.current[auth.device]).equals(publicKeys)) throw new Refused('Those are not the keys of this device', 400);
+        } else {
+            assertClock(auth.time);
+            const { it } = await importRoster({ it: publicKeys });
+            if (!await verifyRequest(it, { method: request.method, url: request.url, device: auth.device, time: auth.time }, auth.signature)) {
+                throw new Refused('Not an approved device', 401);
+            }
+        }
+        return reply.type(OCTETS).header('cache-control', 'no-store').send(Buffer.from(await journal.half(id, auth.device, publicKeys)));
     });
 
     app.get('/v1/clinics/:clinic/parts/:name', { onRequest }, async (request, reply) => {

@@ -1,7 +1,7 @@
 /** A device's side of the journal's HTTP interface. Every request is signed. */
 import { CALL_WAIT_MS } from '../../shared/sealed/calls';
 import { ListedFile, versionOf } from '../../shared/sealed/files';
-import { concatBytes } from '../../shared/sealed/bytes';
+import { concatBytes, toBase64Url } from '../../shared/sealed/bytes';
 import { Step, unpackSteps } from '../../shared/sealed/history';
 import { packNames, unpackNames } from '../../shared/sealed/parts';
 import { frame, readFrames, signRequest } from '../../shared/sealed/wire';
@@ -203,6 +203,11 @@ export class JournalClient {
     async organisation(): Promise<string> {
         const response = await this.expect(this.send('POST', 'organisation'));
         return (await response.json()).organisation;
+    }
+
+    /** The service's half of the key to what this device keeps, until the device is removed. */
+    async half(publicKeys: Uint8Array): Promise<Uint8Array> {
+        return read(await this.expect(this.send('GET', `half?keys=${toBase64Url(publicKeys)}`)));
     }
 
     async joins(): Promise<WaitingJoin[]> {

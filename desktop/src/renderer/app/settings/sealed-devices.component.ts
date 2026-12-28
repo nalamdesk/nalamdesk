@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, OnDestroy, OnInit, ViewEncapsulation, inject } from '@angular/core';
+import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import type { SealedDeviceRow, SealedDevicesView, WaitingDevice, WakingState } from '../../../shared/sealed/devices-screen';
 import { recoverySheet, recoveryText } from '../../../shared/sealed/recovery-sheet';
@@ -32,7 +33,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 @Component({
   selector: 'app-sealed-devices',
   standalone: true,
-  imports: [FormsModule, DialogDirective],
+  imports: [DatePipe, FormsModule, DialogDirective],
   changeDetection: ChangeDetectionStrategy.OnPush,
   // Printing shows the codes alone, which takes a rule about the whole page.
   encapsulation: ViewEncapsulation.None,
@@ -47,7 +48,7 @@ const today = () => new Date().toISOString().slice(0, 10);
     <div class="max-w-3xl space-y-6" data-testid="sealed-devices">
       <div>
         <h2 class="mb-1 text-xl font-bold text-gray-800">Devices</h2>
-        <p class="text-sm text-gray-500">Only the devices listed here can open your records.</p>
+        <p class="text-sm text-gray-500">Only the devices listed here can open your records. One not opened for 30 working days is removed by itself.</p>
       </div>
 
       @if (error) {
@@ -75,7 +76,7 @@ const today = () => new Date().toISOString().slice(0, 10);
                   </form>
                 } @else {
                   <div class="text-sm font-semibold text-gray-800">{{ title(row) }}</div>
-                  <div class="text-xs text-gray-500">{{ kindName(row.device) }} · {{ row.device }}</div>
+                  <div class="text-xs text-gray-500">{{ kindName(row.device) }} · {{ row.device }}@if (row.lastUsed && !row.self) { · Last opened {{ row.lastUsed | date: 'd MMM y' }}}</div>
                 }
               </div>
               @if (row.behind) {
@@ -372,7 +373,9 @@ export class SealedDevicesComponent implements OnInit, OnDestroy {
   async remove(row: SealedDeviceRow): Promise<void> {
     const sure = await this.dialog.open({
       title: `Remove ${this.title(row)}?`,
-      message: 'It gets nothing new from now on. It keeps the records it already holds.',
+      message: kindOf(row.device) === 'connector'
+        ? 'It gets nothing new from now on. It keeps the records it already holds.'
+        : 'It gets nothing new from now on, and can no longer open the records it already holds.',
       type: 'confirm', confirmText: 'Remove', cancelText: 'Cancel'
     });
     if (!sure) return;

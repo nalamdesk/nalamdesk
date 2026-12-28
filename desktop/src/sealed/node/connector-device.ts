@@ -6,6 +6,7 @@
 import * as path from 'node:path';
 import type { ConnectorDevice, ConnectorModule, ConnectorOptions } from '../../shared/sealed/connector';
 import { decodeTicket } from '../../shared/sealed/ticket';
+import { watchUse } from '../device/device-use';
 import { JournalClient } from '../device/journal-client';
 import { SealedDevice } from '../device/sealed-device';
 import { loadSqlite } from '../engine/load-sqlite';
@@ -35,6 +36,7 @@ export async function openConnector(options: ConnectorOptions): Promise<Connecto
     void device.listen();
     cloud = connectorCloud(device, options);
     refresh();
+    const stopWatching = watchUse(device);
     void device.answer(cloud.handle, { aheadSeconds: options.aheadSeconds });
     return {
         id: me.device,
@@ -43,6 +45,7 @@ export async function openConnector(options: ConnectorOptions): Promise<Connecto
         call: (method, args, actor) => device.call(method, args, actor),
         close: () => {
             cloud?.stop();
+            stopWatching();
             device.close();
         }
     };

@@ -616,7 +616,7 @@ export class SealedDevice {
 
     /**
      * Stops another device from saving or fetching, and moves the rest to a new
-     * clinic key. The removed one keeps the records it already holds.
+     * clinic key. What the removed one already holds stays there, shut (`split.ts`).
      */
     async removeDevice(id: string): Promise<void> {
         if (isRecoveryDevice(id)) throw new Error('The recovery code cannot be removed: nothing would open the records without a device');

@@ -15,6 +15,8 @@ export interface StageConfig {
     gatewayIssuer: string;
     autoApprove: boolean;
     planDefault: string;
+    /** Addresses of the hosted app, whose pages call the relay from a browser; comma-separated. */
+    webOrigins: string;
 }
 
 const SERVICES = ['relay', 'booking', 'backup', 'billing'];

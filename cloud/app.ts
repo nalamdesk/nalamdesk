@@ -15,7 +15,7 @@ const stage = parseStage(app.node.tryGetContext('stage'));
 const config = stageConfig(stage);
 const wanted = config.services;
 // The stage's settings; anything passed with -c wins.
-for (const key of ['zoneName', 'gatewayIssuer', 'autoApprove', 'planDefault'] as const) {
+for (const key of ['zoneName', 'gatewayIssuer', 'autoApprove', 'planDefault', 'webOrigins'] as const) {
     if (app.node.tryGetContext(key) === undefined && config[key] !== '') app.node.setContext(key, config[key]);
 }
 

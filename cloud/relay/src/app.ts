@@ -1,9 +1,11 @@
 import * as crypto from 'node:crypto';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
+import { cors } from 'hono/cors';
 import { TokenBucketLimiter, type Entitlements, type RateLimiter } from '@nalamdesk/cloud-shared';
 import { ABDM_LIMITS, secondsUntilIstMidnight, type ClinicQuota } from './abdmLimits.js';
 import { resolveRoute } from './allowlist.js';
+import { registerDeliveryRoute } from './deliveryRoute.js';
 import type { AbdmEnvironment } from './environments.js';
 import type { FetchFn, GatewaySession } from './gatewaySession.js';
 import type { GatewayJwtVerifier } from './gatewayJwt.js';
@@ -11,6 +13,7 @@ import { stdoutLogger, type RelayLogEntry, type RelayLogger } from './log.js';
 import type { DeviceAuthenticator, Doorbell, Facility, FacilityDirectory, Mailbox, MailboxItemType } from './ports.js';
 import { registerInboxRoutes, type InboxRouteDeps } from './inboxRoutes.js';
 import { registerPairingRoutes, type PairingRouteDeps } from './pairingRoutes.js';
+import type { publicPost } from './publicPost.js';
 import { seal } from './seal.js';
 
 export interface RelayDeps {
@@ -31,6 +34,10 @@ export interface RelayDeps {
     pairing?: PairingRouteDeps;
     /** The desktop's mailbox and doorbell certificate endpoints (#155). */
     inbox?: InboxRouteDeps;
+    /** Addresses of the hosted app, whose pages may call the relay from a browser. */
+    webOrigins?: string[];
+    /** Sends a page of encrypted records to its requester. */
+    postPublic?: typeof publicPost;
     logger?: RelayLogger;
     fetchFn?: FetchFn;
     nowMs?: () => number;
@@ -67,6 +74,7 @@ function refuse(c: Context, status: number, code: string, extra: Record<string, 
  *   with the vendor token, response streamed back.
  * - `/api/v3/...`: gateway callbacks, JWT-verified, sealed to the clinic's
  *   key, stored in the mailbox and announced on the doorbell.
+ * - `/hip/deliver`: records a browser has encrypted, passed on to their requester.
  * - `/hiu/data-push/:token`: Fidelius ciphertext from an HIP, sealed as-is.
  */
 export function createRelayApp(deps: RelayDeps): Hono {
@@ -77,6 +85,20 @@ export function createRelayApp(deps: RelayDeps): Hono {
     const abdmLimiter = deps.abdmLimiter ?? new TokenBucketLimiter(ABDM_LIMITS.perDevicePerSecond, ABDM_LIMITS.perDeviceBurst);
 
     const timed = (entry: Omit<RelayLogEntry, 'ms'>, started: number) => log({ ...entry, ms: nowMs() - started });
+
+    // The hosted app's browsers sign their calls like any paired computer; this
+    // only lets the page read the answers. No cookie is ever used.
+    if (deps.webOrigins?.length) {
+        const browsers = cors({
+            origin: deps.webOrigins,
+            allowMethods: ['GET', 'POST', 'DELETE'],
+            allowHeaders: ['content-type', 'x-hip-id', 'x-nd-device', 'x-nd-timestamp', 'x-nd-nonce', 'x-nd-signature',
+                'request-id', 'x-link-token', 'transaction_id', 'x-token'],
+            exposeHeaders: ['retry-after'],
+            maxAge: 7200
+        });
+        for (const path of ['/abdm/*', '/inbox', '/inbox/ack', '/hip/deliver']) app.use(path, browsers);
+    }
 
     app.get('/health', (c) => c.json({ ok: true }));
 
@@ -278,6 +300,7 @@ export function createRelayApp(deps: RelayDeps): Hono {
         return c.body(null, 202);
     });
 
+    registerDeliveryRoute(app, { devices: deps.devices, limiter: abdmLimiter, plans: deps.plans, log, nowMs, post: deps.postPublic });
     if (deps.pairing) registerPairingRoutes(app, deps.pairing, { devices: deps.devices, log, nowMs });
     if (deps.inbox) registerInboxRoutes(app, deps.inbox, { devices: deps.devices, log, nowMs });
 

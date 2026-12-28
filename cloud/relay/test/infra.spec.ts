@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { bundleRelay } from '../infra/bundle.js';
 import { RelayStack } from '../infra/relay-stack.js';
 
-function synth(stage: 'sandbox' | 'production' = 'sandbox') {
+function synth(stage: 'sandbox' | 'production' = 'sandbox', webOrigins?: string) {
     const codeDir = mkdtempSync(join(tmpdir(), 'relay-code-'));
     writeFileSync(join(codeDir, 'index.js'), '// test bundle');
     const app = new App();
@@ -15,6 +15,7 @@ function synth(stage: 'sandbox' | 'production' = 'sandbox') {
         env: { account: '123456789012', region: 'ap-south-1' },
         stage,
         zoneName: 'example.in',
+        webOrigins,
         codeDir
     });
     return Template.fromStack(stack);
@@ -55,6 +56,13 @@ describe('Relay stack', () => {
             ServiceConfig: Match.objectLike({ MaxConcurrencyPerEnvironment: 1 })
         });
         template.hasResourceProperties('AWS::Lambda::WebFunctionEndpoint', { ScalingConfig: { MaxEnvironments: 2 } });
+    });
+
+    it('tells the relay which hosted app may call it, and nothing where there is none', () => {
+        synth('sandbox', 'https://sealed.example.in').hasResourceProperties('AWS::Lambda::WebFunctionRevision', {
+            ServiceConfig: Match.objectLike({ EnvironmentVariables: Match.objectLike({ WEB_ORIGINS: 'https://sealed.example.in' }) })
+        });
+        expect(text).not.toContain('WEB_ORIGINS');
     });
 
     it('keeps the default 64 requests per environment in production', () => {

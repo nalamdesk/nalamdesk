@@ -384,12 +384,33 @@ describe('the service\'s half of the key to what a device keeps', () => {
         expect((await half('desk', publicKeys['doctor'], signers['doctor'])).status).toBe(401);
         expect((await half('desk', publicKeys['doctor'])).status).toBe(400);
         expect((await fetch(`${url}/v1/clinics/${CLINIC}/half?keys=${toBase64Url(publicKeys['desk'])}`)).status).toBe(400);
+        const before = await given(await half('doctor'));
         expect((await post('desk', await entry('desk', 1, NO_ENTRY, { r: { remove: 'doctor' } }), 0)).status).toBe(201);
         const refused = await half('doctor');
         expect([refused.status, (await refused.json()).error]).toEqual([403, 'This device was removed from the organisation']);
-        // Nor under another name: that is another half.
+        // Nor under a clinic that never heard of it: that is another half, or none.
+        await new JournalStore(root).createClinic('clinic-other', { desk: publicKeys['desk'] });
+        const under = async (clinic: string) => {
+            const target = `/v1/clinics/${clinic}/half?keys=${toBase64Url(publicKeys['doctor'])}`;
+            return fetch(`${url}${target}`, { headers: { authorization: await signRequest(signers['doctor'],
+                { method: 'GET', url: target, device: 'doctor', time: Math.floor(Date.now() / 1000) }) } });
+        };
+        expect(await given(await under('clinic-other'))).not.toBe(before);
+        expect((await under('clinic-of-nobody')).status).toBe(401);
+        // Nor under another name.
         signers['other'] = signers['doctor'];
-        expect(await given(await half('other', publicKeys['doctor']))).not.toBe(await given(await half('desk')));
+        expect(await given(await half('other', publicKeys['doctor']))).not.toBe(before);
+    });
+
+    it('is not given while the clinic cannot be read, since it may have removed the device', async () => {
+        await app.close();
+        const list = path.join(root, CLINIC, 'clinic.json');
+        const contents = await fs.readFile(list);
+        await fs.writeFile(list, 'not a list');
+        await start();
+        expect((await half('desk')).status).toBe(500);
+        await fs.writeFile(list, contents);
+        expect((await half('desk')).status).toBe(200);
     });
 
     it('is given to a device let in after the copy the journal was restored from', async () => {

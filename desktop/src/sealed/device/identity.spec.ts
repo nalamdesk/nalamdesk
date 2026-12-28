@@ -16,8 +16,9 @@ let kept: Map<string, unknown>;
 function madeUpIndexedDb() {
     kept = new Map();
     const later = <T>(result?: T) => {
-        const request: any = { result };
-        queueMicrotask(() => request.onsuccess?.());
+        const also: Array<() => void> = [];
+        const request: any = { result, addEventListener: (_: 'success', then: () => void) => also.push(then) };
+        queueMicrotask(() => { request.onsuccess?.(); also.forEach((then) => then()); });
         return request;
     };
     const store = {
@@ -107,6 +108,16 @@ describe('what a browser keeps', () => {
         await one.updateIdentity({ recoveryCodes: undefined });
         expect(await one.loadIdentity(service)).toMatchObject({ ticket, organisation: '123456789012', recoveryCodes: undefined });
         expect(rest.shut).toBeDefined();
+    });
+
+    it('goes on with the half of the tab that was first, when two split it at once', async () => {
+        const { ticket } = await member();
+        const [one, other] = [await pages(), await pages()];
+        await Promise.all([one.loadIdentity(service), other.loadIdentity(service)]);
+        await Promise.all([one.updateIdentity({ recoveryCodes: undefined }), other.updateIdentity({ organisation: '123456789012' })]);
+        const after = { ticket, organisation: '123456789012', recoveryCodes: undefined };
+        for (const tab of [one, other, await pages()]) expect(await tab.loadIdentity(service)).toMatchObject(after);
+        expect(await whatIsReadable()).not.toMatch(/ticket|boxKey|recoveryCodes/);
     });
 
     it('opens without the service for three days, only in a build that says so', async () => {

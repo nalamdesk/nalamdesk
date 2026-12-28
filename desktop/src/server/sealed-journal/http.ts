@@ -290,17 +290,23 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
      * The other half of the key to what a device keeps. A device let in since the
      * copy this journal was restored from is unknown here, and must be able to
      * open its records to give the entries back: it is given its half as well,
-     * which only the holder of the keys it names can ask for. A removed one is not.
+     * which only the holder of the keys it names can ask for. A removed one is
+     * not, and what it gets by naming another clinic or device is another half.
+     * A clinic that was erased gives none, since nobody can say who was removed.
      */
     app.get('/v1/clinics/:clinic/half', async (request, reply) => {
         const auth = parseAuthorization(request.headers.authorization);
         const given = (request.query as Record<string, string | undefined>)['keys'] ?? '';
         const publicKeys = /^[A-Za-z0-9_-]+$/.test(given) ? fromBase64Url(given) : new Uint8Array(0);
         if (!auth || publicKeys.length !== DEVICE_KEY_BYTES) throw new Refused('Not a request for half of a key', 400);
-        const clinic = await journal.clinic((request.params as { clinic: string }).clinic).catch(() => null);
+        const { clinic: id } = request.params as { clinic: string };
+        if (!ID_PATTERN.test(id)) throw new Refused('Not a clinic', 400);
+        // One that cannot be read is an error, not a clinic that is unknown: it may have removed this device.
+        const clinic = await journal.clinic(id);
+        if (!clinic) throw new Refused('Not an approved device', 401);
         const listed = (map: Record<string, Uint8Array> = {}) => Object.prototype.hasOwnProperty.call(map, auth.device);
         // Also checks the clock and the signature, and says to a removed device that it is one.
-        if (clinic && (listed(clinic.devices.current) || listed(clinic.devices.former))) {
+        if (listed(clinic.devices.current) || listed(clinic.devices.former)) {
             await onRequest(request);
             if (!Buffer.from(clinic.devices.current[auth.device]).equals(publicKeys)) throw new Refused('Those are not the keys of this device', 400);
         } else {
@@ -310,7 +316,7 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
                 throw new Refused('Not an approved device', 401);
             }
         }
-        return reply.type(OCTETS).header('cache-control', 'no-store').send(Buffer.from(await journal.half(auth.device, publicKeys)));
+        return reply.type(OCTETS).header('cache-control', 'no-store').send(Buffer.from(await journal.half(id, auth.device, publicKeys)));
     });
 
     app.get('/v1/clinics/:clinic/parts/:name', { onRequest }, async (request, reply) => {

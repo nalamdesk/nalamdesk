@@ -158,6 +158,9 @@ device is removed. The page joins them in memory.
 - A device the service does not know, because its journal was restored from an
   older copy, is still given its half: it has entries to give back. It must sign
   with the keys that the half is worked out from, so it is of use to no other.
+  The half also depends on the organisation, so a removed device cannot get its
+  own by naming another. An organisation that was erased gives none: every
+  browser's copy of it is shut.
 - A browser from before this is split the next time it opens with the service in
   reach. Until then, and in what the browser has not yet cleared from its files,
   the whole is there as before.

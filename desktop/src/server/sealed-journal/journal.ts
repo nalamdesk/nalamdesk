@@ -153,11 +153,12 @@ export class Journal {
     /**
      * The service's half of the key to what a device keeps (`sealed/device/split.ts`).
      * Worked out, not kept, so an older copy of the journal cannot lose one, and
-     * different for each device's keys, so it is of use to that device alone.
+     * different for each clinic and device's keys, so it is of use to that device
+     * alone, and only under the clinic that can remove it.
      */
-    async half(device: string, publicKeys: Uint8Array): Promise<Uint8Array> {
+    async half(clinic: string, device: string, publicKeys: Uint8Array): Promise<Uint8Array> {
         const key = await (this.halfKey ??= this.store.halfKey());
-        return createHmac('sha256', key).update(`device half v1|${device}|`).update(publicKeys).digest();
+        return createHmac('sha256', key).update(`device half v1|${clinic}|${device}|`).update(publicKeys).digest();
     }
 
     /** Null for a clinic that does not exist. */

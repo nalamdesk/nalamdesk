@@ -9,7 +9,7 @@ import { JournalStore } from '../../server/sealed-journal/store';
 import { decodeTicket } from '../../shared/sealed/ticket';
 import { loadSqlite } from '../engine/load-sqlite';
 import { newDeviceKeys } from './device-keys';
-import { lastUsed, noteUse, UNUSED_DAYS } from './device-use';
+import { lastUsed, noteUse, UNUSED_DAYS, unusedDevices } from './device-use';
 import { JournalClient } from './journal-client';
 import { MemoryStore } from './local-store';
 import { SealedDevice, type SealedDeviceOptions } from './sealed-device';
@@ -71,6 +71,15 @@ describe('devices nobody opens', () => {
         await noteUse(device);
         expect(device.at.n).toBe(n + 1);
         expect(await lastUsed(device)).toEqual({ desk: '2026-12-29' });
+    });
+
+    it('are still found long after the last day they were used is itself forgotten', async () => {
+        await device.addDevice('phone-lost', (await newDeviceKeys()).publicKeys);
+        for (let day = 0; day < 2 * UNUSED_DAYS + 5; day++) {
+            await noteUse(device);
+            expect(await unusedDevices(device)).toEqual(day < UNUSED_DAYS ? [] : ['phone-lost']);
+            laterBy(1);
+        }
     });
 
     it('are removed after 30 days on which the others worked, and one that is used is not', async () => {

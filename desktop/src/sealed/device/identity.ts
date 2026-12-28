@@ -98,6 +98,21 @@ async function use<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) =>
 
 const put = (kept: Kept) => use('readwrite', (store) => store.put(kept, 'identity'));
 
+/** Writes over what was read, unless another tab has written since. */
+async function replace(before: Kept, after: Kept): Promise<boolean> {
+    let same = false;
+    await use('readwrite', (store) => {
+        const now: IDBRequest<Kept | undefined> = store.get('identity');
+        now.addEventListener('success', () => {
+            // Every write is locked afresh, with an iv of its own.
+            same = !!now.result && hex(now.result.secrets.iv) === hex(before.secrets.iv);
+            if (same) store.put(after, 'identity');
+        });
+        return now;
+    });
+    return same;
+}
+
 async function read(): Promise<{ kept: Kept; secrets: Secrets } | null> {
     const kept = await use<Kept | undefined>('readonly', (store) => store.get('identity'));
     return kept ? { kept, secrets: await unlock<Secrets>(kept.cipher, kept.secrets) } : null;
@@ -152,7 +167,7 @@ async function open({ kept, secrets }: { kept: Kept; secrets: Secrets }): Promis
         }
         await join(me, new Uint8Array(secrets.half!), secrets);
         const shut = await unlock<Shut>(whole!.key, kept.shut);
-        if (from!.keep) await write(kept, secrets, shut);
+        if (from!.keep) await replace(kept, await split(kept, secrets, shut));
         return shut;
     }
     const half = newHalf();
@@ -163,8 +178,11 @@ async function open({ kept, secrets }: { kept: Kept; secrets: Secrets }): Promis
         if (error instanceof Unreachable) return secrets as Shut;
         throw error;
     }
-    await write(kept, { ...secrets, clinic: me.clinic, half: [...half] }, secrets as Shut);
-    return secrets as Shut;
+    // Another tab that was first has chosen the half: go on with that one.
+    if (await replace(kept, await split(kept, { ...secrets, clinic: me.clinic, half: [...half] }, secrets as Shut))) return secrets as Shut;
+    const now = await read();
+    if (!now) throw new Error('This browser is not a device any more');
+    return open(now);
 }
 
 /** All that is kept, opened with the service's half. */
@@ -177,15 +195,15 @@ export async function loadIdentity(service: HalfFrom): Promise<Identity | null> 
 }
 
 /** Keeps the two parts apart, each under its key. */
-async function write({ device, publicKeys }: Pick<Kept, 'device' | 'publicKeys'>, secrets: Secrets, { boxKey, ticket, recoveryCodes, usedRecoveries }: Shut) {
+async function split({ device, publicKeys }: Kept, secrets: Secrets, { boxKey, ticket, recoveryCodes, usedRecoveries }: Shut): Promise<Kept> {
     const { signingKey, clinic, organisation, half, lent } = secrets;
     // A new key each time, so that none that is left opens what was kept before keys were split.
     const cipher = await newCipher();
-    await put({
+    return {
         device, publicKeys, cipher,
         secrets: await lock(cipher, { signingKey, clinic, organisation, half, lent } satisfies Secrets),
         shut: await lock(whole!.key, { boxKey, ticket, recoveryCodes, usedRecoveries } satisfies Shut)
-    });
+    };
 }
 
 const newCipher = () => globalThis.crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
@@ -216,14 +234,18 @@ export async function newIdentity(kind: DeviceKind) {
 
 /** Changes what is kept beside the keys, once `loadIdentity` has been called. */
 export async function updateIdentity({ organisation, ...details }: Details) {
-    const found = await read();
-    if (!found || !from) throw new Error('This browser is not a device yet');
-    const shut = { ...await open(found), ...details };
-    const now = (await read())!;
-    const secrets = { ...now.secrets, organisation: organisation ?? now.secrets.organisation };
-    if (now.kept.shut) await write(now.kept, secrets, shut);
-    // Not split yet, for want of the service.
-    else await put({ ...now.kept, secrets: await lock(now.kept.cipher, { ...secrets, ...shut } satisfies Secrets) });
+    let kept: Kept, after: Kept;
+    // Again from the start if this split it just now, or another tab wrote meanwhile.
+    do {
+        const found = await read();
+        if (!found || !from) throw new Error('This browser is not a device yet');
+        kept = found.kept;
+        const shut = { ...await open(found), ...details };
+        const secrets = { ...found.secrets, organisation: organisation ?? found.secrets.organisation };
+        after = kept.shut ? await split(kept, secrets, shut)
+            // Not split yet, for want of the service.
+            : { ...kept, secrets: await lock(kept.cipher, { ...secrets, ...shut } satisfies Secrets) };
+    } while (!await replace(kept, after));
 }
 
 export async function forgetIdentity() {

@@ -337,7 +337,8 @@ test('walks every screen on a sealed device with made-up details', async ({ page
             await page.locator('#consultation-fee').fill('300');
             await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
             await visible(page.getByText(/Saved successfully/), MEDIUM);
-            await textShown(page.locator('[data-testid="cloud-link-unavailable"]'), /Choose a clinic computer/);
+            await textShown(page.locator('[data-testid="clinic-computer"]'), /No clinic computer is chosen yet/);
+            await expect.soft(page.getByTestId('cloud-link')).toHaveCount(0);
         });
 
         await tab('settings/users', async () => {

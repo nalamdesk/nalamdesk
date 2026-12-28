@@ -15,8 +15,8 @@ const bridge = () => (globalThis as { nalamdeskSealed?: { computer?: ClinicCompu
   imports: [CommonModule],
   template: `
   <div class="bg-white p-4 md:p-6 rounded-lg shadow-sm border border-gray-200 mt-6" data-testid="clinic-computer">
-    <h3 class="text-lg font-medium text-gray-800">Clinic computer</h3>
-    <p class="text-sm text-gray-500 mb-4">One computer that stays on will do ABDM and online booking for every device in the clinic. Closing its window leaves NalamDesk running in the tray.</p>
+    <h3 class="text-lg font-medium text-gray-800">ABDM and online booking</h3>
+    <p class="text-sm text-gray-500 mb-4">These work through a clinic computer: one that stays on with the NalamDesk app running, for every device you use. Our servers cannot do it, because only your devices can open your records.</p>
 
     <p *ngIf="error" class="text-sm text-red-600 mb-3" role="alert">{{ error }}</p>
 
@@ -25,12 +25,13 @@ const bridge = () => (globalThis as { nalamdeskSealed?: { computer?: ClinicCompu
         <ng-container *ngIf="s.chosen; else none">
           <strong>{{ s.chosen.label }}</strong> is the clinic computer<span *ngIf="isThis">, which is this one</span>.
         </ng-container>
-        <ng-template #none>No clinic computer is chosen.</ng-template>
+        <ng-template #none>No clinic computer is chosen yet.</ng-template>
       </p>
       <p *ngIf="warning" class="text-sm text-amber-700 mt-1" data-testid="clinic-computer-warning">{{ warning }}</p>
-      <p *ngIf="!s.here" class="text-sm text-gray-500 mt-2">This needs the NalamDesk app on that computer, which is not available for hosted organisations yet.</p>
+      <p *ngIf="!s.here" class="text-sm text-gray-500 mt-2">The app is not available for hosted organisations yet. Once it is, choose the computer here and pair it with your HFR ID.</p>
 
       <div class="flex flex-wrap gap-2 mt-3">
+        <p *ngIf="s.here" class="basis-full text-sm text-gray-500">Closing the window leaves NalamDesk running in the tray.</p>
         <button *ngIf="s.here && !inUseHere" type="button" class="btn btn-primary btn-sm" [disabled]="busy" (click)="choose()">Use this computer</button>
         <button *ngIf="s.chosen" type="button" class="btn btn-outline btn-sm" [disabled]="busy" (click)="remove()">Stop using it</button>
       </div>

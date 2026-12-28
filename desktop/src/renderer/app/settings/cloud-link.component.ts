@@ -6,6 +6,7 @@ import { AuthService } from '../services/auth.service';
 import { CloudService } from '../services/cloud.service';
 import { LegalLinksComponent } from '../shared/components/legal-links.component';
 import { isSealedRecords } from '../services/sealed-mode';
+import { NO_CLINIC_COMPUTER } from '../../../shared/sealed/connector';
 import { signedInFacility, type FacilityAdminData } from './facilities-admin.component';
 
 /**
@@ -20,11 +21,11 @@ import { signedInFacility, type FacilityAdminData } from './facilities-admin.com
     standalone: true,
     imports: [CommonModule, FormsModule, LegalLinksComponent],
     template: `
-    <div class="bg-white p-4 md:p-6 rounded-lg shadow-sm border border-gray-200 mt-6" data-testid="cloud-link">
+    <div *ngIf="shown" class="bg-white p-4 md:p-6 rounded-lg shadow-sm border border-gray-200 mt-6" data-testid="cloud-link">
       <h3 class="text-lg font-medium text-gray-800">NalamDesk Cloud</h3>
       <p class="text-sm text-gray-500 mb-4">Pairs this facility with its HFR ID, for ABDM and online booking. Each facility pairs on its own HFR ID; switch facility to pair another.</p>
 
-      <!-- With sealed records: no clinic computer yet, or it is off. -->
+      <!-- With sealed records: the clinic computer is off. -->
       <p *ngIf="loadError" class="text-sm text-gray-600 mb-3" data-testid="cloud-link-unavailable">{{ loadError }}</p>
       <p *ngIf="error" class="text-sm text-red-600 mb-3" role="alert">{{ error }}</p>
 
@@ -174,6 +175,11 @@ export class CloudLinkComponent implements OnInit, OnDestroy {
         const found = await this.data?.invoke<FacilityAdminData>('getFacilityAdmin').catch(() => null);
         const here = signedInFacility(found?.facilities ?? [], this.auth?.getUser()?.facilityId);
         this.ngZone.run(() => { this.hfrId ||= here?.abdm_hfr_id ?? ''; });
+    }
+
+    /** With sealed records, only once there is a clinic computer: the card above says what it needs. */
+    get shown(): boolean {
+        return !this.sealed || !!this.status || (!!this.loadError && this.loadError !== NO_CLINIC_COMPUTER);
     }
 
     ngOnDestroy() {

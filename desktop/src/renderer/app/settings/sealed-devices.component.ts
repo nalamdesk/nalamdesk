@@ -115,10 +115,13 @@ const today = () => new Date().toISOString().slice(0, 10);
               <div class="min-w-[14rem] flex-1">
                 <h3 class="text-lg font-medium text-gray-800">Recovery codes</h3>
                 <p class="text-sm text-gray-500" data-testid="codes-left">
-                  {{ view.recoveryCodes }} {{ view.recoveryCodes === 1 ? 'code works' : 'codes work' }}. Lost the page, or someone saw it? Make new ones.
+                  {{ view.recoveryCodes }} {{ view.recoveryCodes === 1 ? 'code works' : 'codes work' }}.
+                  {{ view.root ? 'Lost the page, or someone saw it? Make new ones.' : 'Only the root user can make new ones.' }}
                 </p>
               </div>
-              <button type="button" class="btn btn-outline btn-sm" [disabled]="busy" (click)="newCodes()">Make new codes</button>
+              @if (view.root) {
+                <button type="button" class="btn btn-outline btn-sm" [disabled]="busy" (click)="newCodes()">Make new codes</button>
+              }
             </div>
 
             @if (view.newCodes) {

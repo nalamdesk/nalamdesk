@@ -20,6 +20,7 @@ import { StaffSession } from './staff';
 let root: string;
 let app: ReturnType<typeof createJournalServer>;
 let device: SealedDevice;
+let session: StaffSession;
 let handle: ReturnType<typeof screensApi>;
 
 const admin = { name: 'Dr. Test', username: 'doctor', password: 'a long test password' };
@@ -49,7 +50,8 @@ beforeAll(async () => {
         store: new MemoryStore()
     });
     await device.open();
-    handle = screensApi(new StaffSession(device, (hash, password) => argon2.verify(hash, password)));
+    session = new StaffSession(device, (hash, password) => argon2.verify(hash, password));
+    handle = screensApi(session);
 });
 
 afterAll(async () => {
@@ -114,6 +116,9 @@ describe('what the screens ask, answered on the device', () => {
         }
         await expect(second.call('POST', `/api/admin/users/${root.id}/password`, { adminPassword: 'another long password', temporaryPassword: 'a temporary password' }))
             .rejects.toThrow('Only the root user');
+        // With new recovery codes, another administrator could set the root user's password.
+        await expect(session.assertMayReplaceRecovery('another long password')).rejects.toThrow('Only the root user');
+        expect(await session.isRoot()).toBe(false);
         expect(await doctor.login('doctor', admin.password)).toMatchObject({ user: { is_root: true } });
         const own = { id: root.id, username: 'doctor', name: 'Dr. Test', role: 'admin', adminPassword: admin.password };
         await doctor.invoke('saveUser', [own]);
@@ -123,6 +128,10 @@ describe('what the screens ask, answered on the device', () => {
         await expect(doctor.invoke('deleteUser', [root.id])).rejects.toThrow('your own');
         await expect(doctor.invoke('setOrgAdmin', [{ userId: root.id, orgAdmin: false }])).rejects.toThrow('your own');
         expect((await doctor.invoke<any[]>('getUsers', [])).find((user) => user.is_root).username).toBe('doctor');
+        await expect(session.assertMayReplaceRecovery('not it')).rejects.toThrow('not your password');
+        await session.assertMayReplaceRecovery(admin.password);
+        const nobody = new StaffSession(device, (hash, password) => argon2.verify(hash, password));
+        await expect(nobody.assertMayReplaceRecovery(admin.password)).rejects.toThrow('Sign in first');
     });
 
     it('keeps a role to its own methods, and sends a temporary password to be changed', async () => {

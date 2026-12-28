@@ -4,6 +4,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TestBed } from '@angular/core/testing';
 import { CloudService } from '../services/cloud.service';
+import { NO_CLINIC_COMPUTER } from '../../../shared/sealed/connector';
 import { CloudLinkComponent, messageOf } from './cloud-link.component';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve));
@@ -26,6 +27,19 @@ describe('CloudLinkComponent', () => {
             syncNow: vi.fn(async () => ({ success: true, paired: true, saved: 0 }))
         };
         component = new CloudLinkComponent(cloud as CloudService, { run: (fn: () => void) => fn() } as any);
+    });
+
+    it('stays out of sight with sealed records until there is a clinic computer', () => {
+        expect(component.shown).toBe(true);
+        Object.assign(component, { sealed: true });
+        expect(component.shown).toBe(false);
+        component.loadError = NO_CLINIC_COMPUTER;
+        expect(component.shown).toBe(false);
+        component.loadError = 'The clinic computer did not answer.';
+        expect(component.shown).toBe(true);
+        component.loadError = '';
+        component.status = status();
+        expect(component.shown).toBe(true);
     });
 
     it('walks an admin through request, code and pairing', async () => {

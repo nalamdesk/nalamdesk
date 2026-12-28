@@ -271,7 +271,8 @@ describe('records from other hospitals, in browsers', { timeout: 40000 }, () => 
         const { desk, phone, request, send, seen, say } = await granted();
         await send(await request(), 'txn-a', THEIR_WORDS);
         await soon(async () => expect(await seen(phone)).toEqual([THEIR_WORDS]));
-        expect(await filesKept()).toHaveLength(2);
+        // Another write may be half way: the list of pages still to come changes after each.
+        await soon(async () => expect(await filesKept()).toHaveLength(2));
         say('REVOKED');
         await soon(async () => expect(await filesKept()).toEqual(['index']));
         expect(await seen(desk)).toEqual([]);
@@ -286,7 +287,7 @@ describe('records from other hospitals, in browsers', { timeout: 40000 }, () => 
         expect(Date.now()).toBeLessThan(eraseAt);
         await new Promise((done) => setTimeout(done, eraseAt - Date.now() + 100));
         expect(await seen(phone)).toEqual([]);
-        expect(await filesKept()).toEqual(['index']);
+        await soon(async () => expect(await filesKept()).toEqual(['index']));
     });
 
     it('can still be read after a device is removed, whose key no longer opens the list of them', async () => {

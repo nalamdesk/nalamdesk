@@ -27,7 +27,8 @@ async function main() {
         clinics: new DynamoClinicStore(db, required('BOOKING_CLINICS_TABLE')),
         slots: new DynamoSlotStore(db, required('BOOKING_SLOTS_TABLE')),
         bookings: new DynamoBookingStore(db, required('BOOKING_REQUESTS_TABLE')),
-        phonePepper: pepper
+        phonePepper: pepper,
+        webOrigins: (process.env.WEB_ORIGINS ?? '').split(',').filter(Boolean)
     }, adapters);
     const { hostname, port } = listenAddress(process.env);
     serve({ fetch: app.fetch, hostname, port }, () => {

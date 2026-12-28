@@ -77,6 +77,9 @@ The API puts each sealed request in the Core mailbox and rings the clinic's door
 whose `/api/health` names what is missing. A paired desktop signs its calls (#154) and
 `BookingInboxService` uses the X25519 key created at pairing.
 
+The hosted app's pages call `/api/clinic/*` from a browser, signed like a desktop's calls. `webOrigins` in
+`cloud/config` names the addresses whose pages may read the answers (`WEB_ORIGINS`).
+
 **CloudFront rate rule.** The Free flat-rate plan includes WAF rate limiting but is not set
 through CloudFormation. After the first deploy, subscribe the distribution to the Free plan and
 add one rate-based rule: path starts with `/api/book`, 10 requests per IP per 5 minutes, block.

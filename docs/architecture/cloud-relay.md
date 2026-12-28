@@ -302,7 +302,9 @@ per account, from a computer with admin credentials for it.
    Then put the booking distribution on CloudFront's Free flat-rate plan in the
    console and store the web ACL it creates as
    `/nalamdesk/<stage>/booking/web-acl-arn` (a String). A distribution not yet
-   on the plan is deployed once with `-c onFlatRatePlan=false` first. The stack sets security
+   on the plan is deployed once with `-c onFlatRatePlan=false` first. The test
+   stage stays off the plan: its workflow passes that whenever the parameter is
+   missing. The stack sets security
    headers with a CloudFront Function and uses only managed cache and
    origin-request policies, since Free and Pro plans refuse custom ones.
 4. **DNS.** If the zone already exists in Route 53, set

@@ -98,3 +98,26 @@ describe('signed clinic routes', () => {
         expect((await h.clinics.get(CLINIC_ID))!.lastSeenAt).toBe(NOW + 10 * 60 * 1000);
     });
 });
+
+describe('calls from the hosted app in a browser', () => {
+    const origin = 'https://sealed.example.in';
+    const allowed = async (app: any, path: string, from: string) => (await app.request(path, {
+        method: 'OPTIONS', headers: { origin: from, 'access-control-request-method': 'PUT', 'access-control-request-headers': 'x-nd-signature' }
+    })).headers.get('access-control-allow-origin');
+
+    it('may read the clinic routes from its own address only, refusals included', async () => {
+        const h = await harness({ webOrigins: [origin] });
+        for (const path of ['/api/clinic/listing', '/api/clinic/slots', '/api/clinic/bookings/ABCD/decision']) {
+            expect(await allowed(h.app, path, origin), path).toBe(origin);
+            expect(await allowed(h.app, path, 'https://other.example.in'), path).toBeNull();
+        }
+        for (const path of ['/api/clinics', '/api/book']) expect(await allowed(h.app, path, origin), path).toBeNull();
+        h.setAuth({ ok: false, status: 401, code: 'clock_skew', serverTimeMs: NOW });
+        const refused = await h.app.request('/api/clinic/listing', { method: 'DELETE', headers: { origin } });
+        expect([refused.status, refused.headers.get('access-control-allow-origin')]).toEqual([401, origin]);
+    });
+
+    it('reads nothing where no address is set', async () => {
+        expect(await allowed((await harness()).app, '/api/clinic/slots', origin)).toBeNull();
+    });
+});

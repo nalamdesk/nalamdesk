@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BookingStack, SECURITY_HEADERS, SECURITY_HEADERS_FN, SITE_CSP } from '../lib/booking-stack.js';
 
-function synth(stage: 'sandbox' | 'production' = 'sandbox', onFlatRatePlan?: boolean) {
+function synth(stage: 'sandbox' | 'production' = 'sandbox', onFlatRatePlan?: boolean, webOrigins?: string) {
     const codeDir = mkdtempSync(join(tmpdir(), 'booking-code-'));
     writeFileSync(join(codeDir, 'index.js'), '');
     const app = new cdk.App();
@@ -15,7 +15,8 @@ function synth(stage: 'sandbox' | 'production' = 'sandbox', onFlatRatePlan?: boo
         stage,
         zoneName: 'example.in',
         codeDir,
-        onFlatRatePlan
+        onFlatRatePlan,
+        webOrigins
     });
     return Template.fromStack(stack);
 }
@@ -29,6 +30,11 @@ describe('BookingStack', () => {
         expect(policies).toContain('logs:PutLogEvents');
         const groups = Object.entries(t.findResources('AWS::Logs::LogGroup')).map(([id, r]: [string, any]) => [id, r.Properties.LogGroupName]);
         for (const [id] of groups) expect(policies).toContain(id);
+    });
+
+    it('tells the API whose pages may call it from a browser, only where that is set', () => {
+        expect(JSON.stringify(t.toJSON())).not.toContain('WEB_ORIGINS');
+        expect(JSON.stringify(synth('sandbox', undefined, 'https://sealed.example.in').toJSON())).toContain('"WEB_ORIGINS":"https://sealed.example.in"');
     });
 
     it('stays on the Free flat-rate plan: plan ACL from Parameter Store, no price class', () => {

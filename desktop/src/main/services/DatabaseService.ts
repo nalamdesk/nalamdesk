@@ -5364,9 +5364,43 @@ export class DatabaseService {
 
     saveAppointmentRequest(req: any) {
         return this.db.prepare(`
-            INSERT OR IGNORE INTO appointment_requests (id, patient_name, phone, date, time, reason, facility_id)
-            VALUES (@id, @patient_name, @phone, @date, @time, @reason, @facility_id)
-        `).run({ ...req, facility_id: this.facilityId() });
+            INSERT OR IGNORE INTO appointment_requests (id, patient_name, phone, date, time, reason, replaces, facility_id)
+            VALUES (@id, @patient_name, @phone, @date, @time, @reason, @replaces, @facility_id)
+        `).run({ ...req, replaces: req.replaces ?? null, facility_id: this.facilityId() });
+    }
+
+    getAppointmentRequest(id: string) {
+        return this.db.prepare('SELECT * FROM appointment_requests WHERE id = ? AND facility_id = ?')
+            .get(id, this.facilityId()) as { id: string; phone: string; status: string; replaces: string | null } | undefined;
+    }
+
+    /**
+     * The patient called the visit off (`cancelled`) or it was moved to
+     * another time (`moved`): the request says so and an appointment still
+     * to come is cancelled. A repeat does nothing.
+     */
+    cancelAppointmentRequest(id: string, status: 'cancelled' | 'moved' = 'cancelled') {
+        this.db.transaction(() => {
+            const req = this.db.prepare('SELECT * FROM appointment_requests WHERE id = ?').get(id) as any;
+            if (!req) {
+                // Its request has not arrived: keep it from showing when it does.
+                this.db.prepare('INSERT INTO appointment_requests (id, status, facility_id) VALUES (?, ?, ?)')
+                    .run(id, status, this.facilityId());
+                return;
+            }
+            this.assertSameFacility(req, 'Booking request');
+            if (req.status === 'cancelled' || req.status === 'moved') return;
+            this.db.prepare('UPDATE appointment_requests SET status = ? WHERE id = ?').run(status, id);
+            const appointment = req.appointment_id
+                ? this.db.prepare('SELECT id, status FROM appointments WHERE id = ?').get(req.appointment_id) as any
+                : undefined;
+            // Someone who has arrived or been seen is the front desk's to sort out.
+            if (appointment && ['proposed', 'booked', 'confirmed'].includes(String(appointment.status).toLowerCase())) {
+                this._transitionAppointment(Number(appointment.id), 'cancelled', {
+                    reason: status === 'moved' ? 'Moved to a new time online' : 'Cancelled by the patient online'
+                });
+            }
+        })();
     }
 
     updateAppointmentRequestStatus(id: string, status: string) {
@@ -5397,8 +5431,9 @@ export class DatabaseService {
                     name: req.patient_name, mobile: phone, age: 0, gender: 'Unknown', address: ''
                 }).lastInsertRowid);
             const appointment = this.saveAppointment({ patient_id: patientId, date: slot.date, time: slot.time, reason: req.reason });
-            this.db.prepare("UPDATE appointment_requests SET status = 'accepted' WHERE id = ?").run(id);
-            return { created: true, appointmentId: Number(appointment.lastInsertRowid) };
+            const appointmentId = Number(appointment.lastInsertRowid);
+            this.db.prepare("UPDATE appointment_requests SET status = 'accepted', appointment_id = ? WHERE id = ?").run(appointmentId, id);
+            return { created: true, appointmentId };
         })();
     }
 

@@ -55,6 +55,7 @@ interface DayRow {
             <div class="flex min-w-[14rem] flex-1 flex-col gap-3">
               <div class="leading-normal">
                 <h3 class="text-base font-semibold text-gray-900">{{ req.patient_name }}</h3>
+                <p *ngIf="movedFrom(req) as from" class="font-semibold text-amber-800">{{ 'New time for the visit on {date}' | t:{ date: from } }}</p>
                 <p *ngIf="req.reason" class="text-gray-700">{{ req.reason }}</p>
                 <p class="text-gray-600">{{ req.phone }}</p>
               </div>
@@ -86,6 +87,16 @@ interface DayRow {
             </div>
           </li>
         </ul>
+
+        <div *ngIf="cancelled.length" data-testid="cancelled-bookings" class="border-t border-gray-200 px-4 py-3 md:px-5">
+          <h3 class="mb-1 font-semibold text-gray-900">{{ 'Cancelled by patients' | t }}</h3>
+          <ul>
+            <li *ngFor="let req of cancelled; trackBy: trackById" class="flex flex-wrap items-center justify-between gap-x-4 py-1 text-gray-700">
+              <span>{{ req.patient_name }}</span>
+              <span class="text-gray-600">{{ dayLabel(req.date) }}, {{ req.time }}</span>
+            </li>
+          </ul>
+        </div>
       </section>
 
       <section *ngIf="dayDate" class="min-w-0 flex-[1_1_18rem] rounded-xl border border-gray-200 bg-white p-4" aria-labelledby="day-heading" data-testid="booking-day">
@@ -112,6 +123,9 @@ export class BookingRequestsComponent implements OnInit, OnDestroy {
   @Output() waiting = new EventEmitter<number>();
 
   requests: any[] = [];
+  /** Visits still to come that patients have called off. */
+  cancelled: any[] = [];
+  private all: any[] = [];
   clinicName = '';
   /** The last request accepted here, offered for a WhatsApp confirmation. */
   accepted: { name: string; phone: string; date: string; time: string } | null = null;
@@ -178,7 +192,9 @@ export class BookingRequestsComponent implements OnInit, OnDestroy {
       // Fetch from the cloud first; requests already saved here still show when that fails.
       if (options.sync !== false) await this.syncFromCloud();
       const allRequests = await this.cloud.getAppointmentRequests();
-      this.requests = (allRequests || []).filter((r: any) => r.status === 'pending');
+      this.all = allRequests || [];
+      this.requests = this.all.filter((r: any) => r.status === 'pending');
+      this.cancelled = this.all.filter((r: any) => r.status === 'cancelled' && r.patient_name && r.date >= this.today);
       this.waiting.emit(this.requests.length);
       const shown = this.requests.find((r) => r.id === this.shown && r.date) ?? this.requests.find((r) => r.date);
       await this.show(shown);
@@ -237,6 +253,12 @@ export class BookingRequestsComponent implements OnInit, OnDestroy {
     const [y, m, d] = date.split('-').map(Number);
     if (!y || !m || !d) return date;
     return new Date(y, m - 1, d).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+  }
+
+  /** When `req` is a change of time: the day and time it was before. */
+  movedFrom(req: any): string {
+    const old = req.replaces ? this.all.find((r) => r.id === req.replaces && r.phone === req.phone) : undefined;
+    return old?.date ? `${this.dayLabel(old.date)}, ${old.time}` : '';
   }
 
   trackById(index: number, item: any) {

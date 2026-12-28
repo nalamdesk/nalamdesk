@@ -2300,6 +2300,16 @@ export const MIGRATIONS = [
             // (shared/booking-profile.ts).
             if (tableExists(db, 'facilities')) addColumn(db, 'facilities', 'booking_profile TEXT');
         }
+    },
+    {
+        version: 72,
+        up: (db: any) => {
+            // So a patient's cancellation or change of time finds the
+            // appointment an online request became.
+            if (!tableExists(db, 'appointment_requests')) return;
+            addColumn(db, 'appointment_requests', 'appointment_id INTEGER');
+            addColumn(db, 'appointment_requests', 'replaces TEXT');
+        }
     }
 ];
 

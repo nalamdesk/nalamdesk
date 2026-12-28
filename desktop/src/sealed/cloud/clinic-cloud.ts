@@ -323,6 +323,8 @@ export function clinicCloud(device: SealedDevice, host: CloudHost) {
                     }),
                     clearCloudDevice: () => changeRow((records) => records.clearCloudDevice(facilityId)),
                     saveAppointmentRequest: (request) => inStep((records) => records.saveAppointmentRequest(request)),
+                    getAppointmentRequest: (id) => inStep((records) => records.getAppointmentRequest(id)),
+                    cancelAppointmentRequest: (id, status) => inStep((records) => records.cancelAppointmentRequest(id, status)),
                     updateAppointmentRequestStatus: (id, status) => inStep((records) => records.updateAppointmentRequestStatus(id, status)),
                     acceptAppointmentRequest: (id, slot) => inStep((records) => records.acceptAppointmentRequest(id, slot)),
                     saveAbdmInboxItem: notYet

@@ -95,3 +95,12 @@ export async function letIn(page: Page, admin: Page, who: { organisation: string
     await press(page, 'The numbers match');
     await page.waitForURL(/\/screens\//);
 }
+
+/** Opens `day`'s weekday for booking, under Online Booking's Hours tab. */
+export async function openHours(page: Page, day: Date) {
+    await page.getByRole('tab', { name: 'Hours', exact: true }).click();
+    const weekday = day.toLocaleDateString('en-US', { weekday: 'long' });
+    await page.getByRole('checkbox', { name: weekday, exact: true }).check();
+    await press(page, 'Save hours');
+    await expect(page.getByText('Patients see the new times now.')).toBeVisible();
+}

@@ -1,10 +1,14 @@
 // In-memory stores with the same conditional-write rules as src/dynamo.ts.
 // Used by the tests and the local dev server.
-import type { Booking, BookingStore, Clinic, ClinicListing, ClinicStore, Slot, SlotStore } from './ports.js';
+import type { Booking, BookingStore, Clinic, ClinicListing, ClinicStore, Decided, Slot, SlotStore, SlugClaim } from './ports.js';
 import { slotIdOf } from './validate.js';
+
+const withoutUndefined = <T extends object>(value: T) =>
+    Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T;
 
 export class MemoryClinicStore implements ClinicStore {
     readonly rows = new Map<string, Clinic>();
+    readonly slugs = new Map<string, string>();
 
     async get(clinicId: string) {
         const row = this.rows.get(clinicId);
@@ -18,12 +22,31 @@ export class MemoryClinicStore implements ClinicStore {
     async upsertListing(clinicId: string, listing: ClinicListing, nowMs: number) {
         const existing = this.rows.get(clinicId);
         this.rows.set(clinicId, {
+            ...existing,
             clinicId,
-            ...listing,
+            ...withoutUndefined(listing),
             listed: true,
             online: existing?.online ?? false,
             lastSeenAt: nowMs
         });
+    }
+
+    async claimSlug(slug: string, clinicId: string, max: number): Promise<SlugClaim> {
+        const owner = this.slugs.get(slug);
+        if (owner && owner !== clinicId) return 'taken';
+        const row = this.rows.get(clinicId)
+            ?? { clinicId, name: '', city: '', specialty: '', sealingPublicKey: '', deviceId: '', listed: false, online: false, lastSeenAt: 0 };
+        const claimed = row.slugs ?? [];
+        if (!claimed.includes(slug)) {
+            if (claimed.length >= max) return 'limit';
+            this.rows.set(clinicId, { ...row, slugs: [...claimed, slug] });
+        }
+        this.slugs.set(slug, clinicId);
+        return 'claimed';
+    }
+
+    async slugOwner(slug: string) {
+        return this.slugs.get(slug) ?? null;
     }
 
     async unlist(clinicId: string, nowMs: number) {
@@ -130,9 +153,10 @@ export class MemoryBookingStore implements BookingStore {
         return open;
     }
 
-    async decide(ref: string, status: 'accepted' | 'declined') {
+    async decide(ref: string, status: 'accepted' | 'declined', outcome: Decided) {
         const row = this.rows.get(ref);
         if (!row || row.status !== 'requested') return false;
+        Object.assign(row, withoutUndefined(outcome));
         row.status = status;
         delete row.phoneKey;
         return true;

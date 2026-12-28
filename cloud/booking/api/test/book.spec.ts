@@ -168,14 +168,22 @@ describe('POST /api/book', () => {
 });
 
 describe('GET /api/booking/:ref', () => {
-    it('shows only the status and clinic name, then forgets the request after 48 hours', async () => {
+    it('shows the status, time and clinic but nothing about the patient, then forgets the request after 48 hours', async () => {
         const h = await harness();
         const ref = newRef();
         await h.book({ ref });
         const res = await h.app.request(`/api/booking/${ref.toLowerCase()}`);
         expect(res.status).toBe(200);
         expect(res.headers.get('cache-control')).toBe('no-store');
-        expect(await res.json()).toEqual({ ref, status: 'Requested', clinicName: 'Arogya Clinic' });
+        expect(await res.json()).toEqual({
+            ref,
+            status: 'Requested',
+            clinicName: 'Arogya Clinic',
+            clinic: { clinicId: CLINIC_ID, slug: CLINIC_ID, name: 'Arogya Clinic', city: 'Chennai', specialty: 'General Practice' },
+            slot: { date: TOMORROW, time: '10:00' },
+            requestedAt: NOW,
+            decidedAt: null
+        });
         h.setNow(NOW + POLICY.requestTtlMs);
         expect((await h.app.request(`/api/booking/${ref}`)).status).toBe(404);
         expect((await h.app.request('/api/booking/nope')).status).toBe(404);

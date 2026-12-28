@@ -59,6 +59,9 @@ async function open(origin: string): Promise<void> {
     }
     await records.request('resume', { origin });
     tellApart(await records.request('apart', undefined));
+    // Otherwise a browser may clear this device's copy and its keys, and it would
+    // have to be allowed in again. Not waited for: Firefox asks the person first.
+    if (!(globalThis as { nalamdeskConnector?: unknown }).nalamdeskConnector) void navigator.storage?.persist?.().catch(() => undefined);
 }
 
 declare const __SEALED_OFFLINE__: boolean;

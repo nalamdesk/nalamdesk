@@ -183,8 +183,12 @@ export class DiskFile extends PageFile {
 
     private fetch(page: number): Uint8Array {
         if (page >= this.onDisk) return new Uint8Array(PAGE_SIZE);
+        const sealed = new Uint8Array(SLOT);
+        // A read that fails says nothing of the page: it may well succeed the next time.
+        const found = this.disks.pages.read(sealed, page * SLOT);
         try {
-            return readPage(this.disks.pages, this.key, page);
+            if (found !== SLOT) throw new Error(`Page ${page} of this device's copy is missing`);
+            return open(this.key, label(PAGE, page), sealed);
         } catch (error) {
             // Not this copy again: the next time the records open, it is made anew.
             for (const log of this.disks.logs) log.truncate(0);
@@ -218,12 +222,6 @@ const open = (key: Uint8Array, aad: Uint8Array, sealed: Uint8Array) =>
 
 function writePage(disk: Disk, key: Uint8Array, page: number, content: Uint8Array) {
     disk.write(seal(key, label(PAGE, page), content), page * SLOT);
-}
-
-function readPage(disk: Disk, key: Uint8Array, page: number): Uint8Array {
-    const sealed = new Uint8Array(SLOT);
-    if (disk.read(sealed, page * SLOT) !== SLOT) throw new Error(`Page ${page} of this device's copy is missing`);
-    return open(key, label(PAGE, page), sealed);
 }
 
 function writeLog(disk: Disk, key: Uint8Array, settled: Settled, contents: Uint8Array[]) {

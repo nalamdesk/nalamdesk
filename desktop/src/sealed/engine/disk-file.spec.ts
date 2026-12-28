@@ -109,6 +109,18 @@ describe('a database file on the device', () => {
         expect(DiskFile.open(disks, key)).toBeNull();
     });
 
+    it('is kept when the disk only fails to answer once', () => {
+        const { disks } = disksOf();
+        DiskFile.create(disks, key, new Uint8Array([...page(1), ...page(2)]), 'whole');
+        const file = DiskFile.open(disks, key)!;
+        const { read } = disks.pages;
+        disks.pages.read = () => { throw new Error('The disk did not answer'); };
+        expect(() => file.page(0)).toThrow('The disk did not answer');
+        disks.pages.read = read;
+        expect(file.page(0)).toEqual(page(1));
+        expect(DiskFile.open(disks, key)!.page(1)).toEqual(page(2));
+    });
+
     it('runs the engine, keeps its rows, and shows nothing of them on the disk', () => {
         const { disks } = disksOf();
         const empty = new BrowserDatabase(sqlite3);

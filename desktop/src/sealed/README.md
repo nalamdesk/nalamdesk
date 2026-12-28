@@ -89,6 +89,11 @@ clinic computer always holds it in memory. With 256,000 visits
 860 MB in memory. The first screen that goes through every visit then takes
 about 2 s more, once.
 
+The screens ask the browser to keep this storage (`navigator.storage.persist`).
+Firefox asks the person; Chrome and Safari decide by themselves, and may say no.
+A browser that clears it takes the device's keys too, so the device has to be
+allowed in again, and then fetches the records.
+
 ## Adding and removing devices
 
 The list of devices is part of the history: a save signed by an approved device

@@ -350,8 +350,12 @@ export class SealedDevicesComponent implements OnInit, OnDestroy {
   }
 
   async copyCodes(): Promise<void> {
-    await navigator.clipboard.writeText(recoveryText(this.view!.organisation, this.view!.newCodes!));
-    this.toast.success('Organisation ID and codes copied.');
+    try {
+      await navigator.clipboard.writeText(recoveryText(this.view!.organisation, this.view!.newCodes!));
+      this.toast.success('Copied. Paste them somewhere only you can open, such as a password manager.');
+    } catch {
+      this.toast.error('They could not be copied. Download or print them instead.');
+    }
   }
 
   downloadCodes(): void {

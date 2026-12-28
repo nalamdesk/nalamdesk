@@ -103,11 +103,11 @@ describe('what the screens ask, answered on the device', () => {
         const root = users.find((user) => user.is_root);
         const second = client();
         expect(await second.login('second', 'another long password')).toMatchObject({ user: { role: 'admin', is_root: false } });
-        const own = { adminPassword: 'another long password' };
+        const confirm = { adminPassword: 'another long password' };
         for (const [method, input] of [
-            ['saveUser', { id: root.id, username: 'doctor', name: 'Taken', role: 'receptionist', ...own }],
-            ['deleteUser', root.id], ['purgeUser', { id: root.id, ...own }],
-            ['setOrgAdmin', { userId: root.id, orgAdmin: false, ...own }],
+            ['saveUser', { id: root.id, username: 'doctor', name: 'Taken', role: 'receptionist', ...confirm }],
+            ['deleteUser', root.id], ['purgeUser', { id: root.id, ...confirm }],
+            ['setOrgAdmin', { userId: root.id, orgAdmin: false, ...confirm }],
             ['saveUserOverride', { userId: root.id, capability: 'getPatients', effect: 'deny' }]
         ] as const) {
             await expect(second.invoke(method, [input]), method).rejects.toThrow('Only the root user');
@@ -115,7 +115,14 @@ describe('what the screens ask, answered on the device', () => {
         await expect(second.call('POST', `/api/admin/users/${root.id}/password`, { adminPassword: 'another long password', temporaryPassword: 'a temporary password' }))
             .rejects.toThrow('Only the root user');
         expect(await doctor.login('doctor', admin.password)).toMatchObject({ user: { is_root: true } });
-        await doctor.invoke('saveUser', [{ id: root.id, username: 'doctor', name: 'Dr. Test', role: 'admin', adminPassword: admin.password }]);
+        const own = { id: root.id, username: 'doctor', name: 'Dr. Test', role: 'admin', adminPassword: admin.password };
+        await doctor.invoke('saveUser', [own]);
+        // Nor can it step down, which would hand the place to the next administrator.
+        await expect(doctor.invoke('saveUser', [{ ...own, role: 'doctor' }])).rejects.toThrow('your own');
+        await expect(doctor.invoke('saveUser', [{ ...own, active: 0 }])).rejects.toThrow('your own');
+        await expect(doctor.invoke('deleteUser', [root.id])).rejects.toThrow('your own');
+        await expect(doctor.invoke('setOrgAdmin', [{ userId: root.id, orgAdmin: false }])).rejects.toThrow('your own');
+        expect((await doctor.invoke<any[]>('getUsers', [])).find((user) => user.is_root).username).toBe('doctor');
     });
 
     it('keeps a role to its own methods, and sends a temporary password to be changed', async () => {

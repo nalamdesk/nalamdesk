@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import type { AdminFacility, FacilityAdminData } from '../settings/facilities-admin.component';
+import { signedInFacility, type AdminFacility, type FacilityAdminData } from '../settings/facilities-admin.component';
 import { HFR_ID } from '../../../shared/hfr-id';
 import { DataService } from '../services/api.service';
 import { AuthService } from '../services/auth.service';
@@ -134,8 +134,7 @@ export class GettingStartedComponent implements OnInit {
   private async loadFacility(): Promise<void> {
     try {
       const { facilities } = await this.data.invoke<FacilityAdminData>('getFacilityAdmin');
-      const here = this.auth.getUser()?.facilityId;
-      this.facility.set(facilities.find((one) => one.id === here) ?? facilities[0] ?? null);
+      this.facility.set(signedInFacility(facilities, this.auth.getUser()?.facilityId) ?? null);
       this.editing.set(!this.facility()?.abdm_hfr_id);
     } catch (e) {
       this.failed(e);

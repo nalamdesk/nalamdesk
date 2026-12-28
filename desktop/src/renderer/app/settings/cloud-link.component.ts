@@ -6,7 +6,7 @@ import { AuthService } from '../services/auth.service';
 import { CloudService } from '../services/cloud.service';
 import { LegalLinksComponent } from '../shared/components/legal-links.component';
 import { isSealedRecords } from '../services/sealed-mode';
-import type { FacilityAdminData } from './facilities-admin.component';
+import { signedInFacility, type FacilityAdminData } from './facilities-admin.component';
 
 /**
  * Pairing the current facility with NalamDesk Cloud (#154, #215), then
@@ -172,7 +172,7 @@ export class CloudLinkComponent implements OnInit, OnDestroy {
     /** Already given under Getting started, so it is not asked for again. */
     private async fillHfrId(): Promise<void> {
         const found = await this.data?.invoke<FacilityAdminData>('getFacilityAdmin').catch(() => null);
-        const here = found?.facilities.find((one) => one.id === this.auth?.getUser()?.facilityId) ?? found?.facilities[0];
+        const here = signedInFacility(found?.facilities ?? [], this.auth?.getUser()?.facilityId);
         this.ngZone.run(() => { this.hfrId ||= here?.abdm_hfr_id ?? ''; });
     }
 

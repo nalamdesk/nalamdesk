@@ -6,6 +6,7 @@ import { AuthService } from '../services/auth.service';
 import { DialogService } from '../shared/services/dialog.service';
 import { ToastService } from '../shared/services/toast.service';
 import { TourService } from '../shared/services/tour.service';
+import { signedInFacility } from '../settings/facilities-admin.component';
 import { GettingStartedComponent } from './getting-started.component';
 
 describe('GettingStartedComponent', () => {
@@ -63,6 +64,13 @@ describe('GettingStartedComponent', () => {
     fixture.detectChanges();
     expect(facility).toMatchObject({ id: 1, code: 'MAIN', phone: '9876543210', abdm_hfr_id: 'IN2710000123' });
     expect(html.querySelector('[data-testid="hfr-saved"]')?.textContent).toContain('IN2710000123');
+  });
+
+  it('never gives the HFR ID to a facility that is not the one signed in to', () => {
+    const other = { ...facility, id: 2 };
+    expect(signedInFacility([facility, other], 2)).toBe(other);
+    expect(signedInFacility([facility, other], undefined)).toBeUndefined();
+    expect(signedInFacility([facility], undefined)).toBe(facility);
   });
 
   it('lets the HFR ID be skipped and added later', async () => {

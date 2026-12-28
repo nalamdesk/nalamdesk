@@ -98,9 +98,12 @@ export async function bookingStatus(ref: string): Promise<Visit> {
     return call(`/api/booking/${encodeURIComponent(ref)}`);
 }
 
-/** Calls a visit off. `sealed` tells the clinic which one, in words only it can open. */
-export async function cancelBooking(ref: string, sealed: string, sealedTo: string): Promise<void> {
-    const body = JSON.stringify({ sealed, sealedTo });
+/**
+ * Calls a visit off, with the number it was booked with. `sealed` tells the
+ * clinic which one, in words only it can open.
+ */
+export async function cancelBooking(ref: string, sealed: string, sealedTo: string, phoneDigest: string): Promise<void> {
+    const body = JSON.stringify({ sealed, sealedTo, phoneDigest });
     await call(`/api/booking/${encodeURIComponent(ref)}/cancel`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-amz-content-sha256': await sha256Hex(body) },

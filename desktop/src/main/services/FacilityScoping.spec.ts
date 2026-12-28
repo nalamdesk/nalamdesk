@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DatabaseService } from './DatabaseService';
+import { MIGRATIONS } from '../schema/migrations';
 import { TestDatabase } from '../testing/TestDatabase';
 import { invokeDbMethod } from '../../shared/ipc-db-args';
 import { currentFacilityId, runWithContext, setFallbackFacility } from '../../shared/request-context';
@@ -221,10 +222,13 @@ describe('facility scoping (#195)', () => {
         at(BRANCH, () => service.cancelAppointmentRequest('req-1'));
         expect(db.prepare('SELECT status FROM appointments WHERE id = ?').get(appointmentId)).toEqual({ status: 'cancelled' });
         expect(at(BRANCH, () => service.getAppointmentRequest('req-1'))?.status).toBe('cancelled');
-        // A note that arrives before its request keeps the request from showing.
+        // A request accepted before the upgrade is linked to its appointment by it.
+        at(BRANCH, () => service.saveAppointmentRequest({ id: 'req-2', patient_name: 'B', phone: '9000000002', date: '2026-11-03', time: '09:15', reason: '' }));
+        const earlier = at(BRANCH, () => service.acceptAppointmentRequest('req-2', { date: '2026-11-03', time: '09:15' })).appointmentId;
+        db.prepare("UPDATE appointment_requests SET appointment_id = NULL WHERE id = 'req-2'").run();
+        MIGRATIONS.find((m) => m.version === 72)!.up(db);
         at(BRANCH, () => service.cancelAppointmentRequest('req-2'));
-        at(BRANCH, () => service.saveAppointmentRequest({ id: 'req-2', patient_name: 'B', phone: '2', date: '2026-11-03', time: '09:15', reason: '' }));
-        expect(at(BRANCH, () => service.getAppointmentRequest('req-2'))?.status).toBe('cancelled');
+        expect(db.prepare('SELECT status FROM appointments WHERE id = ?').get(earlier)).toEqual({ status: 'cancelled' });
     });
 
     it('lists only the doctors granted at the facility', () => {

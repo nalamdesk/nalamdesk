@@ -286,9 +286,21 @@ export class DynamoBookingStore implements BookingStore {
         })));
     }
 
+    takeCancelTry(ref: string, max: number) {
+        return conditional(() => this.db.send(new UpdateCommand({
+            TableName: this.table,
+            Key: { ref },
+            UpdateExpression: 'ADD cancelTries :one',
+            ConditionExpression: 'attribute_exists(#ref) AND (attribute_not_exists(cancelTries) OR cancelTries < :max)',
+            ExpressionAttributeNames: { '#ref': 'ref' },
+            ExpressionAttributeValues: { ':one': 1, ':max': max }
+        })));
+    }
+
     decide(ref: string, status: 'accepted' | 'declined', outcome: Decided) {
-        // A decided request no longer counts toward the phone limit, so its
-        // phone key is dropped with the decision.
+        // A decided request no longer counts toward the phone limit, so it
+        // leaves the phone index. A confirmed visit keeps the phone key, which
+        // cancelling it asks for.
         const names: Record<string, string> = { '#s': 'status', '#ttl': 'ttl' };
         const values: Record<string, unknown> = {
             ':status': status,
@@ -305,7 +317,7 @@ export class DynamoBookingStore implements BookingStore {
         return conditional(() => this.db.send(new UpdateCommand({
             TableName: this.table,
             Key: { ref },
-            UpdateExpression: `${set} REMOVE phoneIndex, phoneKey`,
+            UpdateExpression: `${set} REMOVE ${status === 'accepted' ? 'phoneIndex' : 'phoneIndex, phoneKey'}`,
             ConditionExpression: '#s = :requested',
             ExpressionAttributeNames: names,
             ExpressionAttributeValues: values

@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import { ApiError, bookingStatus, cancelBooking, type Visit } from '../lib/api';
 import { downloadCalendar, visitCalendar } from '../lib/calendar';
-import { formatReference, parseReference, type CancelNote } from '../lib/booking';
+import { formatReference, normalisePhone, parseReference, phoneDigest, type CancelNote } from '../lib/booking';
 import { istToday, longDate, shortDate, timeLabel } from '../lib/dates';
 import { seal } from '../lib/seal';
 import { forgetVisit, saveVisit, savedVisits } from '../lib/visits';
@@ -225,17 +225,27 @@ function Found({ refCode }: { refCode: string }) {
 function Changes({ visit, onCancelled }: { visit: Visit; onCancelled: () => void }) {
     const [asking, setAsking] = useState(false);
     const [sending, setSending] = useState(false);
-    const [failed, setFailed] = useState(false);
+    const [failed, setFailed] = useState<string | null>(null);
+    const [phone, setPhone] = useState('');
+    const phoneId = useId();
     const clinic = visit.clinic!;
     const carried = { replaces: visit.ref };
 
-    const cancel = async () => {
+    const cancel = async (event: FormEvent) => {
+        event.preventDefault();
+        if (sending) return;
+        const number = normalisePhone(phone);
+        if (!number) {
+            setFailed('Enter the phone number you booked with.');
+            return;
+        }
         setSending(true);
-        setFailed(false);
+        setFailed(null);
         try {
-            const note: CancelNote = { v: 1, kind: 'cancel', ref: visit.ref, clinicId: clinic.clinicId, sentAt: new Date().toISOString() };
+            const note: CancelNote = { v: 1, kind: 'cancel', ref: visit.ref, clinicId: clinic.clinicId, phone: number, sentAt: new Date().toISOString() };
             const plain = new TextEncoder().encode(JSON.stringify(note));
-            const send = async (key: string) => cancelBooking(visit.ref, await seal(plain, key, clinic.clinicId), key);
+            const digest = await phoneDigest(number);
+            const send = async (key: string) => cancelBooking(visit.ref, await seal(plain, key, clinic.clinicId), key, digest);
             try {
                 await send(clinic.sealingPublicKey!);
             } catch (error) {
@@ -246,8 +256,11 @@ function Changes({ visit, onCancelled }: { visit: Visit; onCancelled: () => void
             }
             setAsking(false);
             onCancelled();
-        } catch {
-            setFailed(true);
+        } catch (error) {
+            const code = error instanceof ApiError ? error.code : '';
+            if (code === 'wrong_phone') setFailed('That is not the number this visit was booked with.');
+            else if (code === 'too_many_tries') setFailed('Too many tries. Call the clinic to cancel.');
+            else setFailed('It did not go through. Try again, or call the clinic.');
         } finally {
             setSending(false);
         }
@@ -255,12 +268,17 @@ function Changes({ visit, onCancelled }: { visit: Visit; onCancelled: () => void
 
     if (asking) {
         return (
-            <div className="flex flex-col gap-2.5 rounded-[10px] border border-line p-4" role="group" aria-label="Cancel this visit">
+            <form onSubmit={cancel} noValidate className="flex flex-col gap-2.5 rounded-[10px] border border-line p-4" aria-label="Cancel this visit">
                 <p className="font-semibold">Cancel this visit?</p>
-                {failed && <p role="alert" className="text-danger">It did not go through. Try again, or call the clinic.</p>}
-                <button type="button" className="btn btn-primary" onClick={cancel} disabled={sending}>{sending ? 'Cancelling…' : 'Yes, cancel it'}</button>
-                <button type="button" className="btn btn-outline" onClick={() => setAsking(false)} disabled={sending}>Keep it</button>
-            </div>
+                <div>
+                    <label htmlFor={phoneId} className="label">Phone number you booked with</label>
+                    <input id={phoneId} className="field tabular-nums" type="tel" inputMode="tel" autoComplete="tel" maxLength={20} value={phone}
+                        onChange={(e) => setPhone(e.target.value)} aria-invalid={Boolean(failed)} aria-describedby={failed ? `${phoneId}-error` : undefined} />
+                </div>
+                {failed && <p id={`${phoneId}-error`} role="alert" className="text-danger">{failed}</p>}
+                <button type="submit" className="btn btn-primary" disabled={sending}>{sending ? 'Cancelling…' : 'Yes, cancel it'}</button>
+                <button type="button" className="btn btn-outline" onClick={() => { setAsking(false); setFailed(null); }} disabled={sending}>Keep it</button>
+            </form>
         );
     }
     return (

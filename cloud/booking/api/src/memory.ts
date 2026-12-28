@@ -158,7 +158,7 @@ export class MemoryBookingStore implements BookingStore {
         if (!row || row.status !== 'requested') return false;
         Object.assign(row, withoutUndefined(outcome));
         row.status = status;
-        delete row.phoneKey;
+        if (status === 'declined') delete row.phoneKey;
         return true;
     }
 
@@ -167,6 +167,13 @@ export class MemoryBookingStore implements BookingStore {
         if (!row || (row.status !== 'requested' && row.status !== 'accepted')) return false;
         Object.assign(row, outcome, { status: 'cancelled' });
         delete row.phoneKey;
+        return true;
+    }
+
+    async takeCancelTry(ref: string, max: number) {
+        const row = this.rows.get(ref);
+        if (!row || (row.cancelTries ?? 0) >= max) return false;
+        row.cancelTries = (row.cancelTries ?? 0) + 1;
         return true;
     }
 }

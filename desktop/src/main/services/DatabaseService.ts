@@ -5382,12 +5382,7 @@ export class DatabaseService {
     cancelAppointmentRequest(id: string, status: 'cancelled' | 'moved' = 'cancelled') {
         this.db.transaction(() => {
             const req = this.db.prepare('SELECT * FROM appointment_requests WHERE id = ?').get(id) as any;
-            if (!req) {
-                // Its request has not arrived: keep it from showing when it does.
-                this.db.prepare('INSERT INTO appointment_requests (id, status, facility_id) VALUES (?, ?, ?)')
-                    .run(id, status, this.facilityId());
-                return;
-            }
+            if (!req) return;
             this.assertSameFacility(req, 'Booking request');
             if (req.status === 'cancelled' || req.status === 'moved') return;
             this.db.prepare('UPDATE appointment_requests SET status = ? WHERE id = ?').run(status, id);

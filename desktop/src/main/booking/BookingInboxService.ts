@@ -109,13 +109,21 @@ export function parseBookingPayload(plain: Buffer, clinicId: string): BookingReq
     };
 }
 
-/** The reference in a patient's note that a visit is off, or null for any other payload. */
-export function parseCancelNote(plain: Buffer, clinicId: string): string | null {
+export interface CancelledVisit {
+    ref: string;
+    /** The number the patient gave, checked against the request's. */
+    phone: string;
+}
+
+/** A patient's note that a visit is off, or null for any other payload. */
+export function parseCancelNote(plain: Buffer, clinicId: string): CancelledVisit | null {
     const payload = JSON.parse(plain.toString('utf8'));
     if (payload?.kind !== 'cancel') return null;
     if (payload.v !== 1 || typeof payload.ref !== 'string' || !REF_PATTERN.test(payload.ref)) throw new Error('bad_ref');
     if (payload.clinicId !== clinicId) throw new Error('wrong_clinic');
-    return payload.ref;
+    const phone = typeof payload.phone === 'string' ? payload.phone.replace(/\D/g, '') : '';
+    if (phone.length < 10 || phone.length > 15) throw new Error('bad_contact');
+    return { ref: payload.ref, phone };
 }
 
 export interface BookingInboxDeps {
@@ -173,7 +181,7 @@ export class BookingInboxService implements MailboxHandler {
     handle(item: MailboxItem): HandleResult {
         const clinicId = this.deps.key.clinicId();
         let request: BookingRequest | null = null;
-        let cancelled: string | null;
+        let cancelled: CancelledVisit | null;
         try {
             const plain = openSealed(item.sealed, this.deps.key.privateKey(), clinicId, BOOKING_TYPE);
             cancelled = parseCancelNote(plain, clinicId);
@@ -185,7 +193,7 @@ export class BookingInboxService implements MailboxHandler {
             return 'dropped';
         }
         try {
-            if (cancelled) this.deps.store.cancelAppointmentRequest(cancelled);
+            if (cancelled) return this.calledOff(cancelled);
             if (request) {
                 this.deps.store.saveAppointmentRequest({
                     id: request.ref,
@@ -203,6 +211,22 @@ export class BookingInboxService implements MailboxHandler {
             log.error('[Booking] Could not save a booking request', error);
             return 'retry';
         }
+    }
+
+    /**
+     * A note that a visit is off counts only with the number it was booked
+     * with: the reference alone travels in shared links.
+     */
+    private calledOff({ ref, phone }: CancelledVisit): HandleResult {
+        const request = this.deps.store.getAppointmentRequest(ref);
+        // The request is older mail that is not saved yet: come back to this.
+        if (!request) return 'retry';
+        if (request.phone !== phone) {
+            log.warn('[Booking] Ignoring a cancellation that does not have the booking\'s phone number');
+            return 'dropped';
+        }
+        this.deps.store.cancelAppointmentRequest(ref);
+        return 'saved';
     }
 
     // ---- Accept / decline ----

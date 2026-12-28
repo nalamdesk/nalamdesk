@@ -74,5 +74,7 @@ export interface CancelNote {
     kind: 'cancel';
     ref: string;
     clinicId: string;
+    /** The number the visit was booked with, which the clinic's computer checks. */
+    phone: string;
     sentAt: string;
 }

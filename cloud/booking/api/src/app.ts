@@ -348,14 +348,19 @@ export function createBookingApp(deps: BookingDeps): Hono {
         });
     });
 
-    /** Marks a visit off and frees its time. Safe to repeat. */
+    /**
+     * Marks a visit off and frees its time. Safe to repeat: a repeat frees the
+     * time again, in case an earlier attempt stopped half way. False when the
+     * visit could not be called off.
+     */
     const cancelBooking = async (ref: string) => {
         const before = await deps.bookings.get(ref);
         if (!before) return false;
         const now = nowMs();
-        if (!(await deps.bookings.cancel(ref, { decidedAt: now, expiresAt: Math.min(before.expiresAt, now + POLICY.requestTtlMs) }))) return false;
+        await deps.bookings.cancel(ref, { decidedAt: now, expiresAt: Math.min(before.expiresAt, now + POLICY.requestTtlMs) });
         // Read again: an acceptance may have given it a time just before.
-        const booking = (await deps.bookings.get(ref)) ?? before;
+        const booking = await deps.bookings.get(ref);
+        if (booking?.status !== 'cancelled') return false;
         const held = new Set([booking.slotId, booking.visit ? slotIdOf(booking.visit.date, booking.visit.time) : null]);
         for (const slotId of held) {
             if (slotId) await deps.slots.release(booking.clinicId, slotId, ref);
@@ -363,8 +368,10 @@ export function createBookingApp(deps: BookingDeps): Hono {
         return true;
     };
 
-    // The patient calls a visit off. The clinic is told by a sealed note in
-    // its mailbox, like the request itself, so no name travels in the clear.
+    // The patient calls a visit off, giving the phone number it was booked
+    // with: the reference alone travels in shared links. The clinic is told by
+    // a sealed note in its mailbox, like the request itself, so no name or
+    // number travels in the clear.
     app.post('/api/booking/:ref/cancel', bodyLimit({
         maxSize: LIMITS.bookBodyBytes,
         onError: (c) => refuse(c, 413, 'body_too_large')
@@ -376,11 +383,15 @@ export function createBookingApp(deps: BookingDeps): Hono {
         const body = await readJson(c);
         const sealed = body?.sealed;
         const sealedTo = body?.sealedTo;
+        const digest = body?.phoneDigest;
         const fail = (status: number, code: string, extra: Record<string, unknown> = {}, clinicId?: string) => {
             timed({ route: 'status', path, clinicId, status, code }, started);
             return refuse(c, status, code, extra);
         };
-        if (!BOOKING_REF.test(ref) || !isSealedEnvelope(sealed) || !isX25519PublicKey(sealedTo)) return fail(400, 'bad_request');
+        if (
+            !BOOKING_REF.test(ref) || !isSealedEnvelope(sealed) || !isX25519PublicKey(sealedTo)
+            || typeof digest !== 'string' || !PHONE_DIGEST.test(digest)
+        ) return fail(400, 'bad_request');
         const booking = await deps.bookings.get(ref);
         if (!booking || booking.expiresAt <= nowMs()) return fail(404, 'unknown_ref');
         const { clinicId } = booking;
@@ -388,13 +399,20 @@ export function createBookingApp(deps: BookingDeps): Hono {
             timed({ route: 'status', path, clinicId, status: 200 }, started);
             return c.json({ ref, status: STATUS_LABEL.cancelled });
         };
-        if (booking.status === 'cancelled') return done();
+        if (booking.status === 'cancelled') {
+            await cancelBooking(ref);
+            return done();
+        }
         if (booking.status === 'declined') return fail(409, 'already_decided', { status: STATUS_LABEL.declined }, clinicId);
         const clinic = await deps.clinics.get(clinicId);
         if (!clinic) return fail(404, 'unknown_clinic', {}, clinicId);
         const active = clinic.deviceId ? await deps.activeDevices.isActive(clinic.deviceId, clinicId).catch(() => false) : false;
         if (!active) return fail(503, 'clinic_unavailable', {}, clinicId);
         if (sealedTo !== clinic.sealingPublicKey) return fail(409, 'clinic_key_changed', { sealingPublicKey: clinic.sealingPublicKey }, clinicId);
+        // Counted before the number is compared, so guesses sent together cannot
+        // get past the limit.
+        if (!(await deps.bookings.takeCancelTry(ref, LIMITS.cancelTries))) return fail(429, 'too_many_tries', {}, clinicId);
+        if (booking.phoneKey !== phoneKey(clinicId, digest)) return fail(403, 'wrong_phone', {}, clinicId);
         // The note first: a visit must not read as cancelled when the clinic
         // was never told.
         try {
@@ -402,8 +420,10 @@ export function createBookingApp(deps: BookingDeps): Hono {
         } catch {
             return fail(503, 'mailbox_unavailable', {}, clinicId);
         }
-        await cancelBooking(ref);
+        const off = await cancelBooking(ref);
         deps.doorbell.ring(clinicId).catch(() => undefined);
+        // The clinic declined it in the meantime.
+        if (!off) return fail(409, 'already_decided', { status: STATUS_LABEL.declined }, clinicId);
         return done();
     });
 

@@ -2309,6 +2309,17 @@ export const MIGRATIONS = [
             if (!tableExists(db, 'appointment_requests')) return;
             addColumn(db, 'appointment_requests', 'appointment_id INTEGER');
             addColumn(db, 'appointment_requests', 'replaces TEXT');
+            // Link requests accepted before now to the appointment each one
+            // made: same phone, facility, date and time.
+            if (!tableExists(db, 'appointments') || !tableExists(db, 'patients')) return;
+            db.exec(`
+                UPDATE appointment_requests SET appointment_id = (
+                    SELECT a.id FROM appointments a JOIN patients p ON p.id = a.patient_id
+                    WHERE p.mobile = appointment_requests.phone AND a.facility_id = appointment_requests.facility_id
+                        AND a.date = appointment_requests.date AND a.time = appointment_requests.time
+                    ORDER BY a.id DESC LIMIT 1)
+                WHERE status = 'accepted' AND appointment_id IS NULL
+            `);
         }
     }
 ];

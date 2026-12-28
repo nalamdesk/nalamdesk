@@ -18,7 +18,9 @@ export const LIMITS = {
     textField: 80,
     addressField: 200,
     publishDays: 14,
-    slotsPerDay: 96
+    slotsPerDay: 96,
+    /** Phone numbers that may be tried against one visit before it must be cancelled by phone. */
+    cancelTries: 10
 };
 
 function base64Bytes(value: unknown): number {

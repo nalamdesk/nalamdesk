@@ -3,6 +3,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addDays, istToday } from '../src/lib/dates';
+import { phoneDigest } from '../src/lib/booking';
 import { App } from '../src/App';
 import { open } from './sealReference';
 
@@ -26,7 +27,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 let bookCalls: { headers: Headers; body: any }[];
 let bookResponse: () => Response;
 let visitResponse: (ref: string) => Response;
-let cancelCalls: { sealed: string; sealedTo: string }[];
+let cancelCalls: { sealed: string; sealedTo: string; phoneDigest: string }[];
 let cancelResponse: () => Response;
 const visit = (ref: string, more: Record<string, unknown> = {}) => ({
     ref, status: 'Requested', clinicName: arogya.name, clinic: arogya, slot: { date: day1, time: '16:00' }, requestedAt: Date.now(), decidedAt: null, ...more
@@ -280,10 +281,28 @@ describe('the visit page', () => {
         await user.click(await screen.findByRole('button', { name: 'Cancel visit' }));
         expect(cancelCalls).toHaveLength(0);
         await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }));
+        expect(screen.getByRole('alert').textContent).toBe('Enter the phone number you booked with.');
+        expect(cancelCalls).toHaveLength(0);
+        await user.type(screen.getByLabelText('Phone number you booked with'), '+91 98765 43210');
+        await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }));
         expect(await screen.findByRole('heading', { name: 'This visit is cancelled' })).toBeTruthy();
         expect(cancelCalls.map((c) => c.sealedTo)).toEqual([publicRaw, afterRaw]);
         expect(JSON.parse(open(cancelCalls[0]!.sealed, keys.privateKey, 'c1', 'booking-request').toString()))
-            .toMatchObject({ v: 1, kind: 'cancel', ref: '7K3P9QXA2B4M', clinicId: 'c1' });
+            .toMatchObject({ v: 1, kind: 'cancel', ref: '7K3P9QXA2B4M', clinicId: 'c1', phone: '9876543210' });
+        expect(cancelCalls[0]!.phoneDigest).toBe(await phoneDigest('9876543210'));
+    });
+
+    it('keeps the visit when the number is not the one it was booked with', async () => {
+        const user = userEvent.setup();
+        window.history.replaceState(null, '', '/booking/7K3P9QXA2B4M');
+        visitResponse = (ref) => json(visit(ref, { status: 'Accepted' }));
+        cancelResponse = () => json({ error: 'wrong_phone' }, 403);
+        render(<App />);
+        await user.click(await screen.findByRole('button', { name: 'Cancel visit' }));
+        await user.type(screen.getByLabelText('Phone number you booked with'), '9000000000');
+        await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }));
+        expect((await screen.findByRole('alert')).textContent).toBe('That is not the number this visit was booked with.');
+        expect(screen.queryByRole('heading', { name: 'This visit is cancelled' })).toBeNull();
     });
 
     it('asks for a new time as a replacement and leaves the old visit alone', async () => {

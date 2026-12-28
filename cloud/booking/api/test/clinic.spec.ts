@@ -66,7 +66,8 @@ describe('signed clinic routes', () => {
         expect(await res.json()).toEqual({ ref, status: 'Accepted' });
         expect((await h.slots.get(CLINIC_ID, `${TOMORROW}T10:00`))!.state).toBe('booked');
         expect((await (await h.app.request(`/api/booking/${ref}`)).json()).status).toBe('Accepted');
-        expect(h.bookings.rows.get(ref)!.phoneKey).toBeUndefined();
+        // Kept, so that only this number can cancel the visit.
+        expect(h.bookings.rows.get(ref)!.phoneKey).toBeDefined();
         // A retry is answered the same; a change of mind is refused.
         expect((await h.clinicCall('POST', `/api/clinic/bookings/${ref}/decision`, { decision: 'accepted' })).status).toBe(200);
         expect((await h.clinicCall('POST', `/api/clinic/bookings/${ref}/decision`, { decision: 'declined' })).status).toBe(409);
@@ -79,6 +80,7 @@ describe('signed clinic routes', () => {
         expect((await h.clinicCall('POST', `/api/clinic/bookings/${ref}/decision`, { decision: 'declined' })).status).toBe(200);
         expect((await h.slots.get(CLINIC_ID, `${TOMORROW}T10:00`))!.state).toBe('available');
         expect((await (await h.app.request(`/api/booking/${ref}`)).json()).status).toBe('Declined');
+        expect(h.bookings.rows.get(ref)!.phoneKey).toBeUndefined();
         expect((await h.book({ phone: '9000000003' })).status).toBe(201);
     });
 

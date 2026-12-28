@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { CLINIC_ID, harness, newRef, TOMORROW } from './helpers.js';
+import { CLINIC_ID, harness, newRef, phoneDigest, TOMORROW } from './helpers.js';
 
 type Harness = Awaited<ReturnType<typeof harness>>;
 
 const slotId = `${TOMORROW}T10:00`;
 const later = `${TOMORROW}T10:30`;
 
-const cancel = (h: Harness, ref: string, sealedTo = h.clinic.publicRaw) =>
-    h.post(`/api/booking/${ref}/cancel`, { sealed: h.sealFor({ v: 1, kind: 'cancel', ref, clinicId: CLINIC_ID }), sealedTo });
+// The number the harness books with.
+const PHONE = '9876543210';
+const cancel = (h: Harness, ref: string, sealedTo = h.clinic.publicRaw, phone = PHONE) =>
+    h.post(`/api/booking/${ref}/cancel`, { sealed: h.sealFor({ v: 1, kind: 'cancel', ref, clinicId: CLINIC_ID, phone }), sealedTo, phoneDigest: phoneDigest(phone) });
 const status = async (h: Harness, ref: string) => (await h.app.request(`/api/booking/${ref}`)).json();
 const openTimes = async (h: Harness) => ((await (await h.app.request(`/api/slots/${CLINIC_ID}`)).json()).slots as { slotId: string }[]).map((s) => s.slotId);
 const decide = (h: Harness, ref: string, extra: Record<string, unknown> = {}) =>
@@ -67,6 +69,37 @@ describe('cancelling a visit', () => {
         expect([old.status, await old.json()]).toEqual([409, { error: 'clinic_key_changed', sealingPublicKey: h.clinic.publicRaw }]);
         await h.clinicCall('POST', `/api/clinic/bookings/${ref}/decision`, { decision: 'declined' });
         expect((await cancel(h, ref)).status).toBe(409);
+    });
+
+    it('asks for the number the visit was booked with, and stops after ten tries', async () => {
+        const h = await harness();
+        const ref = newRef();
+        await h.book({ ref, slotId });
+        await decide(h, ref);
+        const wrong = () => cancel(h, ref, h.clinic.publicRaw, '9000000000');
+
+        const refused = await wrong();
+        expect([refused.status, await refused.json()]).toEqual([403, { error: 'wrong_phone' }]);
+        expect((await status(h, ref)).status).toBe('Accepted');
+        expect(h.mailbox).toHaveLength(1);
+        for (let i = 1; i < 10; i++) expect((await wrong()).status).toBe(403);
+
+        const locked = await cancel(h, ref);
+        expect([locked.status, await locked.json()]).toEqual([429, { error: 'too_many_tries' }]);
+        expect((await status(h, ref)).status).toBe('Accepted');
+    });
+
+    it('frees the time on a repeat when the first attempt could not', async () => {
+        const h = await harness();
+        const ref = newRef();
+        await h.book({ ref, slotId });
+        const release = h.slots.release.bind(h.slots);
+        h.slots.release = async () => { throw new Error('down'); };
+        expect((await cancel(h, ref)).status).toBe(500);
+        h.slots.release = release;
+        expect(await openTimes(h)).not.toContain(slotId);
+        expect((await cancel(h, ref)).status).toBe(200);
+        expect(await openTimes(h)).toContain(slotId);
     });
 
     it('lets the old visit go only when the clinic confirms the new time', async () => {

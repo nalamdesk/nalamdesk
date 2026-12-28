@@ -87,9 +87,22 @@ describeUnits('BookingInboxService', () => {
     it('marks a visit the patient called off', () => {
         const h = setup();
         const note = h.booking({ kind: 'cancel' });
-        expect(h.service.handle({ id: 'm1', type: 'booking-request', sealed: note })).toBe('saved');
+        // Its request is older mail not saved yet, so it waits for it.
+        expect(h.service.handle({ id: 'm2', type: 'booking-request', sealed: note })).toBe('retry');
+        h.service.handle({ id: 'm1', type: 'booking-request', sealed: h.booking() });
+        expect(h.service.handle({ id: 'm2', type: 'booking-request', sealed: note })).toBe('saved');
         expect(h.statuses).toEqual({ [REF]: 'cancelled' });
-        expect(h.saved).toEqual([]);
+        expect(h.saved).toHaveLength(1);
+    });
+
+    it('ignores a cancellation without the number the visit was booked with', () => {
+        const h = setup();
+        h.service.handle({ id: 'm1', type: 'booking-request', sealed: h.booking() });
+        for (const phone of ['9000000000', undefined]) {
+            const note = h.booking({ kind: 'cancel', phone });
+            expect(h.service.handle({ id: 'm2', type: 'booking-request', sealed: note })).toBe('dropped');
+        }
+        expect(h.statuses).toEqual({});
     });
 
     it('lets the old visit go when the same phone\'s new time is confirmed', async () => {

@@ -126,8 +126,14 @@ export interface Booking {
     clinicId: string;
     slotId: string | null;
     status: BookingStatus;
-    /** HMAC of the browser's phone digest under a server pepper; never the number. Dropped once decided. */
+    /**
+     * HMAC of the browser's phone digest under a server pepper; never the number.
+     * A confirmed visit keeps it, so only that number can cancel; a decline or a
+     * cancellation drops it.
+     */
     phoneKey?: string;
+    /** Attempts to cancel with a phone number, right or wrong. */
+    cancelTries?: number;
     createdAt: number;
     decidedAt?: number;
     /** The confirmed date and time, once the clinic accepts. Never a name, phone or reason. */
@@ -153,4 +159,6 @@ export interface BookingStore {
     decide(ref: string, status: 'accepted' | 'declined', outcome: Decided): Promise<boolean>;
     /** requested or accepted -> cancelled; false if it was declined or already cancelled. */
     cancel(ref: string, outcome: Pick<Decided, 'decidedAt' | 'expiresAt'>): Promise<boolean>;
+    /** Counts one attempt to cancel; false once `max` have been made. */
+    takeCancelTry(ref: string, max: number): Promise<boolean>;
 }

@@ -130,6 +130,8 @@ describe('what the screens ask, answered on the device', () => {
         expect((await doctor.invoke<any[]>('getUsers', [])).find((user) => user.is_root).username).toBe('doctor');
         await expect(session.assertMayReplaceRecovery('not it')).rejects.toThrow('not your password');
         await session.assertMayReplaceRecovery(admin.password);
+        const nobody = new StaffSession(device, (hash, password) => argon2.verify(hash, password));
+        await expect(nobody.assertMayReplaceRecovery(admin.password)).rejects.toThrow('Sign in first');
     });
 
     it('keeps a role to its own methods, and sends a temporary password to be changed', async () => {

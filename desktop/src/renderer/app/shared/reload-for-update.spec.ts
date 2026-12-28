@@ -41,6 +41,12 @@ describe('reloadForUpdate', () => {
     expect(toast.error).toHaveBeenCalledTimes(2);
   });
 
+  it('still reloads when what it kept cannot be read', async () => {
+    kept.set('nd.reloaded-for', '["/queue"');
+    await reloadForUpdate({ url: '/queue', error: missing }, page, toast);
+    expect(page.location.reload).toHaveBeenCalledTimes(1);
+  });
+
   it('leaves other errors, and the app that is not hosted, alone', async () => {
     await reloadForUpdate({ url: '/queue', error: new Error('a fault in the page') }, page, toast);
     delete (globalThis as any).nalamdeskSealed;

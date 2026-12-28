@@ -19,12 +19,12 @@ export async function reloadForUpdate(event: Pick<NavigationError, 'url' | 'erro
   if (!isSealedRecords() || !FILE_MISSING.test(String(event.error?.message ?? event.error))) return;
   // Without the service a reload could leave nothing on the screen, and a second one would not help.
   const there = await page.fetch(page.location.pathname, { method: 'HEAD', cache: 'no-store' }).then((r) => r.ok, () => false);
-  const [url, at] = JSON.parse(page.sessionStorage.getItem(TRIED) ?? '["",0]');
-  if (!there || (url === event.url && Date.now() - at < AGAIN_MS)) {
+  const [at, url] = (page.sessionStorage.getItem(TRIED) ?? '').split(' ');
+  if (!there || (url === event.url && Date.now() - Number(at) < AGAIN_MS)) {
     toast.error('This page could not be opened. Check your internet connection and try again.');
     return;
   }
-  page.sessionStorage.setItem(TRIED, JSON.stringify([event.url, Date.now()]));
+  page.sessionStorage.setItem(TRIED, `${Date.now()} ${event.url}`);
   page.history.replaceState(null, '', `#${event.url}`);
   page.location.reload();
 }

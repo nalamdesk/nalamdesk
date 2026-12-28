@@ -372,6 +372,7 @@ export class StaffSession {
      */
     async assertMayReplaceRecovery(password: string): Promise<void> {
         await this.device.run(async (records) => {
+            this.roleIn(records);
             if (this.who!.userId !== rootOf(records)) throw new Error('Only the root user can make new recovery codes');
             if (!await this.ownPasswordIs(records, password)) throw new Error('That is not your password');
         });

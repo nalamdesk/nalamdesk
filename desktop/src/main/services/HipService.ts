@@ -93,7 +93,12 @@ export interface HipDeps {
     lookupHost?: (host: string) => Promise<string[]>;
     nowMs?: () => number;
     newRequestId?: () => string;
-    newOtp?: () => string;
+    newOtp?: (linkRef: string) => string;
+    /**
+     * Posts an encrypted page where this device cannot itself, as in a browser:
+     * whoever passes it on checks that the address is public.
+     */
+    deliver?: (url: string, body: string) => Promise<boolean>;
 }
 
 export type HipCallbackResult = {
@@ -250,8 +255,8 @@ export class HipService {
             .map((context: any) => String(context?.referenceNumber ?? ''));
         if (refs.length === 0 || refs.some((ref) => !known.has(ref))) throw new HipRefusal(1000, 'Care context reference not found.');
         this.refuseLinkedElsewhere(refs, abhaAddress);
-        const otp = this.deps.newOtp ? this.deps.newOtp() : String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
         const linkRef = crypto.randomUUID();
+        const otp = this.deps.newOtp ? this.deps.newOtp(linkRef) : String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
         const expiresAt = this.nowMs() + OTP_TTL_MS;
         this.deps.store.saveHipLinkRequest({
             linkRef,
@@ -563,7 +568,8 @@ export class HipService {
      */
     private async transfer(consentId: string, transactionId: string, url: string, requester: FideliusKeyMaterial, pages: PushPage[]): Promise<void> {
         const fidelius = new FideliusService({ nowMs: () => this.nowMs() });
-        const reachable = await this.publicHost(new URL(url).hostname).catch(() => false);
+        const { deliver } = this.deps;
+        const reachable = !!deliver || await this.publicHost(new URL(url).hostname).catch(() => false);
         const statuses: Array<{ careContextReference: string; hiStatus: string; description: string }> = [];
         for (const [index, page] of pages.entries()) {
             const plaintext = JSON.stringify(page.bundle);
@@ -584,7 +590,8 @@ export class HipService {
                     }],
                     keyMaterial: envelope.keyMaterial
                 });
-                ok = this.deps.fetchFn
+                if (deliver) ok = await deliver(url, body);
+                else ok = this.deps.fetchFn
                     ? (await this.deps.fetchFn(url, {
                         method: 'POST',
                         redirect: 'error',

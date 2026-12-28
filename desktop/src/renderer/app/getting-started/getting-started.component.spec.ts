@@ -3,6 +3,8 @@ import { provideRouter } from '@angular/router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DataService } from '../services/api.service';
 import { AuthService } from '../services/auth.service';
+import { CloudOfferService } from '../services/cloud-offer.service';
+import { CloudService } from '../services/cloud.service';
 import { DialogService } from '../shared/services/dialog.service';
 import { ToastService } from '../shared/services/toast.service';
 import { TourService } from '../shared/services/tour.service';
@@ -16,6 +18,7 @@ describe('GettingStartedComponent', () => {
   const start = vi.fn();
   const toast = { success: vi.fn(), error: vi.fn() };
   const open = vi.fn(async () => true);
+  let pairing: boolean;
   const invoke = vi.fn(async (method: string, input?: any): Promise<any> => {
     if (method === 'getFacilityAdmin') return { facilities: [facility] };
     if (method === 'saveFacility') facility = input;
@@ -39,6 +42,7 @@ describe('GettingStartedComponent', () => {
     facility = { id: 1, code: 'MAIN', name: 'Clinic', kind: 'clinic', phone: '9876543210', abdm_hfr_id: null };
     seeded = false;
     totalPatients = 0;
+    pairing = true;
     TestBed.configureTestingModule({
       imports: [GettingStartedComponent],
       providers: [
@@ -47,7 +51,9 @@ describe('GettingStartedComponent', () => {
         { provide: AuthService, useValue: { getUser: () => ({ role: 'admin', facilityId: 1 }) } },
         { provide: DialogService, useValue: { open } },
         { provide: ToastService, useValue: toast },
-        { provide: TourService, useValue: { start } }
+        { provide: TourService, useValue: { start } },
+        { provide: CloudOfferService, useValue: { load: async () => undefined, pairing: () => pairing } },
+        { provide: CloudService, useValue: { onPairingChanged: () => () => undefined, getStatus: async () => ({ state: 'unpaired', configured: true }) } }
       ]
     });
   });
@@ -64,6 +70,18 @@ describe('GettingStartedComponent', () => {
     fixture.detectChanges();
     expect(facility).toMatchObject({ id: 1, code: 'MAIN', phone: '9876543210', abdm_hfr_id: 'IN2710000123' });
     expect(html.querySelector('[data-testid="hfr-saved"]')?.textContent).toContain('IN2710000123');
+  });
+
+  it('goes on to connect to ABDM once the HFR ID is saved, where this build can', async () => {
+    const before = await show();
+    expect(before.html.querySelector('app-cloud-link')).toBeNull();
+    facility.abdm_hfr_id = 'IN2710000123';
+    const { html } = await show();
+    expect(html.querySelector('app-cloud-link')).not.toBeNull();
+    pairing = false;
+    const without = await show();
+    expect(without.html.querySelector('app-cloud-link')).toBeNull();
+    expect(without.html.textContent).not.toContain('connect it to ABDM');
   });
 
   it('never gives the HFR ID to a facility that is not the one signed in to', () => {

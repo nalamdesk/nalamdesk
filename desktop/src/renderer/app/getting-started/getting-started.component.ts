@@ -1,8 +1,10 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
+import { CloudLinkComponent } from '../settings/cloud-link.component';
 import { signedInFacility, type AdminFacility, type FacilityAdminData } from '../settings/facilities-admin.component';
 import { HFR_ID } from '../../../shared/hfr-id';
+import { CloudOfferService } from '../services/cloud-offer.service';
 import { DataService } from '../services/api.service';
 import { AuthService } from '../services/auth.service';
 import { changeDemoData, confirmDemoChange, type DemoChange } from '../shared/demo-data';
@@ -13,12 +15,12 @@ import { TourService } from '../shared/services/tour.service';
 /**
  * What an administrator of an organisation we host may want to do first. It
  * opens after setup and stays in the menu, so nothing on it is a one-time offer.
+ * Not OnPush: the pairing card inside it is not either, and would not redraw.
  */
 @Component({
   selector: 'app-getting-started',
   standalone: true,
-  imports: [FormsModule, RouterLink],
-  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [CloudLinkComponent, FormsModule, RouterLink],
   template: `
     <div class="h-full w-full overflow-y-auto p-4 md:p-8">
       <div class="mx-auto max-w-3xl space-y-4">
@@ -56,12 +58,18 @@ import { TourService } from '../shared/services/tour.service';
               </div>
             </form>
           } @else {
-            @if (facility()?.abdm_hfr_id) {
-              <p class="mt-1 text-sm text-gray-600">Saved. Connecting to ABDM also needs the NalamDesk app on one computer that stays on. That app is not available for hosted organisations yet.</p>
+            @if (facility()?.abdm_hfr_id && offer.pairing()) {
+              <p class="mt-1 text-sm text-gray-600">Saved. Next, connect it to ABDM below.</p>
             }
             <button type="button" class="btn btn-outline btn-sm mt-3" (click)="edit()">{{ facility()?.abdm_hfr_id ? 'Change' : 'Add HFR ID' }}</button>
           }
         </section>
+
+        @if (facility()?.abdm_hfr_id; as id) {
+          @if (!editing() && offer.pairing()) {
+            <app-cloud-link class="block [&>div]:!mt-0" [isAdmin]="true"></app-cloud-link>
+          }
+        }
 
         <section class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-gray-200 bg-white p-4 md:p-6">
           <div class="min-w-0 flex-1 basis-64">
@@ -118,6 +126,7 @@ export class GettingStartedComponent implements OnInit {
   private readonly dialog = inject(DialogService);
   private readonly toast = inject(ToastService);
   private readonly tours = inject(TourService);
+  readonly offer = inject(CloudOfferService);
 
   readonly facility = signal<AdminFacility | null>(null);
   readonly editing = signal(false);
@@ -128,7 +137,7 @@ export class GettingStartedComponent implements OnInit {
   hfr = '';
 
   async ngOnInit(): Promise<void> {
-    await Promise.all([this.loadFacility(), this.loadDemo()]);
+    await Promise.all([this.loadFacility(), this.loadDemo(), this.offer.load()]);
   }
 
   private async loadFacility(): Promise<void> {

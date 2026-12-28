@@ -154,7 +154,7 @@ export function greetingForLocalHour(hour: number): string {
                  </ng-container>
              </div>
              <div *ngIf="cloudPaired === false" class="text-xs text-gray-500 mt-2 whitespace-normal">
-                 {{ sealed ? 'Choose a clinic computer and pair it in Settings to take bookings.' : 'Pair with NalamDesk Cloud in Settings to take bookings.' }}
+                 Pair with NalamDesk Cloud in Settings to take bookings.
              </div>
              <div *ngIf="cloudPaired !== false" class="stat-actions mt-2">
                  <button class="btn btn-xs btn-outline btn-info gap-1" (click)="refresh()" [disabled]="isSyncing">
@@ -438,7 +438,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
         this.doctorName = settings.doctor_name;
       }
 
-      // With sealed records this asks the clinic computer, which may be slow to answer.
+      // With sealed records this may ask a clinic computer, which can be slow to answer.
       if (this.sealed) void this.loadCloudPairing();
       else await this.loadCloudPairing();
 
@@ -473,10 +473,9 @@ export class DashboardComponent implements OnInit, OnDestroy {
     try {
       const status = await this.cloudService.getStatus();
       this.ngZone.run(() => { this.cloudPaired = status ? status.state === 'paired' : null; });
-    } catch (e: any) {
+    } catch {
       // Unknown is shown as before: the card keeps its sync button.
-      const none = this.sealed && String(e?.message).startsWith('Choose a clinic computer');
-      this.ngZone.run(() => { this.cloudPaired = none ? false : null; });
+      this.ngZone.run(() => { this.cloudPaired = null; });
     }
   }
 

@@ -86,8 +86,9 @@ export function createRelayApp(deps: RelayDeps): Hono {
 
     const timed = (entry: Omit<RelayLogEntry, 'ms'>, started: number) => log({ ...entry, ms: nowMs() - started });
 
-    // The hosted app's browsers sign their calls like any paired computer; this
-    // only lets the page read the answers. No cookie is ever used.
+    // The hosted app's browsers pair and sign their calls like any computer. This
+    // only lets the page read the answers: what guards each call is its signature,
+    // and a pairing the code NalamDesk staff give. No cookie is ever used.
     if (deps.webOrigins?.length) {
         const browsers = cors({
             origin: deps.webOrigins,
@@ -97,7 +98,7 @@ export function createRelayApp(deps: RelayDeps): Hono {
             exposeHeaders: ['retry-after'],
             maxAge: 7200
         });
-        for (const path of ['/abdm/*', '/inbox', '/inbox/ack', '/hip/deliver']) app.use(path, browsers);
+        for (const path of ['/abdm/*', '/inbox', '/inbox/ack', '/hip/deliver', '/pairing/*', '/device/rotate-key']) app.use(path, browsers);
     }
 
     app.get('/health', (c) => c.json({ ok: true }));

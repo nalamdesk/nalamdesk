@@ -305,9 +305,8 @@ test('walks every screen on a sealed device with made-up details', async ({ page
         });
         await guarded('patient-details', 'open ABDM external tab', async () => {
             await page.getByRole('button', { name: /^External/ }).click();
-            // Nothing to show yet, and the clinic computer that would hold records is not chosen.
             await visible(page.getByRole('button', { name: 'Request records' }));
-            await textShown(page.locator('[data-testid="external-unavailable"]'), /Choose a clinic computer/);
+            await textShown(page.locator('[data-testid="external-unavailable"]'), /not available for hosted organisations yet/);
         });
     });
 
@@ -337,8 +336,9 @@ test('walks every screen on a sealed device with made-up details', async ({ page
             await page.locator('#consultation-fee').fill('300');
             await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
             await visible(page.getByText(/Saved successfully/), MEDIUM);
-            await textShown(page.locator('[data-testid="clinic-computer"]'), /No clinic computer is chosen yet/);
-            await expect.soft(page.getByTestId('cloud-link')).toHaveCount(0);
+            await textShown(page.getByTestId('cloud-link'), /Connect to ABDM/);
+            // Nothing about installing anything.
+            await expect.soft(page.getByTestId('clinic-computer')).toHaveCount(0);
         });
 
         await tab('settings/users', async () => {
@@ -400,7 +400,7 @@ test('walks every screen on a sealed device with made-up details', async ({ page
 
         await tab('settings/abdm', async () => {
             await page.getByRole('button', { name: 'ABDM', exact: true }).click();
-            await textShown(page.locator('[data-testid="abdm-connection-unavailable"]'), /Choose a clinic computer/);
+            await visible(page.getByText(/Pair this facility with NalamDesk Cloud under General/));
         });
     });
 
@@ -423,7 +423,7 @@ test('walks every screen on a sealed device with made-up details', async ({ page
     await step('online-booking', async () => {
         await clickSidebar('Online Booking');
         await visible(page.getByRole('heading', { name: 'Online Booking Management', exact: true }), MEDIUM);
-        await textShown(page.locator('[data-testid="booking-setup-banner"]'), /Choose a clinic computer/, MEDIUM);
+        await textShown(page.locator('[data-testid="booking-setup-banner"]'), /isn't set up for this clinic/, MEDIUM);
     });
 
     await step('visit', async () => {

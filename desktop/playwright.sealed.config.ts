@@ -1,6 +1,11 @@
 import { defineConfig, devices } from '@playwright/test';
 
-/** The sealed records page in real browsers and the desktop app. Run `npm run build:sealed` and `npm run build:main` first. */
+/**
+ * The sealed records page in real browsers and the desktop app. Run
+ * `npm run build:sealed` and `npm run build:main` first, with
+ * NALAMDESK_RELAY_URL and NALAMDESK_BOOKING_API_URL both http://localhost:3917,
+ * where the tests put a made-up NalamDesk Cloud.
+ */
 export default defineConfig({
     testDir: './e2e-sealed',
     timeout: 120_000,

@@ -71,7 +71,7 @@ describe('what the screens ask, answered on the device', () => {
         await doctor.invoke('savePatient', [{ name: 'Zubeida Testcase', age: 30, gender: 'Female', mobile: '9111100000' }]);
         expect(await doctor.invoke<any[]>('getPatients', [''])).toHaveLength(1);
         // ABDM settings are read here; how the connection stands needs the clinic computer.
-        expect(await doctor.invoke<any>('abdmGetConfig', [])).toMatchObject({ paired: false, unavailable: expect.stringContaining('Choose a clinic computer') });
+        expect(await doctor.invoke<any>('abdmGetConfig', [])).toMatchObject({ paired: false, unavailable: expect.stringContaining('not running on this device') });
     });
 
     it('refuses what needs a server itself, whatever the screens ask', async () => {

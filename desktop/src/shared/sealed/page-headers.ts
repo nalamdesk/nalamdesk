@@ -1,3 +1,5 @@
+const RECORDS_CODE = 'records.worker.js';
+
 /** For the pages of sealed records: nothing from anywhere else, and no inline script. */
 export const PAGE_HEADERS: Record<string, string> = {
     'content-security-policy': "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -15,6 +17,12 @@ const SCREEN_HEADERS: Record<string, string> = {
         + "; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:"
 };
 
-/** `file` is the path served, relative to the pages' folder. */
-export const headersFor = (file: string): Record<string, string> =>
-    /^screens[/\\]/.test(file) ? SCREEN_HEADERS : PAGE_HEADERS;
+/**
+ * `file` is the path served, relative to the pages' folder. `cloud` is where
+ * NalamDesk Cloud is: only the code that holds the records calls it, not a page.
+ */
+export function headersFor(file: string, cloud: string[] = []): Record<string, string> {
+    if (/^screens[/\\]/.test(file)) return SCREEN_HEADERS;
+    if (file !== RECORDS_CODE || !cloud.length) return PAGE_HEADERS;
+    return { ...PAGE_HEADERS, 'content-security-policy': `${PAGE_HEADERS['content-security-policy']}; connect-src 'self' ${cloud.join(' ')}` };
+}

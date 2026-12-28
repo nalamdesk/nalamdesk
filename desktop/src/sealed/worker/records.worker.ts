@@ -16,10 +16,10 @@ import { deleteDatabase, IndexedDbStore } from '../device/local-store';
 import { SealedDevice } from '../device/sealed-device';
 import { screensApi } from '../device/screens-api';
 import { StaffSession } from '../device/staff';
+import { browserCloud } from './browser-cloud';
 import type { DeviceList, OpenRequest, Operations, Reply, Request, Standing } from './protocol';
 import { verify } from './shims/argon2';
 import { cedarReady } from './shims/cedar';
-import { hashReady } from './shims/crypto';
 import { stopOnTrap, Trapped } from './traps';
 
 /** Set by the build: `NALAMDESK_SEALED_OFFLINE=1`. */
@@ -33,6 +33,13 @@ let staff: StaffSession | null = null;
 /** The screens' requests, answered for whoever signs in through them. */
 let screens: ReturnType<typeof screensApi> | null = null;
 let release: (() => void) | null = null;
+/** ABDM and online booking, while this page is open. */
+let cloud: ReturnType<typeof browserCloud> | null = null;
+const readCloud = () => void cloud?.refresh().catch((error) => console.warn('[sealed] the cloud settings could not be read', error));
+const stopCloud = () => {
+    cloud?.stop();
+    cloud = null;
+};
 
 /**
  * Two tabs writing one local copy would confuse what the device has seen, so
@@ -63,7 +70,7 @@ interface Membership {
 
 const engine = async () => {
     const sqlite3 = await loadSqlite(new URL('sqlite3.wasm', scope.location.href).href);
-    await Promise.all([hashReady, cedarReady(new URL('cedar.wasm', scope.location.href).href)]);
+    await cedarReady(new URL('cedar.wasm', scope.location.href).href);
     return sqlite3;
 };
 
@@ -82,7 +89,10 @@ async function openDevice({ origin, ticket: code, device: id, signingKey, boxKey
             offline: __SEALED_OFFLINE__,
             onApart: (apart) => scope.postMessage({ event: 'apart', ...apart }),
             store: await IndexedDbStore.open(name),
-            onChange: () => scope.postMessage({ event: 'changed', n: opening!.at.n }),
+            onChange: () => {
+                scope.postMessage({ event: 'changed', n: opening!.at.n });
+                readCloud();
+            },
             onAlarm: (message) => scope.postMessage({ event: 'alarm', message })
         });
         const report = await opening.open();
@@ -202,6 +212,9 @@ async function resume(origin: string) {
     const report = await openDevice({ origin, ticket: me.ticket, device: me.device, signingKey: me.signingKey, boxKey: me.boxKey });
     staff = new StaffSession(opened(), verify);
     screens = screensApi(staff, Date.now, sessionKeeper);
+    cloud = browserCloud(opened());
+    staff.cloud = cloud.handle;
+    readCloud();
     await endUsedCodes();
     return report;
 }
@@ -368,6 +381,7 @@ async function forget() {
     const journal = new JournalClient({ origin: scope.location.origin, clinic, device: me.device, signingKey: me.signingKey });
     const removed = await journal.entry(1).then(() => false, (error) => error instanceof JournalError && error.status === 403);
     if (!removed) throw new Error('This device still belongs to the organisation');
+    stopCloud();
     device?.close();
     device = null;
     staff = null;
@@ -423,6 +437,7 @@ function run(request: Request): unknown {
         case 'call': return call(request.arg);
         case 'fingerprint': return opened().fingerprint();
         case 'close':
+            stopCloud();
             device?.close();
             device = null;
             staff = null;

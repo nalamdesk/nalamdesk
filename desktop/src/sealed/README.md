@@ -202,15 +202,51 @@ is being held back, or has not been online.
 A member device opens NalamDesk's own screens at `/screens/`. Their requests are
 answered in the records worker (`device/screens-api.ts`) with the signed-in
 person's role, so nothing they ask leaves the device; only sealed saves do.
-Sign-in, staff accounts, passwords and the records methods work. ABDM and
-online booking go to the clinic computer (below). Screens that need a server of
+Sign-in, staff accounts, passwords, the records methods, ABDM and online
+booking work, with nothing to install. Screens that need a server of
 their own (joining computers, backups, server updates) say they are not
 available yet.
 
-## The connector's device
+## ABDM and online booking from a browser
 
-ABDM and online booking need outside connections, so one clinic computer
-runs a second device for them: the connector, in the desktop app's main
+Any open page of an approved device does the organisation's cloud work
+(`sealed/cloud/clinic-cloud.ts`, started by `worker/browser-cloud.ts`): one
+NalamDesk Cloud link per paired facility, as on a server, run in the records
+worker. The build takes the addresses from `NALAMDESK_RELAY_URL` and
+`NALAMDESK_BOOKING_API_URL` (`abdm-sandbox.`, `book-sandbox.` or this computer
+only, for now). Without one, the screens do not offer what needs it. The
+service must be started with the same two, since its page headers let the
+records worker, and nothing else, call them.
+
+- The pairing's two private keys are in the shared records, encrypted like
+  everything else, so a pairing outlives the device that made it. Our servers
+  cannot read them, and every approved device can. A device that was removed
+  knew them: the next device to look replaces the signing key, so the removed
+  one can no longer call the relay (`cloud/key-epoch.ts`). The sealing key
+  stays the same until the facility is paired again. For the outside review: a
+  removed device could still open mail sealed to it, if someone handed it over.
+- Each page looks at the mailbox every 30 seconds. Two pages may take the same
+  item; the save that records it counts once, and the other leaves it for two
+  minutes, so that the one that took it can answer. While every page is closed,
+  mail waits (48 hours at the relay).
+- What a browser cannot do itself goes through the relay already encrypted:
+  records for another hospital are sealed here with Fidelius and passed on by
+  `POST /hip/deliver`, and Aadhaar and mobile numbers are encrypted with ABDM's
+  key.
+- The code a linking patient is read is worked out from the sealing key and the
+  request, so every device shows the same one and none is stored.
+- Records from other hospitals cannot be asked for yet: a browser has nowhere
+  to keep them that a consent's end can erase everywhere. Mail too large for
+  the mailbox's table is only ever such records.
+
+`e2e-sealed/browser-cloud.spec.ts` pairs and takes a booking this way in real
+browsers.
+
+## The clinic computer's device (optional)
+
+For ABDM and online booking to go on while every page is closed, an
+organisation can choose a clinic computer. Browsers then leave the cloud work
+to it. It runs a second device: the connector, in the desktop app's main
 process, on Node. It has its own name (`connector-xxxxxx`) and keys, is
 approved and removed like any device, and keeps its identity, wrapped by the
 keychain, and its sealed copy as files (`node/`). A file cut short by a crash
@@ -240,7 +276,7 @@ its result shows at once. Neither side sends a call twice.
 
 While the records name it as the clinic computer, the connector keeps one
 NalamDesk Cloud link per paired facility, as a server does
-(`sealed/node/connector-cloud.ts`). It reads pairing rows from a copy in
+(`sealed/node/connector-cloud.ts`, around the module above). It reads pairing rows from a copy in
 memory and saves them through the journal. The `cloud*` methods of a server
 (pairing, listing, times, the mailbox, accepting and declining a booking) run
 on it: a device asks with a call, and the person's role is checked on that

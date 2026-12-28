@@ -43,6 +43,8 @@ export interface JournalServerOptions {
     now?: () => number;
     /** A built web folder to serve beside the journal. */
     webRoot?: string;
+    /** Origins of NalamDesk Cloud, which the served pages may call. */
+    cloud?: string[];
     /** Signed requests one clinic may make in a minute. */
     perMinute?: number;
 }
@@ -61,7 +63,7 @@ export function createJournalServer(journal: Journal, options: JournalServerOpti
         app.register(fastifyStatic, {
             root,
             setHeaders: (response, file) => {
-                for (const [name, value] of Object.entries(headersFor(relative(root, file)))) response.setHeader(name, value);
+                for (const [name, value] of Object.entries(headersFor(relative(root, file), options.cloud))) response.setHeader(name, value);
             }
         });
     }

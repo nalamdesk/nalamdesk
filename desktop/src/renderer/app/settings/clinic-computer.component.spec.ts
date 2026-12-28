@@ -9,7 +9,8 @@ function component(status: ClinicComputerStatus, confirmed = true) {
   const computer = { status: vi.fn().mockResolvedValue(status), choose: vi.fn().mockResolvedValue(undefined), remove: vi.fn().mockResolvedValue(undefined) };
   (globalThis as any).nalamdeskSealed = { computer };
   const dialog = { open: vi.fn().mockResolvedValue(confirmed) };
-  return { computer, dialog, view: new ClinicComputerComponent(dialog as any) };
+  const offer = { refresh: vi.fn().mockResolvedValue(undefined) };
+  return { computer, dialog, offer, view: new ClinicComputerComponent(dialog as any, offer as any) };
 }
 
 describe('ClinicComputerComponent', () => {
@@ -43,11 +44,13 @@ describe('ClinicComputerComponent', () => {
     await declined.view.remove();
     expect(declined.computer.remove).not.toHaveBeenCalled();
 
-    const { view, computer } = component({ chosen: null, here });
+    const { view, computer, offer } = component({ chosen: null, here });
     computer.choose.mockRejectedValue(new Error('Only an administrator can do that'));
     await view.ngOnInit();
     await view.choose();
     expect(view.error).toBe('Only an administrator can do that');
     expect(view.busy).toBe(false);
+    // The pairing card is asked for again, whoever answers it now.
+    expect(offer.refresh).toHaveBeenCalled();
   });
 });

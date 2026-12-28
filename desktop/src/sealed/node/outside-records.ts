@@ -9,38 +9,15 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { FideliusService, type FideliusKeyMaterial } from '../../main/services/FideliusService';
 import type { KeyWrapper } from '../../shared/sealed/connector';
+import { KEEP_MS, REQUEST_MS, type OutsideFile, type OutsideRecord, type OutsideRecords, type RequestPair } from '../cloud/outside';
 import { clearUnfinished, readWhole, writeSafely } from './files';
-
-export interface OutsideRecord {
-    id: string;
-    careContextRef: string | null;
-    bundleJson: string;
-    fetchedAt: string;
-}
-
-/** Whose records a file holds. */
-export interface OutsideFile {
-    artefactId: string;
-    consentId: number;
-    facilityId: number;
-}
-
-/** The key pair made for one records request. */
-export interface RequestPair {
-    privatePem: string;
-    nonce: string;
-}
-
-/** Records are kept this long at most, and a request's keys two days. */
-export const KEEP_MS = 30 * 24 * 60 * 60 * 1000;
-export const REQUEST_MS = 48 * 60 * 60 * 1000;
 
 interface Index {
     files: Record<string, { consentId: number; facilityId: number; key: string; name: string }>;
     requests: Record<string, RequestPair & { made: number; pages: number[] }>;
 }
 
-export function outsideRecords(dir: string, keyStore: KeyWrapper, now: () => number = Date.now) {
+export function outsideRecords(dir: string, keyStore: KeyWrapper, now: () => number = Date.now): OutsideRecords {
     const indexFile = path.join(dir, 'index');
     let tail: Promise<unknown> = Promise.resolve();
 
@@ -173,5 +150,3 @@ export function outsideRecords(dir: string, keyStore: KeyWrapper, now: () => num
         clear: () => inTurn(() => fs.rm(dir, { recursive: true, force: true }))
     };
 }
-
-export type OutsideRecords = ReturnType<typeof outsideRecords>;

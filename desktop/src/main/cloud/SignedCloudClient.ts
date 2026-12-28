@@ -75,6 +75,8 @@ export interface SignedOptions {
     hipId?: string;
     /** Unsigned ABDM headers passed on to the gateway; only the names in `AbdmRequestHeaders` are sent. */
     headers?: AbdmRequestHeaders;
+    /** For a call that takes longer than the rest. */
+    timeoutMs?: number;
 }
 
 function abdmHeaders(headers: AbdmRequestHeaders | undefined): Record<string, string> {
@@ -161,7 +163,7 @@ export class SignedCloudClient {
                 hipId: options.hipId,
                 nowMs: this.now()
             })
-        });
+        }, options.timeoutMs);
         let response = await attempt();
         if (this.adjustClock(response)) response = await attempt();
         if (isRetryable429(response)) {
@@ -176,12 +178,13 @@ export class SignedCloudClient {
         return response;
     }
 
-    private send(audience: Audience, method: string, path: string, body: Uint8Array, headers: Record<string, string>): Promise<SentResponse> {
+    private send(audience: Audience, method: string, path: string, body: Uint8Array, headers: Record<string, string>, timeoutMs?: number): Promise<SentResponse> {
         const limit = this.limits[audience];
-        return limit ? limit.run(() => this.sendNow(audience, method, path, body, headers)) : this.sendNow(audience, method, path, body, headers);
+        const now = () => this.sendNow(audience, method, path, body, headers, timeoutMs);
+        return limit ? limit.run(now) : now();
     }
 
-    private async sendNow(audience: Audience, method: string, path: string, body: Uint8Array, headers: Record<string, string>): Promise<SentResponse> {
+    private async sendNow(audience: Audience, method: string, path: string, body: Uint8Array, headers: Record<string, string>, timeoutMs?: number): Promise<SentResponse> {
         const base = this.deps.baseUrl(audience);
         if (!base) throw new CloudUnavailableError('not_configured', 'NalamDesk Cloud is not configured in this build.');
         let res: Response;
@@ -190,7 +193,7 @@ export class SignedCloudClient {
                 method,
                 headers: { accept: ACCEPT, ...headers },
                 body: body.length > 0 ? body : undefined,
-                signal: AbortSignal.timeout(this.deps.timeoutMs ?? REQUEST_TIMEOUT_MS)
+                signal: AbortSignal.timeout(timeoutMs ?? this.deps.timeoutMs ?? REQUEST_TIMEOUT_MS)
             });
         } catch (error) {
             throw new CloudUnavailableError('network', `Could not reach NalamDesk Cloud: ${(error as Error).message}`);

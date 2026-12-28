@@ -182,7 +182,7 @@ describe('ABDM identity through the clinic computer', () => {
         await admin.removeConnector();
         const config = await ask('abdmGetConfig');
         expect(config).toMatchObject({ hip_id: 'IN3310000001', mock: false, paired: false });
-        expect(config.unavailable).toContain('Choose a clinic computer');
+        expect(config.unavailable).toContain('not running on this device');
     });
 });
 

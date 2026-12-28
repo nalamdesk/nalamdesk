@@ -4,7 +4,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TestBed } from '@angular/core/testing';
 import { CloudService } from '../services/cloud.service';
-import { NO_CLINIC_COMPUTER } from '../../../shared/sealed/connector';
 import { CloudLinkComponent, messageOf } from './cloud-link.component';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve));
@@ -29,17 +28,39 @@ describe('CloudLinkComponent', () => {
         component = new CloudLinkComponent(cloud as CloudService, { run: (fn: () => void) => fn() } as any);
     });
 
-    it('stays out of sight with sealed records until there is a clinic computer', () => {
+    it('stays out of sight with sealed records until it knows how things stand', () => {
         expect(component.shown).toBe(true);
         Object.assign(component, { sealed: true });
-        expect(component.shown).toBe(false);
-        component.loadError = NO_CLINIC_COMPUTER;
         expect(component.shown).toBe(false);
         component.loadError = 'The clinic computer did not answer.';
         expect(component.shown).toBe(true);
         component.loadError = '';
         component.status = status();
         expect(component.shown).toBe(true);
+        expect(component.offersBooking).toBe(true);
+        component.status = status({ offered: { pairing: true, booking: false } });
+        expect(component.offersBooking).toBe(false);
+    });
+
+    it('with sealed records takes the HFR ID and name from the facility', async () => {
+        const data = { invoke: vi.fn(async () => ({ facilities: [{ id: 1, name: 'North Clinic', abdm_hfr_id: 'IN2710000123' }] })) };
+        const auth = { getUser: () => ({ facilityId: 1 }) };
+        const pair = async (sealed: boolean) => {
+            const card = new CloudLinkComponent(cloud, { run: (fn: () => void) => fn() } as any, data as any, auth as any);
+            Object.assign(card, { sealed, isAdmin: true });
+            card.ngOnInit();
+            await settle();
+            return card;
+        };
+        const card = await pair(true);
+        expect(card.savedHfrId).toBe('IN2710000123');
+        await card.request();
+        expect(cloud.requestPairing).toHaveBeenCalledWith('IN2710000123', 'North Clinic');
+        card.ngOnDestroy();
+        // Elsewhere the name is the computer's, for the person to give.
+        const elsewhere = await pair(false);
+        expect([elsewhere.savedHfrId, elsewhere.label]).toEqual(['', '']);
+        elsewhere.ngOnDestroy();
     });
 
     it('walks an admin through request, code and pairing', async () => {

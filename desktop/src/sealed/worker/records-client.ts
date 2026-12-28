@@ -15,6 +15,8 @@ export class RecordsClient {
     private last = 0;
     onChange: (n: number) => void = () => undefined;
     onAlarm: (message: string) => void = () => undefined;
+    /** The first copy of the records on its way to this device. */
+    onDownload: (progress: { done: number; of: number; waiting: boolean }) => void = () => undefined;
     onApart: (apart: { cutOff: boolean; saves: number }) => void = () => undefined;
 
     constructor(private readonly workerUrl: string) {
@@ -47,6 +49,7 @@ export class RecordsClient {
             if ('event' in data) {
                 if (data.event === 'changed') this.onChange(data.n);
                 else if (data.event === 'apart') this.onApart(data);
+                else if (data.event === 'download') this.onDownload(data);
                 else this.onAlarm(data.message);
                 return;
             }

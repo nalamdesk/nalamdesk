@@ -97,17 +97,55 @@ export class DiskFile extends PageFile {
         return new DiskFile(disks, key, settled, cachedPages);
     }
 
-    /** Starts a copy over, from pages in order. Until it is finished there is none. */
-    static create(disks: Disks, key: Uint8Array, bytes: Uint8Array, point: string, cachedPages = disks.cachedPages ?? CACHED_PAGES): DiskFile {
-        if (bytes.length % PAGE_SIZE) throw new Error('The database is not a whole number of pages');
+    /** Whether a copy was begun here and never finished. */
+    static begun(disks: Disks): boolean {
+        return disks.logs.every((log) => !log.size()) && disks.pages.size() > 0;
+    }
+
+    /**
+     * Starts a copy, or goes on with one that was begun under the same key.
+     * Its bytes come by the whole page, and until it is finished there is none.
+     */
+    static start(disks: Disks, key: Uint8Array, goOn = false, cachedPages = disks.cachedPages ?? CACHED_PAGES) {
         for (const log of disks.logs) { log.truncate(0); log.flush(); }
-        const pages = bytes.length / PAGE_SIZE;
-        disks.pages.truncate(pages * SLOT);
-        for (let page = 0; page < pages; page++) writePage(disks.pages, key, page, bytes.subarray(page * PAGE_SIZE, (page + 1) * PAGE_SIZE));
-        disks.pages.flush();
-        const settled: Settled = { turn: 0, pages, point, written: [] };
-        writeLog(disks.logs[0], key, settled, []);
-        return new DiskFile(disks, key, settled, cachedPages);
+        if (!goOn) disks.pages.truncate(0);
+        return {
+            /** What was put there before, or null where that is not all there. */
+            find(size: number, at: number): Uint8Array | null {
+                const bytes = new Uint8Array(size);
+                const sealed = new Uint8Array(SLOT);
+                for (let done = 0; done < size; done += PAGE_SIZE) {
+                    const page = (at + done) / PAGE_SIZE;
+                    if (disks.pages.read(sealed, page * SLOT) !== SLOT) return null;
+                    try {
+                        bytes.set(open(key, label(PAGE, page), sealed), done);
+                    } catch {
+                        return null;
+                    }
+                }
+                return bytes;
+            },
+            put(bytes: Uint8Array, at: number) {
+                if (bytes.length % PAGE_SIZE) throw new Error('The database is not a whole number of pages');
+                for (let done = 0; done < bytes.length; done += PAGE_SIZE) {
+                    writePage(disks.pages, key, (at + done) / PAGE_SIZE, bytes.subarray(done, done + PAGE_SIZE));
+                }
+            },
+            finish(point: string, size: number): DiskFile {
+                const pages = size / PAGE_SIZE;
+                disks.pages.truncate(pages * SLOT);
+                disks.pages.flush();
+                const settled: Settled = { turn: 0, pages, point, written: [] };
+                writeLog(disks.logs[0], key, settled, []);
+                return new DiskFile(disks, key, settled, cachedPages);
+            }
+        };
+    }
+
+    static create(disks: Disks, key: Uint8Array, bytes: Uint8Array, point: string, cachedPages?: number): DiskFile {
+        const copy = DiskFile.start(disks, key, false, cachedPages);
+        copy.put(bytes, 0);
+        return copy.finish(point, bytes.length);
     }
 
     /** Puts what has changed on the disk, as the file at `point`. */

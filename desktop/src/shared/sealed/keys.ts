@@ -47,6 +47,15 @@ export async function fileKey(key: Uint8Array, use: string, { clinic, epoch }: P
         material, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
 
+/** A key that names files by their contents. Without it, a name says nothing of them. */
+export async function namingKey(key: Uint8Array, use: string, { clinic, epoch }: Purpose): Promise<CryptoKey> {
+    const { subtle } = globalThis.crypto;
+    const material = await subtle.importKey('raw', key, 'HKDF', false, ['deriveKey']);
+    const info = new TextEncoder().encode(`NalamDesk file names\n${use}\n${clinic}\n${epoch}`);
+    return subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info },
+        material, { name: 'HMAC', hash: 'SHA-256', length: 256 }, false, ['sign']);
+}
+
 const publicKey = (raw: Uint8Array) => globalThis.crypto.subtle.importKey('raw', raw, 'X25519', false, []);
 
 const ATTEMPTS = 20;

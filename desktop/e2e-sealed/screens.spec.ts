@@ -138,6 +138,27 @@ test('sets up an organisation, lets a second device in, comes back with a code o
     await arrived(second);
 });
 
+test('shows how far the first copy has got, and goes on when the internet comes back', async ({ browser, browserName }) => {
+    test.skip(browserName !== 'chromium', 'only Chromium lets a test hold back what a worker asks for');
+    const first = await machine(browser, 'first');
+    const { codes } = await setUpAndEnter(first, invitation(), 'doctor', ADMIN);
+    // Ending the code that was used makes a copy in parts.
+    const second = await machine(browser, 'second');
+    await recover(second, codes[0]);
+    await second.waitForURL(/\/screens\//);
+    await expect.poll(() => fs.readdirSync(data, { recursive: true }).filter((name) => String(name).endsWith('.list')).length).toBeGreaterThan(0);
+
+    const third = await machine(browser, 'third');
+    await third.context().route('**/parts/*', (route) => route.abort());
+    await recover(third, codes[1]);
+    await expect(third.getByRole('heading', { name: 'Setting up this device', exact: true })).toBeVisible();
+    await expect(third.getByRole('progressbar', { name: 'Copied so far' })).toBeVisible();
+    await expect(third.locator('#progress-note')).toHaveText('Waiting for the internet. It goes on by itself.');
+    if (process.env['SEALED_SHOTS']) await third.screenshot({ path: path.join(process.env['SEALED_SHOTS'], 'first-copy.png') });
+    await third.context().unroute('**/parts/*');
+    await signInToScreens(third, 'doctor', ADMIN);
+});
+
 test('says why the screens cannot open in a second tab, and recovers when the first closes', async ({ browser }) => {
     const first = await machine(browser, 'first-tab');
     await setUpAndEnter(first, invitation(), 'doctor', ADMIN);

@@ -26,6 +26,8 @@ export interface EnvelopeHeader {
     e: number;
     /** Snapshot only: size of the database in bytes. */
     size?: number;
+    /** Snapshot only: sent in parts, and the hash of the list of them (`parts.ts`). */
+    parts?: string;
     /** Entry only: this save also changes which devices may save. */
     r?: DeviceChange;
 }
@@ -43,8 +45,10 @@ const MAX_HEADER = 512;
 const NONCE = 12;
 const TAG = 16;
 const SIGNATURE = 64;
-/** A database larger than this is not something a phone could open. */
-export const MAX_DATABASE = 512 * 1024 * 1024;
+/** More than a million visits. SQLite and the browsers' own files go further; no device has been tried with more. */
+export const MAX_DATABASE = 2 * 1024 * 1024 * 1024;
+/** In one piece, it is held in memory whole. */
+export const MAX_WHOLE_DATABASE = 512 * 1024 * 1024;
 
 const isId = (value: unknown) => typeof value === 'string' && ID_PATTERN.test(value);
 
@@ -66,7 +70,9 @@ export function checkHeader(header: any): EnvelopeHeader {
     if (header.k !== 'entry' && header.k !== 'snapshot') fail();
     if (!isCount(header.n) || (header.k === 'entry' && header.n < 1) || !isCount(header.e)) fail();
     if (typeof header.p !== 'string' || !/^[0-9a-f]{64}$/.test(header.p)) fail();
-    if (header.k === 'snapshot' ? !(isCount(header.size) && header.size <= MAX_DATABASE) : header.size !== undefined) fail();
+    if (header.parts !== undefined && !(header.k === 'snapshot' && typeof header.parts === 'string' && /^[0-9a-f]{64}$/.test(header.parts))) fail();
+    const most = header.parts === undefined ? MAX_WHOLE_DATABASE : MAX_DATABASE;
+    if (header.k === 'snapshot' ? !(isCount(header.size) && header.size <= most) : header.size !== undefined) fail();
     if (header.r !== undefined && !(header.k === 'entry' && isDeviceChange(header.r))) fail();
     return header as EnvelopeHeader;
 }

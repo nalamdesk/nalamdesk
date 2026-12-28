@@ -15,7 +15,7 @@ import type { Sqlite3 } from '../engine/load-sqlite';
 import { importBoxKey, importSigningKey, newDeviceKeys } from '../device/device-keys';
 import { JournalClient } from '../device/journal-client';
 import type { DeviceStore } from '../device/local-store';
-import { SealedDevice } from '../device/sealed-device';
+import { SealedDevice, type SealedDeviceOptions } from '../device/sealed-device';
 
 export interface MadeUpClinic {
     id: string;
@@ -155,6 +155,7 @@ export interface AddDeviceOptions {
     snapshotEvery?: number;
     jumpAfter?: number;
     onAlarm?: (message: string) => void;
+    onDownload?: SealedDeviceOptions['onDownload'];
     offline?: boolean;
     rejoinEvery?: number;
     /** From a join code made after the clinic's devices changed. */
@@ -172,7 +173,7 @@ export async function addDevice(sqlite3: Sqlite3, clinic: MadeUpClinic, device: 
         keys: options.keys ?? [clinic.key], devices: options.devices ?? clinic.devices, former: options.former,
         journal: new JournalClient({ origin: options.origin, clinic: clinic.id, device, signingKey, fetch: options.fetch }),
         store: options.store, seen: options.seen,
-        snapshotEvery: options.snapshotEvery, jumpAfter: options.jumpAfter, onAlarm: options.onAlarm,
+        snapshotEvery: options.snapshotEvery, jumpAfter: options.jumpAfter, onAlarm: options.onAlarm, onDownload: options.onDownload,
         offline: options.offline, rejoinEvery: options.rejoinEvery
     });
 }

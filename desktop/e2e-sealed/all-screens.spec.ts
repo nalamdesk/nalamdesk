@@ -120,7 +120,7 @@ test('walks every screen on a sealed device with made-up details', async ({ page
         if (url.endsWith('/favicon.ico')) return;
         // How the journal says it has no snapshot well ahead of this device's copy;
         // WebKit prints the worker's request, the others do not.
-        if (/\/v1\/clinics\/[^/]+\/snapshot\?newer=\d+$/.test(url) && text.includes('404')) return;
+        if (/\/v1\/clinics\/[^/]+\/snapshot\?parts=1&newer=\d+$/.test(url) && text.includes('404')) return;
         // WebKit's note on a viewport hint in the app's page that only others read.
         if (text.startsWith('Viewport argument key "interactive-widget" not recognized')) return;
         // Only once signed in as them, so an administrator's refusal still fails.

@@ -1,8 +1,10 @@
 /** A device's side of the journal's HTTP interface. Every request is signed. */
 import { CALL_WAIT_MS } from '../../shared/sealed/calls';
 import { ListedFile, versionOf } from '../../shared/sealed/files';
+import { concatBytes } from '../../shared/sealed/bytes';
 import { Step, unpackSteps } from '../../shared/sealed/history';
-import { readFrames, signRequest } from '../../shared/sealed/wire';
+import { packNames, unpackNames } from '../../shared/sealed/parts';
+import { frame, readFrames, signRequest } from '../../shared/sealed/wire';
 
 const TIMEOUT_MS = 30_000;
 /** Files are larger than saves. */
@@ -22,6 +24,13 @@ export class JournalError extends Error {
         super(message);
         this.name = 'JournalError';
     }
+}
+
+/** A copy of the database as the journal holds it. */
+export interface Copy {
+    envelope: Uint8Array;
+    /** The names of its parts, packed, when it came in parts. */
+    list?: Uint8Array;
 }
 
 export type AppendResult = { stored: true } | { stored: false; missed: Uint8Array[] };
@@ -158,14 +167,31 @@ export class JournalClient {
     }
 
     /** Null when the clinic has none, or none past entry `newer`. */
-    async snapshot(newer = 0): Promise<Uint8Array | null> {
-        const response = await this.send('GET', newer ? `snapshot?newer=${newer}` : 'snapshot', undefined, null);
+    async snapshot(newer = 0): Promise<Copy | null> {
+        const response = await this.send('GET', `snapshot?parts=1${newer ? `&newer=${newer}` : ''}`, undefined, null);
         if (response.status === 404) return null;
-        return read(await this.expect(Promise.resolve(response)));
+        const [envelope, list] = readFrames(await read(await this.expect(Promise.resolve(response))));
+        return { envelope, list };
     }
 
-    async putSnapshot(envelope: Uint8Array): Promise<void> {
-        await this.expect(this.send('PUT', 'snapshot', envelope, null));
+    /** Its parts go first. */
+    async putSnapshot(envelope: Uint8Array, names: string[]): Promise<void> {
+        await this.expect(this.send('PUT', 'snapshot?parts=1', concatBytes([frame(envelope), frame(packNames(names))]), null));
+    }
+
+    /** Of the parts named, those the journal does not have. It keeps the others for a day. */
+    async missingParts(names: string[]): Promise<string[]> {
+        return unpackNames(await read(await this.expect(this.send('POST', 'parts/missing', packNames(names)))));
+    }
+
+    async part(name: string): Promise<Uint8Array> {
+        const response = await this.expect(this.send('GET', `parts/${name}`, undefined, AbortSignal.timeout(FILE_TIMEOUT_MS)));
+        // The connection can also go half way through one.
+        return read(response).catch(() => { throw new Unreachable(); });
+    }
+
+    async putPart(name: string, sealed: Uint8Array): Promise<void> {
+        await this.expect(this.send('PUT', `parts/${name}`, sealed, AbortSignal.timeout(FILE_TIMEOUT_MS)));
     }
 
     /** Files the sealed recovery of a recovery device already on the clinic's list. */

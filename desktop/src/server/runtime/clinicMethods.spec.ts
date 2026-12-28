@@ -4,6 +4,7 @@ import {
     assertMethodAccess, backupScheduleFollower, BACKUP_IPC_CHANNELS, CLOUD_IPC_CHANNELS,
     createBackupMethods, createCloudMethods, MethodAccessError
 } from './clinicMethods';
+import { emptyProfile } from '../../shared/booking-profile';
 
 function fakeServices(paired = true) {
     const pairing = {
@@ -30,7 +31,10 @@ function fakeServices(paired = true) {
     const db = {
         saveSettings: vi.fn(),
         acceptAppointmentRequest: vi.fn(),
-        updateAppointmentRequestStatus: vi.fn()
+        updateAppointmentRequestStatus: vi.fn(),
+        getBookingProfile: vi.fn(() => emptyProfile()),
+        saveBookingProfile: vi.fn(),
+        getAppointments: vi.fn(() => [])
     };
     const methods = createCloudMethods(db as any, services as any);
     return { methods, db, pairing, booking, cloudLink };
@@ -85,7 +89,7 @@ describe('cloud methods', () => {
         });
         let current = make('clinic-1');
         const services = { get cloudLink() { return current; }, cloudStatus: vi.fn(() => ({})) };
-        const db = { saveSettings: vi.fn() };
+        const db = { saveSettings: vi.fn(), getBookingProfile: () => emptyProfile(), saveBookingProfile: vi.fn() };
         const methods = createCloudMethods(db as any, services as any);
         current = make('clinic-2');
         await methods['cloudEnableListing']!.run([{ name: 'Branch', city: 'Chennai' }], admin);
@@ -113,7 +117,7 @@ describe('cloud methods', () => {
         const { methods, db, booking } = fakeServices();
         await expect(methods['cloudEnableListing']!.run([{ name: ' ', city: 'Chennai' }], admin)).rejects.toThrow('Clinic name and city');
         await methods['cloudEnableListing']!.run([{ name: 'Asha', city: 'Chennai', specialty: ' ' }], admin);
-        expect(booking.enableListing).toHaveBeenCalledWith({ name: 'Asha', city: 'Chennai', specialty: undefined });
+        expect(booking.enableListing).toHaveBeenCalledWith(expect.objectContaining({ name: 'Asha', city: 'Chennai', specialty: undefined, hours: undefined }));
         expect(db.saveSettings).toHaveBeenCalledWith({ cloud_enabled: 1, cloud_clinic_id: 'clinic-1' });
 
         const unpaired = fakeServices(false);
@@ -203,5 +207,39 @@ describe('backup methods', () => {
         follow('saveSettings', []);
         // The retired cloud schedule is ignored.
         expect(backups.updateSchedule).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('the clinic\'s NalamBook page and hours', () => {
+    const weekdays = () => Array.from({ length: 7 }, () => [['09:00', '10:00']]);
+    const page = { name: 'Asha', city: 'Chennai', slug: 'asha', hours: weekdays(), minutes: 30 };
+
+    it('publishes the page and the open times when the clinic takes requests', async () => {
+        const { methods, db, booking } = fakeServices();
+        booking.enableListing.mockResolvedValue('asha' as never);
+        db.saveBookingProfile.mockImplementation(((saved: any) => db.getBookingProfile.mockReturnValue(saved)) as never);
+        const result: any = await methods['cloudSaveBookingProfile']!.run([page], admin);
+        expect(booking.enableListing).toHaveBeenCalledWith(expect.objectContaining({ name: 'Asha', slug: 'asha', hours: weekdays(), doctor: undefined }));
+        expect(db.saveBookingProfile).toHaveBeenCalledWith(expect.objectContaining({ slug: 'asha', minutes: 30 }));
+        expect(booking.publishSlots).toHaveBeenCalled();
+        expect(result).toMatchObject({ listed: true, published: 3 });
+        expect(methods['cloudSaveBookingProfile']!.access).toBe('admin');
+    });
+
+    it('only keeps them here while the clinic is not paired', async () => {
+        const { methods, db, booking } = fakeServices(false);
+        expect(await methods['cloudSaveBookingProfile']!.run([page], admin)).toMatchObject({ listed: false, published: null });
+        expect(db.saveBookingProfile).toHaveBeenCalled();
+        expect(booking.enableListing).not.toHaveBeenCalled();
+    });
+
+    it('does not save an address another clinic has, but keeps the rest when offline', async () => {
+        const { methods, db, booking } = fakeServices();
+        booking.enableListing.mockRejectedValueOnce(new BookingError('slug_taken', 'Taken.'));
+        await expect(methods['cloudSaveBookingProfile']!.run([page], admin)).rejects.toThrow('slug_taken: Taken.');
+        expect(db.saveBookingProfile).not.toHaveBeenCalled();
+        booking.enableListing.mockRejectedValueOnce(new Error('offline'));
+        await expect(methods['cloudSaveBookingProfile']!.run([page], admin)).rejects.toThrow('Saved on this computer');
+        expect(db.saveBookingProfile).toHaveBeenCalled();
     });
 });

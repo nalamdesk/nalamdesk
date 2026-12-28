@@ -184,6 +184,8 @@ declare global {
                 syncNow: () => Promise<{ success: boolean; paired: boolean; saved: number }>;
                 publishSlots: (slots: { date: string; time: string }[], dates: string[]) => Promise<{ published: number }>;
                 getPublishedSlots: (date: string) => Promise<{ slotId: string; date: string; time: string; state: string; ref?: string }[]>;
+                getBookingProfile: () => Promise<{ profile: import('../shared/booking-profile').BookingProfile; siteUrl: string | null }>;
+                saveBookingProfile: (profile: unknown) => Promise<{ profile: import('../shared/booking-profile').BookingProfile; listed: boolean; published: number | null }>;
                 decide: (data: { ref: string; decision: 'accepted' | 'declined'; date?: string; time?: string }) => Promise<{ success: boolean; local?: boolean }>;
                 onPairingChanged: (callback: (status: CloudStatus) => void) => () => void;
                 onNewRequests: (callback: (data: { count: number }) => void) => () => void;

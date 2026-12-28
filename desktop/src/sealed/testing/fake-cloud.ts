@@ -81,7 +81,7 @@ export async function fakeCloud(port = 0) {
         }
         if (path === '/api/clinic/listing') {
             if (method === 'PUT') sealingKey = body.sealingPublicKey;
-            return [200, {}];
+            return [200, method === 'PUT' ? { slug: body.slug || 'made-up-clinic' } : {}];
         }
         if (path === '/api/clinic/slots') {
             if (method === 'PUT') {

@@ -2292,6 +2292,14 @@ export const MIGRATIONS = [
                 )
             `);
         }
+    },
+    {
+        version: 71,
+        up: (db: any) => {
+            // Each facility's NalamBook page and opening hours, as JSON
+            // (shared/booking-profile.ts).
+            if (tableExists(db, 'facilities')) addColumn(db, 'facilities', 'booking_profile TEXT');
+        }
     }
 ];
 

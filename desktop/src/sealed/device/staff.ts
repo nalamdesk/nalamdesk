@@ -51,8 +51,17 @@ export function assertPassword(role: string, password: unknown) {
     }
 }
 
+/** As typed, or else the one account that differs only in capitals and in spaces around it, which a phone's keyboard adds. */
+function userNamed(records: DatabaseService, username: string): any {
+    const exact = records.getUserByUsername(username);
+    if (exact) return exact;
+    const plain = (name: string) => name.trim().toLowerCase();
+    const alike = records.getUsers().filter((one: any) => plain(one.username) === plain(username)) as any[];
+    return alike.length === 1 ? records.getUserByUsername(alike[0].username) : undefined;
+}
+
 function activeUser(records: DatabaseService, username: string): any {
-    const user: any = records.getUserByUsername(username);
+    const user: any = userNamed(records, username);
     if (!user || user.active === 0) throw new Error(`There is no account ${username}`);
     return user;
 }
@@ -117,7 +126,7 @@ export class StaffSession {
     async signIn(username: string, password: string, newPassword?: string, temporaryAllowed = false): Promise<SignIn> {
         this.signOut();
         const result = await this.device.run(async (records): Promise<SignIn> => {
-            const user: any = records.getUserByUsername(username);
+            const user: any = userNamed(records, username);
             if (!user || user.active === 0 || !await this.verify(user.password, password)) {
                 throw new Error('Wrong username or password');
             }
@@ -196,7 +205,7 @@ export class StaffSession {
     /** A wrong password goes in the access log, as on a server. */
     async recordFailedSignIn(username: string): Promise<void> {
         await this.device.run((records) => {
-            const user: any = records.getUserByUsername(username);
+            const user: any = userNamed(records, username);
             if (user) records.logAudit('LOGIN_FAILED', 'users', user.id, user.id, 'Wrong password');
         }, { apart: true }).catch((error) => console.warn('[sealed] the failed sign-in was not recorded', error));
     }

@@ -80,6 +80,16 @@ describe('staff on a sealed device', () => {
         expect(await session.signIn('desk', 'my own words')).toMatchObject({ staff: { role: 'receptionist' } });
     });
 
+    it('takes a username with other capitals or spaces around it, unless two accounts are that alike', async () => {
+        expect(await session.signIn(' Doctor ', admin.password)).toMatchObject({ staff: { name: 'Dr. Test', role: 'admin' } });
+        await expect(session.signIn('Doctor', 'not the password')).rejects.toThrow('Wrong username or password');
+        await session.signIn('doctor', admin.password);
+        await session.call('saveUser', [{ name: 'One Test', username: 'alike', password: 'temporary-1', role: 'receptionist' }]);
+        await session.call('saveUser', [{ name: 'Two Test', username: 'Alike', password: 'temporary-2', role: 'receptionist' }]);
+        expect(await session.signIn('Alike', 'temporary-2')).toEqual({ mustChangePassword: true });
+        await expect(session.signIn('ALIKE', 'temporary-2')).rejects.toThrow('Wrong username or password');
+    });
+
     it('holds each person to what their role allows, as the server does', async () => {
         await session.signIn('desk', 'my own words');
         await session.call('savePatient', [patient]);

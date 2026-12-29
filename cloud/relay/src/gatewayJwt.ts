@@ -1,3 +1,4 @@
+import * as crypto from 'node:crypto';
 import { createLocalJWKSet, createRemoteJWKSet, jwtVerify, type JSONWebKeySet, type JWTVerifyGetKey } from 'jose';
 
 export interface GatewayJwtOptions {
@@ -19,6 +20,8 @@ export interface AuthorizedJwksSource {
     token: () => Promise<string>;
     /** Drops a cached token after the certs endpoint answers 401. */
     invalidate: () => void;
+    /** Sent as X-CM-ID, as on every other gateway call. */
+    cmId?: string;
     fetchFn?: (input: string, init?: RequestInit) => Promise<Response>;
     nowMs?: () => number;
 }
@@ -39,7 +42,13 @@ export function authorizedJwks(certsUrl: string, source: AuthorizedJwksSource): 
 
     const download = async (): Promise<JWTVerifyGetKey> => {
         const get = async () => fetchFn(certsUrl, {
-            headers: { Authorization: `Bearer ${await source.token()}`, Accept: 'application/json' },
+            headers: {
+                Authorization: `Bearer ${await source.token()}`,
+                Accept: 'application/json',
+                'REQUEST-ID': crypto.randomUUID(),
+                TIMESTAMP: new Date(nowMs()).toISOString(),
+                ...(source.cmId ? { 'X-CM-ID': source.cmId } : {})
+            },
             signal: AbortSignal.timeout(5_000)
         });
         let response = await get();
@@ -78,7 +87,7 @@ export type GatewayJwtRefusal =
     | 'gateway_jwt_unknown_key'
     | 'gateway_jwt_bad_signature'
     | 'gateway_jwt_wrong_claims'
-    | 'gateway_jwt_keys_unavailable';
+    | `gateway_jwt_keys_unavailable${string}`;
 
 /** Null when the token is good. */
 export type GatewayJwtVerifier = (authorization: string | undefined) => Promise<GatewayJwtRefusal | null>;
@@ -94,6 +103,13 @@ const REFUSALS: Record<string, GatewayJwtRefusal> = {
     ERR_JWS_INVALID: 'gateway_jwt_malformed',
     ERR_JWT_INVALID: 'gateway_jwt_malformed'
 };
+
+/** What kept the keys from us, such as `gateway_certs_unavailable:403`. Only our own short codes and error names get through. */
+function unavailable(error: unknown): GatewayJwtRefusal {
+    const { message, code, name } = (error ?? {}) as { message?: string; code?: string; name?: string };
+    const why = [message, code, name].find((value) => typeof value === 'string' && /^[A-Za-z_]+(:\d{3})?$/.test(value));
+    return `gateway_jwt_keys_unavailable${why ? `:${why}` : ''}`;
+}
 
 /**
  * Verifies the bearer JWT ABDM puts on every callback: signature against the
@@ -122,7 +138,7 @@ export function createGatewayJwtVerifier(options: GatewayJwtOptions): GatewayJwt
             });
             return null;
         } catch (error) {
-            return REFUSALS[(error as { code?: string })?.code ?? ''] ?? 'gateway_jwt_keys_unavailable';
+            return REFUSALS[(error as { code?: string })?.code ?? ''] ?? unavailable(error);
         }
     };
 }

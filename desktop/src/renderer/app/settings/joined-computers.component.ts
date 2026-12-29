@@ -3,6 +3,7 @@ import { CommonModule, DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ServerConnectionService } from '../services/server-connection.service';
 import { DialogService } from '../shared/services/dialog.service';
+import { LoadingRowsComponent } from '../shared/components/loading/loading.component';
 
 export interface JoinedComputer {
   id: string;
@@ -26,7 +27,7 @@ interface IssuedCode {
 @Component({
   selector: 'app-joined-computers',
   standalone: true,
-  imports: [CommonModule, FormsModule, DatePipe],
+  imports: [CommonModule, FormsModule, DatePipe, LoadingRowsComponent],
   template: `
     <div class="max-w-3xl">
       <h2 class="text-xl font-bold text-gray-800 mb-1">Computers</h2>
@@ -71,7 +72,8 @@ interface IssuedCode {
               <button *ngIf="!c.revokedAt" type="button" class="btn btn-ghost btn-xs text-red-600" (click)="revoke(c)">Remove</button>
             </td>
           </tr>
-          <tr *ngIf="computers.length === 0"><td colspan="4" class="text-center text-sm text-gray-500 py-6">No computers have joined yet.</td></tr>
+          <tr *ngIf="loaded && computers.length === 0"><td colspan="4" class="text-center text-sm text-gray-500 py-6">No computers have joined yet.</td></tr>
+          <tr *ngIf="!loaded"><td colspan="4"><app-loading-rows [rows]="2"></app-loading-rows></td></tr>
         </tbody>
       </table>
     </div>
@@ -79,6 +81,7 @@ interface IssuedCode {
 })
 export class JoinedComputersComponent implements OnInit {
   computers: JoinedComputer[] = [];
+  loaded = false;
   issued: IssuedCode | null = null;
   deviceName = '';
   busy = false;
@@ -95,6 +98,8 @@ export class JoinedComputersComponent implements OnInit {
       this.computers = await this.server.call<JoinedComputer[]>('GET', '/api/admin/devices');
     } catch {
       this.error = 'Could not load the computers list.';
+    } finally {
+      this.loaded = true;
     }
   }
 

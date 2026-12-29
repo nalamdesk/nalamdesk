@@ -102,6 +102,18 @@ describe('QueueBoardComponent', () => {
         expect(component.available).toBe(false);
     });
 
+    it('marks loaded after the first read ends, whether it worked or failed', async () => {
+        expect(component.loaded).toBe(false);
+        await component.load();
+        expect(component.loaded).toBe(true);
+        data.invoke.mockRejectedValue(new Error('down'));
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        const failed = new QueueBoardComponent(data as any, zone, live);
+        expect(failed.loaded).toBe(false);
+        await failed.load();
+        expect(failed.loaded).toBe(true);
+    });
+
     it('marks a token carried over from an earlier day', async () => {
         data.invoke.mockResolvedValue(board({ waiting: [entry(9, 7, 'waiting', { tokenDate: '2026-11-30' })], current: [], completed: [] }));
         await component.load();

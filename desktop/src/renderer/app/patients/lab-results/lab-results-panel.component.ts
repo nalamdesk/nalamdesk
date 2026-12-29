@@ -7,6 +7,7 @@ import { findLabTest, flagResult, LabAnalyte, parseLabNumber } from '../../../..
 import { dbTime } from '../../shared/components/billing/billing-state';
 import { ReasonDialogComponent } from '../../shared/components/reason-dialog/reason-dialog.component';
 import { TranslatePipe } from '../../i18n/t.pipe';
+import { LoadingRowsComponent } from '../../shared/components/loading/loading.component';
 
 interface DraftValue extends LabAnalyte { value: string; ref_low: number | null; ref_high: number | null; }
 
@@ -14,7 +15,7 @@ interface DraftValue extends LabAnalyte { value: string; ref_low: number | null;
 @Component({
   selector: 'app-lab-results-panel',
   standalone: true,
-  imports: [CommonModule, FormsModule, ReasonDialogComponent, TranslatePipe],
+  imports: [CommonModule, FormsModule, ReasonDialogComponent, TranslatePipe, LoadingRowsComponent],
   template: `
     <app-reason-dialog [open]="!!cancelling" [title]="'Cancel ' + (cancelling?.test_name || 'test')"
         message="The order stays on the chart as cancelled, with your reason." placeholder="e.g. Patient did it elsewhere"
@@ -24,7 +25,8 @@ interface DraftValue extends LabAnalyte { value: string; ref_low: number | null;
         [placeholder]="'e.g. The report belongs to another patient' | t" [confirmText]="'Mark entered in error' | t"
         (decided)="onErrorDecided($event)"></app-reason-dialog>
     <div class="space-y-3" data-testid="lab-results">
-      <p *ngIf="!orders.length" class="text-sm text-gray-500">No investigations ordered yet. Doctors add them in the visit's Plan section.</p>
+      <app-loading-rows *ngIf="!loaded" [rows]="2"></app-loading-rows>
+      <p *ngIf="loaded && !orders.length" class="text-sm text-gray-500">No investigations ordered yet. Doctors add them in the visit's Plan section.</p>
       <div *ngFor="let o of orders" class="bg-white rounded-lg border p-4"
            [class.border-amber-200]="o.status === 'ordered'" [class.border-gray-200]="o.status !== 'ordered'">
         <div class="flex flex-wrap items-center gap-2">
@@ -82,6 +84,7 @@ export class LabResultsPanelComponent implements OnChanges {
   @Input() patientId: number | null = null;
   @Input() role = '';
   orders: any[] = [];
+  loaded = false;
   editingId: number | null = null;
   draft: DraftValue[] = [];
   note = '';
@@ -99,6 +102,7 @@ export class LabResultsPanelComponent implements OnChanges {
     if (this.patientId !== this.loadedPatientId) {
       this.loadedPatientId = this.patientId;
       this.orders = [];
+      this.loaded = false;
       this.editingId = null;
       this.draft = [];
       this.note = '';
@@ -112,9 +116,10 @@ export class LabResultsPanelComponent implements OnChanges {
     const patientId = this.patientId;
     try {
       const orders = await this.dataService.invoke<any[]>('getLabOrders', patientId);
-      this.ngZone.run(() => { if (patientId === this.patientId) this.orders = orders || []; });
+      this.ngZone.run(() => { if (patientId === this.patientId) { this.orders = orders || []; this.loaded = true; } });
     } catch (e) {
       console.error('[Labs] load failed', e);
+      this.ngZone.run(() => { if (patientId === this.patientId) this.loaded = true; });
     }
   }
 

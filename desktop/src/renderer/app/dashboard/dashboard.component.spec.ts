@@ -60,6 +60,19 @@ describe('DashboardComponent', () => {
         expect(mockDataService.invoke).toHaveBeenCalledWith('getDashboardStats');
     });
 
+    it('marks loaded after the first read ends, whether it worked or failed', async () => {
+        expect(component.loaded).toBe(false);
+        await component.loadData();
+        expect(component.loaded).toBe(true);
+        const failed = new DashboardComponent(mockRouter, mockNgZone, mockDataService, mockAuthService);
+        mockDataService.invoke.mockRejectedValue(new Error('DB Error'));
+        const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        expect(failed.loaded).toBe(false);
+        await failed.loadData();
+        expect(failed.loaded).toBe(true);
+        spy.mockRestore();
+    });
+
     it('should handle errors when loading stats', async () => {
         const spy = vi.spyOn(console, 'error').mockImplementation(() => { });
         mockDataService.invoke.mockRejectedValue(new Error('DB Error'));

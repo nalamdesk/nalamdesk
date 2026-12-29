@@ -4,6 +4,7 @@ import { CommonModule } from '@angular/common';
 import { TranslatePipe } from '../../i18n/t.pipe';
 import { DialogDirective } from '../../shared/directives/dialog.directive';
 import type { PatientDetailsComponent } from './patient-details.component';
+import { LoadingRowsComponent } from '../../shared/components/loading/loading.component';
 
 export type ChartTab = 'summary' | 'visits' | 'medicines' | 'labs' | 'bookings' | 'details' | 'records';
 
@@ -15,7 +16,7 @@ export type ChartTab = 'summary' | 'visits' | 'medicines' | 'labs' | 'bookings' 
 @Component({
   selector: 'app-patient-chart-phone',
   standalone: true,
-  imports: [CommonModule, TranslatePipe, DialogDirective],
+  imports: [CommonModule, TranslatePipe, DialogDirective, LoadingRowsComponent],
   host: { class: 'block' },
   template: `
     <header class="bg-white">
@@ -85,7 +86,9 @@ export type ChartTab = 'summary' | 'visits' | 'medicines' | 'labs' | 'bookings' 
           </div>
           <button *ngIf="chart.canMutateSafety" type="button" (click)="chart.deleteAllergy(a.id)" [attr.aria-label]="('Delete' | t) + ' ' + a.substance" class="min-h-11 text-sm font-medium text-gray-600">{{ 'Delete' | t }}</button>
         </li>
-        <li *ngIf="chart.allergies.length === 0" class="border-b border-gray-200 px-4 py-3 text-[15px] text-gray-600">{{ 'No allergies recorded' | t }}</li>
+        <li *ngIf="chart.loaded && chart.safetyContext && chart.allergies.length === 0" class="border-b border-gray-200 px-4 py-3 text-[15px] text-gray-600">{{ 'No allergies recorded' | t }}</li>
+        <li *ngIf="chart.loaded && !chart.safetyContext" class="border-b border-gray-200 px-4 py-3 text-[15px] text-gray-600">{{ 'Unavailable' | t }}</li>
+        <li *ngIf="!chart.loaded" class="border-b border-gray-200 px-4 py-4"><app-loading-rows [rows]="2"></app-loading-rows></li>
       </ul>
 
       <div class="flex items-center justify-between px-4 pt-3">
@@ -100,7 +103,8 @@ export type ChartTab = 'summary' | 'visits' | 'medicines' | 'labs' | 'bookings' 
           </div>
           <button *ngIf="chart.canMutateSafety" type="button" (click)="chart.deleteCondition(c.id)" [attr.aria-label]="('Delete' | t) + ' ' + c.condition_name" class="min-h-11 text-sm font-medium text-gray-600">{{ 'Delete' | t }}</button>
         </li>
-        <li *ngIf="chart.conditions.length === 0" class="border-b border-gray-200 px-4 py-3 text-[15px] text-gray-600">{{ 'No problems recorded' | t }}</li>
+        <li *ngIf="chart.loaded && chart.conditions.length === 0" class="border-b border-gray-200 px-4 py-3 text-[15px] text-gray-600">{{ 'No problems recorded' | t }}</li>
+        <li *ngIf="!chart.loaded" class="border-b border-gray-200 px-4 py-4"><app-loading-rows [rows]="2"></app-loading-rows></li>
       </ul>
 
       <h2 class="px-4 pb-2 pt-5 font-display text-base font-bold">{{ 'Current medicines' | t }}</h2>
@@ -109,7 +113,8 @@ export type ChartTab = 'summary' | 'visits' | 'medicines' | 'labs' | 'bookings' 
           <p class="break-words text-base font-medium">{{ m.medicine_name }}</p>
           <p class="text-sm text-gray-600">{{ dose(m) }}</p>
         </li>
-        <li *ngIf="currentMedicines.length === 0" class="border-b border-gray-200 px-4 py-3 text-[15px] text-gray-600">{{ 'No current medicines' | t }}</li>
+        <li *ngIf="chart.loaded && currentMedicines.length === 0" class="border-b border-gray-200 px-4 py-3 text-[15px] text-gray-600">{{ 'No current medicines' | t }}</li>
+        <li *ngIf="!chart.loaded" class="border-b border-gray-200 px-4 py-4"><app-loading-rows [rows]="2"></app-loading-rows></li>
       </ul>
 
       <div class="flex items-baseline justify-between px-4 pb-2 pt-5">
@@ -123,7 +128,7 @@ export type ChartTab = 'summary' | 'visits' | 'medicines' | 'labs' | 'bookings' 
           <div><dt class="text-[13px] text-gray-600">Temp</dt><dd class="font-display text-lg font-bold">{{ chart.isVitalPresent(chart.vitals.temperature) ? chart.vitals.temperature + ' ' + (chart.vitals.units?.temperature || '°F') : '--' }}</dd></div>
           <div><dt class="text-[13px] text-gray-600">Weight</dt><dd class="font-display text-lg font-bold">{{ chart.isVitalPresent(chart.vitals.weight) ? chart.vitals.weight + ' ' + (chart.vitals.units?.weight || 'kg') : '--' }}</dd></div>
         </dl>
-        <ng-template #noVitals><p class="text-[15px] text-gray-600">{{ 'No vitals recorded' | t }}</p></ng-template>
+        <ng-template #noVitals><p *ngIf="chart.loaded" class="text-[15px] text-gray-600">{{ 'No vitals recorded' | t }}</p></ng-template>
       </div>
     </ng-container>
 
@@ -136,7 +141,8 @@ export type ChartTab = 'summary' | 'visits' | 'medicines' | 'labs' | 'bookings' 
         </button>
         <button *ngIf="chart.canMutateSafety" type="button" (click)="chart.deleteVisit(v.id)" [attr.aria-label]="('Delete' | t) + ' ' + (v.date | date:'mediumDate')" class="min-h-11 text-sm font-medium text-gray-600">{{ 'Delete' | t }}</button>
       </li>
-      <li *ngIf="chart.visits.length === 0" class="border-b border-gray-200 px-4 py-6 text-center text-[15px] text-gray-600">{{ 'No visits yet' | t }}</li>
+      <li *ngIf="chart.loaded && chart.visits.length === 0" class="border-b border-gray-200 px-4 py-6 text-center text-[15px] text-gray-600">{{ 'No visits yet' | t }}</li>
+      <li *ngIf="!chart.loaded" class="border-b border-gray-200 px-4 py-4"><app-loading-rows [rows]="2"></app-loading-rows></li>
     </ul>
 
     <!-- Medicines -->
@@ -153,7 +159,8 @@ export type ChartTab = 'summary' | 'visits' | 'medicines' | 'labs' | 'bookings' 
           </div>
           <button *ngIf="chart.canMutateSafety" type="button" (click)="chart.deleteMedication(m.id)" [attr.aria-label]="('Delete' | t) + ' ' + m.medicine_name" class="min-h-11 text-sm font-medium text-gray-600">{{ 'Delete' | t }}</button>
         </li>
-        <li *ngIf="chart.medications.length === 0" class="border-b border-gray-200 px-4 py-6 text-center text-[15px] text-gray-600">{{ 'No medicines recorded' | t }}</li>
+        <li *ngIf="chart.loaded && chart.medications.length === 0" class="border-b border-gray-200 px-4 py-6 text-center text-[15px] text-gray-600">{{ 'No medicines recorded' | t }}</li>
+        <li *ngIf="!chart.loaded" class="border-b border-gray-200 px-4 py-4"><app-loading-rows [rows]="2"></app-loading-rows></li>
       </ul>
     </ng-container>
 
@@ -166,7 +173,7 @@ export type ChartTab = 'summary' | 'visits' | 'medicines' | 'labs' | 'bookings' 
             <p class="text-base font-medium">{{ a.date | date:'mediumDate' }} · {{ a.time || '--:--' }}</p>
             <p class="break-words text-sm text-gray-600">{{ a.status }}<ng-container *ngIf="a.reason">. {{ a.reason }}</ng-container></p>
           </li>
-          <li *ngIf="group.rows.length === 0" class="border-b border-gray-200 px-4 py-3 text-[15px] text-gray-600">{{ group.empty | t }}</li>
+          <li *ngIf="chart.loaded && group.rows.length === 0" class="border-b border-gray-200 px-4 py-3 text-[15px] text-gray-600">{{ group.empty | t }}</li>
         </ul>
       </ng-container>
     </ng-container>

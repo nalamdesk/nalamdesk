@@ -10,6 +10,7 @@ import { documentName, finishPrint, preparePrint } from '../shared/print/print';
 import { STATE_CLASSES, STATE_LABELS, BillingSummary, billingSummary, dbTime, localDay, rupees } from '../shared/components/billing/billing-state';
 import { TranslatePipe } from '../i18n/t.pipe';
 import { PaymentDeskComponent } from './payment-desk.component';
+import { LoadingValueComponent } from '../shared/components/loading/loading.component';
 
 export type PaymentTab = 'collect' | 'paid' | 'all';
 export interface PaymentRow { visit: any; summary: BillingSummary; }
@@ -17,14 +18,14 @@ export interface PaymentRow { visit: any; summary: BillingSummary; }
 @Component({
   selector: 'app-payments',
   standalone: true,
-  imports: [CommonModule, FormsModule, TranslatePipe, DialogDirective, PaymentDeskComponent, PaymentReceiptComponent],
+  imports: [CommonModule, FormsModule, TranslatePipe, DialogDirective, PaymentDeskComponent, PaymentReceiptComponent, LoadingValueComponent],
   template: `
     <div class="h-full overflow-y-auto bg-slate-50 p-4 md:p-6">
       <div class="flex flex-wrap items-center gap-3 mb-4">
         <div class="mr-auto">
           <h1 class="text-2xl font-bold text-gray-900">{{ 'Payments' | t }}</h1>
           <p class="text-sm text-gray-600" data-testid="payments-summary">
-            {{ day | date:'d MMMM y' }} · {{ '{n} to collect' | t: { n: count('collect') } }}
+            {{ day | date:'d MMMM y' }} · <ng-container *ngIf="!loading || rows.length">{{ '{n} to collect' | t: { n: count('collect') } }}</ng-container><app-loading-value *ngIf="loading && !rows.length"></app-loading-value>
             <span *ngIf="close"> · {{ '{amount} collected' | t: { amount: money(close.collected) } }}</span>
           </p>
         </div>
@@ -49,7 +50,7 @@ export interface PaymentRow { visit: any; summary: BillingSummary; }
               <button type="button" *ngFor="let item of tabs" (click)="tab = item.value" [attr.aria-pressed]="tab === item.value"
                       class="px-3 py-1.5 rounded-md text-sm font-semibold border max-md:min-h-11"
                       [ngClass]="tab === item.value ? 'border-blue-600 bg-blue-50 text-blue-700' : 'border-transparent text-gray-600 hover:bg-gray-100'">
-                {{ item.label | t }}<span *ngIf="item.value !== 'all'"> ({{ count(item.value) }})</span></button>
+                {{ item.label | t }}<span *ngIf="item.value !== 'all' && (!loading || rows.length)"> ({{ count(item.value) }})</span></button>
             </div>
             <input type="search" [(ngModel)]="search" [placeholder]="'Name or invoice' | t" [attr.aria-label]="'Search by name or invoice number' | t"
                    class="ml-auto w-full sm:w-56 border border-gray-300 rounded-md px-3 py-1.5 text-sm max-md:min-h-11" />

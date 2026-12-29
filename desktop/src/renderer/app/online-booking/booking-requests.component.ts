@@ -11,6 +11,7 @@ import { DialogService } from '../shared/services/dialog.service';
 import { ToastService } from '../shared/services/toast.service';
 import { whatsappNumber } from '../shared/services/whatsapp';
 import { bookingErrorText } from './booking-errors';
+import { LoadingRowsComponent } from '../shared/components/loading/loading.component';
 
 interface DayRow {
   time: string;
@@ -22,7 +23,7 @@ interface DayRow {
 @Component({
   selector: 'app-booking-requests',
   standalone: true,
-  imports: [CommonModule, FormsModule, TranslatePipe, WhatsappButtonComponent],
+  imports: [CommonModule, FormsModule, TranslatePipe, WhatsappButtonComponent, LoadingRowsComponent],
   template: `
     <div *ngIf="accepted" data-testid="accepted-booking" class="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-gray-200 bg-white p-3 text-sm text-gray-900">
       <span class="min-w-0 flex-1">{{ 'Booked {name} on {date} at {time}.' | t:{ name: accepted.name, date: accepted.date, time: accepted.time } }}</span>
@@ -39,7 +40,8 @@ interface DayRow {
           </button>
         </div>
 
-        <p *ngIf="requests.length === 0" class="px-5 py-10 text-center text-gray-600">{{ 'No requests waiting.' | t }}</p>
+        <p *ngIf="loaded && requests.length === 0" class="px-5 py-10 text-center text-gray-600">{{ 'No requests waiting.' | t }}</p>
+        <app-loading-rows *ngIf="!loaded" class="px-5 py-10"></app-loading-rows>
 
         <ul>
           <li *ngFor="let req of requests; trackBy: trackById" data-testid="booking-request"
@@ -123,6 +125,7 @@ export class BookingRequestsComponent implements OnInit, OnDestroy {
   @Output() waiting = new EventEmitter<number>();
 
   requests: any[] = [];
+  loaded = false;
   /** Visits still to come that patients have called off. */
   cancelled: any[] = [];
   private all: any[] = [];
@@ -201,6 +204,7 @@ export class BookingRequestsComponent implements OnInit, OnDestroy {
     } catch (e) {
       console.error('Failed to load requests', e);
     } finally {
+      this.loaded = true;
       // ensure distinct animation time
       setTimeout(() => {
         this.isRefreshing = false;

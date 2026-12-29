@@ -24,6 +24,8 @@ export const HI: Record<string, string> = {
     "Language": "भाषा",
     "Username": "यूज़रनेम",
     "Password": "पासवर्ड",
+    'Show password': 'पासवर्ड दिखाएं',
+    'Hide password': 'पासवर्ड छिपाएं',
     "Enter username...": "यूज़रनेम दर्ज करें...",
     "Login": "लॉग इन",
     "Logging in...": "लॉग इन हो रहा है...",

@@ -7,6 +7,7 @@ import { AuthService } from '../services/auth.service';
 import { ToastService } from '../shared/services/toast.service';
 import { QueueCountService } from '../shared/services/queue-count.service';
 import { queuedMessage } from '../shared/services/queue-messages';
+import { LoadingRowsComponent, LoadingValueComponent } from '../shared/components/loading/loading.component';
 
 export type FollowUpBucket = 'overdue' | 'today' | 'upcoming';
 
@@ -27,13 +28,13 @@ export function followUpLabel(daysUntilDue: number): string {
 @Component({
   selector: 'app-follow-ups',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, LoadingRowsComponent, LoadingValueComponent],
   template: `
     <div class="h-full w-full overflow-y-auto p-4 md:p-6">
       <div class="flex flex-wrap items-end justify-between gap-2 mb-4">
         <div>
           <h1 class="text-2xl font-bold text-gray-800">Follow-ups</h1>
-          <p class="text-sm text-gray-500">{{ counts.overdue }} overdue · {{ counts.today }} due today · {{ counts.upcoming }} this week</p>
+          <p class="text-sm text-gray-500"><ng-container *ngIf="!loading || items.length">{{ counts.overdue }} overdue · {{ counts.today }} due today · {{ counts.upcoming }} this week</ng-container><app-loading-value *ngIf="loading && !items.length"></app-loading-value></p>
         </div>
         <button type="button" class="btn btn-sm btn-outline" (click)="load()" [disabled]="loading">Refresh</button>
       </div>
@@ -42,6 +43,8 @@ export function followUpLabel(daysUntilDue: number): string {
         <p class="font-medium">No follow-ups due this week</p>
         <p class="text-xs text-gray-500 mt-1">Doctors set "Review after" during a consultation. Those patients show up here when they're due.</p>
       </div>
+
+      <div *ngIf="loading && items.length === 0" class="rounded-xl border border-gray-200 bg-white p-6"><app-loading-rows></app-loading-rows></div>
 
       <ul *ngIf="items.length" class="space-y-2" data-testid="follow-ups-list">
         <li *ngFor="let f of items" class="bg-white rounded-xl border p-4 flex flex-wrap items-center gap-4"

@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { describe, xdescribe, it, expect, vi, beforeEach } from 'vitest';
 import { PatientDetailsComponent } from './patient-details.component';
 import { FormBuilder } from '@angular/forms';
-import { of } from 'rxjs';
+import { of, Subject } from 'rxjs';
 
 // Mock Services
 vi.mock('../../services/api.service');
@@ -76,6 +76,30 @@ describe('PatientDetailsComponent', () => {
         expect(component.patient.name).toBe('Test Patient');
         expect(component.visits.length).toBe(1);
         expect(component.showVisitModal).toBe(false);
+    });
+
+    it('never shows a slow answer about one patient on the chart of the next', async () => {
+        const params = new Subject<any>();
+        (component as any).route = { params };
+        const answers: Record<number, (patient: any) => void> = {};
+        const usual = mockDataService.invoke.getMockImplementation();
+        mockDataService.invoke.mockImplementation((method: string, ...args: any[]) => method === 'getPatientById'
+            ? new Promise((resolve) => { answers[args[0]] = resolve; }) : usual(method, ...args));
+        const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+        component.ngOnInit();
+        params.next({ id: '1' });
+        params.next({ id: '2' });
+        answers[1]({ id: 1, name: 'First' });
+        await settled();
+        expect(component.loaded).toBe(false);
+        expect(component.patient).toBeNull();
+        answers[2]({ id: 2, name: 'Second' });
+        await settled();
+        expect(component.loaded).toBe(true);
+        expect(component.patient.name).toBe('Second');
+        params.next({ id: '3' });
+        expect(component.patient).toBeNull();
+        expect(component.visits).toEqual([]);
     });
 
     it('should create the encounter before navigating to consult', async () => {

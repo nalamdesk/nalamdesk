@@ -5,6 +5,7 @@ import { FormsModule } from '@angular/forms';
 import { TranslatePipe } from '../../i18n/t.pipe';
 import { DialogDirective } from '../../shared/directives/dialog.directive';
 import { LoadMoreComponent } from '../../shared/components/load-more/load-more.component';
+import { LoadingRowsComponent, LoadingValueComponent } from '../../shared/components/loading/loading.component';
 
 /**
  * Patients on a phone: search, then plain rows. A tap opens the chart and the
@@ -14,13 +15,13 @@ import { LoadMoreComponent } from '../../shared/components/load-more/load-more.c
 @Component({
   selector: 'app-patient-list-phone',
   standalone: true,
-  imports: [CommonModule, FormsModule, TranslatePipe, DialogDirective, LoadMoreComponent],
+  imports: [CommonModule, FormsModule, TranslatePipe, DialogDirective, LoadMoreComponent, LoadingRowsComponent, LoadingValueComponent],
   host: { class: 'block min-h-full bg-gray-100 pb-6' },
   template: `
     <header class="flex items-start justify-between gap-2 bg-white px-4 py-3">
       <div class="min-w-0">
         <h1 class="font-display text-[28px] font-bold leading-9 tracking-tight text-gray-900">{{ 'Patients' | t }}</h1>
-        <p class="text-[15px] leading-5 text-gray-600">{{ (searchQuery ? '{n} matching' : showArchived ? '{n} including archived' : '{n} registered') | t:{ n: total } }}</p>
+        <p class="text-[15px] leading-5 text-gray-600"><ng-container *ngIf="total || !loading">{{ (searchQuery ? '{n} matching' : showArchived ? '{n} including archived' : '{n} registered') | t:{ n: total } }}</ng-container><app-loading-value *ngIf="loading && !total"></app-loading-value></p>
       </div>
       <button type="button" (click)="add.emit()" class="btn btn-primary min-h-11 flex-none gap-1.5 bg-blue-600" data-testid="phone-add-patient">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
@@ -75,6 +76,8 @@ import { LoadMoreComponent } from '../../shared/components/load-more/load-more.c
     </ul>
 
     <p *ngIf="patients.length === 0 && !loading" class="px-4 py-12 text-center text-[15px] text-gray-600">{{ 'No patients found' | t }}</p>
+
+    <div *ngIf="loading && patients.length === 0" class="mt-3 border-y border-gray-200 bg-white px-4 py-5"><app-loading-rows></app-loading-rows></div>
 
     <div class="px-4 pt-3"><app-load-more [shown]="patients.length" [total]="total" [loading]="loading" (more)="more.emit()"></app-load-more></div>
 

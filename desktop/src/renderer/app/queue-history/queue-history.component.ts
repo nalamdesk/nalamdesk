@@ -6,6 +6,7 @@ import { RouterLink } from '@angular/router';
 import { DataService } from '../services/api.service';
 import { localDateISO } from '../../../shared/local-date';
 import { sqliteUtc } from '../dashboard/queue-board.component';
+import { LoadingValueComponent } from '../shared/components/loading/loading.component';
 
 export interface HistoryRow {
   id: number;
@@ -49,7 +50,7 @@ export function minutesBetween(from: string | null, to: string | null): number |
 @Component({
   selector: 'app-queue-history',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, LoadingValueComponent],
   template: `
     <div class="h-full w-full overflow-y-auto bg-gray-100 p-4 md:p-6">
       <div class="mx-auto w-full max-w-[1200px]">
@@ -74,15 +75,15 @@ export function minutesBetween(from: string | null, to: string | null): number |
         <div class="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4">
           <div class="rounded-xl border border-gray-200 bg-white p-4">
             <div class="text-xs font-semibold uppercase tracking-wider text-gray-500">Completed</div>
-            <div class="font-display text-3xl font-bold text-blue-700" data-testid="history-completed">{{ history?.completed?.length || 0 }}</div>
+            <div class="font-display text-3xl font-bold text-blue-700" data-testid="history-completed"><ng-container *ngIf="!loading || history">{{ history?.completed?.length || 0 }}</ng-container><app-loading-value *ngIf="loading && !history"></app-loading-value></div>
           </div>
           <div class="rounded-xl border border-gray-200 bg-white p-4">
             <div class="text-xs font-semibold uppercase tracking-wider text-gray-500">Tokens issued</div>
-            <div class="font-display text-3xl font-bold text-gray-800" data-testid="history-issued">{{ history?.issued || 0 }}</div>
+            <div class="font-display text-3xl font-bold text-gray-800" data-testid="history-issued"><ng-container *ngIf="!loading || history">{{ history?.issued || 0 }}</ng-container><app-loading-value *ngIf="loading && !history"></app-loading-value></div>
           </div>
           <div class="rounded-xl border border-gray-200 bg-white p-4">
             <div class="text-xs font-semibold uppercase tracking-wider text-gray-500">Booked</div>
-            <div class="font-display text-3xl font-bold text-gray-800">{{ bookedCount }}</div>
+            <div class="font-display text-3xl font-bold text-gray-800"><ng-container *ngIf="!loading || history">{{ bookedCount }}</ng-container><app-loading-value *ngIf="loading && !history"></app-loading-value></div>
           </div>
           <div class="rounded-xl border border-gray-200 bg-white p-4">
             <div class="text-xs font-semibold uppercase tracking-wider text-gray-500">Avg. consultation</div>

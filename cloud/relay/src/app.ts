@@ -253,8 +253,9 @@ export function createRelayApp(deps: RelayDeps): Hono {
             timed({ route: 'callback', path: '/api/v3/*', status: 404, code: 'unknown_path' }, started);
             return refuse(c, 404, 'unknown_path');
         }
-        if (!(await deps.verifyGatewayJwt(c.req.header('authorization')))) {
-            timed({ route: 'callback', path, status: 401, code: 'bad_gateway_jwt' }, started);
+        const refusal = await deps.verifyGatewayJwt(c.req.header('authorization'));
+        if (refusal) {
+            timed({ route: 'callback', path, status: 401, code: refusal }, started);
             return refuse(c, 401, 'unauthorized');
         }
         const hipId = c.req.header('x-hip-id') || c.req.header('x-hiu-id') || '';

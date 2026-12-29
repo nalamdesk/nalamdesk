@@ -5,6 +5,9 @@ name: Server Packages
 # desktop backup onto it and signing in.
 #
 # - PRs: Linux packages and the Docker image, on amd64 and arm64 (nothing published).
+#   A pull request into develop runs this only when the packaging or the
+#   dependencies change; Feature Branch CI calls it for a pull request into master
+#   and a run started by hand (which adds the Windows zip).
 # - master pushes: also the Windows zip, with a real service install.
 # - Releases: build.yml calls this with a tag; packages are uploaded to the
 #   nalamdesk/releases draft and the image is pushed to GHCR as one
@@ -15,9 +18,12 @@ on:
   pull_request:
     branches:
       - develop
-      - master
     paths:
-      - 'desktop/**'
+      - 'desktop/packaging/server/**'
+      - 'desktop/scripts/package-server.js'
+      - 'desktop/tsconfig.server.json'
+      - 'desktop/package.json'
+      - 'desktop/package-lock.json'
       - '.github/workflows/server-package.yml'
       - '!**.md'
   push:
@@ -29,16 +35,16 @@ on:
   workflow_call:
     inputs:
       tag:
-        description: Release tag to check out and publish (vX.Y.Z).
+        description: Release tag to check out and publish (vX.Y.Z). Empty checks only.
         type: string
-        required: true
+        default: ''
       test_build:
         description: A test build. It reads the test addresses and its image is not pushed.
         type: boolean
         default: false
     secrets:
       RELEASE_APP_PRIVATE_KEY:
-        required: true
+        required: false
 
 concurrency:
   group: server-package-${{ inputs.tag || github.event.pull_request.number || github.ref }}

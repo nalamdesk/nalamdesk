@@ -11,7 +11,7 @@ name: Packaged Join
 on:
   pull_request:
     branches:
-      - nothing-while-trying
+      - develop
     paths:
       - 'desktop/e2e/packaged/**'
       - 'desktop/playwright.packaged.config.ts'

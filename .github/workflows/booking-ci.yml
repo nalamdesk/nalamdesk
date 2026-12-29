@@ -6,7 +6,7 @@ name: Online Booking CI
 on:
   pull_request:
     branches:
-      - nothing-while-trying
+      - develop
     paths:
       - 'cloud/booking/**'
       - 'cloud/shared/**'

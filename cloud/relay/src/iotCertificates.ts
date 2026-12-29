@@ -116,25 +116,28 @@ export class IotDeviceCertificates implements DeviceCertificates {
 
     /** Also for a recorded certificate never attached, or one already retired. */
     private async detachAndRetire(thingName: string, certificateArn: string): Promise<void> {
-        await this.client.send(new DetachThingPrincipalCommand({ thingName, principal: certificateArn })).catch((error) => {
-            if (!named(error, 'ResourceNotFoundException')) throw error;
-        });
-        const certificateId = certificateArn.split('/').pop() as string;
-        await this.retire(certificateArn, certificateId);
+        await this.retire(certificateArn, certificateArn.split('/').pop() as string, thingName);
     }
 
-    /** Detaches the policy, revokes and deletes; a revoked certificate cannot connect even if the delete fails. */
-    private async retire(certificateArn: string, certificateId: string): Promise<void> {
-        await this.client.send(new DetachPolicyCommand({ policyName: this.policyName, target: certificateArn })).catch((error) => {
-            if (!named(error, 'ResourceNotFoundException')) throw error;
-        });
+    /**
+     * Revokes first, by ID: that alone stops it connecting. Then detaches it
+     * and deletes it. A certificate this account does not have (deleted, or
+     * issued by the account the stage ran in before, whose ARN would be
+     * refused below) cannot connect here and has nothing left to undo.
+     */
+    private async retire(certificateArn: string, certificateId: string, thingName?: string): Promise<void> {
         try {
             await this.client.send(new UpdateCertificateCommand({ certificateId, newStatus: 'REVOKED' }));
         } catch (error) {
-            // Deleted already, or revoked already (nothing here transfers certificates).
             if (named(error, 'ResourceNotFoundException')) return;
+            // Revoked already (nothing here transfers certificates).
             if (!named(error, 'CertificateStateException')) throw error;
         }
+        const gone = (error: unknown) => {
+            if (!named(error, 'ResourceNotFoundException')) throw error;
+        };
+        if (thingName) await this.client.send(new DetachThingPrincipalCommand({ thingName, principal: certificateArn })).catch(gone);
+        await this.client.send(new DetachPolicyCommand({ policyName: this.policyName, target: certificateArn })).catch(gone);
         await this.client.send(new DeleteCertificateCommand({ certificateId })).catch(() => undefined);
     }
 }

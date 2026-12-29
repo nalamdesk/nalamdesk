@@ -149,7 +149,8 @@ export class RelayStack extends Stack {
         // pairing requests per IP in the nonces table (#154); device rows
         // also record each device's IoT certificates (#155).
         role.addToPolicy(new PolicyStatement({
-            actions: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem'],
+            // Scan: the ops console lists every clinic's computers.
+            actions: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem', 'dynamodb:Scan'],
             resources: [devicesTableArn]
         }));
         role.addToPolicy(new PolicyStatement({ actions: ['dynamodb:Query'], resources: [`${devicesTableArn}/index/byHipId`] }));
@@ -187,7 +188,10 @@ export class RelayStack extends Stack {
         }));
         role.addToPolicy(new PolicyStatement({ actions: ['iot:CreateCertificateFromCsr'], resources: ['*'] }));
         role.addToPolicy(new PolicyStatement({
-            actions: ['iot:UpdateCertificate', 'iot:DeleteCertificate', 'iot:AttachPolicy', 'iot:DetachPolicy'],
+            // AWS lists the certificate as the resource that attaching one to
+            // a thing is authorised against. The thing statement below grants
+            // the two actions as well, so it holds either way.
+            actions: ['iot:UpdateCertificate', 'iot:DeleteCertificate', 'iot:AttachPolicy', 'iot:DetachPolicy', 'iot:AttachThingPrincipal', 'iot:DetachThingPrincipal'],
             resources: [this.formatArn({ service: 'iot', resource: 'cert', resourceName: '*' })]
         }));
         role.addToPolicy(new PolicyStatement({

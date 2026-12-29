@@ -172,7 +172,7 @@ describe('Relay stack', () => {
             .flatMap((s: any) => [s.Action].flat())
             .sort();
         expect(statements.flatMap((s: any) => [s.Action].flat())).not.toContain('dynamodb:*');
-        expect(on('devicestablename')).toEqual(['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Query', 'dynamodb:Query', 'dynamodb:UpdateItem']);
+        expect(on('devicestablename')).toEqual(['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Query', 'dynamodb:Query', 'dynamodb:Scan', 'dynamodb:UpdateItem']);
         expect(on('noncestablename')).toEqual(['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem']);
         expect(on('pairingtablename')).toEqual(['dynamodb:DeleteItem', 'dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Scan', 'dynamodb:UpdateItem']);
         expect(on('clinicidstablename')).toEqual(['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem']);
@@ -211,7 +211,8 @@ describe('Relay stack', () => {
         const publish = statements.find((s: any) => s.Action === 'iot:Publish');
         expect(JSON.stringify(publish.Resource)).toContain(':topic/');
         expect(JSON.stringify(publish.Resource)).toContain('/*');
-        expect(actionsOn(':thing/dev_*')).toContain('iot:AttachThingPrincipal');
+        expect(actionsOn(':cert/*')).toEqual(expect.arrayContaining(['iot:AttachThingPrincipal', 'iot:DetachThingPrincipal']));
+        expect(actionsOn(':thing/dev_*')).toEqual(expect.arrayContaining(['iot:AttachThingPrincipal', 'iot:DetachThingPrincipal']));
         expect(statements.flatMap((s: any) => [s.Action].flat())).not.toContain('iot:*');
         template.hasResourceProperties('AWS::Lambda::WebFunctionRevision', {
             ServiceConfig: Match.objectLike({

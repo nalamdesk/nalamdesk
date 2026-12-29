@@ -22,7 +22,7 @@ Function (Node 24, arm64) and on a local Node server.
 | `POST /device/iot-certificate` | Paired desktop | Signed. Issues the doorbell certificate for a P-256 CSR and returns it with the IoT endpoint, client ID and topic. |
 | `GET /device/wake`, `POST /device/wake`, `POST /device/wake/stop` | Hosted app | Signed like the mailbox. The key to subscribe with, and a phone's push address to keep or drop. See [Waking phones](#waking-phones). |
 | `GET /ops/` | NalamDesk staff | The ops console page and, before sign-in, what the sign-in will ask for. |
-| `/ops/api/*` | Ops console | Cognito access token from the ops pool, `ops` group: list, approve and reject pairing requests; list and revoke devices. |
+| `/ops/api/*` | Ops console | Cognito access token from the ops pool, `ops` group: list, approve and reject pairing requests; list every clinic's computers (or one HFR ID's) and revoke them. |
 | `GET /health` | Load balancer | Liveness. |
 
 The hosted app's pages call `/abdm/*`, `/inbox`, `/inbox/ack`, `/hip/deliver`, `/pairing/*`, `/device/rotate-key` and `/device/wake` from a browser. `webOrigins` in `cloud/config` names the addresses
@@ -80,7 +80,7 @@ aws cognito-idp admin-add-user-to-group --region ap-south-1 --user-pool-id <pool
 ```
 
 They set a password and an authenticator app on first sign-in at `https://<bridge domain>/ops/`.
-The console's first page says what each sign-in step asks for, because Cognito does not let the
+The console follows the computer's light or dark setting unless one is picked with the switch in its header, which the browser remembers; Cognito's pages always follow the computer. The console's first page says what each sign-in step asks for, because Cognito does not let the
 wording of its own pages change. Those pages carry NalamDesk's colours and logo
 (`cloud/core/lib/ops-sign-in.ts`, Cognito managed login, which needs the pool's Essentials plan).
 
@@ -102,8 +102,8 @@ wording of its own pages change. Those pages carry NalamDesk's colours and logo
   Core device policy lets it connect only with its thing name as client ID and subscribe only to
   its own clinic's topic; it cannot publish. A new certificate retires the old one, and
   revocation revokes and deletes them. Until that cleanup (and the mail purge) succeeds, the
-  device row carries `cleanupPending`, set in the same write that revoked it; listing the HFR
-  ID's devices, a later activation, or revoking again retries it. Each certificate is recorded in
+  device row carries `cleanupPending`, set in the same write that revoked it; listing devices
+  in the ops console, a later activation, or revoking again retries it. Each certificate is recorded in
   the device row's `iotCertArns` set, on condition that the device is still active, before it
   is attached; revocation reads that set consistently after marking the device revoked. A
   certificate request racing a revocation therefore either fails with `device_revoked` or has

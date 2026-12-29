@@ -340,6 +340,19 @@ describe('ops console', () => {
         expect(list.devices[0]).not.toHaveProperty('cleanupPending');
     });
 
+    it('lists every clinic\'s computers when no HFR ID is given, finishing pending cleanups', async () => {
+        const r = await relayWithPairing();
+        const first = await r.pair(install());
+        const second = await r.pair(install(), 'IN2910000999');
+        r.cleanup.failing = true;
+        await r.ops('POST', `/devices/${first.deviceId}/revoke`);
+        r.cleanup.failing = false;
+
+        const list = await (await r.ops('GET', '/devices')).json() as { devices: Record<string, unknown>[] };
+        expect(list.devices.map((d) => d.deviceId).sort()).toEqual([first.deviceId, second.deviceId].sort());
+        expect(list.devices.every((d) => !('dataPushToken' in d) && !('cleanupPending' in d))).toBe(true);
+    });
+
     it('serves the console page with a strict CSP', async () => {
         const r = await relayWithPairing();
         const page = await r.h.app.request('/ops/');
@@ -355,9 +368,17 @@ describe('ops console', () => {
         const js = await (await r.h.app.request('/ops/app.js')).text();
         expect(js).not.toContain('innerHTML');
         expect(() => new Function(js)).not.toThrow();
+        const theme = await r.h.app.request('/ops/theme.js');
+        expect(theme.headers.get('content-type')).toContain('text/javascript');
+        const themeJs = await theme.text();
+        expect(themeJs).not.toContain('innerHTML');
+        expect(() => new Function(themeJs)).not.toThrow();
         // The CSP blocks inline styles and scripts, so the page must have none.
         const html = await page.text();
         expect(html).not.toMatch(/ style=|<style|<script>| on[a-z]+=/);
+        // The theme is applied before the page is drawn, and can be picked.
+        expect(html).toContain('<script src="/ops/theme.js"></script>');
+        for (const value of ['system', 'light', 'dark']) expect(html).toContain(`name="theme" value="${value}"`);
         // Every element the script looks up is on the page.
         for (const [, id] of js.matchAll(/\$\('([a-z-]+)'\)/g)) expect(html).toContain(`id="${id}"`);
         // The second code of the sign-in is named before anyone is sent to it.

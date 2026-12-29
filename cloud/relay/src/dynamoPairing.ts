@@ -239,6 +239,21 @@ export class DynamoPairingStore implements PairingStore {
         return devices.filter((d): d is Device => d !== null);
     }
 
+    async allDevices(): Promise<Device[]> {
+        // A handful of rows per clinic: a scan stays small.
+        const out: Device[] = [];
+        let start: Item | undefined;
+        do {
+            const page = await this.client.send(new ScanCommand({ TableName: this.tables.devices, ExclusiveStartKey: start, ConsistentRead: true }));
+            for (const item of page.Items ?? []) {
+                const device = toDevice(item);
+                if (device) out.push(device);
+            }
+            start = page.LastEvaluatedKey;
+        } while (start);
+        return out;
+    }
+
     async getDevice(deviceId: string): Promise<Device | null> {
         const result = await this.client.send(new GetItemCommand({ TableName: this.tables.devices, Key: { deviceId: s(deviceId) }, ConsistentRead: true }));
         return toDevice(result.Item);

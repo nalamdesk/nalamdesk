@@ -24,6 +24,7 @@ import { canCheckIn } from '../shared/services/appointment-rules';
 import { queuedMessage } from '../shared/services/queue-messages';
 import { isSealedRecords } from '../services/sealed-mode';
 import { SetupChecklistComponent } from './setup-checklist/setup-checklist.component';
+import { LoadingRowsComponent, LoadingValueComponent } from '../shared/components/loading/loading.component';
 
 /** Local wall-clock greeting. Morning < 12, afternoon < 17, else evening. */
 export function greetingForLocalHour(hour: number): string {
@@ -36,7 +37,7 @@ export function greetingForLocalHour(hour: number): string {
   // ... (template omitted, same as before) 
   selector: 'app-dashboard',
   standalone: true,
-  imports: [CommonModule, QueueBoardComponent, TranslatePipe, HomePhoneComponent, SetupChecklistComponent, RouterLink],
+  imports: [CommonModule, QueueBoardComponent, TranslatePipe, HomePhoneComponent, SetupChecklistComponent, RouterLink, LoadingRowsComponent, LoadingValueComponent],
   template: `
     <!-- Notices both layouts show. -->
     <ng-template #notices>
@@ -132,7 +133,10 @@ export function greetingForLocalHour(hour: number): string {
               <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" class="inline-block w-8 h-8 stroke-current"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0z"></path></svg>
             </div>
             <div class="stat-title text-gray-500 font-medium tracking-wide text-xs uppercase">{{ 'Total Patients' | t }}</div>
-            <div class="stat-value text-blue-600 font-display">{{ stats.totalPatients }}</div>
+            <div class="stat-value text-blue-600 font-display" data-testid="total-patients">
+                <ng-container *ngIf="statsLoaded; else countingPatients">{{ stats.totalPatients }}</ng-container>
+                <ng-template #countingPatients><app-loading-value></app-loading-value></ng-template>
+            </div>
             <div class="stat-desc text-gray-500">{{ 'Registered in system' | t }}</div>
           </div>
 
@@ -150,7 +154,8 @@ export function greetingForLocalHour(hour: number): string {
                  <span *ngIf="cloudPaired === false" class="text-gray-500 text-xl font-normal" data-testid="booking-not-connected">Not connected</span>
                  <ng-container *ngIf="cloudPaired !== false">
                    <span *ngIf="requests.length > 0">{{ requests.length }} New</span>
-                   <span *ngIf="requests.length === 0" class="text-gray-500 text-xl font-normal">All Caught Up</span>
+                   <span *ngIf="loaded && requests.length === 0" class="text-gray-500 text-xl font-normal">All Caught Up</span>
+                   <app-loading-value *ngIf="!loaded && requests.length === 0"></app-loading-value>
                  </ng-container>
              </div>
              <div *ngIf="cloudPaired === false" class="text-xs text-gray-500 mt-2 whitespace-normal">
@@ -218,7 +223,8 @@ export function greetingForLocalHour(hour: number): string {
                 <h2 class="card-title text-lg font-bold">Today's Appointments
                     <span *ngIf="todayAppointments.length > 0" class="badge badge-primary badge-sm ml-1">{{ todayAppointments.length }}</span>
                 </h2>
-                <div *ngIf="todayAppointments.length === 0" class="text-gray-500 text-sm py-2">{{ 'No confirmed appointments for today.' | t }}</div>
+                <div *ngIf="loaded && todayAppointments.length === 0" class="text-gray-500 text-sm py-2">{{ 'No confirmed appointments for today.' | t }}</div>
+                <app-loading-rows *ngIf="!loaded && todayAppointments.length === 0" [rows]="2"></app-loading-rows>
                 <div *ngFor="let appt of todayAppointments" class="flex items-center justify-between gap-3 border-b border-base-200 py-2.5 last:border-0">
                     <div class="min-w-0">
                         <div class="font-bold truncate">{{ appt.patient_name }}</div>
@@ -250,9 +256,10 @@ export function greetingForLocalHour(hour: number): string {
                                 <td>{{ visit.diagnosis || 'No diagnosis' }}</td>
                                 <td><span class="badge badge-success badge-outline">Completed</span></td>
                             </tr>
-                            <tr *ngIf="visits.length === 0">
+                            <tr *ngIf="loaded && visits.length === 0">
                                 <td colspan="4" class="text-center text-gray-500 py-4">{{ 'No recent visits' | t }}</td>
                             </tr>
+                            <tr *ngIf="!loaded && visits.length === 0"><td colspan="4"><app-loading-rows></app-loading-rows></td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -329,6 +336,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
   isSyncing = false;
   /** Set once stats load, so the setup checklist reads the real patient count. */
   statsLoaded = false;
+  loaded = false;
   /** False when this computer is not paired with NalamDesk Cloud, so online booking cannot work yet; null while unknown. */
   cloudPaired: boolean | null = null;
   todayAppointments: any[] = [];
@@ -466,6 +474,8 @@ export class DashboardComponent implements OnInit, OnDestroy {
 
     } catch (e) {
       console.error('Failed to load dashboard data', e);
+    } finally {
+      this.ngZone.run(() => { this.loaded = true; });
     }
   }
 

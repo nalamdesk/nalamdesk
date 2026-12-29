@@ -27,6 +27,7 @@ import { isSealedRecords } from '../../services/sealed-mode';
 import { PatientChartPhoneComponent } from './patient-chart-phone.component';
 import { isPhone } from '../../shared/phone';
 import { documentName, fileDate, finishPrint, preparePrint } from '../../shared/print/print';
+import { LoadingRowsComponent, LoadingValueComponent } from '../../shared/components/loading/loading.component';
 
 /** How long, and how often, the outside records are looked at again after asking for them. */
 const ARRIVALS_MS = 5 * 60 * 1000;
@@ -35,7 +36,7 @@ const ARRIVALS_EVERY_MS = 10_000;
 @Component({
     selector: 'app-patient-details',
     standalone: true,
-    imports: [PatientChartPhoneComponent, TranslatePipe, CommonModule, FormsModule, ReactiveFormsModule, DatePickerComponent, SharedTableComponent, AbhaModalComponent, ReasonDialogComponent, LabResultsPanelComponent, DialogDirective],
+    imports: [PatientChartPhoneComponent, TranslatePipe, CommonModule, FormsModule, ReactiveFormsModule, DatePickerComponent, SharedTableComponent, AbhaModalComponent, ReasonDialogComponent, LabResultsPanelComponent, DialogDirective, LoadingRowsComponent, LoadingValueComponent],
     styles: [`
         @media print {
             .chart-page { height: auto !important; overflow: visible !important; }
@@ -191,7 +192,8 @@ const ARRIVALS_EVERY_MS = 10_000;
                     </div>
                 </div>
                 <ng-template #noVitals>
-                    <div class="text-sm text-gray-500 italic text-center py-4">No vitals recorded.</div>
+                    <div *ngIf="loaded" class="text-sm text-gray-500 italic text-center py-4">No vitals recorded.</div>
+                    <app-loading-rows *ngIf="!loaded" [rows]="2"></app-loading-rows>
                 </ng-template>
             </div>
             <!-- Clinical Safety Summary Card -->
@@ -224,19 +226,19 @@ const ARRIVALS_EVERY_MS = 10_000;
                             </ng-container>
                             <span *ngIf="!safetyContext?.has_active_allergies" class="font-semibold text-gray-900">Allergies</span>
                         </span>
-                        <span *ngIf="!safetyContext?.has_active_allergies" class="flex-none text-gray-600">{{ safetyContext ? '0 Active' : 'Unavailable' }}</span>
+                        <span *ngIf="!safetyContext?.has_active_allergies" class="flex-none text-gray-600"><ng-container *ngIf="loaded">{{ safetyContext ? '0 Active' : 'Unavailable' }}</ng-container><app-loading-value *ngIf="!loaded"></app-loading-value></span>
                     </button>
                     <button type="button"
                             class="w-full flex items-start justify-between gap-3 py-2 text-left hover:bg-gray-50"
                             (click)="activeTab = 'conditions'">
                         <span class="font-medium text-gray-900">Active Problems</span>
-                        <span class="flex-none font-semibold text-gray-900">{{ safetyContext?.active_conditions?.length || 0 }}</span>
+                        <span class="flex-none font-semibold text-gray-900"><ng-container *ngIf="loaded">{{ safetyContext ? (safetyContext.active_conditions?.length || 0) : 'Unavailable' }}</ng-container><app-loading-value *ngIf="!loaded"></app-loading-value></span>
                     </button>
                     <button type="button"
                             class="w-full flex items-start justify-between gap-3 py-2 text-left hover:bg-gray-50"
                             (click)="activeTab = 'medications'">
                         <span class="font-medium text-gray-900">Active Medications</span>
-                        <span class="flex-none font-semibold text-gray-900">{{ safetyContext?.active_medications?.length || 0 }}</span>
+                        <span class="flex-none font-semibold text-gray-900"><ng-container *ngIf="loaded">{{ safetyContext ? (safetyContext.active_medications?.length || 0) : 'Unavailable' }}</ng-container><app-loading-value *ngIf="!loaded"></app-loading-value></span>
                     </button>
                 </div>
             </div>
@@ -257,7 +259,7 @@ const ARRIVALS_EVERY_MS = 10_000;
                                 [class.font-bold]="activeTab === 'visits'"
                                 [class.text-gray-600]="activeTab !== 'visits'"
                                 class="px-3 py-1.5 rounded-lg text-sm transition">
-                            Visits ({{ visits.length }})
+                            Visits<span *ngIf="loaded"> ({{ visits.length }})</span>
                         </button>
                         <button type="button" (click)="activeTab = 'allergies'"
                                 [class.bg-white]="activeTab === 'allergies'"
@@ -270,7 +272,7 @@ const ARRIVALS_EVERY_MS = 10_000;
                             <span *ngIf="safetyContext?.active_allergies?.length" class="text-[10px] max-md:text-xs bg-red-100 text-red-700 font-bold px-1.5 py-0.5 rounded-full">
                                 {{ safetyContext.active_allergies.length }}
                             </span>
-                            <span *ngIf="!safetyContext?.active_allergies?.length" class="text-[10px] max-md:text-xs text-gray-500">
+                            <span *ngIf="loaded && safetyContext && !safetyContext.active_allergies?.length" class="text-[10px] max-md:text-xs text-gray-500">
                                 ({{ allergies.length }})
                             </span>
                         </button>
@@ -281,7 +283,7 @@ const ARRIVALS_EVERY_MS = 10_000;
                                 [class.font-bold]="activeTab === 'conditions'"
                                 [class.text-gray-600]="activeTab !== 'conditions'"
                                 class="px-3 py-1.5 rounded-lg text-sm transition">
-                            Problems ({{ conditions.length }})
+                            Problems<span *ngIf="loaded"> ({{ conditions.length }})</span>
                         </button>
                         <button type="button" (click)="activeTab = 'medications'"                                [class.bg-white]="activeTab === 'medications'"
                                 [class.shadow-sm]="activeTab === 'medications'"
@@ -289,7 +291,7 @@ const ARRIVALS_EVERY_MS = 10_000;
                                 [class.font-bold]="activeTab === 'medications'"
                                 [class.text-gray-600]="activeTab !== 'medications'"
                                 class="px-3 py-1.5 rounded-lg text-sm transition">
-                            Medications ({{ medications.length }})
+                            Medications<span *ngIf="loaded"> ({{ medications.length }})</span>
                         </button>
                         <button type="button" (click)="activeTab = 'appointments'"                                [class.bg-white]="activeTab === 'appointments'"
                                 [class.shadow-sm]="activeTab === 'appointments'"
@@ -297,7 +299,7 @@ const ARRIVALS_EVERY_MS = 10_000;
                                 [class.font-bold]="activeTab === 'appointments'"
                                 [class.text-gray-600]="activeTab !== 'appointments'"
                                 class="px-3 py-1.5 rounded-lg text-sm transition">
-                            Appointments ({{ appointments.length }})
+                            Appointments<span *ngIf="loaded"> ({{ appointments.length }})</span>
                         </button>
                         <button type="button" (click)="activeTab = 'labs'"
                                 [class.bg-white]="activeTab === 'labs'"
@@ -376,8 +378,9 @@ const ARRIVALS_EVERY_MS = 10_000;
                 <!-- TAB: APPOINTMENTS (upcoming + history, issue #19) -->
                 <div *ngIf="activeTab === 'appointments'" class="flex-1 min-h-0 overflow-y-auto p-4 md:p-6 space-y-4">
                     <div>
-                        <h4 class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Upcoming ({{ upcomingAppointments.length }})</h4>
-                        <div *ngIf="upcomingAppointments.length === 0" class="text-xs text-gray-500">No upcoming bookings</div>
+                        <h4 class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Upcoming<span *ngIf="loaded"> ({{ upcomingAppointments.length }})</span></h4>
+                        <div *ngIf="loaded && upcomingAppointments.length === 0" class="text-xs text-gray-500">No upcoming bookings</div>
+                        <app-loading-rows *ngIf="!loaded && upcomingAppointments.length === 0" [rows]="2"></app-loading-rows>
                         <div *ngFor="let a of upcomingAppointments" class="bg-white rounded-lg border border-gray-200 p-3 mb-2 shadow-sm">
                             <div class="flex items-center justify-between gap-2">
                                 <span class="text-sm font-bold text-gray-800">{{ a.date }} · {{ a.time || '--:--' }}</span>
@@ -387,8 +390,9 @@ const ARRIVALS_EVERY_MS = 10_000;
                         </div>
                     </div>
                     <div>
-                        <h4 class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">History ({{ pastAppointments.length }})</h4>
-                        <div *ngIf="pastAppointments.length === 0" class="text-xs text-gray-500">No past bookings</div>
+                        <h4 class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">History<span *ngIf="loaded"> ({{ pastAppointments.length }})</span></h4>
+                        <div *ngIf="loaded && pastAppointments.length === 0" class="text-xs text-gray-500">No past bookings</div>
+                        <app-loading-rows *ngIf="!loaded && pastAppointments.length === 0" [rows]="2"></app-loading-rows>
                         <div *ngFor="let a of pastAppointments" class="bg-gray-50 rounded-lg border border-gray-200 p-3 mb-2">
                             <div class="flex items-center justify-between gap-2">
                                 <span class="text-sm font-semibold text-gray-600">{{ a.date }} · {{ a.time || '--:--' }}</span>
@@ -512,7 +516,7 @@ const ARRIVALS_EVERY_MS = 10_000;
                     <h3 class="font-bold text-gray-800">Identifiers</h3>
                     <span *ngIf="patient?.mrn" class="text-xs font-mono text-gray-500">{{ patient.mrn }}</span>
                 </div>
-                <div *ngIf="identifiers.length === 0" class="text-xs text-gray-500 mb-3">No identifiers on file beyond the chart MRN.</div>
+                <div *ngIf="identifiersLoaded && identifiers.length === 0" class="text-xs text-gray-500 mb-3">No identifiers on file beyond the chart MRN.</div>
                 <div *ngFor="let ident of identifiers" class="flex items-center gap-2 py-1.5 border-b border-gray-100 last:border-0 text-sm">
                     <span class="text-[10px] max-md:text-xs font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
                           [ngClass]="ident.is_primary ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-600'">
@@ -1062,6 +1066,7 @@ export class PatientDetailsComponent implements OnInit, OnDestroy {
     readonly phone = isPhone;
     patientId!: number;
     patient: any;
+    loaded = false;
     visits: any[] = [];
     vitals: any;
     currentUser: any;
@@ -1689,10 +1694,12 @@ export class PatientDetailsComponent implements OnInit, OnDestroy {
                 this.conditions = safetyContext?.conditions || [];
                 this.medications = safetyContext?.medications || [];
                 this.appointments = appointments || [];
+                this.loaded = true;
             });
             await this.loadIdentifiers();
         } catch (e) {
             console.error('Failed to load patient details', e);
+            this.ngZone.run(() => { this.loaded = true; });
         }
     }
 
@@ -1713,6 +1720,7 @@ export class PatientDetailsComponent implements OnInit, OnDestroy {
     // Flexible identifiers (issue #55). Nurses read; curation is a
     // desk action (doctor/receptionist/admin), matching the IPC grants.
     identifiers: any[] = [];
+    identifiersLoaded = false;
     readonly identifierSystems = [...IDENTIFIER_SYSTEMS];
     identifierForm = { system: 'abha-number', value: '', isPrimary: false };
     identifierError = '';
@@ -1724,9 +1732,10 @@ export class PatientDetailsComponent implements OnInit, OnDestroy {
     async loadIdentifiers(): Promise<void> {
         try {
             const rows = await this.dataService.invoke<any[]>('getIdentifiers', this.patientId);
-            this.ngZone.run(() => { this.identifiers = rows || []; });
+            this.ngZone.run(() => { this.identifiers = rows || []; this.identifiersLoaded = true; });
         } catch (e) {
             console.error('Failed to load identifiers', e);
+            this.ngZone.run(() => { this.identifiersLoaded = true; });
         }
     }
 

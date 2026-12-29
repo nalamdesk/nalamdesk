@@ -23,15 +23,17 @@ import { URGENCY, URGENCY_LEVELS, urgencyOf } from '../shared/urgency';
 import { TranslatePipe } from '../i18n/t.pipe';
 import { I18nService } from '../i18n/i18n.service';
 import { DialogDirective } from '../shared/directives/dialog.directive';
+import { LoadingValueComponent } from '../shared/components/loading/loading.component';
 
 @Component({
   selector: 'app-queue',
   standalone: true,
-  imports: [CommonModule, DatePipe, FormsModule, VitalsFormComponent, SharedTableComponent, ViewToggleComponent, ReasonDialogComponent, TranslatePipe, DialogDirective, QueuePhoneComponent],
+  imports: [CommonModule, DatePipe, FormsModule, VitalsFormComponent, SharedTableComponent, ViewToggleComponent, ReasonDialogComponent, TranslatePipe, DialogDirective, QueuePhoneComponent, LoadingValueComponent],
   template: `
     <div class="h-full bg-gray-100 font-sans flex flex-col overflow-y-auto" [ngClass]="phone() ? 'p-0' : 'p-4 md:p-8'">
       <app-queue-phone *ngIf="phone()"
         [rows]="visibleQueue()" [total]="queue().length" [action]="primaryAction()" [canRemove]="canRemoveFromQueue()"
+        [loaded]="loaded()"
         [shareTokens]="shareTokens" [acceptingTokenId]="acceptingTokenId" [(searchTerm)]="searchTerm"
         (consult)="startConsult($event)" (vitals)="openVitals($event)" (triage)="openTriageModal($event)"
         (remove)="remove($event.id)" (chart)="openChart($event)" (accept)="acceptShareToken($event)"
@@ -43,7 +45,7 @@ import { DialogDirective } from '../shared/directives/dialog.directive';
         <div class="flex flex-wrap items-end justify-between gap-2 mb-4">
           <div class="w-full md:w-auto">
             <h1 class="text-2xl font-bold text-gray-800">{{ 'Patient Queue' | t }}</h1>
-            <p class="text-sm text-gray-600">{{ '{waiting} waiting · {consult} in consultation' | t:{ waiting: waitingCount(), consult: inConsultCount() } }}</p>
+            <p class="text-sm text-gray-600"><ng-container *ngIf="loaded()">{{ '{waiting} waiting · {consult} in consultation' | t:{ waiting: waitingCount(), consult: inConsultCount() } }}</ng-container><app-loading-value *ngIf="!loaded()"></app-loading-value></p>
           </div>
           <div class="flex flex-wrap items-center justify-between gap-2 w-full md:w-auto">
             <button type="button" (click)="openDisplay()" class="btn btn-sm btn-outline whitespace-nowrap order-last md:order-none"
@@ -82,10 +84,11 @@ import { DialogDirective } from '../shared/directives/dialog.directive';
         <div class="h-[calc(100vh-15rem)] min-h-[320px]"
              [ngClass]="mobileView === 'grid' ? 'block' : 'hidden md:block'">
           <app-shared-table [rowData]="visibleQueue()" [columnDefs]="queueColumnDefs" [pagination]="false" [pageSize]="50"
+            [loading]="!loaded()"
             [emptyTitle]="queue().length ? 'No one matches this search' : 'No one is waiting'"
             [emptyHint]="queue().length ? '' : 'Register a patient or add one from Patients to start the queue.'">
             <div toolbar-left class="flex items-center gap-2">
-              <span class="text-xs text-gray-500">{{ visibleQueue().length }} of {{ queue().length }} in queue</span>
+              <span *ngIf="loaded()" class="text-xs text-gray-500">{{ visibleQueue().length }} of {{ queue().length }} in queue</span>
             </div>
           </app-shared-table>
         </div>
@@ -179,6 +182,7 @@ import { DialogDirective } from '../shared/directives/dialog.directive';
 })
 export class QueueComponent implements OnInit, OnDestroy {
   queue = signal<any[]>([]);
+  loaded = signal(false);
   refreshIntervalId: any;
   private readonly startRequestIds = new Map<number, string>();
 
@@ -537,6 +541,8 @@ export class QueueComponent implements OnInit, OnDestroy {
       this.keepRowMenu(data);
     } catch (e) {
       console.error('Failed to load queue', e);
+    } finally {
+      this.loaded.set(true);
     }
   }
 

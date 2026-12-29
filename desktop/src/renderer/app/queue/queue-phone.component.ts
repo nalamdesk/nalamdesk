@@ -7,6 +7,7 @@ import { DialogDirective } from '../shared/directives/dialog.directive';
 import { URGENCY, urgencyOf } from '../shared/urgency';
 import { minutesSince } from '../shared/wait-time';
 import { NextPatientCardComponent } from './next-patient-card.component';
+import { LoadingRowsComponent, LoadingValueComponent } from '../shared/components/loading/loading.component';
 
 /**
  * The queue on a phone: the next patient with one button, everyone else as
@@ -16,13 +17,13 @@ import { NextPatientCardComponent } from './next-patient-card.component';
 @Component({
   selector: 'app-queue-phone',
   standalone: true,
-  imports: [CommonModule, FormsModule, TranslatePipe, DialogDirective, NextPatientCardComponent],
+  imports: [CommonModule, FormsModule, TranslatePipe, DialogDirective, NextPatientCardComponent, LoadingRowsComponent, LoadingValueComponent],
   host: { class: 'block min-h-full bg-gray-100 pb-6' },
   template: `
     <header class="flex items-start justify-between gap-2 bg-white py-3 pl-4 pr-2">
       <div class="min-w-0">
         <h1 class="font-display text-[28px] font-bold leading-9 tracking-tight text-gray-900">{{ 'Queue' | t }}</h1>
-        <p class="text-[15px] leading-5 text-gray-600">{{ '{waiting} waiting · {consult} in consultation' | t:{ waiting: waiting.length, consult: consulting.length } }}</p>
+        <p class="text-[15px] leading-5 text-gray-600"><ng-container *ngIf="loaded">{{ '{waiting} waiting · {consult} in consultation' | t:{ waiting: waiting.length, consult: consulting.length } }}</ng-container><app-loading-value *ngIf="!loaded"></app-loading-value></p>
       </div>
       <div class="flex flex-none">
         <button type="button" (click)="toggleSearch()" [attr.aria-label]="'Search queue' | t" [attr.aria-expanded]="searching"
@@ -70,10 +71,11 @@ import { NextPatientCardComponent } from './next-patient-card.component';
       </ul>
     </section>
 
-    <div *ngIf="rows.length === 0" class="px-4 py-12 text-center text-[15px] text-gray-600">
+    <div *ngIf="loaded && rows.length === 0" class="px-4 py-12 text-center text-[15px] text-gray-600">
       <p class="font-semibold text-gray-900">{{ (total ? 'No patients match' : 'No one is waiting') | t }}</p>
       <p *ngIf="!total" class="mt-1">{{ 'Register a patient or add one from Patients to start the queue.' | t }}</p>
     </div>
+    <div *ngIf="!loaded" class="bg-white px-4 py-5"><app-loading-rows></app-loading-rows></div>
 
     <ng-template #row let-item>
       <button type="button" (click)="open(item)" data-testid="phone-queue-row"
@@ -138,6 +140,8 @@ export class QueuePhoneComponent {
   @Input() rows: any[] = [];
   /** Everyone queued, searched or not. */
   @Input() total = 0;
+  /** False until the first answer: an empty list then says nothing yet. */
+  @Input() loaded = true;
   @Input() action: 'consult' | 'vitals' | null = null;
   @Input() canRemove = false;
   @Input() shareTokens: any[] = [];

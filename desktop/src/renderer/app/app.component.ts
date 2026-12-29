@@ -8,6 +8,7 @@ import { InstallService } from './shared/services/install.service';
 
 import { UniversalDialogComponent } from './shared/components/universal-dialog/universal-dialog.component';
 import { UpdatePromptComponent } from './shared/components/update-prompt/update-prompt.component';
+import { OpeningScreenComponent } from './shared/components/opening-screen/opening-screen.component';
 
 import { BackupSetupComponent } from './setup/backup-setup.component';
 import { DemoBannerComponent } from './shared/components/demo-banner/demo-banner.component';
@@ -16,11 +17,12 @@ import { ConnectionBannerComponent } from './shared/components/connection-banner
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [CommonModule, RouterOutlet, UniversalDialogComponent, BackupSetupComponent, UpdatePromptComponent, ConnectionBannerComponent, DemoBannerComponent],
+  imports: [CommonModule, RouterOutlet, UniversalDialogComponent, BackupSetupComponent, UpdatePromptComponent, ConnectionBannerComponent, DemoBannerComponent, OpeningScreenComponent],
   template: `
     <app-demo-banner></app-demo-banner>
     <app-connection-banner></app-connection-banner>
     <router-outlet></router-outlet>
+    <app-opening-screen></app-opening-screen>
     <app-universal-dialog
       [isOpen]="dialogService.isOpen()"
       [title]="dialogService.options().title"

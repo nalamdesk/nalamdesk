@@ -65,6 +65,7 @@ import { ColDef, GridOptions } from 'ag-grid-community';
       <div class="flex-1 w-full overflow-x-auto overflow-y-hidden relative">
         <ag-grid-angular
             class="h-full w-full ag-theme-quartz"
+            [class.invisible]="loading && !rowData?.length"
             [rowData]="rowData"
             [columnDefs]="columnDefs"
             [defaultColDef]="defaultColDef"
@@ -82,7 +83,7 @@ import { ColDef, GridOptions } from 'ag-grid-community';
         </ag-grid-angular>
 
         <!-- Loading Overlay -->
-        <div *ngIf="loading" class="absolute inset-0 z-50 bg-white/80 flex flex-col items-center justify-center backdrop-blur-sm">
+        <div *ngIf="loading" class="absolute inset-0 z-50 flex flex-col items-center justify-center backdrop-blur-sm" [ngClass]="rowData?.length ? 'bg-white/80' : 'bg-white'">
             <span class="loading loading-spinner loading-md text-primary"></span>
         </div>
       </div>

@@ -235,3 +235,64 @@ test('a page left open over an update starts again on the screen that was asked 
     await expect(page.getByText('Root user', { exact: true }).first()).toBeAttached();
     await page.context().close();
 });
+
+test('never says there are no patients while the records are still opening', async ({ browser }) => {
+    test.setTimeout(120_000);
+    const page = await machine(browser, 'opening');
+    await setUpAndEnter(page, invitation(), 'doctor', ADMIN);
+    // The screens renew their sign-in as they start, so the first token read may already be the old one.
+    await expect.poll(() => page.evaluate(async () => {
+        const { token } = JSON.parse(sessionStorage.getItem('nalamdesk_session')!);
+        const response = await (window as any).nalamdeskSealed.transport.request({
+            method: 'POST', path: '/api/ipc/savePatient', headers: { authorization: `Bearer ${token}` },
+            body: JSON.stringify([{ name: 'Zubeida Testcase', age: 30, gender: 'Female', mobile: '9111100000' }])
+        });
+        return response.status;
+    })).toBe(200);
+    // Notes what the count says in every frame, from the first one on.
+    await page.addInitScript(() => {
+        const seen: string[] = (window as any).countsSeen = [];
+        const look = () => {
+            const text = document.querySelector('[data-testid="opening-screen"]') ? 'opening'
+                : document.querySelector('[data-testid="total-patients"]')?.textContent?.trim();
+            if (text !== undefined && seen.at(-1) !== text) seen.push(text);
+            requestAnimationFrame(look);
+        };
+        look();
+    });
+    await page.goto(`${origin}/screens/index.html#/dashboard`);
+    await page.reload();
+    await expect(page.getByTestId('total-patients')).toHaveText('1');
+    const seen = await page.evaluate(() => (window as any).countsSeen);
+    expect(seen).toContain('opening');
+    expect(seen).not.toContain('0');
+});
+
+test('says that it is loading, on every screen, while the answers are slow', async ({ browser }) => {
+    test.setTimeout(120_000);
+    const page = await machine(browser, 'slow');
+    await setUpAndEnter(page, invitation(), 'doctor', ADMIN);
+    // No question to the records is answered before the test has looked.
+    await page.addInitScript(() => {
+        let bridge: any;
+        Object.defineProperty(window, 'nalamdeskSealed', {
+            configurable: true,
+            get: () => bridge,
+            set: (made) => {
+                const request = (ask: any) => ask.path.startsWith('/api/ipc/') ? new Promise(() => undefined) : made.transport.request(ask);
+                bridge = { ...made, transport: { ...made.transport, request } };
+            }
+        });
+    });
+    for (const [width, height] of [[1280, 800], [390, 844]]) {
+        await page.setViewportSize({ width, height });
+        for (const screen of ['dashboard', 'queue', 'patients', 'visits', 'follow-ups', 'queue-history', 'pharmacy', 'payments', 'appointments']) {
+            await page.goto(`${origin}/screens/index.html#/${screen}`);
+            await page.reload();
+            await inside(page);
+            await expect(page.locator('[data-testid="loading"], .loading-spinner').or(page.getByText(/^\s*Loading(…|\.\.\.)\s*$/)).locator('visible=true').first(), `${screen} at ${width}`).toBeVisible();
+            const said = await page.locator('body').innerText();
+            expect(said, `${screen} at ${width}`).not.toMatch(/\b0 (registered|waiting|overdue|issued|medicines|to collect|in queue)|\(0\)|No (one|patients|visits|bookings|follow-ups|more appointments|confirmed|stock|finished)\b|All Caught Up|None waiting/i);
+        }
+    }
+});

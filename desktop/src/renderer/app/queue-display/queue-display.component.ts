@@ -60,8 +60,8 @@ export function buildDisplayBoard(queue: any[], nextCount = 5): DisplayBoard {
           <div *ngIf="board.next.length; else empty" class="grid grid-cols-3 gap-6">
             <span *ngFor="let t of board.next" class="rounded-2xl bg-white/10 text-center text-7xl font-semibold py-6 tabular-nums" data-testid="next-token">{{ t }}</span>
           </div>
-          <ng-template #empty><p class="text-3xl text-white/60">No one waiting</p></ng-template>
-          <p class="mt-auto pt-8 text-2xl text-white/60">{{ board.waiting }} waiting</p>
+          <ng-template #empty><p *ngIf="loaded" class="text-3xl text-white/60">No one waiting</p></ng-template>
+          <p *ngIf="loaded" class="mt-auto pt-8 text-2xl text-white/60">{{ board.waiting }} waiting</p>
         </section>
       </main>
     </div>
@@ -69,6 +69,7 @@ export function buildDisplayBoard(queue: any[], nextCount = 5): DisplayBoard {
 })
 export class QueueDisplayComponent implements OnInit, OnDestroy {
   board: DisplayBoard = { serving: [], next: [], waiting: 0 };
+  loaded = false;
   clinicName = '';
   clock = '';
   private pollId: any;
@@ -104,10 +105,14 @@ export class QueueDisplayComponent implements OnInit, OnDestroy {
   async refresh(): Promise<void> {
     try {
       const queue = await this.dataService.invoke<any[]>('getQueue');
-      this.ngZone.run(() => { this.board = buildDisplayBoard(queue || []); });
+      this.ngZone.run(() => {
+        this.board = buildDisplayBoard(queue || []);
+        this.loaded = true;
+      });
     } catch (e) {
       // Keep the last board on screen; a blank TV helps no one.
       console.error('[Display] queue refresh failed', e);
+      this.ngZone.run(() => { this.loaded = true; });
     }
   }
 

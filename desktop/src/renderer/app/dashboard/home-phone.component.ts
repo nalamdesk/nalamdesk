@@ -16,6 +16,7 @@ import { NextPatientCardComponent } from '../queue/next-patient-card.component';
 import { queuePrimaryAction, startConsultation } from '../queue/start-consult';
 import { localDateISO } from '../../../shared/local-date';
 import type { QueueBoard } from './queue-board.component';
+import { LoadingRowsComponent } from '../shared/components/loading/loading.component';
 
 /**
  * Home on a phone: who is next and the one button for them, how the day is
@@ -25,7 +26,7 @@ import type { QueueBoard } from './queue-board.component';
 @Component({
   selector: 'app-home-phone',
   standalone: true,
-  imports: [CommonModule, DatePipe, RouterLink, TranslatePipe, FacilitySwitcherComponent, VitalsFormComponent, NextPatientCardComponent],
+  imports: [CommonModule, DatePipe, RouterLink, TranslatePipe, FacilitySwitcherComponent, VitalsFormComponent, NextPatientCardComponent, LoadingRowsComponent],
   host: { class: 'block min-h-full bg-gray-100 pb-6' },
   template: `
     <header class="flex items-start justify-between gap-2 bg-white py-3 pl-4 pr-2">
@@ -60,7 +61,8 @@ import type { QueueBoard } from './queue-board.component';
       </div>
       <app-next-patient-card *ngIf="next; else nobody" [item]="next" [action]="action" (primary)="primary(next)" (details)="openQueue()"></app-next-patient-card>
       <ng-template #nobody>
-        <p class="border-y border-gray-200 bg-white px-4 py-5 text-[15px] text-gray-600">{{ 'No one is waiting' | t }}</p>
+        <p *ngIf="queueLoaded" class="border-y border-gray-200 bg-white px-4 py-5 text-[15px] text-gray-600">{{ 'No one is waiting' | t }}</p>
+        <div *ngIf="!queueLoaded" class="border-y border-gray-200 bg-white px-4 py-5"><app-loading-rows [rows]="2"></app-loading-rows></div>
       </ng-template>
     </section>
 
@@ -91,7 +93,8 @@ import type { QueueBoard } from './queue-board.component';
             <span class="block text-sm" [ngClass]="a.status === 'booked' ? 'text-orange-800' : 'text-gray-600'">{{ a.status === 'booked' ? ('To confirm' | t) : (a.reason || ('Confirmed' | t)) }}</span>
           </span>
         </li>
-        <li *ngIf="appointments.length === 0" class="border-b border-gray-200 px-4 py-4 text-[15px] text-gray-600">{{ 'No more appointments today' | t }}</li>
+        <li *ngIf="appointmentsLoaded && appointments.length === 0" class="border-b border-gray-200 px-4 py-4 text-[15px] text-gray-600">{{ 'No more appointments today' | t }}</li>
+        <li *ngIf="!appointmentsLoaded && appointments.length === 0" class="border-b border-gray-200 px-4 py-4"><app-loading-rows [rows]="2"></app-loading-rows></li>
       </ul>
     </section>
 
@@ -137,6 +140,8 @@ export class HomePhoneComponent implements OnInit, OnDestroy {
   queue: any[] = [];
   board: QueueBoard | null = null;
   appointments: any[] = [];
+  queueLoaded = false;
+  appointmentsLoaded = false;
   vitalsFor: any = null;
 
   private readonly startRequestIds = new Map<number, string>();
@@ -177,25 +182,26 @@ export class HomePhoneComponent implements OnInit, OnDestroy {
     const seq = ++this.loadSeq;
     const now = new Date();
     const clock = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-    const read = async <T>(method: string, apply: (value: T) => void, ...args: unknown[]) => {
+    const read = async <T>(method: string, apply: (value: T) => void, done: () => void, ...args: unknown[]) => {
       try {
         const value = await this.data.invoke<T>(method, ...args);
         // A slow answer must not overwrite what a later refresh showed.
         if (seq !== this.loadSeq) return;
-        this.zone.run(() => apply(value));
+        this.zone.run(() => { apply(value); done(); });
       } catch (e) {
         console.error(`[Home] ${method} failed`, e);
+        if (seq === this.loadSeq) this.zone.run(() => done());
       }
     };
     await Promise.all([
-      read<any[]>('getQueue', (rows) => { this.queue = rows || []; }),
-      read<QueueBoard>('getQueueBoard', (board) => { this.board = board || null; }),
+      read<any[]>('getQueue', (rows) => { this.queue = rows || []; }, () => { this.queueLoaded = true; }),
+      read<QueueBoard>('getQueueBoard', (board) => { this.board = board || null; }, () => undefined),
       read<any[]>('getAppointments', (rows) => {
         this.today = now;
         this.appointments = (rows || [])
           .filter((a) => (a.status === 'booked' || a.status === 'confirmed') && String(a.time ?? '') >= clock)
           .slice(0, 3);
-      }, localDateISO())
+      }, () => { this.appointmentsLoaded = true; }, localDateISO())
     ]);
   }
 

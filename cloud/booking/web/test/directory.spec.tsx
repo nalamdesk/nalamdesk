@@ -118,6 +118,18 @@ describe('listing a clinic', () => {
         expect(await screen.findByRole('heading', { name: 'Thank you. We’ll check it soon.' })).toBeTruthy();
         expect(sent('/api/listings')!.body).toMatchObject({ name: 'Anbu Clinic', state: 33, district: 569, taluk: 5898, senderPhone: '9876543210', worksThere: true });
     });
+
+    it('drops the area a PIN filled in when the PIN changes to one we do not know', async () => {
+        const user = userEvent.setup();
+        open('/clinic/add');
+        const pin = await screen.findByLabelText('PIN code');
+        await user.type(pin, '641002');
+        const district = () => (screen.getByLabelText('District') as HTMLSelectElement).value;
+        await vi.waitFor(() => expect(district()).toBe('569'));
+        await user.clear(pin);
+        await user.type(pin, '999999');
+        await vi.waitFor(() => expect(district()).toBe(''));
+    });
 });
 
 describe('the review page', () => {

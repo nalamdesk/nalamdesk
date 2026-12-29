@@ -1,6 +1,6 @@
 // States, districts and taluks (../../../places, written by scripts/places.py).
 // Loaded when a screen first needs them, so the first page stays small.
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 
 export type Taluk = [number, string];
 export type District = [number, string, Taluk[]];
@@ -25,6 +25,19 @@ export async function lookupPin(pin: string): Promise<Area | null> {
     if (!district) return null;
     const state = (await loadPlaces()).find(([, , list]) => list.some(([code]) => code === district));
     return state ? { state: state[0], district, taluk } : null;
+}
+
+/** Looks PIN codes up, answering only for the one typed last. */
+export function usePinLookup() {
+    const latest = useRef(0);
+    return {
+        /** The area was chosen another way, so a lookup still running no longer counts. */
+        cancel: () => { latest.current += 1; },
+        lookup: (pin: string, done: (area: Area | null) => void) => {
+            const turn = ++latest.current;
+            if (pin.length === 6) void lookupPin(pin).then((area) => { if (turn === latest.current) done(area); });
+        }
+    };
 }
 
 export function usePlaces(): State[] {

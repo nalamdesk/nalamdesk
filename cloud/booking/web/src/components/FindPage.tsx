@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { ApiError, listClinics, listDirectory, type ClinicSummary, type Listing } from '../lib/api';
 import { nearDate, timeLabel } from '../lib/dates';
-import { areaCode, districtIn, inArea, lookupPin, saveArea, savedArea, stateIn, talukIn, usePlaces, type Area, type State } from '../lib/places';
+import { areaCode, districtIn, inArea, saveArea, savedArea, stateIn, talukIn, usePinLookup, usePlaces, type Area, type State } from '../lib/places';
 import { savedVisits } from '../lib/visits';
 import { onLinkClick } from '../navigation';
 import { AreaSelects, Field, Select } from './Form';
@@ -183,6 +183,7 @@ export function FindPage() {
 function PinField({ label, hint, onArea }: { label: string; hint?: string; onArea: (area: Area) => void }) {
     const [pin, setPin] = useState('');
     const [unknown, setUnknown] = useState(false);
+    const pins = usePinLookup();
     return (
         <Field label={label} hint={hint} inputMode="numeric" autoComplete="postal-code" maxLength={6} value={pin}
             error={unknown ? 'We don’t know that PIN code. Choose below.' : undefined}
@@ -190,7 +191,7 @@ function PinField({ label, hint, onArea }: { label: string; hint?: string; onAre
                 const next = event.target.value.replace(/\D/g, '');
                 setPin(next);
                 setUnknown(false);
-                if (next.length === 6) void lookupPin(next).then((area) => (area ? onArea(area) : setUnknown(true)));
+                pins.lookup(next, (area) => (area ? onArea(area) : setUnknown(true)));
             }} />
     );
 }

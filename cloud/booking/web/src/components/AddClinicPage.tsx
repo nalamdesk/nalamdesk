@@ -1,6 +1,6 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError, post, type NewListing } from '../lib/api';
-import { districtIn, lookupPin, talukIn, usePlaces, type Area } from '../lib/places';
+import { districtIn, talukIn, usePinLookup, usePlaces, type Area } from '../lib/places';
 import { SPECIALTIES } from '../lib/specialties';
 import { onLinkClick } from '../navigation';
 import { AreaSelects, Field, isMobile, Radios, Select, sendError } from './Form';
@@ -42,10 +42,21 @@ export function AddClinicPage() {
         document.title = 'List a clinic · NalamBook';
     }, []);
 
+    const pins = usePinLookup();
+    const fromPin = useRef(false);
     const typePin = (value: string) => {
         const next = value.replace(/\D/g, '');
         setPin(next);
-        if (next.length === 6) void lookupPin(next).then((found) => found && setArea(found));
+        pins.lookup(next, (found) => {
+            // An unknown PIN must not keep the area an earlier one filled in.
+            if (found || fromPin.current) setArea(found ?? {});
+            fromPin.current = !!found;
+        });
+    };
+    const chooseArea = (next: Area) => {
+        pins.cancel();
+        fromPin.current = false;
+        setArea(next);
     };
 
     const submit = async (event: FormEvent) => {
@@ -114,7 +125,7 @@ export function AddClinicPage() {
                     <Field label="PIN code" hint="Fills in the area below." inputMode="numeric" maxLength={6} value={pin} error={errors.pin} onChange={(e) => typePin(e.target.value)} />
                 </div>
                 <div className="grid gap-5 md:grid-cols-3">
-                    <AreaSelects places={places} area={area} onChange={setArea} errors={errors} />
+                    <AreaSelects places={places} area={area} onChange={chooseArea} errors={errors} />
                 </div>
                 <div className="grid gap-5 md:grid-cols-2 md:items-end">
                     <Field label="Clinic phone" hint="Patients see this." type="tel" maxLength={20} value={phone} error={errors.phone} onChange={(e) => setPhone(e.target.value)} />

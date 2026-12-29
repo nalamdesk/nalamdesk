@@ -70,13 +70,37 @@ export function authorizedJwks(certsUrl: string, source: AuthorizedJwksSource): 
     };
 }
 
-export type GatewayJwtVerifier = (authorization: string | undefined) => Promise<boolean>;
+/** Why a callback's token was refused. For the request log only: the caller is never told. */
+export type GatewayJwtRefusal =
+    | 'gateway_jwt_missing'
+    | 'gateway_jwt_malformed'
+    | 'gateway_jwt_expired'
+    | 'gateway_jwt_unknown_key'
+    | 'gateway_jwt_bad_signature'
+    | 'gateway_jwt_wrong_claims'
+    | 'gateway_jwt_keys_unavailable';
+
+/** Null when the token is good. */
+export type GatewayJwtVerifier = (authorization: string | undefined) => Promise<GatewayJwtRefusal | null>;
+
+const REFUSALS: Record<string, GatewayJwtRefusal> = {
+    ERR_JWT_EXPIRED: 'gateway_jwt_expired',
+    ERR_JWT_CLAIM_VALIDATION_FAILED: 'gateway_jwt_wrong_claims',
+    ERR_JWS_SIGNATURE_VERIFICATION_FAILED: 'gateway_jwt_bad_signature',
+    ERR_JWKS_NO_MATCHING_KEY: 'gateway_jwt_unknown_key',
+    ERR_JWKS_MULTIPLE_MATCHING_KEYS: 'gateway_jwt_unknown_key',
+    ERR_JOSE_ALG_NOT_ALLOWED: 'gateway_jwt_malformed',
+    ERR_JOSE_NOT_SUPPORTED: 'gateway_jwt_malformed',
+    ERR_JWS_INVALID: 'gateway_jwt_malformed',
+    ERR_JWT_INVALID: 'gateway_jwt_malformed'
+};
 
 /**
  * Verifies the bearer JWT ABDM puts on every callback: signature against the
  * gateway's published keys, expiry, and issuer when configured. Anything
  * missing or malformed is a plain rejection; nothing about the failure is
- * echoed to the caller.
+ * echoed to the caller. The word before the token may be in any case, or
+ * absent: the signature is what proves the caller.
  */
 export function createGatewayJwtVerifier(options: GatewayJwtOptions): GatewayJwtVerifier {
     const keys = options.keys ?? (options.authorize ? authorizedJwks(options.certsUrl, options.authorize) : createRemoteJWKSet(new URL(options.certsUrl), {
@@ -85,8 +109,10 @@ export function createGatewayJwtVerifier(options: GatewayJwtOptions): GatewayJwt
         timeoutDuration: 5 * 1000
     }));
     return async (authorization) => {
-        const match = /^Bearer\s+([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec(String(authorization || '').trim());
-        if (!match) return false;
+        const value = String(authorization || '').trim();
+        if (!value) return 'gateway_jwt_missing';
+        const match = /^(?:Bearer\s+)?([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/i.exec(value);
+        if (!match) return 'gateway_jwt_malformed';
         try {
             await jwtVerify(match[1] as string, keys, {
                 algorithms: ['RS256', 'RS384', 'RS512', 'PS256', 'ES256'],
@@ -94,9 +120,9 @@ export function createGatewayJwtVerifier(options: GatewayJwtOptions): GatewayJwt
                 clockTolerance: 30,
                 ...(options.issuer ? { issuer: options.issuer } : {})
             });
-            return true;
-        } catch {
-            return false;
+            return null;
+        } catch (error) {
+            return REFUSALS[(error as { code?: string })?.code ?? ''] ?? 'gateway_jwt_keys_unavailable';
         }
     };
 }

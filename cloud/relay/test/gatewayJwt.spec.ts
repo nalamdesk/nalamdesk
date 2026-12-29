@@ -25,13 +25,13 @@ describe('createGatewayJwtVerifier with an authorized JWKS', () => {
             authorize: { token: async () => tokens[invalidate.mock.calls.length] as string, invalidate, fetchFn }
         });
 
-        expect(await verify(`Bearer ${await gw.sign()}`)).toBe(true);
+        expect(await verify(`Bearer ${await gw.sign()}`)).toBeNull();
         expect(invalidate).toHaveBeenCalledTimes(1);
         expect(fetchFn).toHaveBeenCalledTimes(2);
         expect(fetchFn.mock.calls[0]![0]).toBe('https://gw.example/certs');
 
         // Cached: a second callback does not refetch.
-        expect(await verify(`Bearer ${await gw.sign()}`)).toBe(true);
+        expect(await verify(`Bearer ${await gw.sign()}`)).toBeNull();
         expect(fetchFn).toHaveBeenCalledTimes(2);
     });
 
@@ -45,15 +45,15 @@ describe('createGatewayJwtVerifier with an authorized JWKS', () => {
             certsUrl: 'https://gw.example/certs',
             authorize: { token: async () => 't', invalidate: () => undefined, fetchFn, nowMs: () => now }
         });
-        expect(await verify(`Bearer ${await first.sign()}`)).toBe(true);
+        expect(await verify(`Bearer ${await first.sign()}`)).toBeNull();
         served = [first.jwk, rotated.jwk];
 
         now += 5_000;
-        expect(await verify(`Bearer ${await rotated.sign()}`)).toBe(false);
+        expect(await verify(`Bearer ${await rotated.sign()}`)).toBe('gateway_jwt_unknown_key');
         expect(fetchFn).toHaveBeenCalledTimes(1);
 
         now += 60_000;
-        expect(await verify(`Bearer ${await rotated.sign()}`)).toBe(true);
+        expect(await verify(`Bearer ${await rotated.sign()}`)).toBeNull();
         expect(fetchFn).toHaveBeenCalledTimes(2);
     });
 
@@ -63,6 +63,42 @@ describe('createGatewayJwtVerifier with an authorized JWKS', () => {
             certsUrl: 'https://gw.example/certs',
             authorize: { token: async () => 't', invalidate: () => undefined, fetchFn: async () => new Response(null, { status: 503 }) }
         });
-        expect(await verify(`Bearer ${await gw.sign()}`)).toBe(false);
+        expect(await verify(`Bearer ${await gw.sign()}`)).toBe('gateway_jwt_keys_unavailable');
+    });
+});
+
+describe('createGatewayJwtVerifier says why it refused', () => {
+    const setup = async () => {
+        const { publicKey, privateKey } = await generateKeyPair('RS256');
+        const jwk = { ...(await exportJWK(publicKey)), kid: 'gw-1', alg: 'RS256', use: 'sig' };
+        const verify = createGatewayJwtVerifier({
+            certsUrl: 'https://gw.example/certs',
+            authorize: { token: async () => 't', invalidate: () => undefined, fetchFn: async () => json({ keys: [jwk] }) }
+        });
+        const token = (expires: string | null, key = privateKey) => {
+            const jwt = new SignJWT({}).setProtectedHeader({ alg: 'RS256', kid: 'gw-1' });
+            return (expires ? jwt.setExpirationTime(expires) : jwt).sign(key);
+        };
+        return { verify, token };
+    };
+
+    it('accepts the token whatever the case of the word before it, or without one', async () => {
+        const { verify, token } = await setup();
+        const good = await token('5m');
+        expect(await verify(`bearer ${good}`)).toBeNull();
+        expect(await verify(good)).toBeNull();
+    });
+
+    it('still refuses everything that is not signed by the gateway and in date', async () => {
+        const { verify, token } = await setup();
+        const stranger = (await generateKeyPair('RS256')).privateKey;
+        expect(await verify(undefined)).toBe('gateway_jwt_missing');
+        expect(await verify('Bearer opaque')).toBe('gateway_jwt_malformed');
+        expect(await verify(`Basic ${await token('5m')}`)).toBe('gateway_jwt_malformed');
+        expect(await verify(await token('5m', stranger))).toBe('gateway_jwt_bad_signature');
+        expect(await verify(`Bearer ${await token('-5m')}`)).toBe('gateway_jwt_expired');
+        expect(await verify(`Bearer ${await token(null)}`)).toBe('gateway_jwt_wrong_claims');
+        const none = `${Buffer.from('{"alg":"none"}').toString('base64url')}.${Buffer.from('{"exp":9999999999}').toString('base64url')}.x`;
+        expect(await verify(`Bearer ${none}`)).toBe('gateway_jwt_malformed');
     });
 });

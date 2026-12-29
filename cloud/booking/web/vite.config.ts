@@ -1,5 +1,7 @@
 /// <reference types="vitest/config" />
 import { createHash } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
@@ -13,25 +15,24 @@ function subresourceIntegrity(): Plugin {
     return {
         name: 'nalamdesk-sri',
         apply: 'build',
-        enforce: 'post',
-        generateBundle(_options, bundle) {
-            const html = bundle['index.html'];
-            if (!html || html.type !== 'asset') return;
-            const integrityOf = (url: string) => {
-                const file = bundle[url.replace(/^\//, '')];
-                if (!file) throw new Error(`SRI: ${url} is not in the bundle.`);
-                const source = file.type === 'chunk' ? file.code : file.source;
-                return `sha384-${createHash('sha384').update(source).digest('base64')}`;
-            };
-            html.source = String(html.source).replace(
-                /<(script|link)\b([^>]*?)\s(src|href)="([^"]+)"([^>]*)>/g,
-                (tag, name: string, before: string, attr: string, url: string, after: string) => {
-                    if (!url.startsWith('/assets/')) return tag;
-                    if (name === 'link' && !/rel="(stylesheet|modulepreload)"/.test(tag)) return tag;
-                    const crossorigin = /\bcrossorigin\b/.test(tag) ? '' : ' crossorigin';
-                    return `<${name}${before} ${attr}="${url}" integrity="${integrityOf(url)}"${crossorigin}${after}>`;
-                }
-            );
+        // Hashed from the written files: Vite still edits chunks while bundling
+        // (the list of files a lazy import preloads), after `generateBundle`.
+        writeBundle: {
+            order: 'post',
+            sequential: true,
+            handler({ dir }) {
+                const index = join(dir!, 'index.html');
+                const integrityOf = (url: string) => `sha384-${createHash('sha384').update(readFileSync(join(dir!, url))).digest('base64')}`;
+                writeFileSync(index, readFileSync(index, 'utf8').replace(
+                    /<(script|link)\b([^>]*?)\s(src|href)="([^"]+)"([^>]*)>/g,
+                    (tag, name: string, before: string, attr: string, url: string, after: string) => {
+                        if (!url.startsWith('/assets/')) return tag;
+                        if (name === 'link' && !/rel="(stylesheet|modulepreload)"/.test(tag)) return tag;
+                        const crossorigin = /\bcrossorigin\b/.test(tag) ? '' : ' crossorigin';
+                        return `<${name}${before} ${attr}="${url}" integrity="${integrityOf(url)}"${crossorigin}${after}>`;
+                    }
+                ));
+            }
         }
     };
 }

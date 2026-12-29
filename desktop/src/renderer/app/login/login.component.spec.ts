@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import '@angular/compiler';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LoginComponent } from './login.component';
 import { NgZone } from '@angular/core';
 
@@ -216,6 +216,33 @@ describe('LoginComponent', () => {
             expect(component.choosingFacility).toBe(false);
             await component.acknowledgeMigration();
             expect(component.choosingFacility).toBe(true);
+        });
+    });
+
+    describe('with sealed records', () => {
+        beforeEach(() => {
+            delete (window as any).electron;
+            (globalThis as any).nalamdeskSealed = { settings: { organisation: vi.fn().mockResolvedValue('388303305729') } };
+            component = new LoginComponent(mockRouter, mockNgZone, mockAuthService, mockRuntimeService,
+                { hello: vi.fn().mockResolvedValue({ requireDevice: false }), browserDevice: () => null } as any, {} as any, {} as any);
+            component.username = 'admin';
+            component.password = 'a long made-up password';
+        });
+        afterEach(() => { delete (globalThis as any).nalamdeskSealed; });
+
+        it('says which organisation this device belongs to', async () => {
+            await component.ngOnInit();
+            expect(component.organisation).toBe('388303305729');
+        });
+
+        it('blames the password only when it was wrong', async () => {
+            mockAuthService.login.mockResolvedValue({ success: false, error: 'Invalid credentials' });
+            await component.onLogin();
+            expect(component.error).toBe('Sign-in failed. Check your username and password.');
+            mockAuthService.login.mockResolvedValue({ success: false, error: 'The records are not open' });
+            component.password = 'a long made-up password';
+            await component.onLogin();
+            expect(component.error).toBe('Your username and password were not checked. The records are not open. Reload the page and try again.');
         });
     });
 });

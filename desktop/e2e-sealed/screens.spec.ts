@@ -62,6 +62,7 @@ test('sets up an organisation, lets a second device in, comes back with a code o
     await expect(first.locator('#recovery-codes li')).toHaveText(codes);
     await press(first, 'I have saved them');
     // After a reload the page no longer has the password, so the screens ask.
+    await expect(first.getByTestId('login-organisation')).toContainText(organisation);
     await signInToScreens(first, 'doctor', ADMIN);
     await expect(first.getByTestId('organisation-id').first()).toHaveText(organisation);
     expect(await addStaff(first, { name: 'Front Desk', username: 'desk', password: 'temporary-1', role: 'receptionist' })).toBe(200);

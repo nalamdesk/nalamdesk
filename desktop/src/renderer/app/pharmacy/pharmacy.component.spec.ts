@@ -43,4 +43,23 @@ describe('PharmacyComponent', () => {
         expect(c.canDispense).toBe(true);
         expect(c.canReceive).toBe(false);
     });
+
+    it('marks stock and today loaded after the first read ends, whether it worked or failed', async () => {
+        const working = new PharmacyComponent({ invoke: vi.fn().mockResolvedValue([]) } as any, zone,
+            { error: vi.fn(), success: vi.fn() } as any, { getUser: () => ({ role: 'receptionist' }) } as any);
+        expect(working.stockLoaded).toBe(false);
+        expect(working.todayLoaded).toBe(false);
+        await working.loadStock();
+        await working.loadToday();
+        expect(working.stockLoaded).toBe(true);
+        expect(working.todayLoaded).toBe(true);
+        const failed = new PharmacyComponent({ invoke: vi.fn().mockRejectedValue(new Error('down')) } as any, zone,
+            { error: vi.fn(), success: vi.fn() } as any, { getUser: () => ({ role: 'receptionist' }) } as any);
+        expect(failed.stockLoaded).toBe(false);
+        expect(failed.todayLoaded).toBe(false);
+        await failed.loadStock();
+        await failed.loadToday();
+        expect(failed.stockLoaded).toBe(true);
+        expect(failed.todayLoaded).toBe(true);
+    });
 });

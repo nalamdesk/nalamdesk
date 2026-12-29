@@ -5,6 +5,7 @@ import { DataService } from '../services/api.service';
 import { AuthService } from '../services/auth.service';
 import { ToastService } from '../shared/services/toast.service';
 import { localDateISO } from '../../../shared/local-date';
+import { LoadingRowsComponent, LoadingValueComponent } from '../shared/components/loading/loading.component';
 
 export function stockStatus(item: any): 'out' | 'low' | 'expiring' | 'ok' {
   if (!item || Number(item.on_hand) <= 0) return 'out';
@@ -25,13 +26,13 @@ export function visitsToDispense(visits: any[], today: string): any[] {
 @Component({
   selector: 'app-pharmacy',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, LoadingRowsComponent, LoadingValueComponent],
   template: `
     <div class="h-full w-full overflow-y-auto p-4 md:p-6 space-y-6">
       <div class="flex flex-wrap items-end justify-between gap-2">
         <div>
           <h1 class="text-2xl font-bold text-gray-800">Pharmacy</h1>
-          <p class="text-sm text-gray-500">{{ stock.length }} medicines · {{ lowCount }} low or out · {{ expiringCount }} expiring within 60 days</p>
+          <p class="text-sm text-gray-500"><ng-container *ngIf="stockLoaded">{{ stock.length }} medicines · {{ lowCount }} low or out · {{ expiringCount }} expiring within 60 days</ng-container><app-loading-value *ngIf="!stockLoaded"></app-loading-value></p>
         </div>
         <div class="join">
           <button type="button" class="btn btn-sm join-item" [class.btn-active]="view === 'dispense'" (click)="view = 'dispense'">Dispense</button>
@@ -43,7 +44,8 @@ export function visitsToDispense(visits: any[], today: string): any[] {
       <section *ngIf="view === 'dispense'" class="grid grid-cols-1 lg:grid-cols-3 gap-6" data-testid="dispense">
         <div class="bg-white rounded-xl border border-gray-200 p-4 lg:col-span-1">
           <h2 class="font-semibold text-gray-800 mb-2">Today's prescriptions</h2>
-          <p *ngIf="!todayVisits.length" class="text-sm text-gray-500">No finished visits with a prescription today.</p>
+          <p *ngIf="todayLoaded && !todayVisits.length" class="text-sm text-gray-500">No finished visits with a prescription today.</p>
+          <app-loading-rows *ngIf="!todayLoaded"></app-loading-rows>
           <button *ngFor="let v of todayVisits" type="button" class="w-full text-left px-3 py-2 rounded-lg hover:bg-gray-50 border mb-2"
                   [class.border-blue-400]="plan?.visit_id === v.id" [class.border-transparent]="plan?.visit_id !== v.id"
                   (click)="openPlan(v)">
@@ -94,7 +96,8 @@ export function visitsToDispense(visits: any[], today: string): any[] {
           <table class="table table-sm">
             <thead><tr><th>Medicine</th><th>On hand</th><th>Nearest expiry</th><th>Status</th><th>Reorder at</th><th>Batches</th></tr></thead>
             <tbody>
-              <tr *ngIf="!stock.length"><td colspan="6" class="text-center text-gray-500 py-6">No stock yet. Receive your first delivery above.</td></tr>
+              <tr *ngIf="stockLoaded && !stock.length"><td colspan="6" class="text-center text-gray-500 py-6">No stock yet. Receive your first delivery above.</td></tr>
+              <tr *ngIf="!stockLoaded"><td colspan="6"><app-loading-rows></app-loading-rows></td></tr>
               <tr *ngFor="let s of stock">
                 <td class="font-medium">{{ s.medicine_name }}</td>
                 <td class="tabular-nums">{{ s.on_hand }} <span *ngIf="s.expired_qty" class="text-xs text-red-600">(+{{ s.expired_qty }} expired)</span></td>
@@ -130,8 +133,10 @@ export function visitsToDispense(visits: any[], today: string): any[] {
 export class PharmacyComponent implements OnInit {
   view: 'dispense' | 'stock' = 'dispense';
   stock: any[] = [];
+  stockLoaded = false;
   medicines: any[] = [];
   todayVisits: any[] = [];
+  todayLoaded = false;
   plan: any = null;
   planPatient = '';
   giveQty: number[] = [];
@@ -169,9 +174,10 @@ export class PharmacyComponent implements OnInit {
   async loadStock(): Promise<void> {
     try {
       const stock = await this.dataService.invoke<any[]>('getStock');
-      this.ngZone.run(() => { this.stock = stock || []; });
+      this.ngZone.run(() => { this.stock = stock || []; this.stockLoaded = true; });
     } catch (e: any) {
       this.toast.error(e?.message || 'Could not load stock');
+      this.ngZone.run(() => { this.stockLoaded = true; });
     }
   }
 
@@ -179,8 +185,10 @@ export class PharmacyComponent implements OnInit {
     try {
       // All of today's, however busy the day: the list is what is left to dispense.
       const visits = await this.dataService.invoke<any[]>('getAllVisits', -1, { date: localDateISO() });
-      this.ngZone.run(() => { this.todayVisits = visitsToDispense(visits || [], localDateISO()); });
-    } catch { /* list stays empty */ }
+      this.ngZone.run(() => { this.todayVisits = visitsToDispense(visits || [], localDateISO()); this.todayLoaded = true; });
+    } catch { /* list stays empty */
+      this.ngZone.run(() => { this.todayLoaded = true; });
+    }
   }
 
   async openPlan(v: any): Promise<void> {

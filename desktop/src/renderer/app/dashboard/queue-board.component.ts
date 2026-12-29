@@ -4,6 +4,7 @@ import { RouterLink } from '@angular/router';
 
 import { DataService } from '../services/api.service';
 import { LiveEventsService } from '../services/live-events.service';
+import { LoadingRowsComponent, LoadingValueComponent } from '../shared/components/loading/loading.component';
 
 export interface BoardEntry {
   id: number;
@@ -54,7 +55,7 @@ export function boardBlocks(board: QueueBoard | null): BoardEntry[] {
 @Component({
   selector: 'app-queue-board',
   standalone: true,
-  imports: [CommonModule, RouterLink],
+  imports: [CommonModule, RouterLink, LoadingRowsComponent, LoadingValueComponent],
   template: `
     <section *ngIf="available" data-testid="queue-board" aria-label="Today's queue"
              class="mb-8 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.8fr)] gap-6">
@@ -86,18 +87,19 @@ export function boardBlocks(board: QueueBoard | null): BoardEntry[] {
         </ng-container>
         <ng-template #idle>
           <div class="relative mt-3 font-display text-6xl font-bold leading-none text-white/60" data-testid="board-current-token">--</div>
-          <div class="relative mt-3 text-base text-white/90">No consultation running</div>
+          <div *ngIf="loaded" class="relative mt-3 text-base text-white/90">No consultation running</div>
+          <app-loading-value *ngIf="!loaded"></app-loading-value>
         </ng-template>
 
         <div class="relative mt-6 flex items-end justify-between gap-4 border-t border-white/20 pt-4">
           <div class="min-w-0">
             <div class="text-xs font-semibold uppercase tracking-wider text-white/95">Up next</div>
-            <div class="font-display text-3xl font-bold" data-testid="board-next-token">{{ next ? '#' + (next.tokenNo ?? '-') : 'None waiting' }}</div>
+            <div class="font-display text-3xl font-bold" data-testid="board-next-token"><ng-container *ngIf="loaded">{{ next ? '#' + (next.tokenNo ?? '-') : 'None waiting' }}</ng-container><app-loading-value *ngIf="!loaded"></app-loading-value></div>
             <div *ngIf="next" class="text-sm text-white/95 truncate">{{ next.patientName }}</div>
           </div>
           <div class="text-right shrink-0">
             <div class="text-xs font-semibold uppercase tracking-wider text-white/95">Waiting</div>
-            <div class="font-display text-3xl font-bold" data-testid="board-waiting-count">{{ board?.waiting?.length || 0 }}</div>
+            <div class="font-display text-3xl font-bold" data-testid="board-waiting-count"><ng-container *ngIf="loaded">{{ board?.waiting?.length || 0 }}</ng-container><app-loading-value *ngIf="!loaded"></app-loading-value></div>
           </div>
         </div>
       </div>
@@ -108,7 +110,8 @@ export function boardBlocks(board: QueueBoard | null): BoardEntry[] {
           <div>
             <h2 class="font-display text-lg font-bold text-gray-800">Today's tokens</h2>
             <p class="text-sm text-gray-500" data-testid="board-summary">
-              {{ board?.issued || 0 }} issued · {{ board?.completed?.length || 0 }} done · {{ board?.waiting?.length || 0 }} waiting
+              <ng-container *ngIf="loaded">{{ board?.issued || 0 }} issued · {{ board?.completed?.length || 0 }} done · {{ board?.waiting?.length || 0 }} waiting</ng-container>
+              <app-loading-value *ngIf="!loaded"></app-loading-value>
             </p>
           </div>
           <a routerLink="/queue-history" class="btn btn-sm btn-ghost border border-gray-200 gap-1" data-testid="board-history-link">
@@ -117,9 +120,10 @@ export function boardBlocks(board: QueueBoard | null): BoardEntry[] {
           </a>
         </div>
 
-        <div *ngIf="blocks.length === 0" class="mt-6 rounded-xl border border-dashed border-gray-200 py-8 text-center text-sm text-gray-500">
+        <div *ngIf="loaded && blocks.length === 0" class="mt-6 rounded-xl border border-dashed border-gray-200 py-8 text-center text-sm text-gray-500">
           No tokens yet today. The first patient checked in gets token #1.
         </div>
+        <app-loading-rows *ngIf="!loaded" class="mt-6"></app-loading-rows>
 
         <ol *ngIf="blocks.length > 0" class="mt-5 flex flex-wrap gap-2.5" data-testid="board-blocks">
           <li *ngFor="let block of blocks; trackBy: trackById"
@@ -148,6 +152,7 @@ export function boardBlocks(board: QueueBoard | null): BoardEntry[] {
 export class QueueBoardComponent implements OnInit, OnDestroy {
   board: QueueBoard | null = null;
   blocks: BoardEntry[] = [];
+  loaded = false;
   /** False when this role cannot read the board; the section then stays hidden. */
   available = true;
   readonly sqliteUtc = sqliteUtc;
@@ -200,11 +205,13 @@ export class QueueBoardComponent implements OnInit, OnDestroy {
         this.board = board;
         this.blocks = boardBlocks(board);
         this.available = true;
+        this.loaded = true;
       });
     } catch (e: any) {
-      if (/forbidden|unauthori/i.test(String(e?.message || ''))) {
-        this.zone.run(() => { this.available = false; });
-      }
+      this.zone.run(() => {
+        this.loaded = true;
+        if (/forbidden|unauthori/i.test(String(e?.message || ''))) this.available = false;
+      });
       console.error('[QueueBoard] Board unavailable', e);
     }
   }

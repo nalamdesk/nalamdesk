@@ -24,6 +24,8 @@ export const TA: Record<string, string> = {
     "Language": "மொழி",
     "Username": "பயனர் பெயர்",
     "Password": "கடவுச்சொல்",
+    'Show password': 'கடவுச்சொல்லைக் காட்டு',
+    'Hide password': 'கடவுச்சொல்லை மறை',
     "Enter username...": "பயனர் பெயரை உள்ளிடவும்...",
     "Login": "உள்நுழை",
     "Logging in...": "உள்நுழைகிறது...",

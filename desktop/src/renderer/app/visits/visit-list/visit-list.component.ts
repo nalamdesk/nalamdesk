@@ -13,11 +13,12 @@ import { billingSummary, rupees } from '../../shared/components/billing/billing-
 import { BILLING_ROLES } from '../../guards/billing.guard';
 import { TranslatePipe } from '../../i18n/t.pipe';
 import { LIST_PAGE_SIZE, LoadMoreComponent, totalOf } from '../../shared/components/load-more/load-more.component';
+import { LoadingRowsComponent } from '../../shared/components/loading/loading.component';
 
 @Component({
   selector: 'app-visit-list',
   standalone: true,
-  imports: [TranslatePipe, CommonModule, FormsModule, RouterModule, SharedTableComponent, ViewToggleComponent, ReasonDialogComponent, LoadMoreComponent],
+  imports: [TranslatePipe, CommonModule, FormsModule, RouterModule, SharedTableComponent, ViewToggleComponent, ReasonDialogComponent, LoadMoreComponent, LoadingRowsComponent],
   template: `
     <div class="h-full bg-gray-100 p-4 md:p-6 flex flex-col overflow-auto">
       <div class="w-full">
@@ -72,7 +73,8 @@ import { LIST_PAGE_SIZE, LoadMoreComponent, totalOf } from '../../shared/compone
             </button>
             <span *ngIf="cardSelectMode" class="text-xs text-gray-500">{{ selectedVisits.length }} selected</span>
           </div>
-          <div *ngIf="visits.length === 0" class="text-center text-sm text-gray-600 py-8">No visits found</div>
+          <div *ngIf="!loading && visits.length === 0" class="text-center text-sm text-gray-600 py-8">No visits found</div>
+          <app-loading-rows *ngIf="loading && visits.length === 0" class="py-8"></app-loading-rows>
           <div *ngFor="let v of visits" (click)="onCardTap(v)"
                class="bg-white rounded-lg border border-gray-200 p-3 shadow-sm"
                [ngClass]="isCardSelected(v) ? 'ring-2 ring-blue-500 border-blue-500' : ''">

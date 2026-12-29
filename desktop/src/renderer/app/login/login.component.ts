@@ -10,7 +10,7 @@ import { FacilityService, roleLabel } from '../services/facility.service';
 import { TranslatePipe } from '../i18n/t.pipe';
 import { LanguagePickerComponent } from '../i18n/language-picker.component';
 import { LegalLinksComponent } from '../shared/components/legal-links.component';
-import { isSealedRecords } from '../services/sealed-mode';
+import { isSealedRecords, sealedSettings } from '../services/sealed-mode';
 
 const JOIN_ERRORS: Record<string, string> = {
   INVALID_CODE: 'That join code is not valid or has expired. Ask an admin for a new one.',
@@ -129,22 +129,26 @@ function defaultBrowserName(): string {
               class="w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded text-white focus:outline-none focus:border-blue-500 transition-colors"
               [placeholder]="'Enter username...' | t"
               [disabled]="isLoading"
+              autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"
               autofocus
             >
           </div>
 
           <div class="mb-4">
-            <label class="block text-gray-400 text-sm font-bold mb-2" for="password">
-              {{ 'Password' | t }}
-            </label>
+            <div class="mb-2 flex items-center justify-between gap-2 text-sm">
+              <label class="text-gray-400 font-bold" for="password">{{ 'Password' | t }}</label>
+              <button type="button" (click)="passwordShown = !passwordShown" [attr.aria-pressed]="passwordShown" aria-controls="password"
+                class="-my-2 py-2 pl-4 text-blue-400 hover:underline" data-testid="show-password">{{ (passwordShown ? 'Hide password' : 'Show password') | t }}</button>
+            </div>
             <input
-              type="password"
+              [type]="passwordShown ? 'text' : 'password'"
               id="password"
               [(ngModel)]="password"
               name="password"
               class="w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded text-white focus:outline-none focus:border-blue-500 transition-colors"
               placeholder="Enter password..."
               [disabled]="isLoading"
+              autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false"
             >
           </div>
           
@@ -157,7 +161,7 @@ function defaultBrowserName(): string {
           </button>
         </form>
         
-        <div class="mt-4 text-center flex justify-between text-xs text-gray-400">
+        <div *ngIf="!sealed || server.isAppClient" class="mt-4 text-center flex justify-between text-xs text-gray-400">
             <a *ngIf="isElectron" routerLink="/recover" class="hover:text-blue-400">Recover Device</a>
             <div *ngIf="!isElectron" class="flex flex-col items-start gap-1" data-testid="server-connection-info">
                 <span *ngIf="serverLabel">{{ serverLabel }}</span>
@@ -178,6 +182,9 @@ function defaultBrowserName(): string {
             </div>
         </div>
         @if (sealed) {
+          @if (organisation) {
+            <p class="mt-4 text-center text-sm text-gray-300" data-testid="login-organisation">This device belongs to organisation <strong class="whitespace-nowrap font-mono">{{ organisation }}</strong></p>
+          }
           <p class="mt-4 rounded-md border border-emerald-700 bg-emerald-950/60 px-3 py-2 text-center text-xs text-emerald-200" data-testid="login-sealed">
             <strong>End-to-end encrypted. Zero knowledge.</strong><br>Only your own devices can open your records.
           </p>
@@ -202,6 +209,9 @@ export class LoginComponent implements OnInit {
   private pendingRoute = '/dashboard';
   isElectron = !!(globalThis as any).electron;
   readonly sealed = isSealedRecords();
+  /** Whose accounts this device can sign in: another organisation's are not known here. */
+  organisation = '';
+  passwordShown = false;
   /** Browser client on a server that only accepts joined computers. */
   needsJoin = false;
   joinCode = '';
@@ -235,6 +245,11 @@ export class LoginComponent implements OnInit {
       this.runtime.init();
     } else {
       await this.loadServerInfo();
+    }
+    if (this.sealed) {
+      // Not known until the service has been reached once.
+      const organisation = await sealedSettings()?.organisation().catch(() => '') ?? '';
+      this.ngZone.run(() => { this.organisation = organisation; });
     }
   }
 
@@ -403,6 +418,10 @@ export class LoginComponent implements OnInit {
       return 'The server no longer recognises this computer. Disconnect it and join again with a new code.';
     }
     if (error === 'Network Error') return 'Cannot reach the NalamDesk Server.';
+    // The device's own words, as nobody else would know what stopped it.
+    if (this.sealed && error && error !== 'Invalid credentials') {
+      return `Your username and password were not checked. ${error.replace(/\.$/, '')}. Reload the page and try again.`;
+    }
     return 'Sign-in failed. Check your username and password.';
   }
 

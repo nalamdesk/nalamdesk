@@ -27,6 +27,7 @@ import { formatRxMedicineName } from '../../../../shared/rx-label';
 import { LAB_TESTS } from '../../../../shared/lab-catalog';
 import { DialogDirective } from '../../shared/directives/dialog.directive';
 import { BillingPanelComponent } from '../../shared/components/billing/billing-panel.component';
+import { LoadingRowsComponent } from '../../shared/components/loading/loading.component';
 
 interface PrescriptionItem {
   medicine: string;
@@ -52,7 +53,7 @@ interface Visit {
 @Component({
   selector: 'app-visit',
   standalone: true,
-  imports: [CommonModule, FormsModule, ReactiveFormsModule, PrescriptionComponent, CatalogTypeaheadComponent, VitalsFormComponent, ReasonDialogComponent, TranslatePipe, DialogDirective, BillingPanelComponent, VisitSummaryComponent],
+  imports: [CommonModule, FormsModule, ReactiveFormsModule, PrescriptionComponent, CatalogTypeaheadComponent, VitalsFormComponent, ReasonDialogComponent, TranslatePipe, DialogDirective, BillingPanelComponent, VisitSummaryComponent, LoadingRowsComponent],
   template: `
     <div class="flex flex-1 min-h-0 bg-gray-50 font-sans overflow-hidden relative">
       
@@ -85,7 +86,8 @@ interface Visit {
         <!-- Desktop: every past visit opens in place, read only, beside today's notes -->
         <div *ngIf="wideScreen" class="flex-1 min-h-0 overflow-y-auto px-4 py-3" data-testid="past-visits">
           <h3 class="text-base font-bold text-gray-800 mb-1">{{ 'Past visits' | t }}</h3>
-          <p *ngIf="history.length === 0" class="py-6 text-sm text-gray-500">{{ 'No previous visits.' | t }}</p>
+          <app-loading-rows *ngIf="!patient && !consultationLoadError" class="py-6"></app-loading-rows>
+          <p *ngIf="patient && history.length === 0" class="py-6 text-sm text-gray-500">{{ 'No previous visits.' | t }}</p>
           <ul class="divide-y divide-gray-200">
             <li *ngFor="let visit of history; let i = index; trackBy: trackVisit" data-testid="past-visit"
                 class="py-2" [class.bg-blue-50]="editingVisitId === visit.id || viewedVisit?.id === visit.id">
@@ -141,7 +143,8 @@ interface Visit {
               </button>
            </div>
            <ng-template #noHistory>
-              <div class="text-center py-8 text-gray-500 text-sm italic">No previous visits.</div>
+              <app-loading-rows *ngIf="!patient && !consultationLoadError" class="py-8"></app-loading-rows>
+              <div *ngIf="patient" class="text-center py-8 text-gray-500 text-sm italic">No previous visits.</div>
            </ng-template>
 
            <!-- Divider -->

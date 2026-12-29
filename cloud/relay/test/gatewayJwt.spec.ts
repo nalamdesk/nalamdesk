@@ -63,7 +63,7 @@ describe('createGatewayJwtVerifier with an authorized JWKS', () => {
             certsUrl: 'https://gw.example/certs',
             authorize: { token: async () => 't', invalidate: () => undefined, fetchFn: async () => new Response(null, { status: 503 }) }
         });
-        expect(await verify(`Bearer ${await gw.sign()}`)).toBe('gateway_jwt_keys_unavailable');
+        expect(await verify(`Bearer ${await gw.sign()}`)).toBe('gateway_jwt_keys_unavailable:gateway_certs_unavailable:503');
     });
 });
 

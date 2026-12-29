@@ -170,7 +170,7 @@ export function buildServerApp(env: NodeJS.ProcessEnv, adapters: Adapters): { ap
         verifyGatewayJwt: createGatewayJwtVerifier({
             certsUrl: config.gatewayCertsUrl,
             issuer: env.ABDM_GATEWAY_ISSUER || undefined,
-            authorize: { token: () => session.token(), invalidate: () => session.invalidate() }
+            authorize: { token: () => session.token(), invalidate: () => session.invalidate(), cmId: config.cmId }
         })
     });
     return { app, missing };

@@ -1669,20 +1669,36 @@ export class PatientDetailsComponent implements OnInit, OnDestroy {
         this.currentUser = this.authService.getUser();
         this.route.params.subscribe(params => {
             this.stopWatching();
-            this.patientId = +params['id'];
+            const id = +params['id'];
+            if (id !== this.patientId) this.clearChart();
+            this.patientId = id;
             this.loadData();
         });
     }
 
+    /** One patient's chart must never stand under the next one's name while that one loads. */
+    private clearChart(): void {
+        this.loaded = this.identifiersLoaded = false;
+        this.patient = this.vitals = this.safetyContext = null;
+        this.visits = [];
+        this.allergies = [];
+        this.conditions = [];
+        this.medications = [];
+        this.appointments = [];
+        this.identifiers = [];
+    }
+
     async loadData() {
+        const patientId = this.patientId;
         try {
             const [patient, visits, vitals, safetyContext, appointments] = await Promise.all([
-                this.dataService.invoke<any>('getPatientById', this.patientId),
-                this.dataService.invoke<any[]>('getVisits', this.patientId),
-                this.dataService.invoke<any>('getVitals', this.patientId),
-                this.dataService.invoke<any>('getPatientSafetyContext', this.patientId).catch(() => null),
-                this.dataService.invoke<any[]>('getAppointmentsByPatient', this.patientId).catch(() => [])
+                this.dataService.invoke<any>('getPatientById', patientId),
+                this.dataService.invoke<any[]>('getVisits', patientId),
+                this.dataService.invoke<any>('getVitals', patientId),
+                this.dataService.invoke<any>('getPatientSafetyContext', patientId).catch(() => null),
+                this.dataService.invoke<any[]>('getAppointmentsByPatient', patientId).catch(() => [])
             ]);
+            if (patientId !== this.patientId) return;
 
             this.ngZone.run(() => {
                 this.patient = patient;
@@ -1699,7 +1715,7 @@ export class PatientDetailsComponent implements OnInit, OnDestroy {
             await this.loadIdentifiers();
         } catch (e) {
             console.error('Failed to load patient details', e);
-            this.ngZone.run(() => { this.loaded = true; });
+            this.ngZone.run(() => { if (patientId === this.patientId) this.loaded = true; });
         }
     }
 
@@ -1730,12 +1746,14 @@ export class PatientDetailsComponent implements OnInit, OnDestroy {
     }
 
     async loadIdentifiers(): Promise<void> {
+        const patientId = this.patientId;
         try {
-            const rows = await this.dataService.invoke<any[]>('getIdentifiers', this.patientId);
+            const rows = await this.dataService.invoke<any[]>('getIdentifiers', patientId);
+            if (patientId !== this.patientId) return;
             this.ngZone.run(() => { this.identifiers = rows || []; this.identifiersLoaded = true; });
         } catch (e) {
             console.error('Failed to load identifiers', e);
-            this.ngZone.run(() => { this.identifiersLoaded = true; });
+            this.ngZone.run(() => { if (patientId === this.patientId) this.identifiersLoaded = true; });
         }
     }
 

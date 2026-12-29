@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { activeDevicesFromEnv, adaptersFromEnv, buildServerApp, deviceAuthenticatorFromEnv, listenAddress, mailboxFromEnv } from '../src/bootstrap.js';
-import { MemoryBookingStore, MemoryClinicStore, MemorySlotStore } from '../src/memory.js';
+import { MemoryBookingStore, MemoryClinicStore, MemoryDirectoryStore, MemorySlotStore } from '../src/memory.js';
 
-const base = { clinics: new MemoryClinicStore(), slots: new MemorySlotStore(), bookings: new MemoryBookingStore(), phonePepper: Buffer.alloc(32, 1) };
+const base = { clinics: new MemoryClinicStore(), slots: new MemorySlotStore(), bookings: new MemoryBookingStore(), directory: new MemoryDirectoryStore(), phonePepper: Buffer.alloc(32, 1) };
 
 describe('bootstrap', () => {
     it('serves a 503 holding app naming what is missing until every adapter exists', async () => {

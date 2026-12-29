@@ -11,7 +11,10 @@ export type CoreParamName =
     | 'mailbox-table-name'
     | 'mailbox-bucket-name'
     | 'iot-data-endpoint'
-    | 'doorbell-topic-prefix';
+    | 'doorbell-topic-prefix'
+    | 'ops-user-pool-id'
+    | 'ops-auth-domain'
+    | 'review-client-id';
 
 export const coreParam = (stage: Stage, name: CoreParamName) => `/nalamdesk/${stage}/core/${name}`;
 

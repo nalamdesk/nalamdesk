@@ -1,7 +1,7 @@
 import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 import { serve } from '@hono/node-server';
-import { adaptersFromEnv, buildServerApp, listenAddress } from './bootstrap.js';
-import { documentClient, DynamoBookingStore, DynamoClinicStore, DynamoSlotStore } from './dynamo.js';
+import { adaptersFromEnv, buildServerApp, listenAddress, reviewFromEnv } from './bootstrap.js';
+import { documentClient, DynamoBookingStore, DynamoClinicStore, DynamoDirectoryStore, DynamoSlotStore } from './dynamo.js';
 
 // Entry point for the Web Function, bundled to one CommonJS index.js by
 // infra/bundle.ts. Until every adapter is configured it serves a 503
@@ -27,6 +27,8 @@ async function main() {
         clinics: new DynamoClinicStore(db, required('BOOKING_CLINICS_TABLE')),
         slots: new DynamoSlotStore(db, required('BOOKING_SLOTS_TABLE')),
         bookings: new DynamoBookingStore(db, required('BOOKING_REQUESTS_TABLE')),
+        directory: new DynamoDirectoryStore(db, required('BOOKING_DIRECTORY_TABLE')),
+        review: reviewFromEnv(process.env),
         phonePepper: pepper,
         webOrigins: (process.env.WEB_ORIGINS ?? '').split(',').filter(Boolean)
     }, adapters);

@@ -12,6 +12,7 @@ device, so the cloud only ever stores ciphertext, for at most 48 hours, in the s
 | `api/` | Hono app for a Lambda Web Function: directory, slots, `POST /api/book`, status, signed clinic routes. |
 | `web/` | React + Vite + Tailwind site, served from S3 through CloudFront. Design rules in `web/DESIGN.md`. |
 | `infra/` | CDK app (ap-south-1): site bucket, CloudFront on `book.<zone>`, the API Web Function, DynamoDB tables. |
+| `places/` | States, districts, taluks and PIN codes, used by the API and the site. Rebuild with `scripts/places.py`. |
 | `scripts/deploy.sh` | Creates the phone pepper once, tests and builds, deploys. |
 
 Shared resources come from `cloud/core` (#153) through Parameter Store, under
@@ -35,12 +36,35 @@ The desktop side lives in `desktop/src/main/booking/BookingInboxService.ts` (#15
 | `PUT/GET /api/clinic/slots` | Paired desktop | Signed. Replaces open slots on given dates; held and booked slots stay. |
 | `POST /api/clinic/bookings/:ref/decision` | Paired desktop | Signed. `accepted` books the slot, or the `visit` time the clinic gives instead (`409 slot_taken`, `409 slot_lost`); `declined` releases it. `replaces` names the visit this one is instead of, which is cancelled once this one is accepted. |
 
+### Directory
+
+Clinics that take calls, not online bookings. Anyone can send one in; it shows once staff have
+checked it. `<area>` is `all`, `s<state code>` or `d<district code>` (LGD codes, as in `places/`).
+
+| Route | Caller | Notes |
+| --- | --- | --- |
+| `GET /api/directory/:area` | Public | Published listings, and `more` when there are too many to send. Cached 30 s. |
+| `GET /api/listings/:id` | Public | One published listing. |
+| `POST /api/listings` | Public | A clinic to check: its public details, the sender's mobile and whether they work there. |
+| `POST /api/listings/:id/claim` | Public | `{name, role, phone}`. Staff call the clinic's listed number to confirm. |
+| `POST /api/listings/:id/report` | Public | `{reason, note?}`: a mistake, a closed clinic, or a request to remove it. |
+| `GET /api/review/config`, `POST /api/review/token` | `/review` | Staff sign-in with the ops user pool (PKCE, TOTP). |
+| `GET /api/review/queue`, `GET /api/review/listings/:area` | Staff | What is waiting, and what is published. |
+| `PUT/DELETE /api/review/listings/:id` | Staff | Publish or correct; reject or take down. |
+| `POST /api/review/entries/:id/close` | Staff | Ends a report or claim. `{confirmed: true}` marks the clinic claimed. |
+
+Staff routes need the `ops` group, with the token in `x-ops-token` (CloudFront replaces
+`Authorization`). The public `POST`s are limited to 10 a day per address and 300 a day in all.
+The review page is `/review` on the site.
+
 **What the cloud keeps.** Clinics (public details, page addresses, public key, presence), slots
 (date, time, state, the holding reference) and a status record per request (reference, clinic,
 slot, status, confirmed time, and a keyed hash of a browser-side phone digest, kept for a
 confirmed visit so only that number can cancel it, and dropped on a decline or a cancellation).
-No name. The record lasts 48 hours, or until the day after a confirmed visit (at
-most 90 days). The sealed request itself goes to the shared 48-hour mailbox.
+No patient name. The record lasts 48 hours, or until the day after a confirmed visit (at
+most 90 days). The sealed request itself goes to the shared 48-hour mailbox. For the directory:
+each listing's public details, and, until staff act on it, the sender's mobile number and the name,
+role and number on a claim.
 
 **Page addresses.** A clinic's page is `/<slug>`. A slug belongs to the clinic that first claims
 it, up to 5 per clinic, so printed links keep working.

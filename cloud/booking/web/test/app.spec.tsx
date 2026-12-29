@@ -45,6 +45,7 @@ beforeEach(() => {
         if (url === '/api/clinics') return json({ clinics: [arogya, kovai] });
         if (url === '/api/clinics/arogya') return json({ clinic: arogya });
         if (url === '/api/clinics/kovai') return json({ clinic: kovai });
+        if (url === '/api/directory/all') return json({ listings: [], more: false });
         if (url === '/api/slots/c1') return json({ slots });
         if (url === '/api/slots/c2') return json({ slots: [] });
         if (url === '/api/book') {

@@ -1,7 +1,9 @@
 import { DeleteItemCommand, DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { createDeviceAuthenticator, DynamoDeviceRegistry, DynamoMailbox, DynamoNonceStore, IotDoorbell } from '@nalamdesk/cloud-shared';
 import { Hono } from 'hono';
+import { createOpsTokenVerifier } from '@nalamdesk/cloud-shared/ops-auth';
 import { createBookingApp, type BookingDeps } from './app.js';
+import type { ReviewDeps } from './directory.js';
 import type { ActiveDevices, DeviceAuthenticator, Doorbell, Mailbox } from './ports.js';
 
 export interface Adapters {
@@ -49,6 +51,20 @@ export function mailboxFromEnv(env: NodeJS.ProcessEnv, dynamo: Pick<DynamoDBClie
                 await dynamo.send(new DeleteItemCommand({ TableName: table, Key: { clinicId: { S: clinicId }, itemId: { S: itemId } } }));
             }
         }
+    };
+}
+
+/** The review page's sign-in, on the ops user pool. Absent until Core publishes its app client. */
+export function reviewFromEnv(env: NodeJS.ProcessEnv, send: typeof fetch = fetch): ReviewDeps | undefined {
+    const { OPS_USER_POOL_ID: userPoolId, REVIEW_CLIENT_ID: clientId, OPS_AUTH_DOMAIN: authDomain } = env;
+    if (!userPoolId || !clientId || !authDomain) return undefined;
+    return {
+        verify: createOpsTokenVerifier({ region: userPoolId.split('_')[0] as string, userPoolId, clientId }),
+        clientId,
+        authDomain,
+        exchange: (body) => send(`https://${authDomain}/oauth2/token`, {
+            method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body
+        })
     };
 }
 

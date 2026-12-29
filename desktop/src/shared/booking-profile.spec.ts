@@ -19,6 +19,12 @@ describe('booking profile', () => {
         expect(hasHours(cleanProfile(null))).toBe(false);
     });
 
+    it('keeps a district only with its state, and a taluk only with its district', () => {
+        expect(cleanProfile({ state: 33, district: 569, taluk: 5898 })).toMatchObject({ state: 33, district: 569, taluk: 5898 });
+        expect(cleanProfile({ district: 569, taluk: 5898 })).toMatchObject({ state: 0, district: 0, taluk: 0 });
+        expect(cleanProfile({ state: 33, district: '569', taluk: 5898 })).toMatchObject({ state: 33, district: 0, taluk: 0 });
+    });
+
     it('reads the clock in India', () => {
         expect(indiaNow(Date.parse('2026-10-19T19:00:00Z'))).toEqual({ date: '2026-10-20', time: '00:30' });
     });

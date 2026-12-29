@@ -226,6 +226,15 @@ describe('the clinic\'s NalamBook page and hours', () => {
         expect(methods['cloudSaveBookingProfile']!.access).toBe('admin');
     });
 
+    it('sends where the clinic is, and clears it once removed', async () => {
+        const { methods, db, booking } = fakeServices();
+        await methods['cloudSaveBookingProfile']!.run([{ ...page, state: 33, district: 569, taluk: 0 }], admin);
+        expect(booking.enableListing).toHaveBeenLastCalledWith(expect.objectContaining({ state: 33, district: 569, taluk: 0 }));
+        db.getBookingProfile.mockReturnValue({ ...page, state: 33, district: 569, taluk: 0 } as never);
+        await methods['cloudSaveBookingProfile']!.run([{ ...page, state: 0, district: 0, taluk: 0 }], admin);
+        expect(booking.enableListing).toHaveBeenLastCalledWith(expect.objectContaining({ state: 0 }));
+    });
+
     it('only keeps them here while the clinic is not paired', async () => {
         const { methods, db, booking } = fakeServices(false);
         expect(await methods['cloudSaveBookingProfile']!.run([page], admin)).toMatchObject({ listed: false, published: null });

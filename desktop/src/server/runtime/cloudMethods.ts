@@ -75,9 +75,13 @@ export function createCloudMethods(db: DatabaseService, services: CloudMethodSer
     /** What the page shows. A field left empty is left out, unless `clear` says to empty it. */
     const listing = (profile: BookingProfile, clear?: BookingProfile): ListingDetails => {
         const field = (key: 'doctor' | 'address' | 'phone') => profile[key] || (clear?.[key] ? '' : undefined);
+        // The cloud takes a state only with its district.
+        const area = profile.district ? { state: profile.state, district: profile.district, taluk: profile.taluk }
+            : clear?.district ? { state: 0 } : {};
         return {
             name: profile.name,
             city: profile.city,
+            ...area,
             specialty: profile.specialty || undefined,
             doctor: field('doctor'),
             address: field('address'),

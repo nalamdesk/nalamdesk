@@ -205,4 +205,19 @@ describe('BookingPageComponent', () => {
         fixture.detectChanges();
         expect(element.querySelector('[data-testid="booking-link"]')?.textContent).toBe('book.example.in/arogya');
     });
+
+    it('offers the districts of the chosen state, and will not save a state alone', async () => {
+        const { component } = await render(BookingPageComponent);
+        await vi.waitFor(() => expect(component.places.length).toBeGreaterThan(30));
+        await vi.waitFor(() => expect(component.profile).toBeTruthy());
+        component.profile!.city = 'Chennai';
+        component.chooseState(33);
+        expect(component.districts.map(([, name]) => name)).toContain('Coimbatore');
+        await component.save();
+        expect(cloud.saveBookingProfile).not.toHaveBeenCalled();
+        component.chooseDistrict(569);
+        expect(component.taluks.length).toBeGreaterThan(0);
+        await component.save();
+        expect(cloud.saveBookingProfile).toHaveBeenCalledWith(expect.objectContaining({ state: 33, district: 569, taluk: 0 }));
+    });
 });

@@ -16,9 +16,13 @@ export function SiteHeader({ back }: { back?: { label: string; onClick: () => vo
                         <span className="font-display text-[1.25rem] font-bold tracking-tight">NalamBook</span>
                     </a>
                 </div>
-                <a href="/visits" onClick={onLinkClick('/visits')} className="flex min-h-[44px] items-center rounded-[6px] text-[0.9375rem] font-semibold hover:text-brand">
-                    Your visits
-                </a>
+                <nav aria-label="Main" className="flex gap-7">
+                    {[['/', 'Find a clinic'], ['/clinic/add', 'List a clinic'], ['/visits', 'Your visits']].map(([to, text]) => (
+                        <a key={to} href={to} onClick={onLinkClick(to!)} className={`${to === '/visits' ? 'flex' : 'hidden md:flex'} min-h-[44px] items-center rounded-[6px] text-[0.9375rem] font-semibold hover:text-brand`}>
+                            {text}
+                        </a>
+                    ))}
+                </nav>
             </div>
         </header>
     );

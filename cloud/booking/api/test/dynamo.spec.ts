@@ -1,7 +1,7 @@
 import { ConditionalCheckFailedException } from '@aws-sdk/client-dynamodb';
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { describe, expect, it } from 'vitest';
-import { DynamoBookingStore, DynamoClinicStore, DynamoSlotStore } from '../src/dynamo.js';
+import { DynamoBookingStore, DynamoClinicStore, DynamoDirectoryStore, DynamoSlotStore } from '../src/dynamo.js';
 
 function fakeClient(respond: (name: string, input: Record<string, any>) => unknown) {
     const sent: { name: string; input: Record<string, any> }[] = [];
@@ -29,6 +29,19 @@ describe('DynamoDB adapters', () => {
 
         const lost = new DynamoSlotStore(fakeClient(conditionFailed).client, 'slots');
         expect(await lost.hold('c1', '2026-10-20T10:00', 'REF000000002', 2000, 1000)).toBe(false);
+    });
+
+    it('replaces a directory item whole, so publishing takes it off the review queue', async () => {
+        const { client, sent } = fakeClient(() => ({}));
+        const listing = { id: 'l1', kind: 'listing' as const, status: 'new' as const, name: 'A', specialty: 'B', address: 'C', phone: '1', pin: '', state: 33, district: 569, claimed: false, sentAt: 1 };
+        const store = new DynamoDirectoryStore(client, 'directory');
+        await store.put(listing);
+        await store.put({ ...listing, status: 'published' });
+        expect(sent.map((c) => c.name)).toEqual(['PutCommand', 'PutCommand']);
+        expect(sent[0]!.input.Item).toMatchObject({ queue: 'new' });
+        expect(sent[0]!.input.Item).not.toHaveProperty('live');
+        expect(sent[1]!.input.Item).toMatchObject({ live: 'IN', areaKey: '33#569#a#l1' });
+        expect(sent[1]!.input.Item).not.toHaveProperty('queue');
     });
 
     it('rethrows errors that are not a failed condition', async () => {

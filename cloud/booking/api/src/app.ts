@@ -2,6 +2,7 @@ import * as crypto from 'node:crypto';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
+import { directoryRoutes, type ReviewDeps } from './directory.js';
 import { stdoutLogger, type BookingLogEntry, type BookingLogger } from './log.js';
 import type {
     ActiveDevices,
@@ -11,6 +12,7 @@ import type {
     Clinic,
     ClinicStore,
     DeviceAuthenticator,
+    DirectoryStore,
     Doorbell,
     Mailbox,
     SlotStore
@@ -35,10 +37,14 @@ import {
     slugify,
     TIME
 } from './validate.js';
+import { cleanArea } from './places.js';
 
 export interface BookingDeps {
     clinics: ClinicStore;
     slots: SlotStore;
+    directory: DirectoryStore;
+    /** Who may publish listings. Without it there are no review routes. */
+    review?: ReviewDeps;
     bookings: BookingStore;
     devices: DeviceAuthenticator;
     activeDevices: ActiveDevices;
@@ -177,7 +183,10 @@ export function createBookingApp(deps: BookingDeps): Hono {
         doctor: clinic.doctor || undefined,
         address: clinic.address || undefined,
         phone: clinic.phone || undefined,
-        hours: clinic.hours
+        hours: clinic.hours,
+        state: clinic.state || undefined,
+        district: clinic.district || undefined,
+        taluk: clinic.taluk || undefined
     });
 
     const directoryEntry = async (clinic: Clinic) => ({
@@ -427,6 +436,14 @@ export function createBookingApp(deps: BookingDeps): Hono {
         return done();
     });
 
+    app.route('/', directoryRoutes({
+        store: deps.directory,
+        pepper: deps.phonePepper,
+        review: deps.review,
+        nowMs,
+        publicCacheSeconds: POLICY.publicCacheSeconds
+    }));
+
     // ---- Signed by the clinic's paired desktop ----
 
     type ClinicEnv = { Variables: { clinicId: string; deviceId: string } };
@@ -491,10 +508,14 @@ export function createBookingApp(deps: BookingDeps): Hono {
         const address = optionalText(body?.address, LIMITS.addressField);
         const phone = optionalPhone(body?.phone);
         const hours = optionalHours(body?.hours);
+        // Sent by newer desktops. A zero state clears the area.
+        const given = body?.state;
+        const area: { state?: number; district?: number; taluk?: number } | null = given === undefined ? {} : given === 0 ? { state: 0, district: 0, taluk: 0 }
+            : cleanArea(given, body?.district, body?.taluk);
         const wanted = body?.slug === undefined || body?.slug === null || body?.slug === '' ? undefined : body.slug;
         if (
             !name || !city || !isX25519PublicKey(sealingPublicKey)
-            || doctor === null || address === null || phone === null || hours === null
+            || doctor === null || address === null || phone === null || hours === null || area === null
             || (wanted !== undefined && (typeof wanted !== 'string' || !SLUG.test(wanted) || RESERVED_SLUGS.has(wanted)))
         ) {
             timed({ route: 'clinic', path: '/api/clinic/listing', clinicId, status: 400, code: 'bad_request' }, started);
@@ -506,7 +527,9 @@ export function createBookingApp(deps: BookingDeps): Hono {
             return refuse(c, 409, chosen);
         }
         await deps.clinics.upsertListing(clinicId, {
-            name, city, specialty, sealingPublicKey, deviceId: c.get('deviceId'), doctor, address, phone, hours, ...chosen
+            name, city, specialty, sealingPublicKey, deviceId: c.get('deviceId'), doctor, address, phone, hours, ...chosen,
+            // A new district with no taluk must not keep the old district's.
+            ...(area.state === undefined ? {} : { ...area, taluk: area.taluk ?? 0 })
         }, nowMs());
         timed({ route: 'clinic', path: '/api/clinic/listing', clinicId, status: 200 }, started);
         return c.json({ clinicId, listed: true, slug: chosen.slug });

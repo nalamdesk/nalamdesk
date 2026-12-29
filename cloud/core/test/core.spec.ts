@@ -103,6 +103,16 @@ describe('Core stacks', () => {
         }
     });
 
+    it('gives NalamBook\'s review page its own client on the same staff pool', () => {
+        core.hasResourceProperties('AWS::Cognito::UserPoolClient', {
+            GenerateSecret: false,
+            AllowedOAuthFlows: ['code'],
+            CallbackURLs: ['https://book-sandbox.example.in/review']
+        });
+        core.resourceCountIs('AWS::Cognito::ManagedLoginBranding', 2);
+        core.resourceCountIs('AWS::Cognito::UserPool', 1);
+    });
+
     it('makes a versioned, SSE-S3, private code bucket that Lambda can read', () => {
         core.hasResourceProperties('AWS::S3::Bucket', {
             VersioningConfiguration: { Status: 'Enabled' },
@@ -203,7 +213,7 @@ describe('Core stacks', () => {
     });
 
     it('publishes the shared names in Parameter Store', () => {
-        for (const name of ['devices-table-name', 'code-bucket-name', 'hosted-zone-id', 'bridge-certificate-arn', 'bridge-domain', 'clinic-ids-table-name', 'accounts-table-name', 'ops-client-id', 'ops-auth-domain',
+        for (const name of ['devices-table-name', 'code-bucket-name', 'hosted-zone-id', 'bridge-certificate-arn', 'bridge-domain', 'clinic-ids-table-name', 'accounts-table-name', 'ops-client-id', 'ops-auth-domain', 'review-client-id',
             'mailbox-table-name', 'mailbox-bucket-name', 'iot-data-endpoint', 'iot-policy-name', 'doorbell-topic-prefix', 'device-presence-table-name']) {
             core.hasResourceProperties('AWS::SSM::Parameter', { Name: `/nalamdesk/sandbox/core/${name}` });
         }

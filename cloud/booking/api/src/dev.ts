@@ -1,7 +1,7 @@
 import * as crypto from 'node:crypto';
 import { serve } from '@hono/node-server';
 import { createBookingApp, istDate } from './app.js';
-import { MemoryBookingStore, MemoryClinicStore, MemorySlotStore } from './memory.js';
+import { MemoryBookingStore, MemoryClinicStore, MemoryDirectoryStore, MemorySlotStore } from './memory.js';
 import type { MailboxItem } from './ports.js';
 import { addDays } from './validate.js';
 
@@ -39,6 +39,14 @@ const app = createBookingApp({
     clinics,
     slots,
     bookings,
+    directory: new MemoryDirectoryStore(),
+    // Any token opens the review page here; signing in itself needs Cognito.
+    review: {
+        verify: async (authorization) => (authorization ? { sub: 'dev', username: 'dev' } : null),
+        clientId: 'dev',
+        authDomain: 'dev.invalid',
+        exchange: async () => new Response('{}', { status: 401 })
+    },
     devices: {
         authenticate: async ({ headers }) => {
             const clinicId = headers.get('x-dev-clinic');

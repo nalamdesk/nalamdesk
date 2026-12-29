@@ -78,13 +78,14 @@ How the relay works: [architecture/cloud-relay.md](architecture/cloud-relay.md).
 
 ## Linking the test facility to our client ID
 
-Written on 12 December 2026. The HFR facility was still waiting for NHA's verification on 27 December, so linking is not done.
+In this order. NHA confirmed it on 28 December 2026 (ticket #010965), and it was done on 29 December while the facility was still "Submitted". It does not have to wait for NHA's verification.
 
-The callback URL can only be set after a facility is linked: ABDM creates our bridge (its record for our client ID) on the first link. In production there is no test facility; the first real clinic's facility creates the bridge.
+1. On <https://sbxai.abdm.gov.in/>, set the callback URL to `https://abdm-sandbox.cloud.nalamdesk.com`. Without it, linking does not work.
+2. On the [HFR dashboard](https://hspsbx.abdm.gov.in/nhpr/v4/hfr/dashboard?pageNo=0), the facility manager links the software by entering our client ID as the bridge ID. No API role is needed.
 
 The test facility was registered in HFR as Private, Clinic / Dispensary, Modern Medicine, General OPD, eSigned with Aadhaar, with "I don't want to show my details to public" chosen.
 
-Linkage API, with a gateway session token as Bearer: `POST https://apihspsbx.abdm.gov.in/v4/int/v1/bridges/MutipleHRPAddUpdateServices`
+The same through the linkage API, with a gateway session token as Bearer: `POST https://apihspsbx.abdm.gov.in/v4/int/v1/bridges/MutipleHRPAddUpdateServices`
 
 ```json
 {
@@ -97,12 +98,9 @@ Linkage API, with a gateway session token as Bearer: `POST https://apihspsbx.abd
 }
 ```
 
-`hipName` is 15 characters or fewer, with no special characters. On 12 December this answered `not registered with role HFR`, because our client ID does not have that role. Two ways round it:
+`hipName` is 15 characters or fewer, with no special characters. On 12 December this answered `not registered with role HFR`, because our client ID does not have that role. The portal, as above, needs no role; for the API, ask the ABDM sandbox team to enable the HFR role on our client ID.
 
-- Once the facility is verified, its facility manager links the software from the HFR portal by entering our client ID. No API role is needed.
-- Or ask the ABDM sandbox team to enable the HFR role on our client ID, then call the API again.
-
-Then set and check the callback URL:
+To set and check the callback URL through the API:
 
 ```text
 PATCH https://dev.abdm.gov.in/api/hiecm/gateway/v3/bridge/url

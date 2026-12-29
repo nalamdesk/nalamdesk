@@ -188,8 +188,9 @@ export class RelayStack extends Stack {
         }));
         role.addToPolicy(new PolicyStatement({ actions: ['iot:CreateCertificateFromCsr'], resources: ['*'] }));
         role.addToPolicy(new PolicyStatement({
-            // IoT authorises attaching a certificate to a thing against the
-            // certificate, not the thing.
+            // AWS lists the certificate as the resource that attaching one to
+            // a thing is authorised against. The thing statement below grants
+            // the two actions as well, so it holds either way.
             actions: ['iot:UpdateCertificate', 'iot:DeleteCertificate', 'iot:AttachPolicy', 'iot:DetachPolicy', 'iot:AttachThingPrincipal', 'iot:DetachThingPrincipal'],
             resources: [this.formatArn({ service: 'iot', resource: 'cert', resourceName: '*' })]
         }));
@@ -198,7 +199,7 @@ export class RelayStack extends Stack {
             resources: [this.formatArn({ service: 'iot', resource: 'policy', resourceName: iotPolicyName })]
         }));
         role.addToPolicy(new PolicyStatement({
-            actions: ['iot:CreateThing', 'iot:UpdateThing', 'iot:DeleteThing', 'iot:ListThingPrincipals'],
+            actions: ['iot:CreateThing', 'iot:UpdateThing', 'iot:DeleteThing', 'iot:ListThingPrincipals', 'iot:AttachThingPrincipal', 'iot:DetachThingPrincipal'],
             resources: [this.formatArn({ service: 'iot', resource: 'thing', resourceName: 'dev_*' })]
         }));
 

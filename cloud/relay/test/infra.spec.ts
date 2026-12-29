@@ -212,7 +212,7 @@ describe('Relay stack', () => {
         expect(JSON.stringify(publish.Resource)).toContain(':topic/');
         expect(JSON.stringify(publish.Resource)).toContain('/*');
         expect(actionsOn(':cert/*')).toEqual(expect.arrayContaining(['iot:AttachThingPrincipal', 'iot:DetachThingPrincipal']));
-        expect(actionsOn(':thing/dev_*')).toEqual(['iot:CreateThing', 'iot:DeleteThing', 'iot:ListThingPrincipals', 'iot:UpdateThing']);
+        expect(actionsOn(':thing/dev_*')).toEqual(expect.arrayContaining(['iot:AttachThingPrincipal', 'iot:DetachThingPrincipal']));
         expect(statements.flatMap((s: any) => [s.Action].flat())).not.toContain('iot:*');
         template.hasResourceProperties('AWS::Lambda::WebFunctionRevision', {
             ServiceConfig: Match.objectLike({

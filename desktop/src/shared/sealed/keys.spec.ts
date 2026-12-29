@@ -22,7 +22,8 @@ describe('a key wrapped with a one-off key pair', () => {
 
         const wrapped = await wrapKey(key, publicKeys, { clinic: 'clinic', epoch: 1 });
 
-        expect(derive).toHaveBeenCalledTimes(2);
+        // At least twice: a second pair whose public key starts with a zero byte (one in 256) is replaced too.
+        expect(derive.mock.calls.length).toBeGreaterThanOrEqual(2);
         expect(await unwrapKey(wrapped, privateKey, publicKeys, { clinic: 'clinic', epoch: 1 })).toEqual(key);
     });
 

@@ -1,16 +1,16 @@
 name: Feature Branch CI
 
-# PRs targeting master still run Feature CI. Also run on push to master so
-# every merge builds and checks the Electron packages. Restricting push to master avoids
-# duplicate runs on feature-branch commits (those already fire via pull_request).
+# What runs depends on where the change is going:
+# - A pull request into develop: the checks for the paths it changed, decided by
+#   scripts/ci/changed-areas.mjs. No browser, packaged app or server package tests.
+# - A pull request from develop into master, or Actions → Feature Branch CI → "Run
+#   workflow" on any branch: everything, including the sealed records in three
+#   browsers, the packaged app join, the server packages and online booking.
+# - A push to master: the desktop app on all three systems, packaged.
 # Automated Release stays workflow_dispatch-only and is not used here.
 #
-# Cost control (public-repo CI; macOS x10, Windows x2):
-# - PRs run ubuntu-only (tests + web build + tsc). Full 3-OS matrix + Electron
-#   packaging run on master pushes only; packaging breakage is release-time.
-# - Stacked PR pushes cancel superseded runs (master pushes never cancel:
-#   each merge must validate fully).
-# - Doc/config-only PRs skip CI entirely via paths-ignore.
+# Doc and config only pull requests skip CI entirely via paths-ignore. A newer
+# push to a pull request cancels the older run; runs on master never cancel.
 on:
   push:
     branches:
@@ -23,6 +23,7 @@ on:
       - '**.md'
       - 'landing/**'
       - 'cloud/documentation/**'
+  workflow_dispatch:
 
 # Stacked pushes cancel dead runs; master merges always run to completion.
 concurrency:
@@ -30,9 +31,42 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Which of the jobs below this run needs. A skipped job counts as passed.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      full: ${{ steps.areas.outputs.full }}
+      relay: ${{ steps.areas.outputs.relay }}
+      remote_relay: ${{ steps.areas.outputs.remote_relay }}
+      fhir: ${{ steps.areas.outputs.fhir }}
+      shared: ${{ steps.areas.outputs.shared }}
+      cloud_app: ${{ steps.areas.outputs.cloud_app }}
+      core: ${{ steps.areas.outputs.core }}
+      clinics: ${{ steps.areas.outputs.clinics }}
+      backup: ${{ steps.areas.outputs.backup }}
+      billing: ${{ steps.areas.outputs.billing }}
+      desktop: ${{ steps.areas.outputs.desktop }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          # The merge commit and the base it was made from.
+          fetch-depth: 2
+
+      - name: Test the path rules
+        run: node --test scripts/ci/changed-areas.test.mjs
+
+      - name: Decide what to run
+        id: areas
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: node scripts/ci/changed-areas.mjs
+
   # ABDM relay (cloud/relay): typecheck, tests and stack synth, ubuntu only.
   relay-check:
-    if: ${{ github.event_name == 'pull_request' }}
+    needs: changes
+    if: ${{ needs.changes.outputs.relay == 'true' }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -65,7 +99,8 @@ jobs:
   # Remote-access relay (remote-relay): typecheck and tests. Self-hosted by
   # anyone; nothing here deploys it.
   remote-relay-check:
-    if: ${{ github.event_name == 'pull_request' }}
+    needs: changes
+    if: ${{ needs.changes.outputs.remote_relay == 'true' }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -114,7 +149,8 @@ jobs:
   # ABDM health records: the FHIR documents the desktop pushes, checked with
   # the official HL7 validator against the NRCeS package (ndhm.in) ABDM uses.
   fhir-check:
-    if: ${{ github.event_name == 'pull_request' }}
+    needs: changes
+    if: ${{ needs.changes.outputs.fhir == 'true' }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -146,7 +182,8 @@ jobs:
         run: npm run fhir:validate
 
   shared-check:
-    if: ${{ github.event_name == 'pull_request' }}
+    needs: changes
+    if: ${{ needs.changes.outputs.shared == 'true' }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -173,7 +210,8 @@ jobs:
 
   # The one app Deploy Cloud deploys (cloud/app.ts): every stage must synthesize.
   cloud-app-check:
-    if: ${{ github.event_name == 'pull_request' }}
+    needs: changes
+    if: ${{ needs.changes.outputs.cloud_app == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -207,7 +245,8 @@ jobs:
 
   # Core CDK stacks (cloud/core): typecheck, assertions, synth.
   core-check:
-    if: ${{ github.event_name == 'pull_request' }}
+    needs: changes
+    if: ${{ needs.changes.outputs.core == 'true' }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -239,7 +278,8 @@ jobs:
 
   # Hosted clinics (cloud/clinics): typecheck, stack assertions, host script tests, synth.
   clinics-check:
-    if: ${{ github.event_name == 'pull_request' }}
+    needs: changes
+    if: ${{ needs.changes.outputs.clinics == 'true' }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -271,7 +311,8 @@ jobs:
 
   # Private clinic backup (cloud/backup), including the desktop's client against it.
   backup-check:
-    if: ${{ github.event_name == 'pull_request' }}
+    needs: changes
+    if: ${{ needs.changes.outputs.backup == 'true' }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -302,7 +343,8 @@ jobs:
           CDK_DEFAULT_ACCOUNT: '123456789012'
 
   billing-check:
-    if: ${{ github.event_name == 'pull_request' }}
+    needs: changes
+    if: ${{ needs.changes.outputs.billing == 'true' }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -334,10 +376,23 @@ jobs:
 
   # Sealed records (desktop/src/sealed) in real browsers: the worker, its local
   # copy and the service that orders saves.
+  # One job for each browser, side by side; the desktop app goes with Chromium.
   sealed-browsers-check:
-    if: ${{ github.event_name == 'pull_request' }}
+    name: sealed-browsers-check (${{ matrix.browser }})
+    needs: changes
+    if: ${{ needs.changes.outputs.full == 'true' }}
     # Not ubuntu-latest: this Playwright has no browsers for Ubuntu 26.04.
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - browser: chromium
+            projects: --project=desktop --project=chromium
+          - browser: firefox
+            projects: --project=firefox
+          - browser: webkit
+            projects: --project=webkit
     defaults:
       run:
         working-directory: ./desktop
@@ -363,13 +418,42 @@ jobs:
           NALAMDESK_BOOKING_API_URL: http://localhost:3917
 
       - name: Install Browsers
-        run: npx playwright install --with-deps chromium firefox webkit
+        run: npx playwright install --with-deps ${{ matrix.browser }}
 
       - name: Run Browser and Desktop App Tests
-        run: xvfb-run -a npm run e2e:sealed -- --trace off
+        run: xvfb-run -a npm run e2e:sealed -- --trace off ${{ matrix.projects }}
+
+  # Sealed records run the same records code on SQLite's browser build, so the
+  # database specs have to pass there as well.
+  browser-engine-check:
+    needs: changes
+    if: ${{ needs.changes.outputs.desktop == 'true' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./desktop
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install Dependencies
+        run: npm ci --prefer-offline --no-audit --no-fund
+
+      - name: Run Database Tests on the Browser Engine
+        run: |
+          npm run typecheck:sealed
+          npm run test:browser-engine
 
   build-check:
-    if: ${{ true }}
+    needs: changes
+    if: ${{ needs.changes.outputs.desktop == 'true' }}
     # matrix.os stays the logical OS name; the step conditions below use it.
     runs-on: ${{ matrix.os }}
     defaults:
@@ -377,7 +461,7 @@ jobs:
         working-directory: ./desktop
     strategy:
       matrix:
-        # Full 3-OS matrix on master pushes; ubuntu-only on PRs.
+        # Full 3-OS matrix on master pushes; ubuntu-only otherwise.
         os: ${{ github.event_name == 'push' && fromJSON('["windows-latest", "ubuntu-latest", "macos-latest"]') || fromJSON('["ubuntu-latest"]') }}
 
     steps:
@@ -405,14 +489,6 @@ jobs:
 
       - name: Run Unit Tests
         run: npm test -- --run
-
-      # Sealed records run the same records code on SQLite's browser build, so
-      # the database specs have to pass there as well.
-      - name: Run Database Tests on the Browser Engine
-        if: matrix.os == 'ubuntu-latest'
-        run: |
-          npm run typecheck:sealed
-          npm run test:browser-engine
 
       # SQLCipher vault, backup and key-rotation tests need the real cipher
       # build, which npm ci rebuilt for Electron's ABI; they skip under Node.
@@ -457,6 +533,27 @@ jobs:
       # publishes directly. CI compiles, tests, builds, and asserts the
       # packaged version without banking anything against the
       # Actions storage quota.
+
+  # The slower suites, for a pull request into master and a run started by hand.
+  server-packages:
+    needs: changes
+    if: ${{ needs.changes.outputs.full == 'true' }}
+    uses: ./.github/workflows/server-package.yml
+    # Publishing needs a release tag, which only Automated Release passes; a
+    # caller still has to allow what the called jobs ask for.
+    permissions:
+      contents: read
+      packages: write
+
+  packaged-join:
+    needs: changes
+    if: ${{ needs.changes.outputs.full == 'true' }}
+    uses: ./.github/workflows/packaged-join.yml
+
+  booking:
+    needs: changes
+    if: ${{ needs.changes.outputs.full == 'true' }}
+    uses: ./.github/workflows/booking-ci.yml
 
   # SonarCloud runs as Automatic Analysis on the SonarCloud side. A CI scan
   # job conflicts with it ("CI analysis while Automatic Analysis is enabled"),

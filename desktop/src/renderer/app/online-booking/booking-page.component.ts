@@ -11,6 +11,15 @@ import { openInBrowser } from '../shared/services/external-link';
 import { ToastService } from '../shared/services/toast.service';
 import { bookingErrorText } from './booking-errors';
 
+/** State, its districts and their taluks, as `[code, name, children]` (shared/places.json). */
+type Places = [number, string, [number, string, [number, string][]][]][];
+
+/** The words NalamBook's own "List a clinic" form offers; a clinic may type another. */
+const SPECIALTIES = [
+  'General Practice', 'Children', 'Dentist', 'Skin', 'Eye', 'Women’s health', 'Bones and joints', 'Ear, nose and throat',
+  'Heart', 'Diabetes', 'Physiotherapy', 'Ayurveda', 'Siddha', 'Homeopathy'
+];
+
 /** The clinic's own NalamBook page: its link, what it says and a poster. */
 @Component({
   selector: 'app-booking-page',
@@ -43,7 +52,8 @@ import { bookingErrorText } from './booking-errors';
             <label class="form-control"><span class="label-text mb-1">{{ 'Clinic name' | t }}</span>
               <input name="name" [(ngModel)]="profile.name" maxlength="80" class="input input-bordered" [disabled]="readOnly" /></label>
             <label class="form-control"><span class="label-text mb-1">{{ 'Speciality' | t }}</span>
-              <input name="specialty" [(ngModel)]="profile.specialty" maxlength="80" class="input input-bordered" [disabled]="readOnly" /></label>
+              <input name="specialty" [(ngModel)]="profile.specialty" maxlength="80" class="input input-bordered" list="booking-specialties" [disabled]="readOnly" /></label>
+            <datalist id="booking-specialties"><option *ngFor="let s of specialties" [value]="s"></option></datalist>
             <label class="form-control"><span class="label-text mb-1">{{ 'Doctor' | t }}</span>
               <input name="doctor" [(ngModel)]="profile.doctor" maxlength="80" class="input input-bordered" [disabled]="readOnly" /></label>
             <label class="form-control"><span class="label-text mb-1">{{ 'Phone' | t }}</span>
@@ -55,6 +65,26 @@ import { bookingErrorText } from './booking-errors';
             <label class="form-control sm:col-span-2"><span class="label-text mb-1">{{ 'Address' | t }}</span>
               <input name="address" [(ngModel)]="profile.address" maxlength="200" class="input input-bordered" [disabled]="readOnly" /></label>
           </div>
+          <fieldset class="mt-3">
+            <legend class="text-sm text-gray-600">{{ 'Patients can filter clinics by place.' | t }}</legend>
+            <div class="mt-2 grid gap-3 sm:grid-cols-3">
+              <label class="form-control"><span class="label-text mb-1">{{ 'State' | t }}</span>
+                <select name="state" [ngModel]="profile.state" (ngModelChange)="chooseState($event)" class="select select-bordered" [disabled]="readOnly">
+                  <option [ngValue]="0">{{ 'Choose a state' | t }}</option>
+                  <option *ngFor="let p of places" [ngValue]="p[0]">{{ p[1] }}</option>
+                </select></label>
+              <label class="form-control"><span class="label-text mb-1">{{ 'District' | t }}</span>
+                <select name="district" [ngModel]="profile.district" (ngModelChange)="chooseDistrict($event)" class="select select-bordered" [disabled]="readOnly || !profile.state">
+                  <option [ngValue]="0">{{ 'Choose a district' | t }}</option>
+                  <option *ngFor="let d of districts" [ngValue]="d[0]">{{ d[1] }}</option>
+                </select></label>
+              <label class="form-control"><span class="label-text mb-1">{{ 'Taluk' | t }}</span>
+                <select name="taluk" [(ngModel)]="profile.taluk" class="select select-bordered" [disabled]="readOnly || !profile.district">
+                  <option [ngValue]="0">{{ 'Choose a taluk' | t }}</option>
+                  <option *ngFor="let k of taluks" [ngValue]="k[0]">{{ k[1] }}</option>
+                </select></label>
+            </div>
+          </fieldset>
           <button type="submit" class="btn btn-outline mt-4" [disabled]="readOnly || saving">{{ (saving ? 'Saving…' : 'Save') | t }}</button>
         </form>
       </div>
@@ -91,6 +121,8 @@ export class BookingPageComponent implements OnInit, OnChanges, OnDestroy {
   saving = false;
   failed = '';
   readOnly = false;
+  readonly specialties = SPECIALTIES;
+  places: Places = [];
 
   private readonly cloud = inject(CloudService);
   private readonly dialog = inject(DialogService);
@@ -98,6 +130,24 @@ export class BookingPageComponent implements OnInit, OnChanges, OnDestroy {
 
   ngOnInit() {
     void this.load();
+    // Only this page needs the list of places, so it is loaded here.
+    void import('../../../shared/places.json').then((m) => (this.places = m.default as unknown as Places));
+  }
+
+  get districts(): Places[number][2] {
+    return this.places.find(([code]) => code === this.profile?.state)?.[2] ?? [];
+  }
+
+  get taluks(): [number, string][] {
+    return this.districts.find(([code]) => code === this.profile?.district)?.[2] ?? [];
+  }
+
+  chooseState(state: number): void {
+    if (this.profile) Object.assign(this.profile, { state, district: 0, taluk: 0 });
+  }
+
+  chooseDistrict(district: number): void {
+    if (this.profile) Object.assign(this.profile, { district, taluk: 0 });
   }
 
   /** Turning requests on gives the clinic its address; what is typed here stays. */
@@ -172,6 +222,10 @@ export class BookingPageComponent implements OnInit, OnChanges, OnDestroy {
     if (!this.profile || this.saving) return;
     if (!this.profile.name.trim() || !this.profile.city.trim()) {
       await this.dialog.open({ title: 'Name and city needed', message: 'Patients find the clinic by its name and city.', type: 'error' });
+      return;
+    }
+    if (this.profile.state && !this.profile.district) {
+      await this.dialog.open({ title: 'District needed', message: 'Choose the district too, or leave the state empty.', type: 'error' });
       return;
     }
     this.saving = true;

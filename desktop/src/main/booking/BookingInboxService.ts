@@ -31,6 +31,10 @@ export interface ClinicCloudTransport {
 export interface ListingDetails {
     name: string;
     city: string;
+    /** Where the clinic is, for patients who filter by place. A zero state clears it. */
+    state?: number;
+    district?: number;
+    taluk?: number;
     specialty?: string;
     doctor?: string;
     address?: string;

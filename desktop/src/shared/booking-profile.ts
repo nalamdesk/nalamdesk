@@ -7,6 +7,10 @@ export type HourRange = [string, string];
 export interface BookingProfile {
     name: string;
     city: string;
+    /** Local Government Directory codes (places.json); 0 when not chosen. */
+    state: number;
+    district: number;
+    taluk: number;
     specialty: string;
     doctor: string;
     address: string;
@@ -37,7 +41,7 @@ const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export function emptyProfile(): BookingProfile {
     return {
-        name: '', city: '', specialty: '', doctor: '', address: '', phone: '', slug: '',
+        name: '', city: '', state: 0, district: 0, taluk: 0, specialty: '', doctor: '', address: '', phone: '', slug: '',
         hours: Array.from({ length: 7 }, () => []), minutes: 15, weeks: 2, daysOff: []
     };
 }
@@ -49,7 +53,14 @@ const line = (value: unknown, max: number) =>
 export function cleanProfile(value: unknown): BookingProfile {
     const from = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
     const days = Array.isArray(from['hours']) ? from['hours'] : [];
+    const code = (key: string) => (Number.isInteger(from[key]) && (from[key] as number) > 0 ? from[key] as number : 0);
+    // A district means nothing without its state, nor a taluk without its district.
+    const state = code('state');
+    const district = state ? code('district') : 0;
     return {
+        state,
+        district,
+        taluk: district ? code('taluk') : 0,
         name: line(from['name'], 80),
         city: line(from['city'], 80),
         specialty: line(from['specialty'], 80),

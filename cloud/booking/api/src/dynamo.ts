@@ -3,6 +3,8 @@
 //   clinics:  PK clinicId; `slug#<slug>` rows record which clinic owns a slug
 //   slots:    PK clinicId, SK slotId (`YYYY-MM-DDTHH:MM`)
 //   bookings: PK ref, GSI `byPhone` on phoneIndex (`clinicId#phoneKey`), TTL `ttl`
+//   directory: PK id. GSI `byQueue` (queue, sentAt) holds what waits for review,
+//              GSI `byArea` (live, areaKey) the published listings, TTL `ttl`
 import { ConditionalCheckFailedException, DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import {
     DeleteCommand,
@@ -14,7 +16,8 @@ import {
     TransactWriteCommand,
     UpdateCommand
 } from '@aws-sdk/lib-dynamodb';
-import type { Booking, BookingStore, Clinic, ClinicListing, ClinicStore, Decided, Slot, SlotStore, SlugClaim } from './ports.js';
+import { isQueued, listingKey } from './directoryKeys.js';
+import type { Booking, BookingStore, Clinic, ClinicListing, ClinicStore, Decided, Slot, SlotStore, SlugClaim, DirectoryItem, DirectoryStore, Listing } from './ports.js';
 import { slotIdOf } from './validate.js';
 
 export interface BookingTables {
@@ -321,6 +324,71 @@ export class DynamoBookingStore implements BookingStore {
             ConditionExpression: '#s = :requested',
             ExpressionAttributeNames: names,
             ExpressionAttributeValues: values
+        })));
+    }
+}
+
+/** The keys the two indexes add to a stored item; taken off again when it is read. */
+const bare = (item: Record<string, unknown>) => {
+    const { queue: _queue, live: _live, areaKey: _areaKey, ...rest } = item;
+    return rest as unknown as DirectoryItem;
+};
+
+export class DynamoDirectoryStore implements DirectoryStore {
+    constructor(private readonly db: DynamoDBDocumentClient, private readonly table: string) {}
+
+    async get(id: string) {
+        const { Item } = await this.db.send(new GetCommand({ TableName: this.table, Key: { id } }));
+        return Item ? bare(Item) : null;
+    }
+
+    async put(item: DirectoryItem) {
+        const live = item.kind === 'listing' && item.status === 'published';
+        await this.db.send(new PutCommand({
+            TableName: this.table,
+            Item: { ...item, ...(isQueued(item) ? { queue: 'new' } : {}), ...(live ? { live: 'IN', areaKey: listingKey(item) } : {}) }
+        }));
+    }
+
+    async delete(id: string) {
+        await this.db.send(new DeleteCommand({ TableName: this.table, Key: { id } }));
+    }
+
+    private async page(index: string, hash: string, value: string, prefix: string, limit: number) {
+        const items: DirectoryItem[] = [];
+        let start: Record<string, unknown> | undefined;
+        do {
+            const page = await this.db.send(new QueryCommand({
+                TableName: this.table,
+                IndexName: index,
+                KeyConditionExpression: prefix ? '#h = :h AND begins_with(areaKey, :p)' : '#h = :h',
+                ExpressionAttributeNames: { '#h': hash },
+                ExpressionAttributeValues: { ':h': value, ...(prefix ? { ':p': prefix } : {}) },
+                Limit: limit - items.length,
+                ExclusiveStartKey: start
+            }));
+            items.push(...(page.Items ?? []).map(bare));
+            start = page.LastEvaluatedKey;
+        } while (start && items.length < limit);
+        return items;
+    }
+
+    queue(limit: number) {
+        return this.page('byQueue', 'queue', 'new', '', limit);
+    }
+
+    async published(prefix: string, limit: number) {
+        return (await this.page('byArea', 'live', 'IN', prefix, limit)) as Listing[];
+    }
+
+    count(key: string, max: number, expiresAt: number) {
+        return conditional(() => this.db.send(new UpdateCommand({
+            TableName: this.table,
+            Key: { id: key },
+            UpdateExpression: 'ADD used :one SET #ttl = :ttl',
+            ConditionExpression: 'attribute_not_exists(used) OR used < :max',
+            ExpressionAttributeNames: { '#ttl': 'ttl' },
+            ExpressionAttributeValues: { ':one': 1, ':max': max, ':ttl': epochSeconds(expiresAt) }
         })));
     }
 }

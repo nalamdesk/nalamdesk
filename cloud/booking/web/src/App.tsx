@@ -1,17 +1,23 @@
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
+import { AddClinicPage } from './components/AddClinicPage';
 import { SiteFooter, SiteHeader } from './components/Chrome';
 import { ClinicPage } from './components/ClinicPage';
 import { FindPage } from './components/FindPage';
+import { ListedPage } from './components/ListedPage';
 import { PrivacyPage } from './components/PrivacyPage';
 import { VisitPage } from './components/VisitPage';
 import { VisitsPage } from './components/VisitsPage';
 import { usePlace } from './navigation';
 
-/** `/`, `/<clinic>`, `/booking/<ref>`, `/visits` (and `/booking`), `/privacy`. */
+// Staff only, so it is not part of what patients download.
+const ReviewPage = lazy(() => import('./components/ReviewPage').then((m) => ({ default: m.ReviewPage })));
+const PAGES = ['booking', 'visits', 'privacy', 'clinic', 'review'];
+
+/** `/`, `/<clinic>`, `/booking/<ref>`, `/visits` (and `/booking`), `/privacy`, `/clinic/add`, `/clinic/<id>`, `/review`. */
 export function App() {
     const place = usePlace();
-    const [, first = '', second] = place.path.split('/');
-    const clinic = first && !['booking', 'visits', 'privacy'].includes(first) ? decodeURIComponent(first) : null;
+    const [, first = '', second, third] = place.path.split('/');
+    const clinic = first && !PAGES.includes(first) ? decodeURIComponent(first) : null;
 
     useEffect(() => {
         if (!first) document.title = 'NalamBook · Book a clinic visit';
@@ -22,7 +28,9 @@ export function App() {
             <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-[6px] focus:bg-surface focus:px-3 focus:py-2">
                 Skip to content
             </a>
-            {clinic ? (
+            {first === 'review' ? (
+                <Suspense fallback={<p role="status" className="p-5 text-muted">Loading…</p>}><ReviewPage /></Suspense>
+            ) : clinic ? (
                 <ClinicPage key={clinic} slug={clinic} place={place} />
             ) : (
                 <>
@@ -31,11 +39,13 @@ export function App() {
                         {first === 'booking' && second ? <VisitPage key={second} reference={decodeURIComponent(second)} />
                             : first === 'booking' || first === 'visits' ? <VisitsPage />
                                 : first === 'privacy' ? <PrivacyPage />
-                                    : <FindPage />}
+                                    : first === 'clinic' && second === 'add' ? <AddClinicPage />
+                                        : first === 'clinic' && second ? <ListedPage key={`${second}/${third ?? ''}`} id={decodeURIComponent(second)} action={third} />
+                                            : <FindPage />}
                     </main>
                 </>
             )}
-            <SiteFooter />
+            {first !== 'review' && <SiteFooter />}
         </div>
     );
 }

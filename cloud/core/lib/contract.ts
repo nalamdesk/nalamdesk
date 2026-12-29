@@ -22,6 +22,7 @@ export type CoreParamName =
     | 'booking-certificate-arn'
     | 'ops-user-pool-id'
     | 'ops-client-id'
+    | 'review-client-id'
     | 'ops-auth-domain'
     | 'mailbox-table-name'
     | 'mailbox-bucket-name'

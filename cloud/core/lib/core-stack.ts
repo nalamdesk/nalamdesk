@@ -172,6 +172,32 @@ export class CoreStack extends Stack {
         });
         branding.node.addDependency(opsDomain);
 
+        // NalamBook's review page (https://<booking domain>/review): the same
+        // staff sign-in, where clinics sent in by the public are checked.
+        const reviewUrl = `https://${props.bookingDomain}/review`;
+        const reviewClient = this.opsUserPool.addClient('ReviewClient', {
+            userPoolClientName: physicalName(stage, 'core-review', `nalamdesk-review-${stage}`),
+            generateSecret: false,
+            authFlows: { userSrp: true },
+            oAuth: {
+                flows: { authorizationCodeGrant: true },
+                scopes: [OAuthScope.OPENID],
+                callbackUrls: [reviewUrl],
+                logoutUrls: [reviewUrl]
+            },
+            supportedIdentityProviders: [UserPoolClientIdentityProvider.COGNITO],
+            preventUserExistenceErrors: true,
+            accessTokenValidity: Duration.hours(1),
+            idTokenValidity: Duration.hours(1),
+            refreshTokenValidity: Duration.hours(8)
+        });
+        new CfnManagedLoginBranding(this, 'ReviewSignInBranding', {
+            userPoolId: this.opsUserPool.userPoolId,
+            clientId: reviewClient.userPoolClientId,
+            settings: opsSignInSettings,
+            assets: opsSignInAssets
+        }).node.addDependency(opsDomain);
+
         this.codeBucket = new Bucket(this, 'CodeBucket', {
             bucketName: physicalName(stage, `core-code-${this.account}`),
             versioned: true,
@@ -351,6 +377,7 @@ export class CoreStack extends Stack {
         publish('booking-certificate-arn', props.bookingCertificate.certificateArn);
         publish('ops-user-pool-id', this.opsUserPool.userPoolId);
         publish('ops-client-id', opsClient.userPoolClientId);
+        publish('review-client-id', reviewClient.userPoolClientId);
         publish('ops-auth-domain', `${opsDomain.domainName}.auth.${this.region}.amazoncognito.com`);
         publish('mailbox-table-name', this.mailbox.tableName);
         publish('mailbox-bucket-name', this.mailboxBucket.bucketName);

@@ -44,6 +44,8 @@ export default defineConfig({
         assetsInlineLimit: 0
     },
     server: {
+        // The list of places is shared with the API, one folder up.
+        fs: { allow: ['..'] },
         // `npm run dev` in ../api serves an in-memory booking API here.
         proxy: { '/api': 'http://localhost:8787' }
     },

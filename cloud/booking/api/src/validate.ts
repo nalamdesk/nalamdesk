@@ -69,7 +69,7 @@ export function cleanText(value: unknown, max = LIMITS.textField): string | null
 /** Lowercase words and dashes, 3 to 40 characters. */
 export const SLUG = /^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/;
 /** Paths the site and API use themselves. */
-export const RESERVED_SLUGS = new Set(['api', 'assets', 'booking', 'visits', 'privacy', 'terms', 'about', 'help', 'clinic', 'clinics', 'login', 'admin', 'nalamdesk', 'nalambook']);
+export const RESERVED_SLUGS = new Set(['api', 'assets', 'booking', 'visits', 'privacy', 'terms', 'about', 'help', 'clinic', 'clinics', 'login', 'admin', 'review', 'nalamdesk', 'nalambook']);
 export const MAX_SLUGS = 5;
 const PHONE = /^[+]?[0-9 ()-]{6,20}$/;
 

@@ -99,7 +99,7 @@ const SPA_REWRITE = `function handler(event) {
  */
 export class BookingStack extends cdk.Stack {
     readonly distribution: cloudfront.Distribution;
-    readonly tables: { clinics: dynamodb.Table; slots: dynamodb.Table; bookings: dynamodb.Table };
+    readonly tables: { clinics: dynamodb.Table; slots: dynamodb.Table; bookings: dynamodb.Table; directory: dynamodb.Table };
 
     constructor(scope: Construct, id: string, props: BookingStackProps) {
         super(scope, id, props);
@@ -141,7 +141,27 @@ export class BookingStack extends cdk.Stack {
             projectionType: dynamodb.ProjectionType.INCLUDE,
             nonKeyAttributes: ['status', 'expiresAt']
         });
-        this.tables = { clinics, slots, bookings };
+        // The clinic directory: listings people send in, their claims and
+        // reports, and the daily counts that limit how many one address sends.
+        const directory = new dynamodb.Table(this, 'Directory', {
+            tableName: physicalName(stage, 'booking-directory'),
+            partitionKey: { name: 'id', type: dynamodb.AttributeType.STRING },
+            billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+            pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
+            timeToLiveAttribute: 'ttl',
+            removalPolicy: cdk.RemovalPolicy.RETAIN
+        });
+        directory.addGlobalSecondaryIndex({
+            indexName: 'byQueue',
+            partitionKey: { name: 'queue', type: dynamodb.AttributeType.STRING },
+            sortKey: { name: 'sentAt', type: dynamodb.AttributeType.NUMBER }
+        });
+        directory.addGlobalSecondaryIndex({
+            indexName: 'byArea',
+            partitionKey: { name: 'live', type: dynamodb.AttributeType.STRING },
+            sortKey: { name: 'areaKey', type: dynamodb.AttributeType.STRING }
+        });
+        this.tables = { clinics, slots, bookings, directory };
 
         // HMAC key that turns the browser's phone digest into a per-clinic key
         // the tables can hold. A SecureString parameter, like the relay's
@@ -198,6 +218,7 @@ export class BookingStack extends cdk.Stack {
         clinics.grantReadWriteData(role);
         slots.grantReadWriteData(role);
         bookings.grantReadWriteData(role);
+        directory.grantReadWriteData(role);
         role.addToPolicy(new iam.PolicyStatement({ actions: ['ssm:GetParameter'], resources: [phonePepperArn] }));
         // SecureStrings use the account's aws/ssm key; decrypt only via SSM.
         role.addToPolicy(new iam.PolicyStatement({
@@ -274,6 +295,11 @@ export class BookingStack extends cdk.Stack {
                     BOOKING_CLINICS_TABLE: clinics.tableName,
                     BOOKING_SLOTS_TABLE: slots.tableName,
                     BOOKING_REQUESTS_TABLE: bookings.tableName,
+                    BOOKING_DIRECTORY_TABLE: directory.tableName,
+                    // The review page signs staff in with the ops user pool.
+                    OPS_USER_POOL_ID: core('ops-user-pool-id'),
+                    OPS_AUTH_DOMAIN: core('ops-auth-domain'),
+                    REVIEW_CLIENT_ID: core('review-client-id'),
                     BOOKING_PHONE_PEPPER_PARAM: phonePepper,
                     DEVICES_TABLE: devicesTable,
                     NONCES_TABLE: noncesTable,
@@ -329,6 +355,7 @@ export class BookingStack extends cdk.Stack {
         };
         additionalBehaviors['/api/clinics'] = listBehavior;
         additionalBehaviors['/api/slots/*'] = listBehavior;
+        additionalBehaviors['/api/directory/*'] = listBehavior;
         additionalBehaviors['/api/*'] = {
             origin: apiOrigin,
             viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.HTTPS_ONLY,

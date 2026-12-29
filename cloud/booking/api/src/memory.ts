@@ -1,6 +1,7 @@
 // In-memory stores with the same conditional-write rules as src/dynamo.ts.
 // Used by the tests and the local dev server.
-import type { Booking, BookingStore, Clinic, ClinicListing, ClinicStore, Decided, Slot, SlotStore, SlugClaim } from './ports.js';
+import { isQueued, listingKey } from './directoryKeys.js';
+import type { Booking, BookingStore, Clinic, ClinicListing, ClinicStore, Decided, Slot, SlotStore, SlugClaim, DirectoryItem, DirectoryStore, Listing } from './ports.js';
 import { slotIdOf } from './validate.js';
 
 const withoutUndefined = <T extends object>(value: T) =>
@@ -174,6 +175,43 @@ export class MemoryBookingStore implements BookingStore {
         const row = this.rows.get(ref);
         if (!row || (row.cancelTries ?? 0) >= max) return false;
         row.cancelTries = (row.cancelTries ?? 0) + 1;
+        return true;
+    }
+}
+
+export class MemoryDirectoryStore implements DirectoryStore {
+    readonly rows = new Map<string, DirectoryItem>();
+    readonly counts = new Map<string, number>();
+
+    async get(id: string) {
+        const row = this.rows.get(id);
+        return row ? structuredClone(row) : null;
+    }
+
+    async put(item: DirectoryItem) {
+        this.rows.set(item.id, structuredClone(withoutUndefined(item)));
+    }
+
+    async delete(id: string) {
+        this.rows.delete(id);
+    }
+
+    async queue(limit: number) {
+        return [...this.rows.values()].filter(isQueued).sort((a, b) => a.sentAt - b.sentAt).slice(0, limit).map((row) => structuredClone(row));
+    }
+
+    async published(prefix: string, limit: number) {
+        return [...this.rows.values()]
+            .filter((row): row is Listing => row.kind === 'listing' && row.status === 'published' && listingKey(row).startsWith(prefix))
+            .sort((a, b) => listingKey(a).localeCompare(listingKey(b)))
+            .slice(0, limit)
+            .map((row) => structuredClone(row));
+    }
+
+    async count(key: string, max: number) {
+        const used = this.counts.get(key) ?? 0;
+        if (used >= max) return false;
+        this.counts.set(key, used + 1);
         return true;
     }
 }

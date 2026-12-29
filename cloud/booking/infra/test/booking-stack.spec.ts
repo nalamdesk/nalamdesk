@@ -108,7 +108,7 @@ describe('BookingStack', () => {
     it('routes /api/* uncached and caches the public lists for 30 seconds', () => {
         const dist = Object.values(t.findResources('AWS::CloudFront::Distribution'))[0] as any;
         const behaviors = dist.Properties.DistributionConfig.CacheBehaviors as any[];
-        expect(behaviors.map((b) => b.PathPattern)).toEqual(['/api/clinics', '/api/slots/*', '/api/*']);
+        expect(behaviors.map((b) => b.PathPattern)).toEqual(['/api/clinics', '/api/slots/*', '/api/directory/*', '/api/*']);
         expect(behaviors.every((b) => b.TargetOriginId === 'booking-api')).toBe(true);
         // Only managed cache policies: Free and Pro flat-rate plans refuse custom ones.
         expect(Object.keys(t.findResources('AWS::CloudFront::CachePolicy'))).toHaveLength(0);
@@ -139,6 +139,12 @@ describe('BookingStack', () => {
     });
 
     it('expires booking status records with TTL and indexes the phone key', () => {
+        t.hasResourceProperties('AWS::DynamoDB::Table', {
+            TableName: Match.absent(),
+            KeySchema: [{ AttributeName: 'id', KeyType: 'HASH' }],
+            TimeToLiveSpecification: { AttributeName: 'ttl', Enabled: true },
+            GlobalSecondaryIndexes: [Match.objectLike({ IndexName: 'byQueue' }), Match.objectLike({ IndexName: 'byArea' })]
+        });
         t.hasResourceProperties('AWS::DynamoDB::Table', {
             KeySchema: [{ AttributeName: 'ref', KeyType: 'HASH' }],
             TimeToLiveSpecification: { AttributeName: 'ttl', Enabled: true },

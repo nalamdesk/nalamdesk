@@ -52,6 +52,11 @@ export interface ClinicListing {
     phone?: string;
     /** Opening hours, Monday first: seven days of `[from, to]` pairs. */
     hours?: [string, string][][];
+    // Where the clinic is, as Local Government Directory codes (places.ts).
+    // A zero clears them; older desktops send none.
+    state?: number;
+    district?: number;
+    taluk?: number;
 }
 
 export interface Clinic extends ClinicListing {
@@ -161,4 +166,64 @@ export interface BookingStore {
     cancel(ref: string, outcome: Pick<Decided, 'decidedAt' | 'expiresAt'>): Promise<boolean>;
     /** Counts one attempt to cancel; false once `max` have been made. */
     takeCancelTry(ref: string, max: number): Promise<boolean>;
+}
+
+// ---- The clinic directory: listings people send in, checked before they show ----
+
+export interface Listing {
+    id: string;
+    kind: 'listing';
+    status: 'new' | 'published';
+    name: string;
+    specialty: string;
+    address: string;
+    phone: string;
+    pin?: string;
+    state: number;
+    district: number;
+    taluk?: number;
+    /** Set only while it waits for review; removed when it is published. */
+    sender?: { phone: string; worksThere: boolean };
+    sentAt: number;
+    publishedAt?: number;
+    /** A claim by the clinic was confirmed. */
+    claimed?: boolean;
+}
+
+export const REPORT_REASONS = ['phone', 'address', 'closed', 'duplicate', 'remove'] as const;
+export const CLAIM_ROLES = ['Doctor', 'Owner', 'Front desk'] as const;
+
+export interface Report {
+    id: string;
+    kind: 'report';
+    listingId: string;
+    reason: (typeof REPORT_REASONS)[number];
+    note?: string;
+    sentAt: number;
+}
+
+export interface Claim {
+    id: string;
+    kind: 'claim';
+    listingId: string;
+    name: string;
+    role: (typeof CLAIM_ROLES)[number];
+    phone: string;
+    sentAt: number;
+}
+
+export type DirectoryItem = Listing | Report | Claim;
+export type QueueKind = DirectoryItem['kind'];
+
+export interface DirectoryStore {
+    get(id: string): Promise<DirectoryItem | null>;
+    /** Writes the whole item. New listings, reports and claims wait in the review queue. */
+    put(item: DirectoryItem): Promise<void>;
+    delete(id: string): Promise<void>;
+    /** Everything waiting for review, oldest first. */
+    queue(limit: number): Promise<DirectoryItem[]>;
+    /** Published listings whose area starts with `prefix` (places.ts `areaPrefix`). */
+    published(prefix: string, limit: number): Promise<Listing[]>;
+    /** Counts one more against `key` for the day; false once `max` have been made. */
+    count(key: string, max: number, expiresAt: number): Promise<boolean>;
 }

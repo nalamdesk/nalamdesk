@@ -80,7 +80,7 @@ aws cognito-idp admin-add-user-to-group --region ap-south-1 --user-pool-id <pool
 ```
 
 They set a password and an authenticator app on first sign-in at `https://<bridge domain>/ops/`.
-The console's first page says what each sign-in step asks for, because Cognito does not let the
+The console follows the computer's light or dark setting unless one is picked with the switch in its header, which the browser remembers; Cognito's pages always follow the computer. The console's first page says what each sign-in step asks for, because Cognito does not let the
 wording of its own pages change. Those pages carry NalamDesk's colours and logo
 (`cloud/core/lib/ops-sign-in.ts`, Cognito managed login, which needs the pool's Essentials plan).
 

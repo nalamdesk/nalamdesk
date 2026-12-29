@@ -12,6 +12,7 @@ export const OPS_HTML = `<!doctype html>
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
 <title>NalamDesk ops</title>
+<script src="/ops/theme.js"></script>
 <link rel="stylesheet" href="/ops/app.css">
 <script src="/ops/app.js" defer></script>
 </head>
@@ -23,6 +24,12 @@ export const OPS_HTML = `<!doctype html>
   <span id="env" class="badge" hidden></span>
   <span class="spacer"></span>
   <span id="who" class="muted"></span>
+  <fieldset class="theme">
+    <legend class="sr-only">Theme</legend>
+    <label><input type="radio" name="theme" value="system" checked><span>System</span></label>
+    <label><input type="radio" name="theme" value="light"><span>Light</span></label>
+    <label><input type="radio" name="theme" value="dark"><span>Dark</span></label>
+  </fieldset>
   <button id="signout" type="button" hidden>Sign out</button>
 </header>
 <main>
@@ -128,8 +135,46 @@ export const OPS_HTML = `<!doctype html>
 </html>
 `;
 
-export const OPS_CSS = `:root { color-scheme: light dark; --bg: #f8fafc; --card: #ffffff; --text: #0f172a; --muted: #475569; --line: #e2e8f0; --field: #94a3b8; --accent: #1868db; --hover: #1254b0; --on-accent: #ffffff; --soft: #eaf2fd; --danger: #b42318; --ok: #15803d; --ok-soft: #e7f6ec; --warn: #92600a; --warn-soft: #fdf3dc; }
-@media (prefers-color-scheme: dark) { :root { --bg: #0b1120; --card: #131c2e; --text: #e8eef7; --muted: #a3b1c6; --line: #27344c; --field: #5b6b85; --accent: #3b82f6; --hover: #2563eb; --soft: #172a4a; --danger: #ff8a80; --ok: #6ee7a0; --ok-soft: #12301f; --warn: #f5c563; --warn-soft: #33270f; } }
+// Runs in the head, before the page is drawn, so a picked theme never flashes
+// the other one. With nothing picked the computer's setting applies.
+export const OPS_THEME_JS = `'use strict';
+(() => {
+  const KEY = 'ops.theme';
+  const root = document.documentElement;
+  const picked = () => {
+    try {
+      const value = localStorage.getItem(KEY);
+      return value === 'light' || value === 'dark' ? value : 'system';
+    } catch {
+      return 'system';
+    }
+  };
+  const apply = (value) => {
+    if (value === 'system') delete root.dataset.theme;
+    else root.dataset.theme = value;
+  };
+  apply(picked());
+  document.addEventListener('DOMContentLoaded', () => {
+    const current = picked();
+    for (const input of document.querySelectorAll('input[name="theme"]')) {
+      input.checked = input.value === current;
+      input.addEventListener('change', () => {
+        apply(input.value);
+        try {
+          if (input.value === 'system') localStorage.removeItem(KEY);
+          else localStorage.setItem(KEY, input.value);
+        } catch {
+          // Not remembered when the browser blocks storage.
+        }
+      });
+    }
+  });
+})();
+`;
+
+export const OPS_CSS = `:root { color-scheme: light dark; --bg: light-dark(#f8fafc, #0b1120); --card: light-dark(#ffffff, #131c2e); --text: light-dark(#0f172a, #e8eef7); --muted: light-dark(#475569, #a3b1c6); --line: light-dark(#e2e8f0, #27344c); --field: light-dark(#94a3b8, #5b6b85); --accent: light-dark(#1868db, #3b82f6); --hover: light-dark(#1254b0, #2563eb); --on-accent: #ffffff; --soft: light-dark(#eaf2fd, #172a4a); --danger: light-dark(#b42318, #ff8a80); --ok: light-dark(#15803d, #6ee7a0); --ok-soft: light-dark(#e7f6ec, #12301f); --warn: light-dark(#92600a, #f5c563); --warn-soft: light-dark(#fdf3dc, #33270f); }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; font: 15px/1.5 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--text); background: var(--bg); }
@@ -143,7 +188,16 @@ p { margin: 0 0 12px; }
 .bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; min-height: 60px; padding: 10px 24px; background: var(--card); border-bottom: 1px solid var(--line); }
 .logo { height: 28px; width: auto; }
 .dark-only { display: none; }
-@media (prefers-color-scheme: dark) { .dark-only { display: inline; } .light-only { display: none; } }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .dark-only { display: inline; } :root:not([data-theme="light"]) .light-only { display: none; } }
+:root[data-theme="dark"] .dark-only { display: inline; }
+:root[data-theme="dark"] .light-only { display: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.theme { display: flex; margin: 0; padding: 2px; border: 1px solid var(--line); border-radius: 8px; }
+.theme label { position: relative; display: flex; font-weight: 400; font-size: 13px; }
+.theme input { position: absolute; width: 1px; height: 1px; min-height: 0; margin: 0; opacity: 0; }
+.theme span { padding: 4px 10px; border-radius: 6px; color: var(--muted); cursor: pointer; }
+.theme input:checked + span { background: var(--soft); color: var(--text); font-weight: 600; }
+.theme input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px; }
 .product { font-weight: 600; color: var(--muted); border-left: 1px solid var(--line); padding-left: 12px; }
 .spacer { flex: 1; }
 .badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 10px; border-radius: 999px; background: var(--soft); color: var(--accent); white-space: nowrap; }

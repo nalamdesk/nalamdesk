@@ -355,9 +355,17 @@ describe('ops console', () => {
         const js = await (await r.h.app.request('/ops/app.js')).text();
         expect(js).not.toContain('innerHTML');
         expect(() => new Function(js)).not.toThrow();
+        const theme = await r.h.app.request('/ops/theme.js');
+        expect(theme.headers.get('content-type')).toContain('text/javascript');
+        const themeJs = await theme.text();
+        expect(themeJs).not.toContain('innerHTML');
+        expect(() => new Function(themeJs)).not.toThrow();
         // The CSP blocks inline styles and scripts, so the page must have none.
         const html = await page.text();
         expect(html).not.toMatch(/ style=|<style|<script>| on[a-z]+=/);
+        // The theme is applied before the page is drawn, and can be picked.
+        expect(html).toContain('<script src="/ops/theme.js"></script>');
+        for (const value of ['system', 'light', 'dark']) expect(html).toContain(`name="theme" value="${value}"`);
         // Every element the script looks up is on the page.
         for (const [, id] of js.matchAll(/\$\('([a-z-]+)'\)/g)) expect(html).toContain(`id="${id}"`);
         // The second code of the sign-in is named before anyone is sent to it.

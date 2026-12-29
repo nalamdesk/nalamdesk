@@ -92,9 +92,7 @@ export function screensApi(staff: StaffSession, now: () => number = Date.now, ke
             return answer(400, { error: 'Invalid input' });
         }
         await end();
-        // Counted together however it is typed, as every spelling opens the same account.
-        const counted = username.trim().toLowerCase();
-        const limited = limiter.check('device', counted);
+        const limited = limiter.check('device', username);
         if (!limited.allowed) {
             return answer(429, { error: 'TOO_MANY_ATTEMPTS', retryAfterSec: limited.retryAfterSec },
                 { 'retry-after': String(limited.retryAfterSec) });
@@ -104,11 +102,11 @@ export function screensApi(staff: StaffSession, now: () => number = Date.now, ke
         } catch (error: any) {
             if (error?.message === 'This account has no access') return answer(403, { error: 'NO_FACILITY_ACCESS' });
             if (error?.message !== 'Wrong username or password') return refusal(error);
-            limiter.recordFailure('device', counted);
+            limiter.recordFailure('device', username);
             await staff.recordFailedSignIn(username);
             return answer(401, { error: 'Invalid credentials' });
         }
-        limiter.recordSuccess('device', counted);
+        limiter.recordSuccess('device', username);
         refreshToken = random();
         return answer(200, { ...await session(), ...await staff.profile() });
     }

@@ -69,6 +69,19 @@ npm run e2e
 
 ## 3. CI Expectations
 
+What a run checks depends on where the change is going:
+
+| Run | What it checks |
+| --- | --- |
+| Pull request into `develop` | Only what the changed paths need (`scripts/ci/changed-areas.mjs`). No browser, packaged app or server package tests. |
+| Pull request from `develop` into `master` | Everything, including the sealed records in Chromium, Firefox and WebKit, the packaged app join, the server packages and online booking. |
+| Push to `master` | The desktop app on all three systems, packaged. |
+
+To run everything on a feature branch, use GitHub → Actions → Feature
+Branch CI → Run workflow and pick the branch. When you add a folder or
+import code across packages, add it to the path rules; a path no rule
+names runs every check.
+
 Feature CI builds Angular, runs `npm test`, and (on `master` pushes)
 packages all three OS targets. It fails the job when artifact names,
 `latest*.yml`, `build-identity.json`, and the Settings-displayed

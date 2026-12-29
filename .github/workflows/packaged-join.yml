@@ -5,14 +5,19 @@ name: Packaged Join
 # certificates and early keychain reads that the packaged app does not, so
 # only this catches a join that is broken for real users.
 #
-# Like Feature CI: ubuntu on PRs, all three desktop platforms on master.
+# Ubuntu on pull requests, all three desktop platforms on master. A pull request
+# into develop runs it only when the test or the packaging changes; Feature
+# Branch CI calls it for a pull request into master and a run started by hand.
 on:
   pull_request:
     branches:
       - develop
-      - master
     paths:
-      - 'desktop/**'
+      - 'desktop/e2e/packaged/**'
+      - 'desktop/playwright.packaged.config.ts'
+      - 'desktop/scripts/package-server.js'
+      - 'desktop/package.json'
+      - 'desktop/package-lock.json'
       - '.github/workflows/packaged-join.yml'
       - '!**.md'
   push:
@@ -22,6 +27,7 @@ on:
       - 'desktop/**'
       - '.github/workflows/packaged-join.yml'
   workflow_dispatch:
+  workflow_call:
 
 concurrency:
   group: packaged-join-${{ github.event.pull_request.number || github.ref }}

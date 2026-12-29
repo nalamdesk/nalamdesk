@@ -1,18 +1,20 @@
 name: Online Booking CI
 # Online booking stack (cloud/booking): API, site and CDK app.
-# Ubuntu only; runs when the booking code or this workflow changes.
+# Ubuntu only; runs on a pull request into develop when the booking code or this
+# workflow changes. Feature Branch CI calls it for a pull request into master and
+# a run started by hand.
 on:
   pull_request:
     branches:
       - develop
-      - master
     paths:
       - 'cloud/booking/**'
       - 'cloud/shared/**'
       - '.github/workflows/booking-ci.yml'
+  workflow_call:
 
 concurrency:
-  group: booking-ci-${{ github.event.pull_request.number }}
+  group: booking-ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:

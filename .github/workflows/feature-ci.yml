@@ -60,7 +60,7 @@ jobs:
         id: areas
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
+          BASE_REF: master
         run: node scripts/ci/changed-areas.mjs
 
   # ABDM relay (cloud/relay): typecheck, tests and stack synth, ubuntu only.

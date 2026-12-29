@@ -161,7 +161,7 @@ describe('what the screens ask, answered on the device', () => {
     it('slows down guessing, and answers nothing without a session', async () => {
         const guesser = client();
         let last: any;
-        for (let i = 0; i < 8; i++) last = await guesser.login('second', `guess ${i}`);
+        for (let i = 0; i < 8; i++) last = await guesser.login(i % 2 ? 'second' : ' Second', `guess ${i}`);
         expect(last.error).toBe('TOO_MANY_ATTEMPTS');
         const bare = await handle({ method: 'POST', path: '/api/ipc/getPatients', headers: {}, body: '[""]' });
         expect(bare.status).toBe(401);

@@ -78,7 +78,7 @@ How the relay works: [architecture/cloud-relay.md](architecture/cloud-relay.md).
 
 ## Linking the test facility to our client ID
 
-In this order. NHA confirmed it on 28 December 2026 (ticket #010965), and it was done on 29 December while the facility was still "Submitted". It does not have to wait for NHA's verification.
+In this order. NHA confirmed it on 28 December 2026, and it was done on 29 December while the facility was still "Submitted". It does not have to wait for NHA's verification.
 
 1. On <https://sbxai.abdm.gov.in/>, set the callback URL to `https://abdm-sandbox.cloud.nalamdesk.com`. Without it, linking does not work.
 2. On the [HFR dashboard](https://hspsbx.abdm.gov.in/nhpr/v4/hfr/dashboard?pageNo=0), the facility manager links the software by entering our client ID as the bridge ID. No API role is needed.

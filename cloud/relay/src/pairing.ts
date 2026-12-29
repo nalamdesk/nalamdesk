@@ -100,6 +100,8 @@ export interface PairingStore {
     /** The device the HFR ID's clinic row names as active, read consistently. */
     activeDeviceFor(hipId: string): Promise<string | null>;
     devicesFor(hipId: string): Promise<Device[]>;
+    /** Every paired computer of every clinic, revoked ones included. */
+    allDevices(): Promise<Device[]>;
     getDevice(deviceId: string): Promise<Device | null>;
     /**
      * One transaction: create the device, revoke the listed devices (cleanup
@@ -439,10 +441,17 @@ export class PairingService {
         return { ok: true, value: null };
     }
 
+    /** One clinic's computers, or every clinic's when no HFR ID is given. Newest first. */
     async devices(hipId: string): Promise<PairingResult<Omit<Device, 'dataPushToken'>[]>> {
-        if (!HFR_ID.test(hipId)) return refuse(400, 'bad_hfr_id');
-        await this.retryCleanup(hipId);
-        const devices = (await this.options.store.devicesFor(hipId)).sort((a, b) => b.pairedAt - a.pairedAt);
+        if (hipId && !HFR_ID.test(hipId)) return refuse(400, 'bad_hfr_id');
+        const read = () => (hipId ? this.options.store.devicesFor(hipId) : this.options.store.allDevices());
+        let devices = await read();
+        const pending = devices.filter((d) => d.status === 'revoked' && d.cleanupPending);
+        if (pending.length) {
+            for (const device of pending) await this.cleanUp(device);
+            devices = await read();
+        }
+        devices.sort((a, b) => b.pairedAt - a.pairedAt);
         return { ok: true, value: devices.map(({ dataPushToken: _token, ...rest }) => rest) };
     }
 

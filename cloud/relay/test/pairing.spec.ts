@@ -340,6 +340,19 @@ describe('ops console', () => {
         expect(list.devices[0]).not.toHaveProperty('cleanupPending');
     });
 
+    it('lists every clinic\'s computers when no HFR ID is given, finishing pending cleanups', async () => {
+        const r = await relayWithPairing();
+        const first = await r.pair(install());
+        const second = await r.pair(install(), 'IN2910000999');
+        r.cleanup.failing = true;
+        await r.ops('POST', `/devices/${first.deviceId}/revoke`);
+        r.cleanup.failing = false;
+
+        const list = await (await r.ops('GET', '/devices')).json() as { devices: Record<string, unknown>[] };
+        expect(list.devices.map((d) => d.deviceId).sort()).toEqual([first.deviceId, second.deviceId].sort());
+        expect(list.devices.every((d) => !('dataPushToken' in d) && !('cleanupPending' in d))).toBe(true);
+    });
+
     it('serves the console page with a strict CSP', async () => {
         const r = await relayWithPairing();
         const page = await r.h.app.request('/ops/');

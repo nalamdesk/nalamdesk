@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import * as crypto from 'node:crypto';
 import {
     AttachPolicyCommand, AttachThingPrincipalCommand, CreateCertificateFromCsrCommand, CreateThingCommand, DeleteThingCommand,
-    DetachThingPrincipalCommand, ListThingPrincipalsCommand, UpdateCertificateCommand, UpdateThingCommand
+    DetachPolicyCommand, DetachThingPrincipalCommand, ListThingPrincipalsCommand, UpdateCertificateCommand, UpdateThingCommand
 } from '@aws-sdk/client-iot';
 import { createDeviceAuthenticator, ed25519PublicKeyRaw, newMailboxItemId, signRequest } from '@nalamdesk/cloud-shared';
 import { describe, expect, it, vi } from 'vitest';
@@ -233,6 +233,18 @@ describe('IotDeviceCertificates', () => {
         const iot = client([], '', (command) => {
             if (command instanceof DetachThingPrincipalCommand || command instanceof UpdateCertificateCommand) {
                 throw Object.assign(new Error('gone'), { name: 'ResourceNotFoundException' });
+            }
+        });
+        await new IotDeviceCertificates('policy', row, { client: iot as never }).revoke('dev_1');
+        expect(row.row.arns.size).toBe(0);
+    });
+
+    it('drops a certificate from another account without touching its ARN, which would be refused', async () => {
+        const row = ledger(['arn:aws:iot:ap-south-1:2:cert/old-account']);
+        const iot = client([], '', (command) => {
+            if (command instanceof UpdateCertificateCommand) throw Object.assign(new Error('gone'), { name: 'ResourceNotFoundException' });
+            if (command instanceof DetachThingPrincipalCommand || command instanceof DetachPolicyCommand) {
+                throw Object.assign(new Error('not yours'), { name: 'AccessDeniedException' });
             }
         });
         await new IotDeviceCertificates('policy', row, { client: iot as never }).revoke('dev_1');

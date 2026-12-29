@@ -54,6 +54,10 @@ export class MemoryPairingStore implements PairingStore {
         return this.activeDevice.get(hipId) ?? null;
     }
 
+    async allDevices() {
+        return [...this.devices.values()].map((d) => ({ ...d }));
+    }
+
     async devicesFor(hipId: string) {
         return [...this.devices.values()].filter((d) => d.hipId === hipId).map((d) => ({ ...d }));
     }

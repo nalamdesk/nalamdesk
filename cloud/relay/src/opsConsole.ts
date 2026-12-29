@@ -80,18 +80,16 @@ export const OPS_HTML = `<!doctype html>
       <div class="head">
         <div>
           <h1 id="devices-title">Devices</h1>
-          <p class="muted">Look up a clinic to see its paired computers. A clinic has one active computer at a time.</p>
+          <p class="muted">Every clinic that has paired a computer. A clinic has one active computer at a time.</p>
         </div>
+        <button id="refresh-devices" type="button">Refresh</button>
       </div>
-      <form id="lookup" class="card lookup">
-        <label for="hip">HFR ID</label>
-        <div class="row">
-          <input id="hip" name="hip" placeholder="IN2710000123" autocomplete="off" pattern="[Ii][Nn][0-9]{10}" title="IN followed by 10 digits" required>
-          <button type="submit" class="primary">Look up</button>
-        </div>
-      </form>
+      <div class="filter">
+        <label for="hip">Filter by HFR ID</label>
+        <input id="hip" type="search" placeholder="IN2710000123" autocomplete="off" spellcheck="false">
+      </div>
       <ul id="devices" class="list"></ul>
-      <div id="devices-empty" class="card empty" hidden><strong id="devices-empty-title"></strong><p class="muted">Check the HFR ID, or approve a pairing request for this clinic.</p></div>
+      <div id="devices-empty" class="card empty" hidden><strong id="devices-empty-title"></strong><p id="devices-empty-text" class="muted"></p></div>
     </section>
   </div>
 </main>
@@ -234,10 +232,15 @@ dd { margin: 0; }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .empty { text-align: center; padding: 32px 24px; }
 .empty p { margin: 4px 0 0; }
-.lookup { margin: 8px 0 16px; }
 label { font-weight: 600; font-size: 14px; }
-.lookup input { flex: 1 1 220px; margin-top: 4px; }
-.lookup button { margin-top: 4px; }
+.filter { display: flex; flex-direction: column; gap: 4px; max-width: 320px; margin: 8px 0 16px; }
+.earlier { flex-basis: 100%; border-top: 1px solid var(--line); padding-top: 10px; font-size: 14px; }
+.earlier summary { cursor: pointer; color: var(--muted); }
+.earlier ul { list-style: none; margin: 0; padding: 0; }
+.earlier li { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; padding: 10px 0; }
+.earlier li + li { border-top: 1px solid var(--line); }
+.earlier .body { flex: 1 1 320px; min-width: 0; overflow-wrap: anywhere; }
+.earlier .badge { margin-left: 8px; }
 button { font: inherit; font-weight: 500; min-height: 40px; padding: 7px 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--text); cursor: pointer; }
 button:hover { background: var(--soft); }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
@@ -273,7 +276,7 @@ export const OPS_JS = `'use strict';
   const ERRORS = {
     no_request: 'That request has lapsed or was cancelled. Press Refresh.',
     bad_hfr_id: 'An HFR ID is IN followed by 10 digits.',
-    no_device: 'That device no longer exists. Look the clinic up again.',
+    no_device: 'That device no longer exists. Press Refresh.',
     already_revoked: 'That device is already revoked.',
     cleanup_failed: 'The device is revoked, but removing its certificate and old mail failed. Try Retry cleanup.',
     unauthorized: 'Your session ended. Sign in again.'
@@ -483,35 +486,72 @@ export const OPS_JS = `'use strict';
     await loadRequests();
   }
 
-  async function revoke(deviceId, hipId) {
+  // Every clinic's computers, as last loaded; the filter works on these.
+  let paired = [];
+
+  async function revoke(deviceId) {
     await api('POST', '/devices/' + encodeURIComponent(deviceId) + '/revoke');
-    await loadDevices(hipId);
+    await loadDevices();
   }
 
-  async function loadDevices(hipId) {
+  async function loadDevices() {
+    paired = (await api('GET', '/devices')).devices;
+    showDevices();
+  }
+
+  const state = (d) => (d.status === 'active' ? 'Active' : d.revokedReason === 'replaced' ? 'Replaced' : 'Revoked');
+
+  // One card per clinic: its active computer, then the earlier ones folded away.
+  function showDevices() {
     const list = $('devices');
     list.replaceChildren();
-    $('devices-empty').hidden = true;
-    const { devices } = await api('GET', '/devices?hipId=' + encodeURIComponent(hipId));
-    list.replaceChildren();
-    for (const d of devices) {
-      const active = d.status === 'active';
-      const badge = active ? 'Active' : d.revokedReason === 'replaced' ? 'Replaced' : 'Revoked';
-      const facts = [['Device ID', d.deviceId], ['Paired', when(d.pairedAt)], ['Approved by', d.approvedBy]];
-      if (d.cleanupPending) facts.push(['Note', 'Certificate cleanup is still pending']);
-      const actions = card(list, d.label, '', badge, active ? 'ok' : 'off', facts);
-      if (active) {
+    const clinics = new Map();
+    for (const d of paired) {
+      if (!clinics.has(d.hipId)) clinics.set(d.hipId, []);
+      clinics.get(d.hipId).push(d);
+    }
+    const wanted = $('hip').value.trim().toUpperCase();
+    const shown = [...clinics].filter(([hipId]) => hipId.includes(wanted));
+    for (const [hipId, devices] of shown) {
+      const current = devices.find((d) => d.status === 'active');
+      const facts = current
+        ? [['Computer', current.label], ['Device ID', current.deviceId], ['Paired', when(current.pairedAt)], ['Approved by', current.approvedBy]]
+        : [['Computer', 'None. The clinic has to pair again.']];
+      const actions = card(list, hipId, 'mono', current ? 'Active' : 'No active computer', current ? 'ok' : 'off', facts);
+      if (current) {
         button(actions, 'Revoke', 'danger', async () => {
           say('');
-          if (!await confirmed('Revoke this computer?', d.label + ' stops receiving ABDM messages for ' + hipId + '. The clinic will have to pair again.', 'Revoke')) return;
-          revoke(d.deviceId, hipId).catch(fail);
+          if (!await confirmed('Revoke this computer?', current.label + ' stops receiving ABDM messages for ' + hipId + '. The clinic will have to pair again.', 'Revoke')) return;
+          revoke(current.deviceId).catch(fail);
         });
-      } else if (d.cleanupPending) {
-        button(actions, 'Retry cleanup', '', () => revoke(d.deviceId, hipId).catch(fail));
+      }
+      const earlier = devices.filter((d) => d !== current);
+      if (earlier.length) showEarlier(actions.parentElement, earlier);
+    }
+    $('devices-empty').hidden = shown.length > 0;
+    $('devices-empty-title').textContent = paired.length ? 'No clinic matches ' + wanted : 'No computers paired yet';
+    $('devices-empty-text').textContent = paired.length
+      ? 'Clear the filter to see every clinic.'
+      : 'A clinic appears here once it pairs a computer with an approved code.';
+  }
+
+  function showEarlier(item, devices) {
+    const details = element(item, 'details', undefined, 'earlier');
+    const pending = devices.filter((d) => d.cleanupPending).length;
+    element(details, 'summary', devices.length + (devices.length === 1 ? ' earlier computer' : ' earlier computers')
+      + (pending ? ', cleanup pending for ' + pending : ''));
+    const list = element(details, 'ul');
+    for (const d of devices) {
+      const row = element(list, 'li');
+      const text = element(row, 'div', undefined, 'body');
+      element(text, 'strong', d.label);
+      element(text, 'span', state(d), 'badge off');
+      element(text, 'div', d.deviceId + ', paired ' + when(d.pairedAt) + (d.revokedAt ? ', removed ' + when(d.revokedAt) : ''), 'muted small');
+      if (d.cleanupPending) {
+        element(text, 'div', 'It can no longer connect, but removing its certificate and old mail has not finished.', 'small');
+        button(row, 'Retry cleanup', '', () => revoke(d.deviceId).catch(fail));
       }
     }
-    $('devices-empty').hidden = devices.length > 0;
-    $('devices-empty-title').textContent = 'No computers paired for ' + hipId;
   }
 
   function showTab(name) {
@@ -537,12 +577,9 @@ export const OPS_JS = `'use strict';
     $('signout').addEventListener('click', signOut);
     $('refresh').addEventListener('click', () => { say(''); loadRequests().catch(fail); });
     $('tab-requests').addEventListener('click', () => { showTab('requests'); loadRequests().catch(fail); });
-    $('tab-devices').addEventListener('click', () => showTab('devices'));
-    $('lookup').addEventListener('submit', (event) => {
-      event.preventDefault();
-      say('');
-      loadDevices($('hip').value.trim().toUpperCase()).catch(fail);
-    });
+    $('tab-devices').addEventListener('click', () => { showTab('devices'); loadDevices().catch(fail); });
+    $('refresh-devices').addEventListener('click', () => { say(''); loadDevices().catch(fail); });
+    $('hip').addEventListener('input', showDevices);
     // Esc must not throw away a code that is never shown again. Cancelling the
     // key itself is needed: browsers ignore a second preventDefault on cancel.
     $('code-dialog').addEventListener('keydown', (event) => { if (event.key === 'Escape') event.preventDefault(); });

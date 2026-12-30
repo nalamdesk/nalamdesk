@@ -1,6 +1,6 @@
 import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 import { serve } from '@hono/node-server';
-import { adaptersFromEnv, buildServerApp, dailyLimitsFromEnv, listenAddress, loginFromEnv, reviewFromEnv } from './bootstrap.js';
+import { adaptersFromEnv, buildServerApp, dailyLimitsFromEnv, listenAddress, loginFromEnv, optionalParameter, reviewFromEnv } from './bootstrap.js';
 import { documentClient, DynamoBookingStore, DynamoClinicStore, DynamoDirectoryStore, DynamoSlotStore } from './dynamo.js';
 
 // Entry point for the Web Function, bundled to one CommonJS index.js by
@@ -25,6 +25,7 @@ async function main() {
     if (pepper.length < 32) throw new Error('Booking API: the phone pepper parameter must be at least 32 characters.');
 
     const limits = await dailyLimitsFromEnv(process.env, ssm);
+    const whatsApp = await optionalParameter(process.env.BOOKING_WHATSAPP_PARAM, ssm);
 
     const { app, missing } = buildServerApp({
         limits,
@@ -33,7 +34,7 @@ async function main() {
         bookings: new DynamoBookingStore(db, required('BOOKING_REQUESTS_TABLE')),
         directory: new DynamoDirectoryStore(db, required('BOOKING_DIRECTORY_TABLE')),
         review: reviewFromEnv(process.env),
-        login: loginFromEnv(process.env, db),
+        login: loginFromEnv(process.env, db, whatsApp),
         phonePepper: pepper,
         webOrigins: (process.env.WEB_ORIGINS ?? '').split(',').filter(Boolean)
     }, adapters);

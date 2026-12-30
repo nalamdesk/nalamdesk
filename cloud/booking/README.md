@@ -111,6 +111,13 @@ through Amazon SNS (`api/src/sms.ts`, behind the `CodeSender` port). While the a
 SNS SMS sandbox only verified numbers receive them; before production, request SMS production
 access for the Region and raise the monthly SMS spend limit.
 
+Codes go on WhatsApp instead (`api/src/whatsapp.ts`, through AWS End User Messaging Social) once
+the optional Parameter Store parameter `/nalamdesk/<stage>/booking/whatsapp` holds
+`{"phoneNumberId": "phone-number-id-…", "template": "<name>", "language": "en_US"}`. Before that,
+link the WhatsApp Business account and its number in the AWS console (same account and Region),
+and have Meta approve an authentication template with a copy-code button. The API reads the
+setting when it starts.
+
 ### Daily limits
 
 The public actions that cost money or fill the review queue are capped per day. The code has

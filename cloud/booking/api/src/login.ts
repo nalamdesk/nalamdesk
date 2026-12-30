@@ -100,11 +100,13 @@ export function loginRoutes(deps: LoginDeps & {
         }
         try {
             await deps.sender.send(number, code);
-        } catch {
+        } catch (error) {
+            // The error's name only: its message can carry the number.
+            console.warn(JSON.stringify({ msg: 'login code not sent', error: (error as Error).name }));
             await store.deleteCode(key);
             return done(c, path, started, 503, { error: 'sms_unavailable' });
         }
-        return done(c, path, started, 200, { sent: true, resendInSeconds: LOGIN_POLICY.resendMs / 1000 });
+        return done(c, path, started, 200, { sent: true, channel: deps.sender.channel ?? 'sms', resendInSeconds: LOGIN_POLICY.resendMs / 1000 });
     });
 
     /** Brings this device's earlier visits into the history, if they were booked with this number. */

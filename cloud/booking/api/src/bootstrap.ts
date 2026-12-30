@@ -9,6 +9,7 @@ import { DynamoAccountStore } from './dynamo.js';
 import { dailyLimits, type DailyLimits } from './limits.js';
 import type { LoginDeps } from './login.js';
 import { SnsCodeSender } from './sms.js';
+import { WhatsAppCodeSender, whatsAppConfig } from './whatsapp.js';
 import type { ReviewDeps } from './directory.js';
 import type { ActiveDevices, DeviceAuthenticator, Doorbell, Mailbox } from './ports.js';
 
@@ -74,26 +75,34 @@ export function reviewFromEnv(env: NodeJS.ProcessEnv, send: typeof fetch = fetch
     };
 }
 
-/** Patient login: on when the stack names both its table and a way to send codes. */
-export function loginFromEnv(env: NodeJS.ProcessEnv, db: DynamoDBDocumentClient): LoginDeps | undefined {
+/**
+ * Patient login: on when the stack names both its table and a way to send codes.
+ * Codes go by SMS until the deployment has a complete WhatsApp setting.
+ */
+export function loginFromEnv(env: NodeJS.ProcessEnv, db: DynamoDBDocumentClient, whatsApp?: string): LoginDeps | undefined {
     if (!env.BOOKING_ACCOUNTS_TABLE || env.LOGIN_SMS !== 'sns') return undefined;
-    return { store: new DynamoAccountStore(db, env.BOOKING_ACCOUNTS_TABLE), sender: new SnsCodeSender() };
+    const config = whatsAppConfig(whatsApp);
+    if (whatsApp && !config) console.warn(JSON.stringify({ msg: 'booking whatsapp setting ignored' }));
+    return { store: new DynamoAccountStore(db, env.BOOKING_ACCOUNTS_TABLE), sender: config ? new WhatsAppCodeSender(config) : new SnsCodeSender() };
 }
 
 /**
- * The deployment's own daily caps, from a parameter that is created by hand and
- * may not exist. Any other failure stops start-up, as for the phone pepper.
+ * A setting kept by hand in Parameter Store, which may not exist. Any other
+ * failure stops start-up, as for the phone pepper.
  */
-export async function dailyLimitsFromEnv(env: NodeJS.ProcessEnv, ssm: Pick<SSMClient, 'send'>): Promise<DailyLimits> {
-    let value: string | undefined;
-    if (env.BOOKING_LIMITS_PARAM) {
-        try {
-            value = (await ssm.send(new GetParameterCommand({ Name: env.BOOKING_LIMITS_PARAM }))).Parameter?.Value;
-        } catch (error) {
-            if ((error as Error).name !== 'ParameterNotFound') throw error;
-        }
+export async function optionalParameter(name: string | undefined, ssm: Pick<SSMClient, 'send'>): Promise<string | undefined> {
+    if (!name) return undefined;
+    try {
+        return (await ssm.send(new GetParameterCommand({ Name: name }))).Parameter?.Value;
+    } catch (error) {
+        if ((error as Error).name !== 'ParameterNotFound') throw error;
+        return undefined;
     }
-    const { limits, ignored } = dailyLimits(value);
+}
+
+/** The deployment's own daily caps. */
+export async function dailyLimitsFromEnv(env: NodeJS.ProcessEnv, ssm: Pick<SSMClient, 'send'>): Promise<DailyLimits> {
+    const { limits, ignored } = dailyLimits(await optionalParameter(env.BOOKING_LIMITS_PARAM, ssm));
     if (ignored.length) console.warn(JSON.stringify({ msg: 'booking limits ignored', names: ignored }));
     return limits;
 }

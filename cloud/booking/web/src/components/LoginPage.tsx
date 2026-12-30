@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { logIn, requestCode, spacedNumber } from '../lib/account';
+import { logIn, requestCode, spacedNumber, type CodeChannel } from '../lib/account';
 import { ApiError } from '../lib/api';
 import { indianMobile } from '../lib/booking';
 import { savedVisits } from '../lib/visits';
@@ -12,8 +12,8 @@ const FAILED: Record<string, string> = {
     bad_number: 'Enter a 10 digit mobile number.',
     wait: 'A code was just sent. Wait a moment before asking again.',
     too_many_codes: 'Too many codes were asked for today. Try again tomorrow.',
-    sms_unavailable: 'We could not send the SMS. Try again in a little while.',
-    wrong_code: 'That code is not right. Check the SMS.',
+    sms_unavailable: 'We could not send the code. Try again in a little while.',
+    wrong_code: 'That code is not right. Check the message.',
     code_expired: 'That code no longer works. Ask for a new one.'
 };
 const failure = (error: unknown) => (error instanceof ApiError && FAILED[error.code]) || 'It did not go through. Try again.';
@@ -22,6 +22,7 @@ export function LoginPage() {
     const [input, setInput] = useState('');
     const [number, setNumber] = useState<string | null>(null);
     const [code, setCode] = useState('');
+    const [channel, setChannel] = useState<CodeChannel>('sms');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [wait, setWait] = useState(0);
@@ -49,7 +50,7 @@ export function LoginPage() {
     };
 
     const sendCode = (to: string) => run(async () => {
-        await requestCode(to);
+        setChannel(await requestCode(to));
         setNumber(to);
         setCode('');
         setWait(RESEND_SECONDS);
@@ -80,7 +81,7 @@ export function LoginPage() {
             <form onSubmit={submitNumber} noValidate className={page}>
                 <div>
                     <h1 className="text-[2rem] font-extrabold leading-tight">Log in</h1>
-                    <p className="mt-1 text-body">We’ll send a code by SMS.</p>
+                    <p className="mt-1 text-body">We’ll send a code to your phone.</p>
                 </div>
                 <MobileField label="Mobile number" value={input} onChange={setInput} error={error ?? undefined} />
                 <p className="text-[0.9375rem] text-muted">
@@ -96,7 +97,7 @@ export function LoginPage() {
             <div>
                 <h1 className="text-[2rem] font-extrabold leading-tight">Enter the code</h1>
                 <p className="mt-1 text-body">
-                    Sent to +91 {spacedNumber(number)}.{' '}
+                    Sent {channel === 'whatsapp' ? 'on WhatsApp' : 'by SMS'} to +91 {spacedNumber(number)}.{' '}
                     <button type="button" className="link min-h-[44px] cursor-pointer" onClick={() => { setNumber(null); setError(null); }}>Change</button>
                 </p>
             </div>

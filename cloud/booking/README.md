@@ -96,7 +96,7 @@ serves; these make silent tampering hard, not impossible.
 
 ### Patient login
 
-Optional: booking works without it. A code by SMS opens a session, and visits are kept for
+Optional: booking works without it. A code sent to the phone opens a session, and visits are kept for
 numbers that log in until they delete them.
 
 | Route | Notes |
@@ -106,17 +106,18 @@ numbers that log in until they delete them.
 | `GET /api/me` | The kept visits, or `401 logged_out`. |
 | `POST /api/logout`, `POST /api/me/delete` | `delete` takes `{confirm: true}` and ends every session for the number. |
 
-The accounts table holds HMACs of the phone digest, never the number, name or reason. Codes go
-through Amazon SNS (`api/src/sms.ts`, behind the `CodeSender` port). While the account is in the
-SNS SMS sandbox only verified numbers receive them; before production, request SMS production
-access for the Region and raise the monthly SMS spend limit.
+The accounts table holds HMACs of the phone digest, never the number, name or reason.
 
-Codes go on WhatsApp instead (`api/src/whatsapp.ts`, through AWS End User Messaging Social) once
-the optional Parameter Store parameter `/nalamdesk/<stage>/booking/whatsapp` holds
+Codes go on WhatsApp (`api/src/whatsapp.ts`, through AWS End User Messaging Social), and login is
+on only once the optional Parameter Store parameter `/nalamdesk/<stage>/booking/whatsapp` holds
 `{"phoneNumberId": "phone-number-id-…", "template": "<name>", "language": "en_US"}`. Before that,
 link the WhatsApp Business account and its number in the AWS console (same account and Region),
 and have Meta approve an authentication template with a copy-code button. The API reads the
 setting when it starts.
+
+SMS is off until the sender is registered for India (DLT). `api/src/sms.ts` (Amazon SNS) is kept
+for then; it is used only if `LOGIN_SMS=sns` is set and the role may `sns:Publish`, neither of
+which the stack does now.
 
 ### Daily limits
 

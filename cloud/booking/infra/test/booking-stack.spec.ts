@@ -184,16 +184,12 @@ describe('BookingStack', () => {
         });
     });
 
-    it('lets the API text a phone for login, never publish to a topic', () => {
-        const statements = Object.values(t.findResources('AWS::IAM::Policy'))
-            .flatMap((policy: any) => policy.Properties.PolicyDocument.Statement);
-        const publish = statements.filter((s: any) => [s.Action].flat().includes('sns:Publish'));
-        expect(publish).toHaveLength(1);
-        expect(publish[0].Resource).toBeUndefined();
-        expect(JSON.stringify(publish[0].NotResource)).toContain(':sns:*:*:*');
+    it('keeps login history, and sends no SMS until senders are registered (DLT)', () => {
+        expect(JSON.stringify(t.findResources('AWS::IAM::Policy'))).not.toContain('sns:Publish');
+        expect(JSON.stringify(t.findResources('AWS::Lambda::WebFunctionRevision'))).not.toContain('LOGIN_SMS');
         t.hasResourceProperties('AWS::DynamoDB::Table', { KeySchema: [{ AttributeName: 'pk', KeyType: 'HASH' }, { AttributeName: 'sk', KeyType: 'RANGE' }], TimeToLiveSpecification: { AttributeName: 'ttl', Enabled: true } });
         t.hasResourceProperties('AWS::Lambda::WebFunctionRevision', {
-            ServiceConfig: Match.objectLike({ EnvironmentVariables: Match.objectLike({ BOOKING_ACCOUNTS_TABLE: Match.anyValue(), LOGIN_SMS: 'sns' }) })
+            ServiceConfig: Match.objectLike({ EnvironmentVariables: Match.objectLike({ BOOKING_ACCOUNTS_TABLE: Match.anyValue() }) })
         });
     });
 

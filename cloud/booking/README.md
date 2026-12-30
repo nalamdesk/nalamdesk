@@ -96,17 +96,30 @@ serves; these make silent tampering hard, not impossible.
 
 ### Patient login
 
-Optional: booking works without it. A code sent to the phone opens a session, and visits are kept for
-numbers that log in until they delete them.
+Optional: booking works without it. Signing in with Google, or with a code sent to the phone, opens a
+session, and visits are kept for that account until it is deleted.
 
 | Route | Notes |
 | --- | --- |
+| `GET /api/login/options` | `{google?: clientId, phone?: channel}`: the ways to sign in that are set up. |
+| `POST /api/login/google` | `{credential, refs?}`. `credential` is Google's ID token, verified here against Google's keys, this site's client ID and an age of 10 minutes. `refs` brings this device's visits along unless another account holds them. |
 | `POST /api/login/code` | `{phone}`, an Indian mobile. 30 s between codes, with daily limits (see Daily limits). |
-| `POST /api/login` | `{phone, code, refs?}`. 5 tries per code, which lasts 10 minutes. `refs` brings this device's visits along if they were booked with the number. Sets a `__Host-` HttpOnly cookie for 90 days. |
+| `POST /api/login` | `{phone, code, refs?}`. 5 tries per code, which lasts 10 minutes. `refs` brings this device's visits along if they were booked with the number. |
 | `GET /api/me` | The kept visits, or `401 logged_out`. |
-| `POST /api/logout`, `POST /api/me/delete` | `delete` takes `{confirm: true}` and ends every session for the number. |
+| `POST /api/logout`, `POST /api/me/delete` | `delete` takes `{confirm: true}` and ends every session for the account. |
 
-The accounts table holds HMACs of the phone digest, never the number, name or reason.
+Either sign-in sets a `__Host-` HttpOnly, SameSite=Strict cookie for 90 days. The cookie holds a random
+token; the table holds only its HMAC, so deleting the row ends the session.
+
+An account has its own random ID. Each way of signing in is a row `HMAC(provider, subject) -> account
+ID` (the phone digest, or Google's user ID), so a provider can change without changing the user's ID,
+and a second way to sign in can later be linked to the same account. No number, email, Google ID, name
+or reason is stored.
+
+Google sign-in is on once the optional Parameter Store parameter `/nalamdesk/<stage>/booking/google`
+holds `{"clientId": "…apps.googleusercontent.com"}`: the client of a Google OAuth web application
+whose authorized JavaScript origin is this site. There is no client secret. The API reads the setting
+when it starts.
 
 Codes go on WhatsApp (`api/src/whatsapp.ts`, through AWS End User Messaging Social), and login is
 on only once the optional Parameter Store parameter `/nalamdesk/<stage>/booking/whatsapp` holds

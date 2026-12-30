@@ -302,14 +302,14 @@ export class DynamoBookingStore implements BookingStore {
         })));
     }
 
-    async link(ref: string, accountKey: string) {
-        await conditional(() => this.db.send(new UpdateCommand({
+    link(ref: string, accountId: string, from: string | undefined) {
+        return conditional(() => this.db.send(new UpdateCommand({
             TableName: this.table,
             Key: { ref },
-            UpdateExpression: 'SET accountKey = :a',
-            ConditionExpression: 'attribute_exists(#ref)',
+            UpdateExpression: 'SET accountId = :a',
+            ConditionExpression: `attribute_exists(#ref) AND ${from ? 'accountId = :from' : 'attribute_not_exists(accountId)'}`,
             ExpressionAttributeNames: { '#ref': 'ref' },
-            ExpressionAttributeValues: { ':a': accountKey }
+            ExpressionAttributeValues: { ':a': accountId, ...(from ? { ':from': from } : {}) }
         })));
     }
 
@@ -419,20 +419,20 @@ export class DynamoAccountStore implements AccountStore {
         await this.db.send(new DeleteCommand({ TableName: this.table, Key: { pk, sk } }));
     }
 
-    putCode(accountKey: string, codeHash: string, nowMs: number, notSince: number, expiresAt: number) {
+    putCode(identity: string, codeHash: string, nowMs: number, notSince: number, expiresAt: number) {
         return conditional(() => this.db.send(new PutCommand({
             TableName: this.table,
-            Item: { pk: `code#${accountKey}`, sk: 'code', codeHash, sentAt: nowMs, expiresAt, tries: 0, ttl: epochSeconds(expiresAt) },
+            Item: { pk: `code#${identity}`, sk: 'code', codeHash, sentAt: nowMs, expiresAt, tries: 0, ttl: epochSeconds(expiresAt) },
             ConditionExpression: 'attribute_not_exists(pk) OR sentAt <= :since',
             ExpressionAttributeValues: { ':since': notSince }
         })));
     }
 
-    async takeCodeTry(accountKey: string, max: number, nowMs: number) {
+    async takeCodeTry(identity: string, max: number, nowMs: number) {
         try {
             const { Attributes } = await this.db.send(new UpdateCommand({
                 TableName: this.table,
-                Key: { pk: `code#${accountKey}`, sk: 'code' },
+                Key: { pk: `code#${identity}`, sk: 'code' },
                 UpdateExpression: 'ADD tries :one',
                 ConditionExpression: 'expiresAt > :now AND tries < :max',
                 ExpressionAttributeValues: { ':one': 1, ':now': nowMs, ':max': max },
@@ -445,40 +445,62 @@ export class DynamoAccountStore implements AccountStore {
         }
     }
 
-    useCode(accountKey: string, codeHash: string) {
+    useCode(identity: string, codeHash: string) {
         return conditional(() => this.db.send(new DeleteCommand({
             TableName: this.table,
-            Key: { pk: `code#${accountKey}`, sk: 'code' },
+            Key: { pk: `code#${identity}`, sk: 'code' },
             ConditionExpression: 'codeHash = :h',
             ExpressionAttributeValues: { ':h': codeHash }
         })));
     }
 
-    deleteCode(accountKey: string) {
-        return this.remove(`code#${accountKey}`, 'code');
+    deleteCode(identity: string) {
+        return this.remove(`code#${identity}`, 'code');
     }
 
-    async accountId(accountKey: string) {
-        return ((await this.item(`acct#${accountKey}`, 'account'))?.accountId as string | undefined) ?? null;
+    async accountOf(identity: string) {
+        const accountId = (await this.item(`login#${identity}`, 'login'))?.accountId as string | undefined;
+        return accountId && (await this.hasAccount(accountId)) ? accountId : null;
     }
 
-    async ensureAccount(accountKey: string, accountId: string, nowMs: number) {
-        const created = await conditional(() => this.db.send(new PutCommand({
-            TableName: this.table,
-            Item: { pk: `acct#${accountKey}`, sk: 'account', accountId, createdAt: nowMs },
-            ConditionExpression: 'attribute_not_exists(pk)'
-        })));
-        return created ? accountId : (await this.accountId(accountKey)) ?? accountId;
+    async hasAccount(accountId: string) {
+        return Boolean(await this.item(`acct#${accountId}`, 'account'));
     }
 
-    private async rows(accountKey: string) {
+    async signIn(identity: string, newAccountId: string, nowMs: number): Promise<string> {
+        const login = { pk: `login#${identity}`, sk: 'login' };
+        for (let attempt = 0; attempt < 3; attempt++) {
+            try {
+                // The identity and its account are made together or not at all.
+                await this.db.send(new TransactWriteCommand({
+                    TransactItems: [
+                        { Put: { TableName: this.table, Item: { ...login, accountId: newAccountId }, ConditionExpression: 'attribute_not_exists(pk)' } },
+                        { Put: { TableName: this.table, Item: { pk: `acct#${newAccountId}`, sk: 'account', createdAt: nowMs, logins: new Set([identity]) } } }
+                    ]
+                }));
+                return newAccountId;
+            } catch (error) {
+                if ((error as { name?: string })?.name !== 'TransactionCanceledException') throw error;
+            }
+            const accountId = (await this.item(login.pk, login.sk))?.accountId as string | undefined;
+            if (!accountId) continue;
+            if (await this.hasAccount(accountId)) return accountId;
+            // Its account was deleted under it: drop the stale row, only if still that one.
+            await conditional(() => this.db.send(new DeleteCommand({
+                TableName: this.table, Key: login, ConditionExpression: 'accountId = :a', ExpressionAttributeValues: { ':a': accountId }
+            })));
+        }
+        throw new Error('Booking API: sign-in kept losing to other changes.');
+    }
+
+    private async rows(accountId: string) {
         const rows: Record<string, unknown>[] = [];
         let start: Record<string, unknown> | undefined;
         do {
             const page = await this.db.send(new QueryCommand({
                 TableName: this.table,
                 KeyConditionExpression: 'pk = :p',
-                ExpressionAttributeValues: { ':p': `acct#${accountKey}` },
+                ExpressionAttributeValues: { ':p': `acct#${accountId}` },
                 ConsistentRead: true,
                 ExclusiveStartKey: start
             }));
@@ -488,11 +510,14 @@ export class DynamoAccountStore implements AccountStore {
         return rows;
     }
 
-    async deleteAccount(accountKey: string) {
-        const pk = `acct#${accountKey}`;
-        // The account row first: from then on no session counts and nothing new is kept.
+    async deleteAccount(accountId: string) {
+        const pk = `acct#${accountId}`;
+        const account = await this.item(pk, 'account');
+        // Identities first, so a delete cut short can be asked for again.
+        for (const identity of (account?.logins as Set<string> | undefined) ?? []) await this.remove(`login#${identity}`, 'login');
+        // Then the account row: from then on no session counts and nothing new is kept.
         await this.remove(pk, 'account');
-        for (const row of await this.rows(accountKey)) await this.remove(pk, row.sk as string);
+        for (const row of await this.rows(accountId)) await this.remove(pk, row.sk as string);
     }
 
     async putSession(tokenHash: string, session: Session) {
@@ -504,23 +529,23 @@ export class DynamoAccountStore implements AccountStore {
 
     async session(tokenHash: string) {
         const item = await this.item(`session#${tokenHash}`, 'session');
-        return item ? { accountKey: item.accountKey as string, accountId: item.accountId as string, expiresAt: item.expiresAt as number } : null;
+        return item ? { accountId: item.accountId as string, expiresAt: item.expiresAt as number } : null;
     }
 
     deleteSession(tokenHash: string) {
         return this.remove(`session#${tokenHash}`, 'session');
     }
 
-    async putVisit(accountKey: string, visit: AccountVisit) {
-        await this.db.send(new PutCommand({ TableName: this.table, Item: { pk: `acct#${accountKey}`, sk: `visit#${visit.ref}`, ...visit } }));
+    async putVisit(accountId: string, visit: AccountVisit) {
+        await this.db.send(new PutCommand({ TableName: this.table, Item: { pk: `acct#${accountId}`, sk: `visit#${visit.ref}`, ...visit } }));
     }
 
-    async updateVisit(accountKey: string, ref: string, change: Partial<Pick<AccountVisit, 'status' | 'date' | 'time'>>) {
+    async updateVisit(accountId: string, ref: string, change: Partial<Pick<AccountVisit, 'status' | 'date' | 'time'>>) {
         const entries = Object.entries(change).filter(([, value]) => value !== undefined);
         if (!entries.length) return;
         await conditional(() => this.db.send(new UpdateCommand({
             TableName: this.table,
-            Key: { pk: `acct#${accountKey}`, sk: `visit#${ref}` },
+            Key: { pk: `acct#${accountId}`, sk: `visit#${ref}` },
             UpdateExpression: `SET ${entries.map((_, i) => `#f${i} = :v${i}`).join(', ')}`,
             ConditionExpression: 'attribute_exists(pk)',
             ExpressionAttributeNames: Object.fromEntries(entries.map(([key], i) => [`#f${i}`, key])),
@@ -528,8 +553,8 @@ export class DynamoAccountStore implements AccountStore {
         })));
     }
 
-    async visits(accountKey: string) {
-        return (await this.rows(accountKey))
+    async visits(accountId: string) {
+        return (await this.rows(accountId))
             .filter((row) => (row.sk as string).startsWith('visit#'))
             .map(({ pk: _pk, sk: _sk, ...visit }) => visit as unknown as AccountVisit);
     }

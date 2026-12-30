@@ -1,7 +1,7 @@
 import { ConditionalCheckFailedException } from '@aws-sdk/client-dynamodb';
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { describe, expect, it } from 'vitest';
-import { DynamoBookingStore, DynamoClinicStore, DynamoDirectoryStore, DynamoSlotStore } from '../src/dynamo.js';
+import { DynamoAccountStore, DynamoBookingStore, DynamoClinicStore, DynamoDirectoryStore, DynamoSlotStore } from '../src/dynamo.js';
 
 function fakeClient(respond: (name: string, input: Record<string, any>) => unknown) {
     const sent: { name: string; input: Record<string, any> }[] = [];
@@ -19,6 +19,47 @@ const conditionFailed = () => {
 };
 
 describe('DynamoDB adapters', () => {
+    it('signs an identity in to its own account, and removes both together', async () => {
+        const first = fakeClient(() => ({}));
+        expect(await new DynamoAccountStore(first.client, 'accounts').signIn('who', 'new-id', 5)).toBe('new-id');
+        expect(first.sent.map((c) => c.name)).toEqual(['TransactWriteCommand']);
+        expect(first.sent[0]!.input.TransactItems.map((i: any) => i.Put.Item)).toEqual([
+            { pk: 'login#who', sk: 'login', accountId: 'new-id' },
+            { pk: 'acct#new-id', sk: 'account', createdAt: 5, logins: new Set(['who']) }
+        ]);
+
+        const taken = () => { throw Object.assign(new Error('no'), { name: 'TransactionCanceledException' }); };
+        const again = fakeClient((name) => (name === 'TransactWriteCommand' ? taken() : { Item: { accountId: 'old-id' } }));
+        expect(await new DynamoAccountStore(again.client, 'accounts').signIn('who', 'new-id', 5)).toBe('old-id');
+        expect(again.sent.map((c) => c.name)).toEqual(['TransactWriteCommand', 'GetCommand', 'GetCommand']);
+
+        // An identity left pointing at a deleted account is dropped, never revived.
+        let tries = 0;
+        const stale = fakeClient((name, input) => {
+            if (name === 'TransactWriteCommand') return tries++ ? {} : taken();
+            if (name === 'GetCommand') return input.Key.sk === 'login' ? { Item: { accountId: 'gone-id' } } : {};
+            return {};
+        });
+        expect(await new DynamoAccountStore(stale.client, 'accounts').signIn('who', 'new-id', 5)).toBe('new-id');
+        expect(stale.sent.map((c) => c.name)).toEqual(['TransactWriteCommand', 'GetCommand', 'GetCommand', 'DeleteCommand', 'TransactWriteCommand']);
+
+        const gone = fakeClient((name) => (name === 'GetCommand' ? { Item: { logins: new Set(['who']) } } : name === 'QueryCommand' ? { Items: [{ sk: 'visit#R' }] } : {}));
+        await new DynamoAccountStore(gone.client, 'accounts').deleteAccount('old-id');
+        expect(gone.sent.filter((c) => c.name === 'DeleteCommand').map((c) => c.input.Key)).toEqual([
+            { pk: 'login#who', sk: 'login' }, { pk: 'acct#old-id', sk: 'account' }, { pk: 'acct#old-id', sk: 'visit#R' }
+        ]);
+    });
+
+    it('links a booking to an account only if nobody else has in the meantime', async () => {
+        const { client, sent } = fakeClient(() => ({}));
+        const bookings = new DynamoBookingStore(client, 'bookings');
+        expect(await bookings.link('R', 'a2', undefined)).toBe(true);
+        expect(sent[0]!.input.ConditionExpression).toContain('attribute_not_exists(accountId)');
+        await bookings.link('R', 'a2', 'a1');
+        expect(sent[1]!.input).toMatchObject({ ExpressionAttributeValues: { ':from': 'a1' } });
+        expect(await new DynamoBookingStore(fakeClient(conditionFailed).client, 'bookings').link('R', 'a2', undefined)).toBe(false);
+    });
+
     it('holds a slot with a conditional update and reports a lost race as false', async () => {
         const { client, sent } = fakeClient(() => ({}));
         const slots = new DynamoSlotStore(client, 'slots');

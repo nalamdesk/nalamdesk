@@ -27,6 +27,8 @@ async function main() {
     const limits = await dailyLimitsFromEnv(process.env, ssm);
     const whatsApp = await optionalParameter(process.env.BOOKING_WHATSAPP_PARAM, ssm);
 
+    const google = await optionalParameter(process.env.BOOKING_GOOGLE_PARAM, ssm);
+
     const { app, missing } = buildServerApp({
         limits,
         clinics: new DynamoClinicStore(db, required('BOOKING_CLINICS_TABLE')),
@@ -34,7 +36,7 @@ async function main() {
         bookings: new DynamoBookingStore(db, required('BOOKING_REQUESTS_TABLE')),
         directory: new DynamoDirectoryStore(db, required('BOOKING_DIRECTORY_TABLE')),
         review: reviewFromEnv(process.env),
-        login: loginFromEnv(process.env, db, whatsApp),
+        login: loginFromEnv(process.env, db, whatsApp, google),
         phonePepper: pepper,
         webOrigins: (process.env.WEB_ORIGINS ?? '').split(',').filter(Boolean)
     }, adapters);

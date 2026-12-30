@@ -6,6 +6,7 @@ import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { GetParameterCommand, type SSMClient } from '@aws-sdk/client-ssm';
 import { createBookingApp, type BookingDeps } from './app.js';
 import { DynamoAccountStore } from './dynamo.js';
+import { googleClientId, googleSignIn } from './google.js';
 import { dailyLimits, type DailyLimits } from './limits.js';
 import type { LoginDeps } from './login.js';
 import { SnsCodeSender } from './sms.js';
@@ -76,16 +77,23 @@ export function reviewFromEnv(env: NodeJS.ProcessEnv, send: typeof fetch = fetch
 }
 
 /**
- * Patient login: on when the stack names its table and there is a way to send
- * codes, which is a complete WhatsApp setting. SMS stays off unless `LOGIN_SMS`
- * is `sns`; the stack does not set it until the SMS sender is registered (DLT).
+ * Patient login: on when the stack names its table and there is a way to sign in,
+ * which is a complete Google or WhatsApp setting. SMS stays off unless
+ * `LOGIN_SMS` is `sns`; the stack does not set it until the SMS sender is
+ * registered (DLT).
  */
-export function loginFromEnv(env: NodeJS.ProcessEnv, db: DynamoDBDocumentClient, whatsApp?: string): LoginDeps | undefined {
+export function loginFromEnv(env: NodeJS.ProcessEnv, db: DynamoDBDocumentClient, whatsApp?: string, google?: string): LoginDeps | undefined {
     const config = whatsAppConfig(whatsApp);
     if (whatsApp && !config) console.warn(JSON.stringify({ msg: 'booking whatsapp setting ignored' }));
+    const clientId = googleClientId(google);
+    if (google && !clientId) console.warn(JSON.stringify({ msg: 'booking google setting ignored' }));
     const sender = config ? new WhatsAppCodeSender(config) : env.LOGIN_SMS === 'sns' ? new SnsCodeSender() : undefined;
-    if (!env.BOOKING_ACCOUNTS_TABLE || !sender) return undefined;
-    return { store: new DynamoAccountStore(db, env.BOOKING_ACCOUNTS_TABLE), sender };
+    if (!env.BOOKING_ACCOUNTS_TABLE || (!sender && !clientId)) return undefined;
+    return {
+        store: new DynamoAccountStore(db, env.BOOKING_ACCOUNTS_TABLE),
+        ...(sender ? { sender } : {}),
+        ...(clientId ? { google: googleSignIn(clientId) } : {})
+    };
 }
 
 /**

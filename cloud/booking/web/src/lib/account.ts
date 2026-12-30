@@ -1,6 +1,7 @@
-// Optional login: a code by SMS or WhatsApp, then the visits kept for that number. The
-// session is an HttpOnly cookie; this browser only remembers the number, to
-// show it and to fill it in when cancelling.
+// Optional login, with Google or with a code sent to a mobile number, then the
+// visits kept for that account. The session is an HttpOnly cookie; after a mobile
+// login this browser remembers the number, to show it and to fill it in when
+// cancelling.
 import { ApiError, call, post, type BookingStatus } from './api';
 import { sha256Hex } from './booking';
 
@@ -55,6 +56,21 @@ export async function account(): Promise<Account> {
 }
 
 export type CodeChannel = 'sms' | 'whatsapp';
+
+/** The ways to sign in that this site offers. */
+export interface LoginOptions {
+    /** Google's client ID for this site. */
+    google?: string;
+    /** How a code reaches a mobile number. */
+    phone?: CodeChannel;
+}
+
+export const loginOptions = () => call<LoginOptions>('/api/login/options');
+
+/** `credential` is the ID token Google gave the page. */
+export async function logInWithGoogle(credential: string, refs: string[]): Promise<void> {
+    await send('/api/login/google', { credential, refs });
+}
 
 /** Sends a code, and says how it went. */
 export async function requestCode(number: string): Promise<CodeChannel> {

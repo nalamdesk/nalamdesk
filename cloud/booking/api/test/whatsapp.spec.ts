@@ -24,9 +24,9 @@ describe('WhatsApp login codes', () => {
             expect(whatsAppConfig(json)).toBeUndefined();
         }
         const env = { BOOKING_ACCOUNTS_TABLE: 't' };
-        expect(loginFromEnv(env, {} as never, JSON.stringify(config))!.sender.channel).toBe('whatsapp');
+        expect(loginFromEnv(env, {} as never, JSON.stringify(config))!.sender!.channel).toBe('whatsapp');
         expect(loginFromEnv(env, {} as never)).toBeUndefined();
-        expect(loginFromEnv({ ...env, LOGIN_SMS: 'sns' }, {} as never)!.sender.channel).toBeUndefined();
+        expect(loginFromEnv({ ...env, LOGIN_SMS: 'sns' }, {} as never)!.sender!.channel).toBeUndefined();
     });
 
     it('tells the page which way the code went', async () => {

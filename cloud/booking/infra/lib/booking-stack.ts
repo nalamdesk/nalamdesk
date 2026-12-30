@@ -12,7 +12,7 @@ import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as s3deploy from 'aws-cdk-lib/aws-s3-deployment';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import type { Construct } from 'constructs';
-import { coreParam, limitsParam, phonePepperParam, physicalName, stageDomain, webAclParam, whatsAppParam, type Stage } from './contract.js';
+import { coreParam, googleParam, limitsParam, phonePepperParam, physicalName, stageDomain, webAclParam, whatsAppParam, type Stage } from './contract.js';
 
 export interface BookingStackProps extends cdk.StackProps {
     stage: Stage;
@@ -46,14 +46,16 @@ export const BOOKING_LIMITS = {
 };
 
 // Content-Security-Policy for the site. Everything is self-hosted (fonts
-// included), so the browser may load and call nothing but this origin.
+// included) except Google's sign-in button on the login page, which needs its
+// own script, style, frame and calls under accounts.google.com/gsi/.
 export const SITE_CSP = [
     "default-src 'none'",
-    "script-src 'self'",
-    "style-src 'self'",
+    "script-src 'self' https://accounts.google.com/gsi/client",
+    "style-src 'self' https://accounts.google.com/gsi/style",
+    "frame-src https://accounts.google.com/gsi/",
     "img-src 'self' data:",
     "font-src 'self'",
-    "connect-src 'self'",
+    "connect-src 'self' https://accounts.google.com/gsi/",
     "manifest-src 'self'",
     "base-uri 'none'",
     "form-action 'none'",
@@ -67,7 +69,8 @@ export const SECURITY_HEADERS: Record<string, string> = {
     'strict-transport-security': 'max-age=31536000; includeSubDomains; preload',
     'x-content-type-options': 'nosniff',
     'x-frame-options': 'DENY',
-    'referrer-policy': 'no-referrer',
+    // The origin only, never the path: Google's button needs it to know the site.
+    'referrer-policy': 'strict-origin',
     'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=()'
 };
 
@@ -186,6 +189,7 @@ export class BookingStack extends cdk.Stack {
 
         const limitsArn = this.formatArn({ service: 'ssm', resource: 'parameter', resourceName: limitsParam(stage).slice(1) });
         const whatsAppArn = this.formatArn({ service: 'ssm', resource: 'parameter', resourceName: whatsAppParam(stage).slice(1) });
+        const googleArn = this.formatArn({ service: 'ssm', resource: 'parameter', resourceName: googleParam(stage).slice(1) });
 
         // ---- Site bucket ----
         const site = new s3.Bucket(this, 'Site', {
@@ -234,7 +238,7 @@ export class BookingStack extends cdk.Stack {
         bookings.grantReadWriteData(role);
         directory.grantReadWriteData(role);
         accounts.grantReadWriteData(role);
-        role.addToPolicy(new iam.PolicyStatement({ actions: ['ssm:GetParameter'], resources: [phonePepperArn, limitsArn, whatsAppArn] }));
+        role.addToPolicy(new iam.PolicyStatement({ actions: ['ssm:GetParameter'], resources: [phonePepperArn, limitsArn, whatsAppArn, googleArn] }));
         // Login codes on WhatsApp, from a number linked in this account and Region.
         role.addToPolicy(new iam.PolicyStatement({
             actions: ['social-messaging:SendWhatsAppMessage'],
@@ -324,6 +328,7 @@ export class BookingStack extends cdk.Stack {
                     BOOKING_PHONE_PEPPER_PARAM: phonePepper,
                     BOOKING_LIMITS_PARAM: limitsParam(stage),
                     BOOKING_WHATSAPP_PARAM: whatsAppParam(stage),
+                    BOOKING_GOOGLE_PARAM: googleParam(stage),
                     DEVICES_TABLE: devicesTable,
                     NONCES_TABLE: noncesTable,
                     MAILBOX_TABLE: mailboxTable,

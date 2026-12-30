@@ -98,11 +98,11 @@ export async function harness(overrides: Partial<BookingDeps> = {}) {
     const sealFor = (payload: unknown) =>
         seal(Buffer.from(JSON.stringify(payload)), clinic.publicRaw, CLINIC_ID, 'booking-request');
 
-    const book = (input: { ref?: string; slotId?: string | null; phone?: string; sealed?: string; clinicId?: string; sealedTo?: string } = {}) => {
+    const book = (input: { ref?: string; slotId?: string | null; phone?: string; sealed?: string; clinicId?: string; sealedTo?: string } = {}, headers: Record<string, string> = {}) => {
         const ref = input.ref ?? newRef();
         return app.request('/api/book', {
             method: 'POST',
-            headers: { 'content-type': 'application/json' },
+            headers: { 'content-type': 'application/json', ...headers },
             body: JSON.stringify({
                 clinicId: input.clinicId ?? CLINIC_ID,
                 ref,

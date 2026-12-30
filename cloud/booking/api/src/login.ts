@@ -1,11 +1,12 @@
-// Optional patient login: a code by SMS, then a cookie session over the visits
-// kept for that number. The number is used to send the code and is never
-// stored or logged; everything is keyed by an HMAC of its digest.
+// Optional patient login, by Google or by a code sent to a mobile number, then a
+// cookie session over the visits kept for that account. No number, email or
+// Google ID is stored or logged; each is looked up by an HMAC (see AccountStore).
 import * as crypto from 'node:crypto';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { DEFAULT_LIMITS, type DailyLimits } from './limits.js';
+import type { GoogleSignIn } from './google.js';
 import type { BookingLogEntry } from './log.js';
 import type { AccountStore, AccountVisit, Booking, BookingStore, Clinic, ClinicStore, CodeSender } from './ports.js';
 import { BOOKING_REF, indianMobile } from './validate.js';
@@ -25,7 +26,9 @@ const DAY = 24 * 60 * 60 * 1000;
 
 export interface LoginDeps {
     store: AccountStore;
-    sender: CodeSender;
+    /** Sends codes to mobile numbers; without it there is no mobile login. */
+    sender?: CodeSender;
+    google?: GoogleSignIn;
 }
 
 /** What the history keeps of a booking. */
@@ -47,7 +50,18 @@ export const hmac = (pepper: Uint8Array, value: string) => crypto.createHmac('sh
 /** The browser's phone digest, as web/src/lib/booking.ts makes it. */
 const digestOf = (number: string) => crypto.createHash('sha256').update(`nalamdesk-booking-phone-v1|${number}`).digest('hex');
 
-export const accountKeyOf = (pepper: Uint8Array, phoneDigest: string) => hmac(pepper, `account|${phoneDigest}`);
+/** How an account is found: `subject` is the phone digest, or Google's user ID. */
+export const identityKeyOf = (pepper: Uint8Array, provider: 'phone' | 'google', subject: string) => hmac(pepper, `login|${provider}|${subject}`);
+
+/** The signed-in account, or null. A session ends with the account it was made for. */
+export async function sessionOf(c: Context, store: AccountStore, pepper: Uint8Array, nowMs: number) {
+    const token = getCookie(c, SESSION_COOKIE);
+    if (!token || token.length > 64) return null;
+    const tokenHash = hmac(pepper, `session|${token}`);
+    const session = await store.session(tokenHash);
+    if (!session || session.expiresAt <= nowMs || !(await store.hasAccount(session.accountId))) return null;
+    return { accountId: session.accountId, tokenHash };
+}
 
 export function loginRoutes(deps: LoginDeps & {
     pepper: Uint8Array;
@@ -60,7 +74,7 @@ export function loginRoutes(deps: LoginDeps & {
     log(entry: Omit<BookingLogEntry, 'ms'>, started: number): void;
 }): Hono {
     const app = new Hono();
-    const { store, pepper, nowMs, limits = DEFAULT_LIMITS } = deps;
+    const { store, pepper, nowMs, sender, google, limits = DEFAULT_LIMITS } = deps;
     const limit = bodyLimit({ maxSize: 2048, onError: (c) => c.json({ error: 'body_too_large' }, 413) });
 
     const read = async (c: Context): Promise<Record<string, unknown>> => {
@@ -75,12 +89,17 @@ export function loginRoutes(deps: LoginDeps & {
         return c.json(body, status as 200);
     };
 
-    app.post('/api/login/code', limit, async (c) => {
+    app.get('/api/login/options', (c) => done(c, '/api/login/options', nowMs(), 200, {
+        ...(sender ? { phone: sender.channel ?? 'sms' } : {}),
+        ...(google ? { google: google.clientId } : {})
+    }));
+
+    if (sender) app.post('/api/login/code', limit, async (c) => {
         const started = nowMs();
         const path = '/api/login/code';
         const number = indianMobile((await read(c)).phone);
         if (!number) return done(c, path, started, 400, { error: 'bad_number' });
-        const key = accountKeyOf(pepper, digestOf(number));
+        const key = identityKeyOf(pepper, 'phone', digestOf(number));
         const day = Math.floor(started / DAY);
         const until = (day + 2) * DAY;
         const tooMany = () => done(c, path, started, 429, { error: 'too_many_codes' });
@@ -99,32 +118,44 @@ export function loginRoutes(deps: LoginDeps & {
             return tooMany();
         }
         try {
-            await deps.sender.send(number, code);
+            await sender.send(number, code);
         } catch (error) {
             // The error's name only: its message can carry the number.
             console.warn(JSON.stringify({ msg: 'login code not sent', error: (error as Error).name }));
             await store.deleteCode(key);
             return done(c, path, started, 503, { error: 'sms_unavailable' });
         }
-        return done(c, path, started, 200, { sent: true, channel: deps.sender.channel ?? 'sms', resendInSeconds: LOGIN_POLICY.resendMs / 1000 });
+        return done(c, path, started, 200, { sent: true, channel: sender.channel ?? 'sms', resendInSeconds: LOGIN_POLICY.resendMs / 1000 });
     });
 
-    /** Brings this device's earlier visits into the history, if they were booked with this number. */
-    const bringAlong = async (accountKey: string, digest: string, refs: unknown) => {
+    /**
+     * Brings this device's earlier visits into the history. With a mobile number,
+     * those booked with it; with Google, those no other account holds.
+     */
+    const bringAlong = async (accountId: string, refs: unknown, digest?: string) => {
         const wanted = Array.isArray(refs)
             ? [...new Set(refs.filter((ref): ref is string => typeof ref === 'string' && BOOKING_REF.test(ref)))].slice(0, LOGIN_POLICY.importRefs)
             : [];
         for (const ref of wanted) {
             const booking = await deps.bookings.get(ref);
-            if (!booking || booking.expiresAt <= nowMs() || booking.phoneKey !== deps.phoneKey(booking.clinicId, digest)) continue;
+            if (!booking || booking.expiresAt <= nowMs()) continue;
+            if (digest) {
+                if (booking.phoneKey !== deps.phoneKey(booking.clinicId, digest)) continue;
+            } else if (booking.accountId && booking.accountId !== accountId && (await store.hasAccount(booking.accountId))) continue;
             const clinic = await deps.clinics.get(booking.clinicId);
             if (!clinic) continue;
-            await deps.bookings.link(ref, accountKey);
-            await store.putVisit(accountKey, accountVisit(booking, clinic));
+            if (!(await deps.bookings.link(ref, accountId, booking.accountId))) continue;
+            await store.putVisit(accountId, accountVisit(booking, clinic));
         }
     };
 
-    app.post('/api/login', limit, async (c) => {
+    const openSession = async (c: Context, accountId: string, started: number) => {
+        const token = crypto.randomBytes(32).toString('base64url');
+        await store.putSession(hmac(pepper, `session|${token}`), { accountId, expiresAt: started + LOGIN_POLICY.sessionMs });
+        setCookie(c, SESSION_COOKIE, token, { path: '/', secure: true, httpOnly: true, sameSite: 'Strict', maxAge: LOGIN_POLICY.sessionMs / 1000 });
+    };
+
+    if (sender) app.post('/api/login', limit, async (c) => {
         const started = nowMs();
         const path = '/api/login';
         const body = await read(c);
@@ -132,36 +163,39 @@ export function loginRoutes(deps: LoginDeps & {
         const code = body.code;
         if (!number || typeof code !== 'string' || !/^[0-9]{6}$/.test(code)) return done(c, path, started, 400, { error: 'bad_request' });
         const digest = digestOf(number);
-        const key = accountKeyOf(pepper, digest);
+        const key = identityKeyOf(pepper, 'phone', digest);
         const expected = await store.takeCodeTry(key, LOGIN_POLICY.triesPerCode, started);
         if (!expected) return done(c, path, started, 410, { error: 'code_expired' });
         const given = hmac(pepper, `code|${key}|${code}`);
         const right = given.length === expected.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(expected));
         if (!right || !(await store.useCode(key, expected))) return done(c, path, started, 403, { error: 'wrong_code' });
-        const accountId = await store.ensureAccount(key, crypto.randomUUID(), started);
-        await bringAlong(key, digest, body.refs);
-        const token = crypto.randomBytes(32).toString('base64url');
-        await store.putSession(hmac(pepper, `session|${token}`), { accountKey: key, accountId, expiresAt: started + LOGIN_POLICY.sessionMs });
-        setCookie(c, SESSION_COOKIE, token, { path: '/', secure: true, httpOnly: true, sameSite: 'Strict', maxAge: LOGIN_POLICY.sessionMs / 1000 });
+        const accountId = await store.signIn(key, crypto.randomUUID(), started);
+        await bringAlong(accountId, body.refs, digest);
+        await openSession(c, accountId, started);
         return done(c, path, started, 200, { loggedIn: true });
     });
 
-    /** The signed-in history's key, or null. A session ends with the history it was made for. */
-    const signedIn = async (c: Context) => {
-        const token = getCookie(c, SESSION_COOKIE);
-        if (!token || token.length > 64) return null;
-        const tokenHash = hmac(pepper, `session|${token}`);
-        const session = await store.session(tokenHash);
-        if (!session || session.expiresAt <= nowMs() || (await store.accountId(session.accountKey)) !== session.accountId) return null;
-        return { accountKey: session.accountKey, tokenHash };
-    };
+    if (google) app.post('/api/login/google', bodyLimit({ maxSize: 8192, onError: (c) => c.json({ error: 'body_too_large' }, 413) }), async (c) => {
+        const started = nowMs();
+        const path = '/api/login/google';
+        const body = await read(c);
+        if (typeof body.credential !== 'string') return done(c, path, started, 400, { error: 'bad_request' });
+        const subject = await google.subject(body.credential);
+        if (!subject) return done(c, path, started, 403, { error: 'google_refused' });
+        const accountId = await store.signIn(identityKeyOf(pepper, 'google', subject), crypto.randomUUID(), started);
+        await bringAlong(accountId, body.refs);
+        await openSession(c, accountId, started);
+        return done(c, path, started, 200, { loggedIn: true });
+    });
+
+    const signedIn = (c: Context) => sessionOf(c, store, pepper, nowMs());
     const forget = (c: Context) => deleteCookie(c, SESSION_COOKIE, { path: '/', secure: true });
 
     app.get('/api/me', async (c) => {
         const started = nowMs();
         const me = await signedIn(c);
         if (!me) return done(c, '/api/me', started, 401, { error: 'logged_out' });
-        const visits = (await store.visits(me.accountKey)).sort((a, b) => b.requestedAt - a.requestedAt);
+        const visits = (await store.visits(me.accountId)).sort((a, b) => b.requestedAt - a.requestedAt);
         // Statuses read as the status page gives them: `Accepted`, not `accepted`.
         return done(c, '/api/me', started, 200, { visits: visits.map((v) => ({ ...v, status: v.status.charAt(0).toUpperCase() + v.status.slice(1) })) });
     });
@@ -181,7 +215,7 @@ export function loginRoutes(deps: LoginDeps & {
         if ((await read(c)).confirm !== true) return done(c, path, started, 400, { error: 'bad_request' });
         const me = await signedIn(c);
         if (!me) return done(c, path, started, 401, { error: 'logged_out' });
-        await store.deleteAccount(me.accountKey);
+        await store.deleteAccount(me.accountId);
         await store.deleteSession(me.tokenHash);
         forget(c);
         return done(c, path, started, 200, { deleted: true });

@@ -19,6 +19,7 @@ import { abdmConfigView } from './services/AbdmRelayService';
 import { ABDM_NOT_AVAILABLE, abdmInThisBuild, cloudOffered, isAbdmMethod, sealedInThisBuild } from '../shared/features';
 import { hostedAvailable } from './sealed/available';
 import { connect as connectHosted } from './sealed/choice';
+import { hasServerConnection } from './client/connection-store';
 import { FideliusService, parseKeyMaterial } from './services/FideliusService';
 import { DatabaseService } from './services/DatabaseService';
 import { assertBackupFolder, backupCopyTarget as copyTargetFor } from './services/BackupFolder';
@@ -555,7 +556,7 @@ ipcMain.handle('hosted:connect', async (_event, input) => {
         userData: userDataPath,
         fetch: ((url: string, init?: RequestInit) => net.fetch(url, init)) as typeof globalThis.fetch,
         available: hosted(),
-        canConnect: () => !securityService.isSetup(userDataPath).isSetup
+        canConnect: () => !securityService.isSetup(userDataPath).isSetup && !hasServerConnection(userDataPath)
     });
     // Let the reply reach the window before restarting into the hosted screens.
     if (result.ok) setTimeout(() => { app.relaunch(); app.exit(0); }, 750);

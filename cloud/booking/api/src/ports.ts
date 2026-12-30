@@ -170,7 +170,8 @@ export interface BookingStore {
     /** Counts one attempt to cancel; false once `max` have been made. */
     takeCancelTry(ref: string, max: number): Promise<boolean>;
     /** Ties an existing booking to a login's history. */
-    link(ref: string, accountId: string): Promise<void>;
+    /** Moves the booking from `from` (its account when read) to `accountId`; false if another claim got there first. */
+    link(ref: string, accountId: string, from: string | undefined): Promise<boolean>;
 }
 
 // ---- Optional patient login ----

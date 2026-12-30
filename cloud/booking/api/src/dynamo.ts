@@ -302,14 +302,14 @@ export class DynamoBookingStore implements BookingStore {
         })));
     }
 
-    async link(ref: string, accountId: string) {
-        await conditional(() => this.db.send(new UpdateCommand({
+    link(ref: string, accountId: string, from: string | undefined) {
+        return conditional(() => this.db.send(new UpdateCommand({
             TableName: this.table,
             Key: { ref },
             UpdateExpression: 'SET accountId = :a',
-            ConditionExpression: 'attribute_exists(#ref)',
+            ConditionExpression: `attribute_exists(#ref) AND ${from ? 'accountId = :from' : 'attribute_not_exists(accountId)'}`,
             ExpressionAttributeNames: { '#ref': 'ref' },
-            ExpressionAttributeValues: { ':a': accountId }
+            ExpressionAttributeValues: { ':a': accountId, ...(from ? { ':from': from } : {}) }
         })));
     }
 
@@ -467,21 +467,30 @@ export class DynamoAccountStore implements AccountStore {
         return Boolean(await this.item(`acct#${accountId}`, 'account'));
     }
 
-    async signIn(identity: string, newAccountId: string, nowMs: number) {
-        const created = await conditional(() => this.db.send(new PutCommand({
-            TableName: this.table,
-            Item: { pk: `login#${identity}`, sk: 'login', accountId: newAccountId },
-            ConditionExpression: 'attribute_not_exists(pk)'
-        })));
-        const accountId = created ? newAccountId : (await this.item(`login#${identity}`, 'login'))?.accountId as string;
-        // Written on every sign-in, so a half-made account is completed.
-        await this.db.send(new UpdateCommand({
-            TableName: this.table,
-            Key: { pk: `acct#${accountId}`, sk: 'account' },
-            UpdateExpression: 'SET createdAt = if_not_exists(createdAt, :now) ADD logins :login',
-            ExpressionAttributeValues: { ':now': nowMs, ':login': new Set([identity]) }
-        }));
-        return accountId;
+    async signIn(identity: string, newAccountId: string, nowMs: number): Promise<string> {
+        const login = { pk: `login#${identity}`, sk: 'login' };
+        for (let attempt = 0; attempt < 3; attempt++) {
+            try {
+                // The identity and its account are made together or not at all.
+                await this.db.send(new TransactWriteCommand({
+                    TransactItems: [
+                        { Put: { TableName: this.table, Item: { ...login, accountId: newAccountId }, ConditionExpression: 'attribute_not_exists(pk)' } },
+                        { Put: { TableName: this.table, Item: { pk: `acct#${newAccountId}`, sk: 'account', createdAt: nowMs, logins: new Set([identity]) } } }
+                    ]
+                }));
+                return newAccountId;
+            } catch (error) {
+                if ((error as { name?: string })?.name !== 'TransactionCanceledException') throw error;
+            }
+            const accountId = (await this.item(login.pk, login.sk))?.accountId as string | undefined;
+            if (!accountId) continue;
+            if (await this.hasAccount(accountId)) return accountId;
+            // Its account was deleted under it: drop the stale row, only if still that one.
+            await conditional(() => this.db.send(new DeleteCommand({
+                TableName: this.table, Key: login, ConditionExpression: 'accountId = :a', ExpressionAttributeValues: { ':a': accountId }
+            })));
+        }
+        throw new Error('Booking API: sign-in kept losing to other changes.');
     }
 
     private async rows(accountId: string) {

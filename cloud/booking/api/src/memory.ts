@@ -178,9 +178,11 @@ export class MemoryBookingStore implements BookingStore {
         return true;
     }
 
-    async link(ref: string, accountId: string) {
+    async link(ref: string, accountId: string, from: string | undefined) {
         const row = this.rows.get(ref);
-        if (row) row.accountId = accountId;
+        if (!row || row.accountId !== from) return false;
+        row.accountId = accountId;
+        return true;
     }
 }
 

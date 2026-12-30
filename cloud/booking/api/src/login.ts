@@ -144,7 +144,7 @@ export function loginRoutes(deps: LoginDeps & {
             } else if (booking.accountId && booking.accountId !== accountId && (await store.hasAccount(booking.accountId))) continue;
             const clinic = await deps.clinics.get(booking.clinicId);
             if (!clinic) continue;
-            await deps.bookings.link(ref, accountId);
+            if (!(await deps.bookings.link(ref, accountId, booking.accountId))) continue;
             await store.putVisit(accountId, accountVisit(booking, clinic));
         }
     };

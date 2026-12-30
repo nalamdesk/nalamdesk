@@ -605,6 +605,9 @@ export class SettingsComponent implements OnInit, OnDestroy {
     }
   }
 
+  /** A clinic-wide doctor ID saved earlier; still shown so it can be cleared. */
+  clinicHprSaved = false;
+
   async loadAbdmConfig() {
     try {
       const config = await this.dataService.invoke<any>('abdmGetConfig');
@@ -615,14 +618,16 @@ export class SettingsComponent implements OnInit, OnDestroy {
             forced_mock: !!config.forced_mock,
             paired: !!config.paired,
             paired_hfr_id: config.paired_hfr_id || '',
-            hip_id: config.hip_id || '',
-            counter_id: config.counter_id || '',
-            hfr_id: config.hfr_id || '',
+            // Pairing already knows the facility; its registry ID is also its HIP ID.
+            hip_id: config.hip_id || config.paired_hfr_id || '',
+            counter_id: config.counter_id || (config.paired_hfr_id ? 'Counter-1' : ''),
+            hfr_id: config.hfr_id || config.paired_hfr_id || '',
             hpr_id: config.hpr_id || '',
             hip_endpoint: config.hip_endpoint || '',
             has_recipient_key: !!config.has_recipient_key,
             unavailable: config.unavailable || ''
           };
+          this.clinicHprSaved = !!config.hpr_id;
           this.abdmRecipientKey = '';
           void this.generateQr();
         }

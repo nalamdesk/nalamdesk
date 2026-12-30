@@ -1525,7 +1525,8 @@ handleGuardedDb('db:abdmHiuRequestConsent', (_, payload) => {
         abhaAddress: args.abhaAddress,
         hiTypes: args.hiTypes,
         dateFrom: args.dateFrom ?? null,
-        dateTo: args.dateTo ?? null
+        dateTo: args.dateTo ?? null,
+        doctorId: args.doctorId ?? null
     }, user.id);
 });
 handleGuardedDb('db:abdmHiuGetConsents', (_, payload) => {

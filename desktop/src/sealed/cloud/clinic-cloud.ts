@@ -677,8 +677,8 @@ export function clinicCloud(device: SealedDevice, host: CloudHost) {
         if (method === 'abdmTransferBundle') return transfer(facilityId, payload['bundle']);
         if (method === 'abdmReadRecipientKey') return parseKeyMaterial(String(args[0] ?? ''));
         if (method === 'abdmHiuRequestConsent') {
-            const { patientId = null, abhaAddress, hiTypes, dateFrom = null, dateTo = null } = payload;
-            return hiuFor(facilityId).requestConsent({ patientId, abhaAddress, hiTypes, dateFrom, dateTo }, user.id);
+            const { patientId = null, abhaAddress, hiTypes, dateFrom = null, dateTo = null, doctorId = null } = payload;
+            return hiuFor(facilityId).requestConsent({ patientId, abhaAddress, hiTypes, dateFrom, dateTo, doctorId }, user.id);
         }
         if (method === 'abdmHiuFetchRecords') return fetchRecords(facilityId, Number(payload['consentId']), user.id);
         if (method === 'abdmHiuGetExternalRecords') return externalRecords(facilityId, Number(payload['patientId']));

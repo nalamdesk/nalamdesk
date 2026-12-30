@@ -358,7 +358,7 @@ describe('SettingsComponent Validation', () => {
         await component.loadAbdmConfig();
 
         expect(component.abdmConfig).toMatchObject({
-            mock: false, forced_mock: false, paired: true, paired_hfr_id: 'IN2710000123', hip_id: ''
+            mock: false, forced_mock: false, paired: true, paired_hfr_id: 'IN2710000123', hip_id: 'IN2710000123'
         });
     });
 
@@ -418,6 +418,13 @@ describe('SettingsComponent Validation', () => {
             hfr_id: 'HFR-1',
             hpr_id: 'HPR-2'
         }));
+    });
+
+    it('fills the facility fields from pairing when nothing is saved', async () => {
+        mockData.invoke.mockResolvedValue({ paired: true, paired_hfr_id: 'IN0000000001' });
+        await component.loadAbdmConfig();
+        expect(component.abdmConfig).toMatchObject({ hip_id: 'IN0000000001', hfr_id: 'IN0000000001', counter_id: 'Counter-1' });
+        expect(component.clinicHprSaved).toBe(false);
     });
 
     it('loads and acknowledges inbox callbacks', async () => {

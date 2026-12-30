@@ -128,7 +128,9 @@ describeUnits('live HIU consent through the relay on a real database (#164)', ()
         const service = new DatabaseService();
         service.setDb(db);
         await service.migrate();
-        service.saveSettings({ clinic_name: 'Clinic', doctor_name: 'Dr. Asha', abdm_hpr_id: '71-0001' });
+        service.saveSettings({ clinic_name: 'Clinic' });
+        const doctor = Number(db.prepare(`INSERT INTO users (username, password, role, name, abdm_hpr_id)
+            VALUES ('asha', 'no sign-in', 'doctor', 'Dr. Asha', '71-0001')`).run().lastInsertRowid);
         const calls: Array<{ path: string; body: any; requestId?: string }> = [];
         let n = 0;
         const { unit, assertOutsideUnit } = testUnit(sqliteSnapshot(db));
@@ -149,7 +151,7 @@ describeUnits('live HIU consent through the relay on a real database (#164)', ()
             },
             hiuId: () => 'IN3310000001',
             dataPushUrl: () => 'https://relay.test/hiu/data-push/tok',
-            requester: (userId) => service.getHiuRequester(userId),
+            requester: (userId) => service.getHiuRequester(userId ?? doctor),
             newRequestId: () => `req-${++n}`
         });
         const processor = new AbdmMailboxProcessor({ store: service, hiu, relay: () => async () => ({ status: 202, body: null }) });
@@ -263,7 +265,7 @@ describeUnits('live HIU consent through the relay on a real database (#164)', ()
         expect(() => service.findHiuArtefact('status' as any, 'x')).toThrow('Unknown artefact lookup');
         expect(service.findHiuArtefact('id', '  ')).toBeNull();
         expect(service.updateHiuArtefact('none', { bogus: 'x' })).toBeNull();
-        expect(service.getHiuRequester(12345)).toEqual({ name: 'Dr. Asha', hprId: '71-0001' });
+        expect(service.getHiuRequester(12345)).toEqual({ name: 'Clinic', hprId: null, licenseNumber: null });
         db.close();
     });
 });

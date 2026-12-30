@@ -49,7 +49,7 @@ export interface HiuDeps {
     /** Where HIPs push records for this clinic: the relay's data push URL from pairing. */
     dataPushUrl?: () => string | null;
     /** The clinician named on a consent request. */
-    requester?: (actingUserId?: number) => { name: string; hprId: string | null };
+    requester?: (actingUserId?: number) => { name: string; hprId: string | null; licenseNumber?: string | null };
     newRequestId?: () => string;
     /**
      * Makes and keeps a key pair for one records request, as ABDM asks.
@@ -77,6 +77,8 @@ export interface HiuConsentRequest {
     hiTypes: string[];
     dateFrom?: string | null;
     dateTo?: string | null;
+    /** The doctor the request is made for; the signed-in user when left out. */
+    doctorId?: number | null;
 }
 
 // Mock-mode retention for fetched records (matches the issue's 30-day rule).
@@ -423,8 +425,14 @@ export class HiuService {
         const unknown = hiTypes.filter((t) => !(HI_TYPES as readonly string[]).includes(t));
         if (unknown.length > 0) throw new Error(`Unknown health information type: ${unknown.join(', ')}`);
         const range = this.dateRange(input?.dateFrom, input?.dateTo);
+        const requester = await this.unit(() => this.deps.requester?.(input?.doctorId ?? actingUserId));
+        // ABDM refuses a consent request whose requester has no identifier.
+        const registration = requester?.hprId || requester?.licenseNumber;
+        if (!requester || !registration) {
+            throw new Error('ABDM needs the requesting doctor\'s registry number. Choose a doctor who has an HPR ID or licence number, or add it under Settings, Users.');
+        }
         const requestId = this.newRequestId();
-        const { created, requester } = await this.unit(() => ({
+        const { created } = await this.unit(() => ({
             created: store.createConsentRequest({
                 patientId: input?.patientId ?? null,
                 abhaAddress: input?.abhaAddress,
@@ -432,8 +440,7 @@ export class HiuService {
                 dateFrom: input?.dateFrom ?? null,
                 dateTo: input?.dateTo ?? null,
                 gatewayRequestId: requestId
-            }, actingUserId),
-            requester: this.deps.requester?.(actingUserId) ?? { name: 'Clinic', hprId: null }
+            }, actingUserId)
         }));
         const body = {
             consent: {
@@ -442,7 +449,7 @@ export class HiuService {
                 hiu: { id: hiuId },
                 requester: {
                     name: requester.name,
-                    ...(requester.hprId ? { identifier: { type: 'REGNO', value: requester.hprId, system: 'https://www.mciindia.org' } } : {})
+                    identifier: { type: 'REGNO', value: registration, system: 'https://www.mciindia.org' }
                 },
                 hiTypes,
                 permission: {

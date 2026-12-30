@@ -1487,5 +1487,26 @@ describe('PatientDetailsComponent', () => {
             expect(card).toContain('active_medications?.length || 0');
         });
     });
-});
 
+    describe('requesting outside records', () => {
+        const doctors = [{ id: 10, name: 'Dr. A' }, { id: 11, name: 'Dr. B' }];
+        const open = async (userId: number, visits: any[]) => {
+            (component as any).dataService.invoke = vi.fn().mockResolvedValue(doctors);
+            component.patient = { abha_address: 'a@sbx' } as any;
+            component.currentUser = { id: userId, role: 'doctor' } as any;
+            component.visits = visits;
+            component.showConsentForm = false;
+            await component.toggleConsentForm();
+            return component.consentForm;
+        };
+
+        it('fills in the address and the signed-in doctor', async () => {
+            expect(await open(11, [{ doctor_id: 10 }])).toMatchObject({ abhaAddress: 'a@sbx', doctorId: 11 });
+        });
+
+        it('falls back to the doctor who last saw the patient, else asks', async () => {
+            expect((await open(1, [{ doctor_id: 11 }])).doctorId).toBe(11);
+            expect((await open(1, [])).doctorId).toBeNull();
+        });
+    });
+});

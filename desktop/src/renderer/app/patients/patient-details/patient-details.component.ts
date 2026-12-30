@@ -413,12 +413,18 @@ const ARRIVALS_EVERY_MS = 10_000;
                     <div class="flex items-center justify-between gap-2">
                         <span class="text-xs text-gray-500">{{ externalRecords.length }} outside record(s)</span>
                         <div class="flex items-center gap-2">
-                            <button *ngIf="canMutateSafety" (click)="showConsentForm = !showConsentForm" class="text-xs bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 font-bold px-2.5 py-1.5 rounded transition">Request records</button>
+                            <button *ngIf="canMutateSafety" (click)="toggleConsentForm()" class="text-xs bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 font-bold px-2.5 py-1.5 rounded transition">Request records</button>
                             <button *ngIf="canMutateSafety && externalRecords.length > 0" (click)="clearExternalCache()" class="text-xs text-gray-500 hover:text-red-600 border border-gray-200 hover:border-red-200 px-2.5 py-1.5 rounded transition">Clear cache</button>
                         </div>
                     </div>
 
                     <div *ngIf="showConsentForm" class="rounded-lg border border-blue-200 bg-blue-50/50 p-4 space-y-3">
+                        <label *ngIf="consentDoctors.length" class="block text-xs font-semibold text-gray-700">Requesting doctor
+                            <select [(ngModel)]="consentForm.doctorId" class="mt-1 w-full border p-2 rounded text-sm bg-white outline-none focus:ring-2 focus:ring-blue-500">
+                                <option [ngValue]="null">Choose a doctor</option>
+                                <option *ngFor="let d of consentDoctors" [ngValue]="d.id">{{ d.name || d.username }}</option>
+                            </select>
+                        </label>
                         <label class="block text-xs font-semibold text-gray-700">Health ID address
                             <input [(ngModel)]="consentForm.abhaAddress" placeholder="name@abdm" class="mt-1 w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-blue-500 font-mono">
                         </label>
@@ -1104,7 +1110,8 @@ export class PatientDetailsComponent implements OnInit, OnDestroy {
     hasAbdm = false;
     consentBusy = false;
     consentError = '';
-    consentForm = { abhaAddress: '', hiTypes: ['Prescription', 'DiagnosticReport'] as string[], dateFrom: '', dateTo: '' };
+    consentForm = { abhaAddress: '', hiTypes: ['Prescription', 'DiagnosticReport'] as string[], dateFrom: '', dateTo: '', doctorId: null as number | null };
+    consentDoctors: any[] = [];
 
     consentChipClass(status: unknown): string {
         switch (String(status || '').toLowerCase()) {
@@ -1184,6 +1191,25 @@ export class PatientDetailsComponent implements OnInit, OnDestroy {
             : [...selected, type];
     }
 
+    /** Opens or closes the request form, filled in with what the chart already knows. */
+    async toggleConsentForm(): Promise<void> {
+        this.showConsentForm = !this.showConsentForm;
+        if (!this.showConsentForm) return;
+        // Rebuilt on each opening, so nothing carries over from another chart.
+        this.consentForm = {
+            abhaAddress: this.patient?.abha_address || '', hiTypes: ['Prescription', 'DiagnosticReport'],
+            dateFrom: '', dateTo: '', doctorId: null
+        };
+        const doctors = await this.dataService.invoke<any[]>('getDoctors').catch(() => []);
+        this.ngZone.run(() => {
+            this.consentDoctors = doctors || [];
+            const known = (id: unknown) => this.consentDoctors.find((d) => Number(d.id) === Number(id))?.id ?? null;
+            const lastSeenBy = (this.visits || []).find((v: any) => known(v.doctor_id) !== null)?.doctor_id;
+            this.consentForm.doctorId = known(this.currentUser?.id) ?? known(lastSeenBy)
+                ?? (this.consentDoctors.length === 1 ? this.consentDoctors[0].id : null);
+        });
+    }
+
     async requestExternalConsent(): Promise<void> {
         this.consentError = '';
         const address = this.consentForm.abhaAddress.trim() || this.patient?.abha_address || '';
@@ -1202,11 +1228,12 @@ export class PatientDetailsComponent implements OnInit, OnDestroy {
                 abhaAddress: address,
                 hiTypes: this.consentForm.hiTypes,
                 dateFrom: this.consentForm.dateFrom || null,
-                dateTo: this.consentForm.dateTo || null
+                dateTo: this.consentForm.dateTo || null,
+                doctorId: this.consentForm.doctorId
             });
             this.ngZone.run(() => {
                 this.showConsentForm = false;
-                this.consentForm = { abhaAddress: '', hiTypes: ['Prescription', 'DiagnosticReport'], dateFrom: '', dateTo: '' };
+                this.consentForm = { abhaAddress: '', hiTypes: ['Prescription', 'DiagnosticReport'], dateFrom: '', dateTo: '', doctorId: null };
                 this.consentBusy = false;
             });
             await this.loadExternal();

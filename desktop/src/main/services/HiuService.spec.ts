@@ -397,12 +397,29 @@ describeUnits('HiuService (live through the relay)', () => {
         expect(store.consents.size).toBe(1);
     });
 
-    it('defaults to the last five years and leaves out an unknown HPR ID', async () => {
-        const { svc, send } = live({ requester: undefined });
+    it('identifies the requester by licence number without an HPR ID, over the last five years', async () => {
+        const { svc, send } = live({ requester: () => ({ name: 'Dr. Asha', hprId: null, licenseNumber: 'TNMC-1' }) });
         await svc.requestConsent({ abhaAddress: 'a@sbx', hiTypes: ['OPConsultation'] });
         const body = (send.mock.calls[0] as any[])[3];
-        expect(body.consent.requester).toEqual({ name: 'Clinic' });
+        expect(body.consent.requester.identifier).toMatchObject({ type: 'REGNO', value: 'TNMC-1' });
         expect(body.consent.permission.dateRange).toEqual({ from: '2021-10-21T10:00:00.000Z', to: '2026-10-20T10:00:00.000Z' });
+    });
+
+    it('asks in the name of the chosen doctor, not the person signed in', async () => {
+        const requester = vi.fn((id?: number) => ({ name: `Doctor ${id}`, hprId: `HPR-${id}`, licenseNumber: null }));
+        const { svc, send } = live({ requester });
+        await svc.requestConsent({ abhaAddress: 'a@sbx', hiTypes: ['OPConsultation'], doctorId: 7 }, 1);
+        expect((send.mock.calls[0] as any[])[3].consent.requester).toMatchObject({ name: 'Doctor 7', identifier: { value: 'HPR-7' } });
+    });
+
+    it('says what to add, and sends nothing, when the requester has no registry number', async () => {
+        for (const requester of [undefined, () => ({ name: 'Root', hprId: null, licenseNumber: null })]) {
+            const { svc, send, store } = live({ requester });
+            await expect(svc.requestConsent({ abhaAddress: 'a@sbx', hiTypes: ['OPConsultation'] }))
+                .rejects.toThrow('under Settings, Users');
+            expect(send).not.toHaveBeenCalled();
+            expect(store.consents.size).toBe(0);
+        }
     });
 
     it('refuses unknown types, bad dates, an unpaired facility, and drops a request the gateway refused', async () => {

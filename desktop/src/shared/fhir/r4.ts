@@ -254,4 +254,5 @@ export interface Condition extends Resource {
     subject: Reference;
     encounter?: Reference;
     onsetDateTime?: string;
+    recordedDate?: string;
 }

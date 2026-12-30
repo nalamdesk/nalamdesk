@@ -12825,6 +12825,10 @@ html:has(.drawer-toggle:checked) {
   visibility: visible;
 }
 
+.invisible {
+  visibility: hidden;
+}
+
 .collapse {
   visibility: collapse;
 }
@@ -13049,6 +13053,11 @@ html:has(.drawer-toggle:checked) {
 
 .m-4 {
   margin: 1rem;
+}
+
+.-my-2 {
+  margin-top: -0.5rem;
+  margin-bottom: -0.5rem;
 }
 
 .mx-2 {
@@ -13318,6 +13327,10 @@ html:has(.drawer-toggle:checked) {
   height: 24rem;
 }
 
+.h-\[0\.8em\] {
+  height: 0.8em;
+}
+
 .h-\[100dvh\] {
   height: 100dvh;
 }
@@ -13522,6 +13535,10 @@ html:has(.drawer-toggle:checked) {
   width: 0.875rem;
 }
 
+.w-3\/5 {
+  width: 60%;
+}
+
 .w-32 {
   width: 8rem;
 }
@@ -13532,6 +13549,10 @@ html:has(.drawer-toggle:checked) {
 
 .w-4 {
   width: 1rem;
+}
+
+.w-4\/5 {
+  width: 80%;
 }
 
 .w-40 {
@@ -13584,6 +13605,10 @@ html:has(.drawer-toggle:checked) {
 
 .w-\[140\%\] {
   width: 140%;
+}
+
+.w-\[2\.5ch\] {
+  width: 2.5ch;
 }
 
 .w-\[320px\] {
@@ -16963,6 +16988,12 @@ app-visit .visit-chart {
   color: rgb(255 255 255 / var(--tw-text-opacity, 1));
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .motion-reduce\:animate-none {
+    animation: none;
+  }
+}
+
 @media not all and (min-width: 1024px) {
   .max-lg\:hidden {
     display: none;
@@ -17199,6 +17230,10 @@ app-visit .visit-chart {
 
   .sm\:grid-cols-2 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .sm\:grid-cols-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .sm\:flex-row {

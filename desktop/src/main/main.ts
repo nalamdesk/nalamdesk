@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, clipboard, shell, dialog } from 'electron';
+import { app, BrowserWindow, ipcMain, clipboard, shell, dialog, net } from 'electron';
 import { askBeforeLosingText } from './leaveWarning';
 import * as path from 'path';
 import { autoUpdater } from 'electron-updater';
@@ -16,7 +16,9 @@ import { CrashService } from './services/CrashService';
 import { SecurityService } from './services/SecurityService';
 import { ElectronSafeStorageDeviceKeyStore, isDeviceCryptoFailure } from './services/DeviceKeyStore';
 import { abdmConfigView } from './services/AbdmRelayService';
-import { ABDM_NOT_AVAILABLE, abdmInThisBuild, cloudOffered, isAbdmMethod } from '../shared/features';
+import { ABDM_NOT_AVAILABLE, abdmInThisBuild, cloudOffered, isAbdmMethod, sealedInThisBuild } from '../shared/features';
+import { hostedAvailable } from './sealed/available';
+import { connect as connectHosted } from './sealed/choice';
 import { FideliusService, parseKeyMaterial } from './services/FideliusService';
 import { DatabaseService } from './services/DatabaseService';
 import { assertBackupFolder, backupCopyTarget as copyTargetFor } from './services/BackupFolder';
@@ -543,6 +545,21 @@ ipcMain.handle('auth:acknowledgeRecoveryCode', async (_event, { recoveryCode }) 
     // Cloud backup learns a new code at once; if it cannot, its card asks for it.
     void cloudBackup.addRecoveryCode(recoveryCode).catch((error) => log.warn('[CloudBackup]', error.message));
     return { success: true };
+});
+
+// First run: connect to an organisation hosted by NalamDesk instead of creating a vault.
+const hosted = () => hostedAvailable(app.isPackaged, sealedInThisBuild(stampedIdentity));
+ipcMain.handle('hosted:available', () => hosted());
+ipcMain.handle('hosted:connect', async (_event, input) => {
+    const result = await connectHosted(input, {
+        userData: userDataPath,
+        fetch: ((url: string, init?: RequestInit) => net.fetch(url, init)) as typeof globalThis.fetch,
+        available: hosted(),
+        canConnect: () => !securityService.isSetup(userDataPath).isSetup
+    });
+    // Let the reply reach the window before restarting into the hosted screens.
+    if (result.ok) setTimeout(() => { app.relaunch(); app.exit(0); }, 750);
+    return result;
 });
 
 // First run: join a NalamDesk Server instead of creating a vault (#194).

@@ -59,6 +59,8 @@ export const connectorAllows = (access: Exclude<ConnectorAccess, 'policy'>, role
 
 /** A device on older code than the records: it carries on only once it is updated. */
 export const OUTDATED = 'NalamDesk has been updated. Reload this page to carry on.';
+/** The same, said in the desktop app, whose pages only an update of the app replaces. */
+export const UPDATE_APP = 'Your organisation uses a newer NalamDesk. Update NalamDesk on this computer to carry on.';
 export const UPDATE_NEEDS_SERVICE = 'NalamDesk has been updated. Connect to the internet once, so that the records can be brought up to date.';
 
 export const NO_CLOUD = 'ABDM and online booking are not running on this device. Reload the page.';

@@ -11,6 +11,7 @@ import { PRIVACY_URL, TERMS_URL } from '../../shared/terms';
 import { readRecoveryCode } from '../../shared/sealed/recovery';
 import { recoverySheet, recoveryText } from '../../shared/sealed/recovery-sheet';
 import { apartText, entered, workName } from '../offline/banner';
+import { OUTDATED, UPDATE_APP } from '../../shared/sealed/connector';
 import { openScreens } from './open-screens';
 
 const element = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -317,6 +318,9 @@ function stopped(message: string) {
     if (message.includes('removed from the organisation')) {
         status('');
         view('removed');
+    } else if (hosted && message === OUTDATED) {
+        // Reloading brings nothing newer here: the pages are part of the app.
+        status(UPDATE_APP, true);
     } else {
         status(`Stopped: ${message}`, true);
     }
@@ -330,6 +334,7 @@ function queue(work: () => Promise<unknown>) {
             await work();
         } catch (error: any) {
             if (String(error.message).includes('removed from the organisation')) stopped(error.message);
+            else if (error.message === OUTDATED) stopped(error.message);
             else status(error.message, true);
         }
     });
@@ -389,6 +394,11 @@ on('forget', async () => {
     await records.request('forget', undefined);
     location.reload();
 });
+
+// In the desktop app, an address given on its first screen can be taken back from here.
+const hosted = (globalThis as { nalamdeskHosted?: { address(): Promise<string | null>; leave(): Promise<void> } }).nalamdeskHosted;
+void hosted?.address().then((address) => { element('leave-hosted').hidden = !address; });
+element('leave-hosted').addEventListener('click', () => act(() => hosted!.leave()));
 
 records.onApart = (apart) => { element('apart').textContent = apartText(apart); };
 records.onAlarm = stopped;

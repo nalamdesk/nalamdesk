@@ -276,6 +276,15 @@ The app then opens only the sealed records, as one more device. It serves the
 pages it was built with from its own address and passes their requests to the
 service, so the service cannot change the code on that computer.
 
+A test build, or a source run that has built the pages, also offers this on the
+first setup screen: "Connect this computer to it", under the question about a
+hosted organisation. It takes the service's address, checks that `/healthz`
+answers, keeps only the address (`hosted-organisation.json`) and restarts. The
+computer then asks to join like any other device. "Stop using this hosted
+organisation on this computer", on the sign-in page, forgets the address and
+what the window had kept, and returns to the first screen. A computer that
+already has its own records or has joined a server is not offered it.
+
 A test build (the release workflow's "Test build", which stays a draft) carries
 the pages too. The app installed from it starts as usual, and is switched by the
 same two variables, for example on a Mac:

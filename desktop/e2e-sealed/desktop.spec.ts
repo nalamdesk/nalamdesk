@@ -113,3 +113,21 @@ test('pages that come and go leave no connection to the service behind', async (
     await expect(page.getByTestId('sealed-device')).toHaveCount(1);
     await app.close();
 });
+
+test('an address given on the first screen opens the organisation, and can be taken back', async () => {
+    const computer = path.join(data, 'computer');
+    const choice = path.join(computer, 'hosted-organisation.json');
+    fs.mkdirSync(computer, { recursive: true });
+    // As the first screen leaves it; no switch is set.
+    fs.writeFileSync(choice, JSON.stringify({ service: `http://localhost:${PORT}` }));
+    const { app, page } = await start({ NALAMDESK_SEALED_RECORDS: '', NALAMDESK_SEALED_SERVICE: '' });
+    await arrived(page);
+    expect(page.url()).toBe('nalamdesk-sealed://app/app.html');
+
+    // The restart itself is left out: a new process would be out of this test's reach.
+    await app.evaluate(({ app }) => { app.relaunch = () => undefined; });
+    const gone = app.waitForEvent('close');
+    await page.getByRole('button', { name: 'Stop using this hosted organisation on this computer' }).click();
+    await gone;
+    expect(fs.existsSync(choice)).toBe(false);
+});

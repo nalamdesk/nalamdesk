@@ -35,6 +35,18 @@ function asWritten(code: string): string {
   return /^[0-9A-F]{32}$/.test(hex) ? hex.match(/.{8}/g)!.join('-') : code;
 }
 
+const HOSTED_ERRORS: Record<string, string> = {
+  INVALID_ADDRESS: 'Enter the https address you open in your browser, for example records.myclinic.in.',
+  UNREACHABLE: 'Cannot reach that address. Check it and your internet connection.',
+  NOT_HOSTED: 'That address is not a NalamDesk hosted service.',
+  ALREADY_SET_UP: 'This computer already holds a clinic vault, so it cannot also connect to a hosted organisation.',
+  NOT_AVAILABLE: 'This version of NalamDesk cannot connect to hosted organisations.'
+};
+
+export function hostedErrorMessage(error?: string): string {
+  return (error && HOSTED_ERRORS[error]) || 'Could not connect. Try again.';
+}
+
 export function connectErrorMessage(error?: string, byLink = false): string {
   return (error && ((byLink && LINK_ERRORS[error]) || CONNECT_ERRORS[error])) || 'Could not connect. Try again or ask your admin for a new code.';
 }
@@ -172,6 +184,12 @@ export function connectErrorMessage(error?: string, byLink = false): string {
                     Restore from the cloud
                   </button>
                 </p>
+                <p *ngIf="hostedAvailable" class="mt-6 text-sm text-gray-400">
+                  Is your organisation hosted by NalamDesk?
+                  <button type="button" (click)="step = HOSTED_STEP" class="text-blue-400 hover:text-blue-300 underline" data-testid="connect-hosted-start">
+                    Connect this computer to it
+                  </button>
+                </p>
                 <p *ngIf="canConnectToServer" class="mt-6 text-sm text-gray-400">
                   Your clinic or hospital runs a NalamDesk Server?
                   <button type="button" (click)="step = CONNECT_STEP" class="text-blue-400 hover:text-blue-300 underline" data-testid="connect-server-start">
@@ -218,6 +236,27 @@ export function connectErrorMessage(error?: string, byLink = false): string {
               <button type="submit" [disabled]="isConnecting || (!serverUrl && !joinLinkHost) || !joinCode || !!connectedTo"
                 class="px-6 py-2 bg-blue-600 hover:bg-blue-700 rounded text-white font-medium disabled:opacity-50 disabled:cursor-not-allowed">
                 {{ isConnecting ? 'Connecting…' : 'Connect' }}
+              </button>
+            </div>
+          </form>
+
+          <!-- Connect to an organisation hosted by NalamDesk -->
+          <form *ngIf="step === HOSTED_STEP" (ngSubmit)="connectToHosted()" data-testid="connect-hosted-form">
+            <h3 class="text-xl font-semibold mb-2 text-white">Connect to a hosted organisation</h3>
+            <p class="text-gray-300 mb-6 text-sm">
+              This computer becomes one of your organisation's devices. NalamDesk restarts, then asks for your Organisation ID,
+              username and password, and an administrator allows it.
+            </p>
+            <label for="hosted-address" class="block text-gray-400 text-sm mb-1">Address of the hosted service</label>
+            <input id="hosted-address" name="hostedAddress" [(ngModel)]="hostedAddress" placeholder="The address you open in your browser"
+              autocomplete="off" spellcheck="false" class="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2 text-white">
+            <p *ngIf="hostedError" aria-live="polite" class="text-red-400 text-sm mt-2">{{ hostedError }}</p>
+            <p *ngIf="hostedConnected" aria-live="polite" class="text-green-400 text-sm mt-2">Found it. Restarting NalamDesk…</p>
+            <div class="mt-8 flex justify-between">
+              <button type="button" (click)="step = 1" class="text-gray-400 hover:text-white" [disabled]="isConnecting">Back</button>
+              <button type="submit" [disabled]="isConnecting || !hostedAddress.trim() || hostedConnected"
+                class="px-6 py-2 bg-blue-600 hover:bg-blue-700 rounded text-white font-medium disabled:opacity-50 disabled:cursor-not-allowed">
+                {{ isConnecting ? 'Checking…' : 'Connect' }}
               </button>
             </div>
           </form>
@@ -372,6 +411,13 @@ export class SetupComponent implements OnInit {
   connectError = '';
   connectedTo = '';
 
+  // A hosted organisation: offered only by a build that carries its screens.
+  readonly HOSTED_STEP = 11;
+  hostedAvailable = false;
+  hostedAddress = '';
+  hostedError = '';
+  hostedConnected = false;
+
   password = '';
   confirmPassword = '';
   clinicName = '';
@@ -398,6 +444,30 @@ export class SetupComponent implements OnInit {
   ngOnInit() {
     this.checkRecovery();
     this.checkCloudRestore();
+    this.checkHosted();
+  }
+
+  async checkHosted() {
+    try {
+      const available = await (globalThis as any).electron?.hostedOrganisation?.available();
+      this.ngZone.run(() => { this.hostedAvailable = !!available; });
+    } catch { /* the usual setup still works */ }
+  }
+
+  async connectToHosted() {
+    this.isConnecting = true;
+    this.hostedError = '';
+    try {
+      const result = await (window as any).electron.hostedOrganisation.connect({ address: this.hostedAddress });
+      this.ngZone.run(() => {
+        if (result?.ok) this.hostedConnected = true;
+        else this.hostedError = hostedErrorMessage(result?.error);
+      });
+    } catch {
+      this.ngZone.run(() => { this.hostedError = hostedErrorMessage(); });
+    } finally {
+      this.ngZone.run(() => { this.isConnecting = false; });
+    }
   }
 
   async checkCloudRestore() {

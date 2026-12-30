@@ -340,3 +340,31 @@ describe('SetupComponent joining a server', () => {
         expect(connectErrorMessage('UNREACHABLE')).toContain('clinic network');
     });
 });
+
+describe('SetupComponent hosted organisations', () => {
+    const run = { run: (fn: () => void) => fn() } as any;
+    const make = () => new SetupComponent({} as any, {} as any, run);
+    afterEach(() => { delete (window as any).electron; });
+
+    it('offers to connect only where the app says it can', async () => {
+        const none = make();
+        await none.checkHosted();
+        expect(none.hostedAvailable).toBe(false);
+        (window as any).electron = { hostedOrganisation: { available: async () => true } };
+        const offered = make();
+        await offered.checkHosted();
+        expect(offered.hostedAvailable).toBe(true);
+    });
+
+    it('says why an address was refused', async () => {
+        const connect = vi.fn().mockResolvedValueOnce({ ok: false, error: 'NOT_HOSTED' }).mockResolvedValueOnce({ ok: true });
+        (window as any).electron = { hostedOrganisation: { connect } };
+        const component = make();
+        component.hostedAddress = 'example.in';
+        await component.connectToHosted();
+        expect(component.hostedError).toContain('not a NalamDesk hosted service');
+        await component.connectToHosted();
+        expect(component.hostedConnected).toBe(true);
+        expect(component.hostedError).toBe('');
+    });
+});

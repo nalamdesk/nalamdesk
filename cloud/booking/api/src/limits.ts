@@ -7,6 +7,8 @@ export const DEFAULT_LIMITS = {
     codesPerNumber: 5,
     codesPerAddress: 10,
     codes: 200,
+    /** Google sign-ins from one address. */
+    signInsPerAddress: 50,
     /** Listings, claims and reports from one address, and from everyone together. */
     listingsPerAddress: 10,
     listings: 300

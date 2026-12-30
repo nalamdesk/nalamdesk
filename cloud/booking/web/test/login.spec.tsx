@@ -12,7 +12,7 @@ const kept = [
 let calls: { url: string; init: RequestInit; body: any }[];
 let loggedIn: boolean;
 let offered: boolean;
-let offers: { phone?: string; google?: string };
+let offers: { phone?: string; google?: string; nonce?: string };
 
 beforeEach(() => {
     window.history.replaceState(null, '', '/');
@@ -77,10 +77,11 @@ describe('logging in', () => {
 
     it('signs in with Google, from the button Google draws', async () => {
         const user = userEvent.setup();
-        offers = { google: '1-a.apps.googleusercontent.com' };
+        offers = { google: '1-a.apps.googleusercontent.com', nonce: 'n-1' };
+        let given = '';
         let signedIn: (response: { credential: string }) => void = () => undefined;
         vi.stubGlobal('google', { accounts: { id: {
-            initialize: (config: { client_id: string; callback: typeof signedIn }) => { signedIn = config.callback; },
+            initialize: (config: { nonce: string; callback: typeof signedIn }) => { signedIn = config.callback; given = config.nonce; },
             renderButton: (parent: HTMLElement) => {
                 const button = document.createElement('button');
                 button.textContent = 'Continue with Google';
@@ -92,6 +93,8 @@ describe('logging in', () => {
         await user.click(await screen.findByRole('button', { name: 'Continue with Google' }));
         expect(screen.queryByLabelText('Mobile number')).toBeNull();
         expect(await screen.findByRole('heading', { name: 'Your visits' })).toBeTruthy();
+        expect(given).toBe('n-1');
+        expect(calls.find((c) => c.url === '/api/login/options')!.init.credentials).toBe('same-origin');
         const sent = calls.find((c) => c.url === '/api/login/google')!;
         expect(sent.body).toEqual({ credential: 'id-token', refs: [] });
         expect(sent.init.credentials).toBe('same-origin');

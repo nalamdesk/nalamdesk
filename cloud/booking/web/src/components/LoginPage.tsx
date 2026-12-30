@@ -16,7 +16,8 @@ const FAILED: Record<string, string> = {
     sms_unavailable: 'We could not send the code. Try again in a little while.',
     wrong_code: 'That code is not right. Check the message.',
     code_expired: 'That code no longer works. Ask for a new one.',
-    google_refused: 'Google sign-in did not work. Try again.'
+    google_refused: 'Google sign-in did not work. Try again.',
+    too_many_signins: 'Too many sign-ins from this network today. Try again tomorrow.'
 };
 const failure = (error: unknown) => (error instanceof ApiError && FAILED[error.code]) || 'It did not go through. Try again.';
 
@@ -38,13 +39,14 @@ export function LoginPage() {
         loginOptions().then(setOptions, () => setOptions({}));
     }, []);
     const clientId = options?.google;
+    const nonce = options?.nonce ?? '';
     useEffect(() => {
         if (!clientId || number || !google.current) return;
-        googleButton(google.current, clientId, (credential) => {
+        googleButton(google.current, clientId, nonce, (credential) => {
             setError(null);
             logInWithGoogle(credential, savedVisits().map((visit) => visit.ref)).then(() => navigate('/visits'), (caught) => setError(failure(caught)));
         }).catch(() => setError('Google sign-in did not load. Check your connection and open this page again.'));
-    }, [clientId, number]);
+    }, [clientId, nonce, number]);
     useEffect(() => {
         if (wait <= 0) return;
         const timer = setTimeout(() => setWait(wait - 1), 1000);

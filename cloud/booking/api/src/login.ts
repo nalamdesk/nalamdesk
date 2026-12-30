@@ -17,12 +17,22 @@ export const LOGIN_POLICY = {
     resendMs: 30 * 1000,
     triesPerCode: 5,
     sessionMs: 90 * 24 * 60 * 60 * 1000,
+    /** Longer than a Google token is accepted for, so a used one stays refused. */
+    usedTokenMs: 15 * 60 * 1000,
+    /** Refused Google tokens from one address in an hour, after which none is checked. */
+    refusalsPerAddress: 20,
     /** Visits from this device a first login may bring along. */
     importRefs: 20
 };
 
 export const SESSION_COOKIE = '__Host-nb_session';
+/** A secret only this browser holds; Google is given its hash as the nonce. */
+export const NONCE_COOKIE = '__Host-nb_nonce';
+const nonceOf = (secret: string) => crypto.createHash('sha256').update(secret).digest('base64url');
 const DAY = 24 * 60 * 60 * 1000;
+
+/** CloudFront appends the address it saw; anything before it is the caller's own claim. */
+const addressOf = (c: Context) => c.req.header('x-forwarded-for')?.split(',').pop()?.trim() || 'unknown';
 
 export interface LoginDeps {
     store: AccountStore;
@@ -89,10 +99,18 @@ export function loginRoutes(deps: LoginDeps & {
         return c.json(body, status as 200);
     };
 
-    app.get('/api/login/options', (c) => done(c, '/api/login/options', nowMs(), 200, {
-        ...(sender ? { phone: sender.channel ?? 'sms' } : {}),
-        ...(google ? { google: google.clientId } : {})
-    }));
+    app.get('/api/login/options', (c) => {
+        let secret = google ? getCookie(c, NONCE_COOKIE) : undefined;
+        if (google) {
+            // Kept if already there, so two open tabs agree.
+            if (!secret || !/^[\w-]{43}$/.test(secret)) secret = crypto.randomBytes(32).toString('base64url');
+            setCookie(c, NONCE_COOKIE, secret, { path: '/', secure: true, httpOnly: true, sameSite: 'Strict', maxAge: 60 * 60 });
+        }
+        return done(c, '/api/login/options', nowMs(), 200, {
+            ...(sender ? { phone: sender.channel ?? 'sms' } : {}),
+            ...(google && secret ? { google: google.clientId, nonce: nonceOf(secret) } : {})
+        });
+    });
 
     if (sender) app.post('/api/login/code', limit, async (c) => {
         const started = nowMs();
@@ -103,10 +121,8 @@ export function loginRoutes(deps: LoginDeps & {
         const day = Math.floor(started / DAY);
         const until = (day + 2) * DAY;
         const tooMany = () => done(c, path, started, 429, { error: 'too_many_codes' });
-        // CloudFront appends the address it saw; anything before it is the caller's own claim.
-        const address = c.req.header('x-forwarded-for')?.split(',').pop()?.trim() || 'unknown';
         // The address first, so one caller at its limit cannot disturb another number's waiting code.
-        if (!(await store.count(`address#${hmac(pepper, `${day}|${address}`)}`, limits.codesPerAddress, until))) return tooMany();
+        if (!(await store.count(`address#${hmac(pepper, `${day}|${addressOf(c)}`)}`, limits.codesPerAddress, until))) return tooMany();
         const code = crypto.randomInt(1_000_000).toString().padStart(6, '0');
         const hash = hmac(pepper, `code|${key}|${code}`);
         if (!(await store.putCode(key, hash, started, started - LOGIN_POLICY.resendMs, started + LOGIN_POLICY.codeTtlMs))) {
@@ -149,6 +165,17 @@ export function loginRoutes(deps: LoginDeps & {
         }
     };
 
+    // Held in memory, so that junk costs neither a signature check nor a write.
+    const refusals = new Map<string, { count: number; until: number }>();
+    const refusalsFrom = (address: string, now: number) => {
+        const entry = refusals.get(address);
+        if (entry && entry.until > now) return entry;
+        if (refusals.size >= 1000) refusals.clear();
+        const fresh = { count: 0, until: now + 60 * 60 * 1000 };
+        refusals.set(address, fresh);
+        return fresh;
+    };
+
     const openSession = async (c: Context, accountId: string, started: number) => {
         const token = crypto.randomBytes(32).toString('base64url');
         await store.putSession(hmac(pepper, `session|${token}`), { accountId, expiresAt: started + LOGIN_POLICY.sessionMs });
@@ -180,8 +207,25 @@ export function loginRoutes(deps: LoginDeps & {
         const path = '/api/login/google';
         const body = await read(c);
         if (typeof body.credential !== 'string') return done(c, path, started, 400, { error: 'bad_request' });
-        const subject = await google.subject(body.credential);
-        if (!subject) return done(c, path, started, 403, { error: 'google_refused' });
+        const refused = refusalsFrom(addressOf(c), started);
+        if (refused.count >= LOGIN_POLICY.refusalsPerAddress) return done(c, path, started, 429, { error: 'too_many_signins' });
+        // Only the browser that was given the nonce can use the token made with it.
+        const secret = getCookie(c, NONCE_COOKIE);
+        const subject = secret ? await google.subject(body.credential, nonceOf(secret)) : null;
+        if (!subject) {
+            refused.count++;
+            return done(c, path, started, 403, { error: 'google_refused' });
+        }
+        // Each token signs in once, so a copied one is no use. Keyed by the signed
+        // part: the signature's text can be respelled without breaking it.
+        const signed = body.credential.slice(0, body.credential.lastIndexOf('.'));
+        if (!(await store.count(`token#${hmac(pepper, signed)}`, 1, started + LOGIN_POLICY.usedTokenMs))) {
+            return done(c, path, started, 403, { error: 'google_refused' });
+        }
+        const day = Math.floor(started / DAY);
+        if (!(await store.count(`google#${hmac(pepper, `${day}|${addressOf(c)}`)}`, limits.signInsPerAddress, (day + 2) * DAY))) {
+            return done(c, path, started, 429, { error: 'too_many_signins' });
+        }
         const accountId = await store.signIn(identityKeyOf(pepper, 'google', subject), crypto.randomUUID(), started);
         await bringAlong(accountId, body.refs);
         await openSession(c, accountId, started);

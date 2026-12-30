@@ -145,6 +145,18 @@ describe('BookingStack', () => {
         expect(deployed.join('')).toContain('noindex, nofollow');
     });
 
+    it('puts a ceiling on what every table and index can bill', () => {
+        const tables = Object.values(t.findResources('AWS::DynamoDB::Table')) as any[];
+        expect(tables).toHaveLength(5);
+        for (const table of tables) {
+            const throughput = [table.Properties, ...(table.Properties.GlobalSecondaryIndexes ?? [])].map((p: any) => p.OnDemandThroughput);
+            for (const { MaxReadRequestUnits, MaxWriteRequestUnits } of throughput) {
+                expect(MaxReadRequestUnits).toBeLessThanOrEqual(100);
+                expect(MaxWriteRequestUnits).toBeLessThanOrEqual(100);
+            }
+        }
+    });
+
     it('expires booking status records with TTL and indexes the phone key', () => {
         t.hasResourceProperties('AWS::DynamoDB::Table', {
             TableName: Match.absent(),

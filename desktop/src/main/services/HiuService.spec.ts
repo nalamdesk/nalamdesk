@@ -397,12 +397,22 @@ describeUnits('HiuService (live through the relay)', () => {
         expect(store.consents.size).toBe(1);
     });
 
-    it('defaults to the last five years and leaves out an unknown HPR ID', async () => {
-        const { svc, send } = live({ requester: undefined });
+    it('identifies the requester by licence number without an HPR ID, over the last five years', async () => {
+        const { svc, send } = live({ requester: () => ({ name: 'Dr. Asha', hprId: null, licenseNumber: 'TNMC-1' }) });
         await svc.requestConsent({ abhaAddress: 'a@sbx', hiTypes: ['OPConsultation'] });
         const body = (send.mock.calls[0] as any[])[3];
-        expect(body.consent.requester).toEqual({ name: 'Clinic' });
+        expect(body.consent.requester.identifier).toMatchObject({ type: 'REGNO', value: 'TNMC-1' });
         expect(body.consent.permission.dateRange).toEqual({ from: '2021-10-21T10:00:00.000Z', to: '2026-10-20T10:00:00.000Z' });
+    });
+
+    it('says what to add, and sends nothing, when the requester has no registry number', async () => {
+        for (const requester of [undefined, () => ({ name: 'Root', hprId: null, licenseNumber: null })]) {
+            const { svc, send, store } = live({ requester });
+            await expect(svc.requestConsent({ abhaAddress: 'a@sbx', hiTypes: ['OPConsultation'] }))
+                .rejects.toThrow('Doctor Registry ID (HPR) under Settings');
+            expect(send).not.toHaveBeenCalled();
+            expect(store.consents.size).toBe(0);
+        }
     });
 
     it('refuses unknown types, bad dates, an unpaired facility, and drops a request the gateway refused', async () => {

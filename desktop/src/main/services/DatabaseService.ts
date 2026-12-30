@@ -2019,15 +2019,16 @@ export class DatabaseService {
         return this.findHiuArtefact('id', id);
     }
 
-    /** Name and HPR ID of the clinician asking for records, for the consent request. */
-    getHiuRequester(userId?: number | null): { name: string; hprId: string | null } {
+    /** Name and registry number of the clinician asking for records, for the consent request. */
+    getHiuRequester(userId?: number | null): { name: string; hprId: string | null; licenseNumber: string | null } {
         const user = userId != null
-            ? this.db.prepare('SELECT name, username, abdm_hpr_id FROM users WHERE id = ?').get(Number(userId)) as any
+            ? this.db.prepare('SELECT name, username, abdm_hpr_id, license_number FROM users WHERE id = ?').get(Number(userId)) as any
             : null;
         const settings = this.settingsView(['doctor_name', 'abdm_hpr_id']) as any;
         return {
             name: String(user?.name || settings?.doctor_name || user?.username || 'Clinic').trim(),
-            hprId: String(user?.abdm_hpr_id || settings?.abdm_hpr_id || '').trim() || null
+            hprId: String(user?.abdm_hpr_id || settings?.abdm_hpr_id || '').trim() || null,
+            licenseNumber: String(user?.license_number || '').trim() || null
         };
     }
 

@@ -263,7 +263,7 @@ describeUnits('live HIU consent through the relay on a real database (#164)', ()
         expect(() => service.findHiuArtefact('status' as any, 'x')).toThrow('Unknown artefact lookup');
         expect(service.findHiuArtefact('id', '  ')).toBeNull();
         expect(service.updateHiuArtefact('none', { bogus: 'x' })).toBeNull();
-        expect(service.getHiuRequester(12345)).toEqual({ name: 'Dr. Asha', hprId: '71-0001' });
+        expect(service.getHiuRequester(12345)).toEqual({ name: 'Dr. Asha', hprId: '71-0001', licenseNumber: null });
         db.close();
     });
 });

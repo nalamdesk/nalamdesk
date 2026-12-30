@@ -47,11 +47,12 @@ const asSaved = (visit: KeptVisit): SavedVisit => ({
     ref: visit.ref, clinicName: visit.clinicName, date: visit.date ?? null, time: visit.time ?? null, status: visit.status, savedAt: visit.requestedAt
 });
 
-function History({ visits }: { visits: KeptVisit[] }) {
+/** `number` is null after a Google sign-in. */
+function History({ visits, number }: { visits: KeptVisit[]; number: string | null }) {
     const now = Date.now();
     const coming = visits.filter((v) => comingUp(v, now)).sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`));
     const past = visits.filter((v) => !comingUp(v, now));
-    if (!visits.length) return <p className="text-muted">Visits you book with this number appear here.</p>;
+    if (!visits.length) return <p className="text-muted">{number ? 'Visits you book with this number appear here.' : 'Visits you book while logged in appear here.'}</p>;
     return (
         <>
             {coming.length > 0 && (
@@ -151,7 +152,7 @@ export function VisitsPage() {
                     </div>
                     <button type="button" className="link min-h-[44px] cursor-pointer" disabled={busy} onClick={() => void leave(logOut)}>Log out</button>
                 </div>
-                <History visits={who.visits} />
+                <History visits={who.visits} number={number} />
                 {elsewhere.length > 0 && (
                     <section>
                         <h2 className="mb-3 text-lg font-bold">Also on this device</h2>

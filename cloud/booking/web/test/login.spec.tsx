@@ -11,6 +11,7 @@ const kept = [
 
 let calls: { url: string; init: RequestInit; body: any }[];
 let loggedIn: boolean;
+let history: typeof kept;
 let offered: boolean;
 let offers: { phone?: string; google?: string; nonce?: string };
 
@@ -20,13 +21,14 @@ beforeEach(() => {
     calls = [];
     loggedIn = false;
     offered = true;
+    history = kept;
     offers = { phone: 'whatsapp' };
     vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
         calls.push({ url, init, body: init.body ? JSON.parse(String(init.body)) : null });
         if (!offered) return json({ error: 'not_found' }, 404);
         if (url === '/api/login/options') return json(offers);
         if (url === '/api/login/google') { loggedIn = true; return json({ loggedIn: true }); }
-        if (url === '/api/me') return loggedIn ? json({ visits: kept }) : json({ error: 'logged_out' }, 401);
+        if (url === '/api/me') return loggedIn ? json({ visits: history }) : json({ error: 'logged_out' }, 401);
         if (url === '/api/login/code') return json({ sent: true, channel: 'whatsapp' });
         if (url === '/api/login') {
             if (calls.at(-1)!.body.code !== '482913') return json({ error: 'wrong_code' }, 403);
@@ -98,6 +100,14 @@ describe('logging in', () => {
         const sent = calls.find((c) => c.url === '/api/login/google')!;
         expect(sent.body).toEqual({ credential: 'id-token', refs: [] });
         expect(sent.init.credentials).toBe('same-origin');
+    });
+
+    it('does not speak of a number to someone who signed in with Google', async () => {
+        loggedIn = true;
+        history = [];
+        open('/visits');
+        expect(await screen.findByText('Visits you book while logged in appear here.')).toBeTruthy();
+        expect(screen.queryByText(/this number/)).toBeNull();
     });
 
     it('asks before deleting the history', async () => {

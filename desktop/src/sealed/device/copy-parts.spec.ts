@@ -185,8 +185,10 @@ describe('A first copy cut off half way', () => {
         await enlarge(a);
         await a.publishSnapshot();
         const all = count('PUT');
+        // By name: several are asked for at once, and may arrive in any order.
+        const given = asked.filter((one) => one.startsWith('PUT')).slice(0, most).map((one) => one.slice(4));
         asked = [];
-        instead = () => count('GET') > most ? Promise.resolve(new Response('{}', { status: 500 })) : undefined;
+        instead = (_, name) => given.includes(name) ? undefined : Promise.resolve(new Response('{}', { status: 500 }));
         return { a, all };
     }
 

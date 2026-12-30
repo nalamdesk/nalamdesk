@@ -4,6 +4,7 @@ import {
     type EncounterExportInput
 } from './serializer';
 import { FHIR_FIXTURES } from './fixtures';
+import { parseClinicalBundle } from './parser';
 
 const byType = (bundle: any, type: string): any[] =>
     bundle.entry.filter((e: any) => e.resource?.resourceType === type).map((e: any) => e.resource);
@@ -66,7 +67,7 @@ describe('buildOpConsultRecord', () => {
             .filter((e) => e.resource?.resourceType === 'Observation')
             .map((e) => e.resource);
         const codes = observations.flatMap((o) => o.code?.coding?.map((c: any) => c.code) || []);
-        expect(codes).toEqual(['85354-9', '8867-4', '8310-5', '2708-6', '29463-7', '8302-2']);
+        expect(codes).toEqual(['85354-9', '8867-4', '8310-5', '2708-6', '29463-7', '8302-2', '29545-1']);
         const bp = observations[0];
         expect(bp.component.map((c: any) => c.code.coding[0].code)).toEqual(['8480-6', '8462-4']);
         const requests: any[] = bundle.entry
@@ -407,7 +408,8 @@ describe('NRCeS conformance (ndhm.in 6.5.0)', () => {
     });
 
     it('sends vitals as vital-signs observations with UCUM units', () => {
-        const full = byType(buildOpConsultRecord(FHIR_FIXTURES['full']!).bundle, 'Observation');
+        const full = byType(buildOpConsultRecord(FHIR_FIXTURES['full']!).bundle, 'Observation')
+            .filter((o) => o.category[0].coding[0].code !== 'exam');
         for (const observation of full) {
             expect(observation.category[0].coding[0].code).toBe('vital-signs');
             expect(observation.effectiveDateTime).toBe('2026-09-20T10:00:00.000Z');
@@ -420,6 +422,24 @@ describe('NRCeS conformance (ndhm.in 6.5.0)', () => {
         const celsius = byType(buildOpConsultRecord(FHIR_FIXTURES['celsius']!).bundle, 'Observation');
         expect(celsius.find((o) => o.code.coding[0].code === '8310-5').valueQuantity.code).toBe('Cel');
         expect(celsius.find((o) => o.code.coding[0].code === '29463-7').valueQuantity.code).toBe('[lb_av]');
+    });
+
+    it('sends the examination note as an entry, because the ABHA app shows only entries', () => {
+        const { bundle } = buildOpConsultRecord(FHIR_FIXTURES['full']!);
+        const note = byType(bundle, 'Observation').find((o) => o.category[0].coding[0].code === 'exam');
+        expect(note.valueString).toBe('Throat congested');
+        expect(note.code.text).toBe('Examination');
+        const composition: any = bundle.entry[0]!.resource;
+        const exam = composition.section.find((s: any) => s.title === 'Physical examination');
+        expect(exam.entry.map((e: any) => e.reference)).toContain(`urn:uuid:${note.id}`);
+        expect(exam.text.div).toContain('Throat congested');
+        expect(parseClinicalBundle(bundle).observations).toContainEqual({ text: 'Examination', value: 'Throat congested' });
+    });
+
+    it('sends no examination entry for a blank note', () => {
+        const input = FHIR_FIXTURES['full']!;
+        const { bundle } = buildOpConsultRecord({ ...input, encounter: { ...input.encounter, examinationNotes: '  ' } });
+        expect(byType(bundle, 'Observation').some((o) => o.category[0].coding[0].code === 'exam')).toBe(false);
     });
 
     it('leaves out empty sections and still has one for a visit with nothing recorded', () => {

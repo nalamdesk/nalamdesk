@@ -241,6 +241,7 @@ export interface Observation extends Resource {
     encounter?: Reference;
     effectiveDateTime?: string;
     valueQuantity?: Quantity;
+    valueString?: string;
     interpretation?: CodeableConcept[];
     component?: Array<{ code: CodeableConcept; valueQuantity?: Quantity }>;
 }

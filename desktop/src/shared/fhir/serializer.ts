@@ -110,6 +110,11 @@ const VITAL_SIGNS_CATEGORY: CodeableConcept = {
     text: 'Vital Signs'
 };
 
+const EXAM_CATEGORY: CodeableConcept = {
+    coding: [{ system: 'http://terminology.hl7.org/CodeSystem/observation-category', code: 'exam', display: 'Exam' }],
+    text: 'Exam'
+};
+
 /**
  * A UUID-shaped id that is the same every time for the same seed (128 bits
  * of a non-cryptographic hash, with the version and variant bits set). It
@@ -466,6 +471,26 @@ class DocumentBuilder {
         return refs;
     }
 
+    /**
+     * The doctor's examination note as an Observation. The section's text holds
+     * it too, but the ABHA app lists only a section's entries, so a note sent
+     * as text alone never reaches the patient.
+     */
+    examination(): Reference[] {
+        const note = this.input.encounter.examinationNotes?.trim();
+        if (!note) return [];
+        return [this.add({
+            resourceType: 'Observation',
+            status: 'final',
+            category: [EXAM_CATEGORY],
+            code: { coding: [{ system: LOINC, code: '29545-1', display: 'Physical findings Narrative' }], text: 'Examination' },
+            subject: this.patient,
+            encounter: this.encounter,
+            effectiveDateTime: this.date,
+            valueString: note
+        } as Observation, 'examination', NRCES_PROFILE.Observation)];
+    }
+
     medicationRequests(): Reference[] {
         const refs: Reference[] = [];
         (this.input.prescriptions || []).forEach((line, index) => {
@@ -597,6 +622,7 @@ export function buildOpConsultRecord(input: EncounterExportInput, date?: string)
     const diagnosis = doc.diagnosis();
     if (diagnosis) complaints.push(diagnosis);
     const vitals = doc.vitals(input.vitals);
+    const examination = doc.examination();
     const allergies = doc.activeAllergies();
     const history = doc.problemList();
     const medications = doc.medicationRequests();
@@ -607,7 +633,7 @@ export function buildOpConsultRecord(input: EncounterExportInput, date?: string)
             ...(input.encounter.symptoms ? [`Complaints: ${input.encounter.symptoms}`] : []),
             ...diagnosisLine(input)
         ]),
-        section(exam, vitals, input.encounter.examinationNotes ? [`Examination: ${input.encounter.examinationNotes}`] : []),
+        section(exam, [...vitals, ...examination], input.encounter.examinationNotes ? [`Examination: ${input.encounter.examinationNotes}`] : []),
         section(allergy, allergies),
         section(medical, history),
         section(meds, medications)

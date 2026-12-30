@@ -60,6 +60,7 @@ export const NRCES_PROFILE = {
     Condition: `${NRCES_SD}/Condition`,
     AllergyIntolerance: `${NRCES_SD}/AllergyIntolerance`,
     MedicationRequest: `${NRCES_SD}/MedicationRequest`,
+    Observation: `${NRCES_SD}/Observation`,
     ObservationVitalSigns: `${NRCES_SD}/ObservationVitalSigns`
 } as const;
 

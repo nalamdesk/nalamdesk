@@ -12,6 +12,7 @@ const kept = [
 let calls: { url: string; init: RequestInit; body: any }[];
 let loggedIn: boolean;
 let offered: boolean;
+let offers: { phone?: string; google?: string };
 
 beforeEach(() => {
     window.history.replaceState(null, '', '/');
@@ -19,9 +20,12 @@ beforeEach(() => {
     calls = [];
     loggedIn = false;
     offered = true;
+    offers = { phone: 'whatsapp' };
     vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
         calls.push({ url, init, body: init.body ? JSON.parse(String(init.body)) : null });
         if (!offered) return json({ error: 'not_found' }, 404);
+        if (url === '/api/login/options') return json(offers);
+        if (url === '/api/login/google') { loggedIn = true; return json({ loggedIn: true }); }
         if (url === '/api/me') return loggedIn ? json({ visits: kept }) : json({ error: 'logged_out' }, 401);
         if (url === '/api/login/code') return json({ sent: true, channel: 'whatsapp' });
         if (url === '/api/login') {
@@ -49,7 +53,7 @@ describe('logging in', () => {
         const user = userEvent.setup();
         open('/visits');
         await user.click(await screen.findByRole('link', { name: 'Log in' }));
-        await user.type(screen.getByLabelText('Mobile number'), '12345');
+        await user.type(await screen.findByLabelText('Mobile number'), '12345');
         await user.click(screen.getByRole('button', { name: 'Send the code' }));
         expect(screen.getByText('Enter a 10 digit mobile number.')).toBeTruthy();
         await user.clear(screen.getByLabelText('Mobile number'));
@@ -69,6 +73,28 @@ describe('logging in', () => {
         const login = calls.filter((c) => c.url === '/api/login').at(-1)!;
         expect(login.init.credentials).toBe('same-origin');
         expect(new Headers(login.init.headers).get('x-amz-content-sha256')).toMatch(/^[0-9a-f]{64}$/);
+    });
+
+    it('signs in with Google, from the button Google draws', async () => {
+        const user = userEvent.setup();
+        offers = { google: '1-a.apps.googleusercontent.com' };
+        let signedIn: (response: { credential: string }) => void = () => undefined;
+        vi.stubGlobal('google', { accounts: { id: {
+            initialize: (config: { client_id: string; callback: typeof signedIn }) => { signedIn = config.callback; },
+            renderButton: (parent: HTMLElement) => {
+                const button = document.createElement('button');
+                button.textContent = 'Continue with Google';
+                button.onclick = () => signedIn({ credential: 'id-token' });
+                parent.appendChild(button);
+            }
+        } } });
+        open('/login');
+        await user.click(await screen.findByRole('button', { name: 'Continue with Google' }));
+        expect(screen.queryByLabelText('Mobile number')).toBeNull();
+        expect(await screen.findByRole('heading', { name: 'Your visits' })).toBeTruthy();
+        const sent = calls.find((c) => c.url === '/api/login/google')!;
+        expect(sent.body).toEqual({ credential: 'id-token', refs: [] });
+        expect(sent.init.credentials).toBe('same-origin');
     });
 
     it('asks before deleting the history', async () => {

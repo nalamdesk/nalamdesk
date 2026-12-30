@@ -27,6 +27,9 @@ export const limitsParam = (stage: Stage) => `/nalamdesk/${stage}/booking/limits
 /** The WhatsApp sending number and template, created by hand once the number is linked. Optional. */
 export const whatsAppParam = (stage: Stage) => `/nalamdesk/${stage}/booking/whatsapp`;
 
+/** `{"clientId": "..."}` of the site's Google OAuth client, which is public. Optional. */
+export const googleParam = (stage: Stage) => `/nalamdesk/${stage}/booking/google`;
+
 /**
  * ARN of the WAF web ACL that CloudFront's flat-rate (Free) plan attached to
  * the booking distribution, kept by hand since no CloudFormation resource owns it.

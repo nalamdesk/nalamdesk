@@ -29,7 +29,7 @@ describe('patient login', () => {
         for (const part of ['__Host-nb_session=', 'HttpOnly', 'Secure', 'SameSite=Strict', 'Path=/']) expect(cookie).toContain(part);
         expect(await visits(h, cookie.split(';')[0]!)).toEqual({ visits: [] });
         // Nothing kept or logged holds the number.
-        const kept = JSON.stringify([[...h.accounts.accounts], [...h.accounts.sessions], [...h.accounts.counts], h.logs]);
+        const kept = JSON.stringify([[...h.accounts.identities], [...h.accounts.accounts].map(([id, logins]) => [id, [...logins]]), [...h.accounts.sessions], [...h.accounts.counts], h.logs]);
         expect(kept).not.toContain(PHONE);
         expect(kept).not.toContain(phoneDigest(PHONE));
     });
@@ -105,7 +105,7 @@ describe('patient login', () => {
         const ref = newRef();
         await h.book({ ref, phone: PHONE });
         expect(h.accounts.kept.size).toBe(0);
-        expect((await h.bookings.get(ref))!.accountKey).toBeUndefined();
+        expect((await h.bookings.get(ref))!.accountId).toBeUndefined();
     });
 
     it('brings this device’s earlier visits along, only if booked with that number', async () => {

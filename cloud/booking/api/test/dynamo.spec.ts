@@ -1,7 +1,7 @@
 import { ConditionalCheckFailedException } from '@aws-sdk/client-dynamodb';
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { describe, expect, it } from 'vitest';
-import { DynamoBookingStore, DynamoClinicStore, DynamoDirectoryStore, DynamoSlotStore } from '../src/dynamo.js';
+import { DynamoAccountStore, DynamoBookingStore, DynamoClinicStore, DynamoDirectoryStore, DynamoSlotStore } from '../src/dynamo.js';
 
 function fakeClient(respond: (name: string, input: Record<string, any>) => unknown) {
     const sent: { name: string; input: Record<string, any> }[] = [];
@@ -19,6 +19,23 @@ const conditionFailed = () => {
 };
 
 describe('DynamoDB adapters', () => {
+    it('signs an identity in to its own account, and removes both together', async () => {
+        const first = fakeClient(() => ({}));
+        expect(await new DynamoAccountStore(first.client, 'accounts').signIn('who', 'new-id', 5)).toBe('new-id');
+        expect(first.sent.map((c) => c.name)).toEqual(['PutCommand', 'UpdateCommand']);
+        expect(first.sent[0]!.input.Item).toEqual({ pk: 'login#who', sk: 'login', accountId: 'new-id' });
+        expect(first.sent[1]!.input).toMatchObject({ Key: { pk: 'acct#new-id', sk: 'account' }, ExpressionAttributeValues: { ':login': new Set(['who']) } });
+
+        const again = fakeClient((name) => (name === 'PutCommand' ? conditionFailed() : name === 'GetCommand' ? { Item: { accountId: 'old-id' } } : {}));
+        expect(await new DynamoAccountStore(again.client, 'accounts').signIn('who', 'new-id', 5)).toBe('old-id');
+
+        const gone = fakeClient((name) => (name === 'GetCommand' ? { Item: { logins: new Set(['who']) } } : name === 'QueryCommand' ? { Items: [{ sk: 'visit#R' }] } : {}));
+        await new DynamoAccountStore(gone.client, 'accounts').deleteAccount('old-id');
+        expect(gone.sent.filter((c) => c.name === 'DeleteCommand').map((c) => c.input.Key)).toEqual([
+            { pk: 'login#who', sk: 'login' }, { pk: 'acct#old-id', sk: 'account' }, { pk: 'acct#old-id', sk: 'visit#R' }
+        ]);
+    });
+
     it('holds a slot with a conditional update and reports a lost race as false', async () => {
         const { client, sent } = fakeClient(() => ({}));
         const slots = new DynamoSlotStore(client, 'slots');

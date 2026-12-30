@@ -1,7 +1,8 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { logIn, requestCode, spacedNumber, type CodeChannel } from '../lib/account';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { logIn, loginOptions, logInWithGoogle, requestCode, spacedNumber, type CodeChannel, type LoginOptions } from '../lib/account';
 import { ApiError } from '../lib/api';
 import { indianMobile } from '../lib/booking';
+import { googleButton } from '../lib/google';
 import { savedVisits } from '../lib/visits';
 import { navigate, onLinkClick } from '../navigation';
 import { Field, MobileField } from './Form';
@@ -14,7 +15,8 @@ const FAILED: Record<string, string> = {
     too_many_codes: 'Too many codes were asked for today. Try again tomorrow.',
     sms_unavailable: 'We could not send the code. Try again in a little while.',
     wrong_code: 'That code is not right. Check the message.',
-    code_expired: 'That code no longer works. Ask for a new one.'
+    code_expired: 'That code no longer works. Ask for a new one.',
+    google_refused: 'Google sign-in did not work. Try again.'
 };
 const failure = (error: unknown) => (error instanceof ApiError && FAILED[error.code]) || 'It did not go through. Try again.';
 
@@ -27,9 +29,22 @@ export function LoginPage() {
     const [error, setError] = useState<string | null>(null);
     const [wait, setWait] = useState(0);
 
+    // null while asking; {} when login is not offered or could not be checked.
+    const [options, setOptions] = useState<LoginOptions | null>(null);
+    const google = useRef<HTMLDivElement>(null);
+
     useEffect(() => {
         document.title = 'Log in · NalamBook';
+        loginOptions().then(setOptions, () => setOptions({}));
     }, []);
+    const clientId = options?.google;
+    useEffect(() => {
+        if (!clientId || number || !google.current) return;
+        googleButton(google.current, clientId, (credential) => {
+            setError(null);
+            logInWithGoogle(credential, savedVisits().map((visit) => visit.ref)).then(() => navigate('/visits'), (caught) => setError(failure(caught)));
+        }).catch(() => setError('Google sign-in did not load. Check your connection and open this page again.'));
+    }, [clientId, number]);
     useEffect(() => {
         if (wait <= 0) return;
         const timer = setTimeout(() => setWait(wait - 1), 1000);
@@ -77,19 +92,37 @@ export function LoginPage() {
 
     const page = 'mx-auto flex w-full max-w-[560px] flex-col gap-6 px-5 py-4 md:py-12';
     if (!number) {
+        const privacy = <a href="/privacy" onClick={onLinkClick('/privacy')} className="link">Privacy</a>;
         return (
-            <form onSubmit={submitNumber} noValidate className={page}>
+            <div className={page}>
                 <div>
                     <h1 className="text-[2rem] font-extrabold leading-tight">Log in</h1>
-                    <p className="mt-1 text-body">We’ll send a code to your phone.</p>
+                    <p className="mt-1 text-body">See your visits on any phone. You can book without it.</p>
                 </div>
-                <MobileField label="Mobile number" value={input} onChange={setInput} error={error ?? undefined} />
-                <p className="text-[0.9375rem] text-muted">
-                    We’ll keep the clinic, time and status of visits booked with this number until you delete them. Never the patient’s name or reason.{' '}
-                    <a href="/privacy" onClick={onLinkClick('/privacy')} className="link">Privacy</a>
-                </p>
-                <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Sending…' : 'Send the code'}</button>
-            </form>
+                {options && !options.google && !options.phone && <p className="text-muted">Login isn’t available right now.</p>}
+                {clientId && (
+                    <>
+                        <div ref={google} className="min-h-[44px]" />
+                        {!options.phone && (
+                            <>
+                                <p className="text-[0.9375rem] text-muted">
+                                    We’ll keep the clinic, time and status of visits booked while you are logged in, until you delete them. Never the patient’s name or reason. {privacy}
+                                </p>
+                                {error && <p role="alert" className="text-danger">{error}</p>}
+                            </>
+                        )}
+                    </>
+                )}
+                {options?.phone && (
+                    <form onSubmit={submitNumber} noValidate className="flex flex-col gap-6">
+                        <MobileField label="Mobile number" value={input} onChange={setInput} error={error ?? undefined} />
+                        <p className="text-[0.9375rem] text-muted">
+                            We’ll keep the clinic, time and status of your visits until you delete them. Never the patient’s name or reason. {privacy}
+                        </p>
+                        <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Sending…' : 'Send the code'}</button>
+                    </form>
+                )}
+            </div>
         );
     }
     return (

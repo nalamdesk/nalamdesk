@@ -178,53 +178,64 @@ export class MemoryBookingStore implements BookingStore {
         return true;
     }
 
-    async link(ref: string, accountKey: string) {
+    async link(ref: string, accountId: string) {
         const row = this.rows.get(ref);
-        if (row) row.accountKey = accountKey;
+        if (row) row.accountId = accountId;
     }
 }
 
 export class MemoryAccountStore implements AccountStore {
     readonly codes = new Map<string, { hash: string; sentAt: number; expiresAt: number; tries: number }>();
-    readonly accounts = new Map<string, string>();
+    /** identity -> account ID */
+    readonly identities = new Map<string, string>();
+    /** account ID -> its identities */
+    readonly accounts = new Map<string, Set<string>>();
     readonly sessions = new Map<string, Session>();
     readonly kept = new Map<string, Map<string, AccountVisit>>();
     readonly counts = new Map<string, number>();
 
-    async putCode(accountKey: string, hash: string, sentAt: number, notSince: number, expiresAt: number) {
-        const waiting = this.codes.get(accountKey);
+    async putCode(identity: string, hash: string, sentAt: number, notSince: number, expiresAt: number) {
+        const waiting = this.codes.get(identity);
         if (waiting && waiting.sentAt > notSince) return false;
-        this.codes.set(accountKey, { hash, sentAt, expiresAt, tries: 0 });
+        this.codes.set(identity, { hash, sentAt, expiresAt, tries: 0 });
         return true;
     }
 
-    async takeCodeTry(accountKey: string, max: number, nowMs: number) {
-        const code = this.codes.get(accountKey);
+    async takeCodeTry(identity: string, max: number, nowMs: number) {
+        const code = this.codes.get(identity);
         if (!code || code.expiresAt <= nowMs || code.tries >= max) return null;
         code.tries++;
         return code.hash;
     }
 
-    async useCode(accountKey: string, hash: string) {
-        return this.codes.get(accountKey)?.hash === hash && this.codes.delete(accountKey);
+    async useCode(identity: string, hash: string) {
+        return this.codes.get(identity)?.hash === hash && this.codes.delete(identity);
     }
 
-    async deleteCode(accountKey: string) {
-        this.codes.delete(accountKey);
+    async deleteCode(identity: string) {
+        this.codes.delete(identity);
     }
 
-    async accountId(accountKey: string) {
-        return this.accounts.get(accountKey) ?? null;
+    async accountOf(identity: string) {
+        const accountId = this.identities.get(identity);
+        return accountId && this.accounts.has(accountId) ? accountId : null;
     }
 
-    async ensureAccount(accountKey: string, accountId: string) {
-        if (!this.accounts.has(accountKey)) this.accounts.set(accountKey, accountId);
-        return this.accounts.get(accountKey) as string;
+    async hasAccount(accountId: string) {
+        return this.accounts.has(accountId);
     }
 
-    async deleteAccount(accountKey: string) {
-        this.accounts.delete(accountKey);
-        this.kept.delete(accountKey);
+    async signIn(identity: string, newAccountId: string) {
+        const accountId = this.identities.get(identity) ?? newAccountId;
+        this.identities.set(identity, accountId);
+        this.accounts.set(accountId, (this.accounts.get(accountId) ?? new Set()).add(identity));
+        return accountId;
+    }
+
+    async deleteAccount(accountId: string) {
+        for (const identity of this.accounts.get(accountId) ?? []) this.identities.delete(identity);
+        this.accounts.delete(accountId);
+        this.kept.delete(accountId);
     }
 
     async putSession(tokenHash: string, session: Session) {
@@ -239,18 +250,18 @@ export class MemoryAccountStore implements AccountStore {
         this.sessions.delete(tokenHash);
     }
 
-    async putVisit(accountKey: string, visit: AccountVisit) {
-        const visits = this.kept.get(accountKey) ?? new Map<string, AccountVisit>();
-        this.kept.set(accountKey, visits.set(visit.ref, withoutUndefined(visit)));
+    async putVisit(accountId: string, visit: AccountVisit) {
+        const visits = this.kept.get(accountId) ?? new Map<string, AccountVisit>();
+        this.kept.set(accountId, visits.set(visit.ref, withoutUndefined(visit)));
     }
 
-    async updateVisit(accountKey: string, ref: string, change: Partial<AccountVisit>) {
-        const visit = this.kept.get(accountKey)?.get(ref);
+    async updateVisit(accountId: string, ref: string, change: Partial<AccountVisit>) {
+        const visit = this.kept.get(accountId)?.get(ref);
         if (visit) Object.assign(visit, withoutUndefined(change));
     }
 
-    async visits(accountKey: string) {
-        return [...(this.kept.get(accountKey)?.values() ?? [])].map((visit) => ({ ...visit }));
+    async visits(accountId: string) {
+        return [...(this.kept.get(accountId)?.values() ?? [])].map((visit) => ({ ...visit }));
     }
 
     async count(key: string, max: number) {

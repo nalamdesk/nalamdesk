@@ -78,6 +78,8 @@ export async function submitBooking(request: BookRequest): Promise<{ ref: string
     const body = JSON.stringify(request);
     return call('/api/book', {
         method: 'POST',
+        // Signed in, the visit is kept in that account's history.
+        credentials: 'same-origin',
         headers: {
             'content-type': 'application/json',
             // CloudFront signs requests to the API with origin access control,

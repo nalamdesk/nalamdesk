@@ -200,6 +200,7 @@ describe('BookingStack', () => {
         expect(policies).toContain('parameter/nalamdesk/sandbox/booking/phone-pepper');
         expect(policies).toContain('parameter/nalamdesk/sandbox/booking/limits');
         expect(policies).toContain('parameter/nalamdesk/sandbox/booking/whatsapp');
+        expect(policies).toContain('parameter/nalamdesk/sandbox/booking/google');
         expect(policies).toContain('social-messaging:SendWhatsAppMessage');
         expect(policies).toContain('kms:ViaService');
         expect(policies).not.toContain('"Action":"*"');

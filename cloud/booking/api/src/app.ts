@@ -3,7 +3,7 @@ import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
 import { directoryRoutes, type ReviewDeps } from './directory.js';
-import { accountKeyOf, accountVisit, loginRoutes, type LoginDeps } from './login.js';
+import { accountVisit, identityKeyOf, loginRoutes, sessionOf, type LoginDeps } from './login.js';
 import type { DailyLimits } from './limits.js';
 import { stdoutLogger, type BookingLogEntry, type BookingLogger } from './log.js';
 import type {
@@ -310,10 +310,13 @@ export function createBookingApp(deps: BookingDeps): Hono {
             if (slotId !== null) await deps.slots.release(clinicId, slotId, ref).catch(() => false);
         };
 
-        // Kept in a history only for a number that has logged in.
-        const account = accountKeyOf(deps.phonePepper, digest);
-        const keeps = deps.login ? await deps.login.store.accountId(account).catch(() => null) : null;
-        const booking: Booking = { ref, clinicId, slotId, status: 'requested', phoneKey: key, ...(keeps ? { accountKey: account } : {}), createdAt: now, expiresAt };
+        // Kept in a history only for a signed-in patient, or a number that has logged in.
+        const login = deps.login;
+        const accountId = login
+            ? await (async () => (await sessionOf(c, login.store, deps.phonePepper, now))?.accountId
+                ?? login.store.accountOf(identityKeyOf(deps.phonePepper, 'phone', digest)))().catch(() => null)
+            : null;
+        const booking: Booking = { ref, clinicId, slotId, status: 'requested', phoneKey: key, ...(accountId ? { accountId } : {}), createdAt: now, expiresAt };
         if (!(await deps.bookings.create(booking))) {
             await undoHold();
             timed({ route: 'book', path: '/api/book', clinicId, status: 409, code: 'ref_taken' }, started);
@@ -339,7 +342,7 @@ export function createBookingApp(deps: BookingDeps): Hono {
         // Best effort: the desktop also fetches on connect and every 30 minutes.
         deps.doorbell.ring(clinicId).catch(() => undefined);
         // The request is in; a history that cannot be written must not undo it.
-        if (keeps) await deps.login?.store.putVisit(account, accountVisit(booking, clinic)).catch(() => undefined);
+        if (accountId) await login?.store.putVisit(accountId, accountVisit(booking, clinic)).catch(() => undefined);
 
         timed({ route: 'book', path: '/api/book', clinicId, status: 201 }, started);
         return c.json({ ref, status: STATUS_LABEL.requested }, 201);
@@ -369,9 +372,9 @@ export function createBookingApp(deps: BookingDeps): Hono {
     });
 
     /** Copies a booking's new status and time to its history, if it has one. */
-    const keep = async (booking: Pick<Booking, 'ref' | 'accountKey' | 'status' | 'visit'>) => {
-        if (!booking.accountKey) return;
-        await deps.login?.store.updateVisit(booking.accountKey, booking.ref, { status: booking.status, ...booking.visit }).catch(() => undefined);
+    const keep = async (booking: Pick<Booking, 'ref' | 'accountId' | 'status' | 'visit'>) => {
+        if (!booking.accountId) return;
+        await deps.login?.store.updateVisit(booking.accountId, booking.ref, { status: booking.status, ...booking.visit }).catch(() => undefined);
     };
 
     /**
@@ -687,7 +690,7 @@ export function createBookingApp(deps: BookingDeps): Hono {
             if (latest?.status === 'cancelled' && visit) await deps.slots.release(clinicId, slotIdOf(visit.date, visit.time), ref);
             return fail(409, 'already_decided', latest ? { status: STATUS_LABEL[latest.status] } : {});
         }
-        await keep({ ref, accountKey: booking.accountKey, status: decision, visit });
+        await keep({ ref, accountId: booking.accountId, status: decision, visit });
         await moved();
         timed({ route: 'clinic', path, clinicId, status: 200 }, started);
         return c.json({ ref, status: STATUS_LABEL[decision] });

@@ -129,7 +129,7 @@ export function VisitsPage() {
             <div className={page}>
                 <h1 className="text-[2rem] font-extrabold leading-tight">Delete your history?</h1>
                 <p className="text-body">
-                    {count === 0 ? 'Everything' : count === 1 ? 'The 1 visit' : `All ${count} visits`} kept for {number ? spacedNumber(number) : 'your number'} {count < 2 ? 'is' : 'are'} removed, and you’re logged out everywhere. This can’t be undone.
+                    {count === 0 ? 'Everything' : count === 1 ? 'The 1 visit' : `All ${count} visits`} kept for {number ? spacedNumber(number) : 'your account'} {count < 2 ? 'is' : 'are'} removed, and you’re logged out everywhere. This can’t be undone.
                 </p>
                 <p className="text-body">Visits you’ve already booked still go ahead.</p>
                 {problem}
@@ -174,7 +174,7 @@ export function VisitsPage() {
                 <section className="mt-6 flex flex-col items-start gap-3.5 rounded-xl border border-line p-5">
                     <div>
                         <h2 className="text-lg font-bold">See your visits on any phone</h2>
-                        <p className="text-body">Log in with your mobile number. You can book without it.</p>
+                        <p className="text-body">Log in to keep them together. You can book without it.</p>
                     </div>
                     <a href="/login" onClick={onLinkClick('/login')} className="btn btn-outline">Log in</a>
                 </section>

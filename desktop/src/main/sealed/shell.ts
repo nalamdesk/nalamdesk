@@ -42,15 +42,21 @@ const TYPES: Record<string, string> = {
 export function sealedService(env: NodeJS.ProcessEnv, packaged: boolean, carried = false): string | null {
     const service = env['NALAMDESK_SEALED_SERVICE'];
     if ((packaged && !carried) || env['NALAMDESK_SEALED_RECORDS'] !== '1' || !service) return null;
+    const origin = serviceOrigin(service);
+    if (!origin) throw new Error(BAD_SERVICE);
+    return origin;
+}
+
+/** The origin of an address a service may be at: https, or http on this computer only. */
+export function serviceOrigin(address: string): string | null {
     let url: URL;
     try {
-        url = new URL(service);
+        url = new URL(address);
     } catch {
-        throw new Error(BAD_SERVICE);
+        return null;
     }
     const local = url.protocol === 'http:' && (url.hostname === 'localhost' || url.hostname === '127.0.0.1');
-    if (url.protocol !== 'https:' && !local) throw new Error(BAD_SERVICE);
-    return url.origin;
+    return url.protocol === 'https:' || local ? url.origin : null;
 }
 
 export interface SealedFiles {

@@ -8,6 +8,8 @@ import { getCloudServiceUrl } from '../../shared/runtime-config';
 import { PRIVACY_URL, TERMS_URL } from '../../shared/terms';
 import { buildIdentityPath, readBuildIdentityFile } from '../appVersionInfo';
 import { ElectronSafeStorageDeviceKeyStore } from '../services/DeviceKeyStore';
+import { SEALED_WEB_ROOT } from './available';
+import { forgetChoice } from './choice';
 import { loadConnector } from './connector';
 import { connectorHost } from './connector-host';
 import { SEALED_ORIGIN, SEALED_SCHEME, sealedHandler } from './shell';
@@ -15,7 +17,8 @@ import { unattended } from './unattended';
 
 const ALLOWED = [`${SEALED_ORIGIN}/`, 'blob:', 'data:', 'devtools:'];
 
-export function startSealed(service: string): void {
+/** `chosen` is true when the address was given on the first screen, so it can be taken back. */
+export function startSealed(service: string, chosen = false): void {
     // Has to happen before the app is ready.
     protocol.registerSchemesAsPrivileged([{
         scheme: SEALED_SCHEME,
@@ -29,7 +32,7 @@ export function startSealed(service: string): void {
     app.on('before-quit', () => { quitting = true; });
 
     void app.whenReady().then(() => {
-        const webRoot = path.join(__dirname, '../../sealed-web');
+        const webRoot = SEALED_WEB_ROOT;
         if (!existsSync(path.join(webRoot, 'app.html'))) {
             dialog.showErrorBox('NalamDesk', 'The hosted screens are not built. Run npm run build:sealed.');
             app.quit();
@@ -112,6 +115,20 @@ export function startSealed(service: string): void {
                 if (!event.senderFrame?.url.startsWith(`${SEALED_ORIGIN}/`)) throw new Error('Not allowed');
                 return work(...args);
             });
+        const window_ = (channel: string, work: () => unknown) => ipcMain.handle(channel, (event) => {
+            if (!event.senderFrame?.url.startsWith(`${SEALED_ORIGIN}/`)) throw new Error('Not allowed');
+            return work();
+        });
+        window_('hosted:address', () => chosen ? service : null);
+        // Back to the first screen. Only an address given there can be taken back.
+        window_('hosted:leave', async () => {
+            if (!chosen) throw new Error('Not allowed');
+            await connector.stop();
+            await records.clearStorageData();
+            forgetChoice(app.getPath('userData'));
+            app.relaunch();
+            app.exit(0);
+        });
         offer('request', () => connector.request());
         offer('join', (code) => connector.join(String(code)));
         offer('status', () => connector.status());

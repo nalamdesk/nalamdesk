@@ -5,6 +5,7 @@
 import type { ServerTransport, TransportRequest, TransportResponse } from '../../shared/server-client';
 import { topicsForMethod } from '../../server/events';
 import type { ClinicComputer, DesktopConnector } from '../../shared/sealed/connector';
+import { OUTDATED, UPDATE_APP } from '../../shared/sealed/connector';
 import type { SealedSettings } from '../../shared/sealed/devices-screen';
 import { RecordsClient } from '../worker/records-client';
 import { apartText } from '../offline/banner';
@@ -83,6 +84,7 @@ function ready(): Promise<void> {
         (error) => {
             opening = null;
             problem = String(error?.message ?? error);
+            if (problem === OUTDATED && (globalThis as { nalamdeskConnector?: unknown }).nalamdeskConnector) problem = UPDATE_APP;
             console.error('[sealed] could not open the records', error);
             throw error;
         });

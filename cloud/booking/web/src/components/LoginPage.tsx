@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { indianMobile, logIn, requestCode, spacedNumber } from '../lib/account';
+import { logIn, requestCode, spacedNumber } from '../lib/account';
 import { ApiError } from '../lib/api';
+import { indianMobile } from '../lib/booking';
 import { savedVisits } from '../lib/visits';
 import { navigate, onLinkClick } from '../navigation';
-import { Field } from './Form';
+import { Field, MobileField } from './Form';
 
 const RESEND_SECONDS = 30;
 
@@ -81,8 +82,7 @@ export function LoginPage() {
                     <h1 className="text-[2rem] font-extrabold leading-tight">Log in</h1>
                     <p className="mt-1 text-body">We’ll send a code by SMS.</p>
                 </div>
-                <Field label="Mobile number" type="tel" inputMode="tel" autoComplete="tel-national" maxLength={20} value={input}
-                    onChange={(e) => setInput(e.target.value)} error={error ?? undefined} />
+                <MobileField label="Mobile number" value={input} onChange={setInput} error={error ?? undefined} />
                 <p className="text-[0.9375rem] text-muted">
                     We’ll keep the clinic, time and status of visits booked with this number until you delete them. Never the patient’s name or reason.{' '}
                     <a href="/privacy" onClick={onLinkClick('/privacy')} className="link">Privacy</a>
@@ -96,7 +96,7 @@ export function LoginPage() {
             <div>
                 <h1 className="text-[2rem] font-extrabold leading-tight">Enter the code</h1>
                 <p className="mt-1 text-body">
-                    Sent to {spacedNumber(number)}.{' '}
+                    Sent to +91 {spacedNumber(number)}.{' '}
                     <button type="button" className="link min-h-[44px] cursor-pointer" onClick={() => { setNumber(null); setError(null); }}>Change</button>
                 </p>
             </div>

@@ -3,7 +3,8 @@ import { ApiError, findListing, post, type Listing } from '../lib/api';
 import { districtIn, talukIn, usePlaces } from '../lib/places';
 import { longDate, istToday } from '../lib/dates';
 import { navigate, onLinkClick } from '../navigation';
-import { Field, isMobile, Radios, Select, sendError } from './Form';
+import { Field, MobileField, Radios, Select, sendError } from './Form';
+import { indianMobile } from '../lib/booking';
 import { Icon } from './Icon';
 
 type Load = { state: 'loading' } | { state: 'ready'; listing: Listing } | { state: 'gone' } | { state: 'failed' };
@@ -120,7 +121,7 @@ function Claim({ listing }: { listing: Listing }) {
     const { state, failed, send } = useSend(`/api/listings/${listing.id}/claim`);
     const submit = (event: FormEvent) => {
         event.preventDefault();
-        const found = { name: name.trim() ? undefined : 'Enter your name.', phone: isMobile(phone) ? undefined : 'Enter a 10 digit mobile number.' };
+        const found = { name: name.trim() ? undefined : 'Enter your name.', phone: indianMobile(phone) ? undefined : 'Enter a 10 digit mobile number.' };
         setErrors(found);
         if (!found.name && !found.phone) void send({ name: name.trim(), role, phone });
     };
@@ -135,7 +136,7 @@ function Claim({ listing }: { listing: Listing }) {
             <Select label="Your role" value={role} onChange={setRole}>
                 {['Doctor', 'Owner', 'Front desk'].map((r) => <option key={r} value={r}>{r}</option>)}
             </Select>
-            <Field label="Your mobile number" type="tel" autoComplete="tel" maxLength={20} value={phone} error={errors.phone} onChange={(e) => setPhone(e.target.value)} />
+            <MobileField label="Your mobile number" value={phone} error={errors.phone} onChange={setPhone} />
             {failed && <p role="alert" className="rounded-[10px] bg-danger-wash px-4 py-3 text-danger">{failed}</p>}
             <button type="submit" disabled={state === 'sending'} className="btn btn-primary">Ask for the call</button>
             <p className="text-[0.9375rem] text-muted">Your name and number are used only for this check. They are never shown.</p>

@@ -3,7 +3,8 @@ import { ApiError, post, type NewListing } from '../lib/api';
 import { districtIn, talukIn, usePinLookup, usePlaces, type Area } from '../lib/places';
 import { SPECIALTIES } from '../lib/specialties';
 import { onLinkClick } from '../navigation';
-import { AreaSelects, Field, isMobile, Radios, Select, sendError } from './Form';
+import { indianMobile } from '../lib/booking';
+import { AreaSelects, Field, MobileField, Radios, Select, sendError } from './Form';
 import { Icon } from './Icon';
 
 export function Steps({ steps }: { steps: [title: string, text: string, done?: boolean][] }) {
@@ -68,7 +69,7 @@ export function AddClinicPage() {
         if (!area.state) found.state = 'Choose the state.';
         if (!area.district) found.district = 'Choose the district.';
         if (pin && !/^[1-9]\d{5}$/.test(pin)) found.pin = 'A PIN code has 6 digits.';
-        if (!isMobile(mobile)) found.mobile = 'Enter a 10 digit mobile number.';
+        if (!indianMobile(mobile)) found.mobile = 'Enter a 10 digit mobile number.';
         if (!works) found.works = 'Choose yes or no.';
         setErrors(found);
         if (Object.keys(found).length || sending) return;
@@ -129,7 +130,7 @@ export function AddClinicPage() {
                 </div>
                 <div className="grid gap-5 md:grid-cols-2 md:items-end">
                     <Field label="Clinic phone" hint="Patients see this." type="tel" maxLength={20} value={phone} error={errors.phone} onChange={(e) => setPhone(e.target.value)} />
-                    <Field label="Your mobile number" hint="Never shown." type="tel" autoComplete="tel" maxLength={20} value={mobile} error={errors.mobile} onChange={(e) => setMobile(e.target.value)} />
+                    <MobileField label="Your mobile number" hint="Never shown." value={mobile} error={errors.mobile} onChange={setMobile} />
                 </div>
                 {failed && <p role="alert" className="rounded-[10px] bg-danger-wash px-4 py-3 text-danger">{failed}</p>}
                 <button type="submit" disabled={sending} className="btn btn-primary self-start max-md:self-stretch">{sending ? 'Sending…' : 'Send for checking'}</button>

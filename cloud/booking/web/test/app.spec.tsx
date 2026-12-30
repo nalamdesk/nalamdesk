@@ -77,7 +77,7 @@ async function openDetails(user: User, path: string, time: RegExp) {
 
 async function fillAndSend(user: User) {
     await user.type(screen.getByLabelText('Patient’s name'), 'Asha Raman');
-    await user.type(screen.getByLabelText('Phone number'), '+91 98765 43210');
+    await user.type(screen.getByLabelText('Mobile number'), '98765 43210');
     await user.click(screen.getByRole('checkbox'));
     await user.click(screen.getByRole('button', { name: 'Send request' }));
 }
@@ -282,9 +282,9 @@ describe('the visit page', () => {
         await user.click(await screen.findByRole('button', { name: 'Cancel visit' }));
         expect(cancelCalls).toHaveLength(0);
         await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }));
-        expect(screen.getByRole('alert').textContent).toBe('Enter the phone number you booked with.');
+        expect(screen.getByRole('alert').textContent).toBe('Enter the mobile number you booked with.');
         expect(cancelCalls).toHaveLength(0);
-        await user.type(screen.getByLabelText('Phone number you booked with'), '+91 98765 43210');
+        await user.type(screen.getByLabelText('Mobile number you booked with'), '98765 43210');
         await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }));
         expect(await screen.findByRole('heading', { name: 'This visit is cancelled' })).toBeTruthy();
         expect(cancelCalls.map((c) => c.sealedTo)).toEqual([publicRaw, afterRaw]);
@@ -300,7 +300,7 @@ describe('the visit page', () => {
         cancelResponse = () => json({ error: 'wrong_phone' }, 403);
         render(<App />);
         await user.click(await screen.findByRole('button', { name: 'Cancel visit' }));
-        await user.type(screen.getByLabelText('Phone number you booked with'), '9000000000');
+        await user.type(screen.getByLabelText('Mobile number you booked with'), '9000000000');
         await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }));
         expect((await screen.findByRole('alert')).textContent).toBe('That is not the number this visit was booked with.');
         expect(screen.queryByRole('heading', { name: 'This visit is cancelled' })).toBeNull();

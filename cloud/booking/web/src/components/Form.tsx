@@ -1,4 +1,5 @@
 import { useId, type InputHTMLAttributes, type ReactNode } from 'react';
+import { mobileDigits } from '../lib/booking';
 import { districtIn, stateIn, type Area, type State } from '../lib/places';
 
 export function Field({ label, hint, error, ...input }: { label: string; hint?: string; error?: string } & InputHTMLAttributes<HTMLInputElement>) {
@@ -9,6 +10,25 @@ export function Field({ label, hint, error, ...input }: { label: string; hint?: 
             {hint && <p id={`${id}-hint`} className="-mt-0.5 mb-1.5 text-[0.9375rem] text-muted">{hint}</p>}
             <input id={id} className="field" aria-invalid={!!error} aria-describedby={[hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ') || undefined} {...input} />
             {error && <p id={`${id}-error`} className="mt-1 text-[0.9375rem] text-danger">{error}</p>}
+        </div>
+    );
+}
+
+/** A mobile number beside a fixed +91: ten digits, India only for now. */
+export function MobileField({ label, value, onChange, hint, error }: {
+    label: string; value: string; onChange: (digits: string) => void; hint?: string; error?: string;
+}) {
+    const id = useId();
+    return (
+        <div className="min-w-0">
+            <label htmlFor={id} className="label">{label}</label>
+            <div className="flex">
+                <span aria-hidden="true" className="flex items-center rounded-l-[10px] border border-r-0 border-control bg-band px-3.5 text-[1.0625rem] font-semibold">+91</span>
+                <input id={id} className="field min-w-0 rounded-l-none tabular-nums" type="tel" inputMode="numeric" autoComplete="tel-national" value={value}
+                    onChange={(event) => onChange(mobileDigits(event.target.value))} aria-invalid={!!error} aria-describedby={[`${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ')} />
+            </div>
+            <p id={`${id}-hint`} className="mt-1 text-[0.9375rem] text-muted">10 digits, India (+91) only for now.{hint && ` ${hint}`}</p>
+            {error && <p id={`${id}-error`} role="alert" className="mt-1 text-[0.9375rem] text-danger">{error}</p>}
         </div>
     );
 }
@@ -72,6 +92,3 @@ export function sendError(code: string): string {
     if (code === 'offline') return 'You seem to be offline. Try again when you are connected.';
     return 'That did not send. Try again.';
 }
-
-export const MOBILE = /^(\+91|0)?[6-9]\d{9}$/;
-export const isMobile = (value: string) => MOBILE.test(value.replace(/[\s()-]/g, ''));

@@ -53,7 +53,7 @@ describe('logging in', () => {
         await user.click(screen.getByRole('button', { name: 'Send the code' }));
         expect(screen.getByText('Enter a 10 digit mobile number.')).toBeTruthy();
         await user.clear(screen.getByLabelText('Mobile number'));
-        await user.type(screen.getByLabelText('Mobile number'), '+91 98765 43210');
+        await user.type(screen.getByLabelText('Mobile number'), '98765 43210');
         await user.click(screen.getByRole('button', { name: 'Send the code' }));
         await user.type(await screen.findByLabelText('6 digit code'), '000000');
         await user.click(screen.getByRole('button', { name: 'Log in' }));

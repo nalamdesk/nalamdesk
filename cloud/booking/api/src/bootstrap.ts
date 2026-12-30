@@ -3,8 +3,10 @@ import { createDeviceAuthenticator, DynamoDeviceRegistry, DynamoMailbox, DynamoN
 import { Hono } from 'hono';
 import { createOpsTokenVerifier } from '@nalamdesk/cloud-shared/ops-auth';
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
+import { GetParameterCommand, type SSMClient } from '@aws-sdk/client-ssm';
 import { createBookingApp, type BookingDeps } from './app.js';
 import { DynamoAccountStore } from './dynamo.js';
+import { dailyLimits, type DailyLimits } from './limits.js';
 import type { LoginDeps } from './login.js';
 import { SnsCodeSender } from './sms.js';
 import type { ReviewDeps } from './directory.js';
@@ -76,6 +78,24 @@ export function reviewFromEnv(env: NodeJS.ProcessEnv, send: typeof fetch = fetch
 export function loginFromEnv(env: NodeJS.ProcessEnv, db: DynamoDBDocumentClient): LoginDeps | undefined {
     if (!env.BOOKING_ACCOUNTS_TABLE || env.LOGIN_SMS !== 'sns') return undefined;
     return { store: new DynamoAccountStore(db, env.BOOKING_ACCOUNTS_TABLE), sender: new SnsCodeSender() };
+}
+
+/**
+ * The deployment's own daily caps, from a parameter that is created by hand and
+ * may not exist. Any other failure stops start-up, as for the phone pepper.
+ */
+export async function dailyLimitsFromEnv(env: NodeJS.ProcessEnv, ssm: Pick<SSMClient, 'send'>): Promise<DailyLimits> {
+    let value: string | undefined;
+    if (env.BOOKING_LIMITS_PARAM) {
+        try {
+            value = (await ssm.send(new GetParameterCommand({ Name: env.BOOKING_LIMITS_PARAM }))).Parameter?.Value;
+        } catch (error) {
+            if ((error as Error).name !== 'ParameterNotFound') throw error;
+        }
+    }
+    const { limits, ignored } = dailyLimits(value);
+    if (ignored.length) console.warn(JSON.stringify({ msg: 'booking limits ignored', names: ignored }));
+    return limits;
 }
 
 /** Every adapter the environment names: the verifier, the mailbox and the doorbell (#155). */

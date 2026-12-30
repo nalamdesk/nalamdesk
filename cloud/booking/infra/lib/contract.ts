@@ -21,6 +21,9 @@ export const coreParam = (stage: Stage, name: CoreParamName) => `/nalamdesk/${st
 /** Phone-limit HMAC key, a SecureString created by scripts/deploy.sh (CloudFormation cannot create one). */
 export const phonePepperParam = (stage: Stage) => `/nalamdesk/${stage}/booking/phone-pepper`;
 
+/** The deployment's own daily caps, created by hand so their values stay out of this repository. Optional. */
+export const limitsParam = (stage: Stage) => `/nalamdesk/${stage}/booking/limits`;
+
 /**
  * ARN of the WAF web ACL that CloudFront's flat-rate (Free) plan attached to
  * the booking distribution, kept by hand since no CloudFormation resource owns it.

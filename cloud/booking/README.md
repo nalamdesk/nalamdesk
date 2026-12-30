@@ -54,7 +54,7 @@ checked it. `<area>` is `all`, `s<state code>` or `d<district code>` (LGD codes,
 | `POST /api/review/entries/:id/close` | Staff | Ends a report or claim. `{confirmed: true}` marks the clinic claimed. |
 
 Staff routes need the `ops` group, with the token in `x-ops-token` (CloudFront replaces
-`Authorization`). The public `POST`s are limited to 10 a day per address and 300 a day in all.
+`Authorization`). The public `POST`s have daily limits, per address and in all (see Daily limits).
 The review page is `/review` on the site.
 
 **What the cloud keeps.** Clinics (public details, page addresses, public key, presence), slots
@@ -101,7 +101,7 @@ numbers that log in until they delete them.
 
 | Route | Notes |
 | --- | --- |
-| `POST /api/login/code` | `{phone}`, an Indian mobile. 30 s between codes, 5 a day per number, 10 per address, 200 for the site. |
+| `POST /api/login/code` | `{phone}`, an Indian mobile. 30 s between codes, with daily limits (see Daily limits). |
 | `POST /api/login` | `{phone, code, refs?}`. 5 tries per code, which lasts 10 minutes. `refs` brings this device's visits along if they were booked with the number. Sets a `__Host-` HttpOnly cookie for 90 days. |
 | `GET /api/me` | The kept visits, or `401 logged_out`. |
 | `POST /api/logout`, `POST /api/me/delete` | `delete` takes `{confirm: true}` and ends every session for the number. |
@@ -110,6 +110,15 @@ The accounts table holds HMACs of the phone digest, never the number, name or re
 through Amazon SNS (`api/src/sms.ts`, behind the `CodeSender` port). While the account is in the
 SNS SMS sandbox only verified numbers receive them; before production, request SMS production
 access for the Region and raise the monthly SMS spend limit.
+
+### Daily limits
+
+The public actions that cost money or fill the review queue are capped per day. The code has
+fallback values only (`api/src/limits.ts`). A deployment sets its own in the optional Parameter
+Store parameter `/nalamdesk/<stage>/booking/limits`, a `String` holding JSON with any of
+`codesPerNumber`, `codesPerAddress`, `codes`, `listingsPerAddress` and `listings`. Do not commit
+the values. The API reads the parameter when it starts, so a change takes effect on the next
+deploy or cold start.
 
 ## Deploy notes
 

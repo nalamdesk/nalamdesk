@@ -2,14 +2,12 @@ import * as crypto from 'node:crypto';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import type { OpsTokenVerifier } from '@nalamdesk/cloud-shared/ops-auth';
+import { DEFAULT_LIMITS, type DailyLimits } from './limits.js';
 import { areaPrefix, cleanArea } from './places.js';
 import { CLAIM_ROLES, REPORT_REASONS, type Claim, type DirectoryStore, type Listing, type Report } from './ports.js';
 import { cleanText, LIMITS, optionalPhone } from './validate.js';
 
 export const DIRECTORY_POLICY = {
-    /** Listings, claims and reports one address may send in a day, and everyone together. */
-    perAddressPerDay: 10,
-    perDay: 300,
     /** Listings one area request returns. */
     pageSize: 1000,
     queueSize: 200
@@ -26,6 +24,7 @@ export interface ReviewDeps {
 
 export interface DirectoryDeps {
     store: DirectoryStore;
+    limits?: DailyLimits;
     /** Server secret; addresses are only ever counted as a keyed hash of themselves. */
     pepper: Uint8Array;
     review?: ReviewDeps;
@@ -84,7 +83,7 @@ const small = bodyLimit({ maxSize: LIMITS.bookBodyBytes, onError: (c) => refuse(
  */
 export function directoryRoutes(deps: DirectoryDeps): Hono {
     const app = new Hono();
-    const { store, nowMs } = deps;
+    const { store, nowMs, limits = DEFAULT_LIMITS } = deps;
 
     const listing = async (id: string) => {
         const item = ID.test(id) ? await store.get(id) : null;
@@ -103,8 +102,8 @@ export function directoryRoutes(deps: DirectoryDeps): Hono {
         const address = c.req.header('x-forwarded-for')?.split(',').pop()?.trim() || 'unknown';
         const key = crypto.createHmac('sha256', deps.pepper).update(`${day}|${address}`).digest('base64url');
         const until = now + 2 * 24 * 60 * 60 * 1000;
-        return (await store.count(`limit#${day}#${key}`, DIRECTORY_POLICY.perAddressPerDay, until))
-            && store.count(`limit#${day}`, DIRECTORY_POLICY.perDay, until);
+        return (await store.count(`limit#${day}#${key}`, limits.listingsPerAddress, until))
+            && store.count(`limit#${day}`, limits.listings, until);
     };
 
     app.get('/api/directory/:area', async (c) => {

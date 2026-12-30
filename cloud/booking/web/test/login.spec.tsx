@@ -23,7 +23,7 @@ beforeEach(() => {
         calls.push({ url, init, body: init.body ? JSON.parse(String(init.body)) : null });
         if (!offered) return json({ error: 'not_found' }, 404);
         if (url === '/api/me') return loggedIn ? json({ visits: kept }) : json({ error: 'logged_out' }, 401);
-        if (url === '/api/login/code') return json({ sent: true });
+        if (url === '/api/login/code') return json({ sent: true, channel: 'whatsapp' });
         if (url === '/api/login') {
             if (calls.at(-1)!.body.code !== '482913') return json({ error: 'wrong_code' }, 403);
             loggedIn = true;
@@ -56,8 +56,9 @@ describe('logging in', () => {
         await user.type(screen.getByLabelText('Mobile number'), '98765 43210');
         await user.click(screen.getByRole('button', { name: 'Send the code' }));
         await user.type(await screen.findByLabelText('6 digit code'), '000000');
+        expect(screen.getByText(/Sent on WhatsApp to \+91 98765 43210/)).toBeTruthy();
         await user.click(screen.getByRole('button', { name: 'Log in' }));
-        expect(await screen.findByText('That code is not right. Check the SMS.')).toBeTruthy();
+        expect(await screen.findByText('That code is not right. Check the message.')).toBeTruthy();
         await user.clear(screen.getByLabelText('6 digit code'));
         await user.type(screen.getByLabelText('6 digit code'), '482913');
         await user.click(screen.getByRole('button', { name: 'Log in' }));

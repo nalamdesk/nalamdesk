@@ -219,6 +219,8 @@ export interface AccountStore {
 
 /** Sends one SMS to an Indian mobile number (ten digits). */
 export interface CodeSender {
+    /** How the code reaches the patient; SMS when not said. */
+    readonly channel?: 'sms' | 'whatsapp';
     send(number: string, code: string): Promise<void>;
 }
 

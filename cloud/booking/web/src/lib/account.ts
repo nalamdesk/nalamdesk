@@ -1,4 +1,4 @@
-// Optional login: a code by SMS, then the visits kept for that number. The
+// Optional login: a code by SMS or WhatsApp, then the visits kept for that number. The
 // session is an HttpOnly cookie; this browser only remembers the number, to
 // show it and to fill it in when cancelling.
 import { ApiError, call, post, type BookingStatus } from './api';
@@ -54,8 +54,12 @@ export async function account(): Promise<Account> {
     }
 }
 
-export async function requestCode(number: string): Promise<void> {
-    await post('/api/login/code', { phone: number });
+export type CodeChannel = 'sms' | 'whatsapp';
+
+/** Sends a code, and says how it went. */
+export async function requestCode(number: string): Promise<CodeChannel> {
+    const sent = (await post('/api/login/code', { phone: number })) as { channel?: string } | undefined;
+    return sent?.channel === 'whatsapp' ? 'whatsapp' : 'sms';
 }
 
 /** `refs` are this device's visits, so those booked with the number come along. */

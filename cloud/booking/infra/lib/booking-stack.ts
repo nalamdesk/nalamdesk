@@ -12,7 +12,7 @@ import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as s3deploy from 'aws-cdk-lib/aws-s3-deployment';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import type { Construct } from 'constructs';
-import { coreParam, limitsParam, phonePepperParam, physicalName, stageDomain, webAclParam, type Stage } from './contract.js';
+import { coreParam, limitsParam, phonePepperParam, physicalName, stageDomain, webAclParam, whatsAppParam, type Stage } from './contract.js';
 
 export interface BookingStackProps extends cdk.StackProps {
     stage: Stage;
@@ -185,6 +185,7 @@ export class BookingStack extends cdk.Stack {
         });
 
         const limitsArn = this.formatArn({ service: 'ssm', resource: 'parameter', resourceName: limitsParam(stage).slice(1) });
+        const whatsAppArn = this.formatArn({ service: 'ssm', resource: 'parameter', resourceName: whatsAppParam(stage).slice(1) });
 
         // ---- Site bucket ----
         const site = new s3.Bucket(this, 'Site', {
@@ -236,7 +237,12 @@ export class BookingStack extends cdk.Stack {
         // Login codes by SMS. Publishing to a phone number has no ARN, so
         // every topic is excluded instead.
         role.addToPolicy(new iam.PolicyStatement({ actions: ['sns:Publish'], notResources: [this.formatArn({ service: 'sns', region: '*', account: '*', resource: '*' })] }));
-        role.addToPolicy(new iam.PolicyStatement({ actions: ['ssm:GetParameter'], resources: [phonePepperArn, limitsArn] }));
+        role.addToPolicy(new iam.PolicyStatement({ actions: ['ssm:GetParameter'], resources: [phonePepperArn, limitsArn, whatsAppArn] }));
+        // Login codes on WhatsApp, from a number linked in this account and Region.
+        role.addToPolicy(new iam.PolicyStatement({
+            actions: ['social-messaging:SendWhatsAppMessage'],
+            resources: [this.formatArn({ service: 'social-messaging', resource: 'phone-number-id', resourceName: '*' })]
+        }));
         // SecureStrings use the account's aws/ssm key; decrypt only via SSM.
         role.addToPolicy(new iam.PolicyStatement({
             actions: ['kms:Decrypt'],
@@ -321,6 +327,7 @@ export class BookingStack extends cdk.Stack {
                     REVIEW_CLIENT_ID: core('review-client-id'),
                     BOOKING_PHONE_PEPPER_PARAM: phonePepper,
                     BOOKING_LIMITS_PARAM: limitsParam(stage),
+                    BOOKING_WHATSAPP_PARAM: whatsAppParam(stage),
                     DEVICES_TABLE: devicesTable,
                     NONCES_TABLE: noncesTable,
                     MAILBOX_TABLE: mailboxTable,

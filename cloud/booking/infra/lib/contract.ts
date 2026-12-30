@@ -24,6 +24,9 @@ export const phonePepperParam = (stage: Stage) => `/nalamdesk/${stage}/booking/p
 /** The deployment's own daily caps, created by hand so their values stay out of this repository. Optional. */
 export const limitsParam = (stage: Stage) => `/nalamdesk/${stage}/booking/limits`;
 
+/** The WhatsApp sending number and template, created by hand once the number is linked. Optional. */
+export const whatsAppParam = (stage: Stage) => `/nalamdesk/${stage}/booking/whatsapp`;
+
 /**
  * ARN of the WAF web ACL that CloudFront's flat-rate (Free) plan attached to
  * the booking distribution, kept by hand since no CloudFormation resource owns it.

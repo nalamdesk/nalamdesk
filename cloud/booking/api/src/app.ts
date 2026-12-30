@@ -4,6 +4,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
 import { directoryRoutes, type ReviewDeps } from './directory.js';
 import { accountKeyOf, accountVisit, loginRoutes, type LoginDeps } from './login.js';
+import type { DailyLimits } from './limits.js';
 import { stdoutLogger, type BookingLogEntry, type BookingLogger } from './log.js';
 import type {
     ActiveDevices,
@@ -49,6 +50,8 @@ export interface BookingDeps {
     bookings: BookingStore;
     /** Optional patient login. Without it there are no login routes and no history is kept. */
     login?: LoginDeps;
+    /** The daily caps in force. The fallbacks apply without them. */
+    limits?: DailyLimits;
     devices: DeviceAuthenticator;
     activeDevices: ActiveDevices;
     mailbox: Mailbox;
@@ -453,12 +456,13 @@ export function createBookingApp(deps: BookingDeps): Hono {
 
     if (deps.login) {
         app.route('/', loginRoutes({
-            ...deps.login, pepper: deps.phonePepper, bookings: deps.bookings, clinics: deps.clinics, phoneKey, nowMs, log: timed
+            ...deps.login, pepper: deps.phonePepper, limits: deps.limits, bookings: deps.bookings, clinics: deps.clinics, phoneKey, nowMs, log: timed
         }));
     }
 
     app.route('/', directoryRoutes({
         store: deps.directory,
+        limits: deps.limits,
         pepper: deps.phonePepper,
         review: deps.review,
         nowMs,

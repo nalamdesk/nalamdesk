@@ -5,6 +5,7 @@ import * as crypto from 'node:crypto';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
+import { DEFAULT_LIMITS, type DailyLimits } from './limits.js';
 import type { BookingLogEntry } from './log.js';
 import type { AccountStore, AccountVisit, Booking, BookingStore, Clinic, ClinicStore, CodeSender } from './ports.js';
 import { BOOKING_REF, indianMobile } from './validate.js';
@@ -14,10 +15,6 @@ export const LOGIN_POLICY = {
     /** The wait before another code can be sent to a number. */
     resendMs: 30 * 1000,
     triesPerCode: 5,
-    codesPerNumberPerDay: 5,
-    codesPerAddressPerDay: 10,
-    /** The most the whole site sends in a day, whatever happens: each one costs money. */
-    codesPerDay: 200,
     sessionMs: 90 * 24 * 60 * 60 * 1000,
     /** Visits from this device a first login may bring along. */
     importRefs: 20
@@ -54,6 +51,7 @@ export const accountKeyOf = (pepper: Uint8Array, phoneDigest: string) => hmac(pe
 
 export function loginRoutes(deps: LoginDeps & {
     pepper: Uint8Array;
+    limits?: DailyLimits;
     bookings: BookingStore;
     clinics: ClinicStore;
     /** The per-clinic key bookings hold, to check a visit is this number's. */
@@ -62,7 +60,7 @@ export function loginRoutes(deps: LoginDeps & {
     log(entry: Omit<BookingLogEntry, 'ms'>, started: number): void;
 }): Hono {
     const app = new Hono();
-    const { store, pepper, nowMs } = deps;
+    const { store, pepper, nowMs, limits = DEFAULT_LIMITS } = deps;
     const limit = bodyLimit({ maxSize: 2048, onError: (c) => c.json({ error: 'body_too_large' }, 413) });
 
     const read = async (c: Context): Promise<Record<string, unknown>> => {
@@ -89,14 +87,14 @@ export function loginRoutes(deps: LoginDeps & {
         // CloudFront appends the address it saw; anything before it is the caller's own claim.
         const address = c.req.header('x-forwarded-for')?.split(',').pop()?.trim() || 'unknown';
         // The address first, so one caller at its limit cannot disturb another number's waiting code.
-        if (!(await store.count(`address#${hmac(pepper, `${day}|${address}`)}`, LOGIN_POLICY.codesPerAddressPerDay, until))) return tooMany();
+        if (!(await store.count(`address#${hmac(pepper, `${day}|${address}`)}`, limits.codesPerAddress, until))) return tooMany();
         const code = crypto.randomInt(1_000_000).toString().padStart(6, '0');
         const hash = hmac(pepper, `code|${key}|${code}`);
         if (!(await store.putCode(key, hash, started, started - LOGIN_POLICY.resendMs, started + LOGIN_POLICY.codeTtlMs))) {
             return done(c, path, started, 429, { error: 'wait' });
         }
-        if (!(await store.count(`number#${day}#${key}`, LOGIN_POLICY.codesPerNumberPerDay, until))
-            || !(await store.count(`site#${day}`, LOGIN_POLICY.codesPerDay, until))) {
+        if (!(await store.count(`number#${day}#${key}`, limits.codesPerNumber, until))
+            || !(await store.count(`site#${day}`, limits.codes, until))) {
             await store.deleteCode(key);
             return tooMany();
         }

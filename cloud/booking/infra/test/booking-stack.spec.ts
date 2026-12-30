@@ -202,6 +202,7 @@ describe('BookingStack', () => {
         expect(policies).toContain('dynamodb:PutItem');
         expect(policies).toContain('ssm:GetParameter');
         expect(policies).toContain('parameter/nalamdesk/sandbox/booking/phone-pepper');
+        expect(policies).toContain('parameter/nalamdesk/sandbox/booking/limits');
         expect(policies).toContain('kms:ViaService');
         expect(policies).not.toContain('"Action":"*"');
     });

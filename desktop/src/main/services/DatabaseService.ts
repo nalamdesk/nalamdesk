@@ -2024,10 +2024,11 @@ export class DatabaseService {
         const user = userId != null
             ? this.db.prepare('SELECT name, username, abdm_hpr_id, license_number FROM users WHERE id = ?').get(Number(userId)) as any
             : null;
-        const settings = this.settingsView(['doctor_name', 'abdm_hpr_id']) as any;
+        const settings = this.settingsView(['doctor_name']) as any;
         return {
             name: String(user?.name || settings?.doctor_name || user?.username || 'Clinic').trim(),
-            hprId: String(user?.abdm_hpr_id || settings?.abdm_hpr_id || '').trim() || null,
+            // The doctor's own numbers only: a clinic-wide one would name the wrong doctor.
+            hprId: String(user?.abdm_hpr_id || '').trim() || null,
             licenseNumber: String(user?.license_number || '').trim() || null
         };
     }

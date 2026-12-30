@@ -77,6 +77,8 @@ export interface HiuConsentRequest {
     hiTypes: string[];
     dateFrom?: string | null;
     dateTo?: string | null;
+    /** The doctor the request is made for; the signed-in user when left out. */
+    doctorId?: number | null;
 }
 
 // Mock-mode retention for fetched records (matches the issue's 30-day rule).
@@ -423,11 +425,11 @@ export class HiuService {
         const unknown = hiTypes.filter((t) => !(HI_TYPES as readonly string[]).includes(t));
         if (unknown.length > 0) throw new Error(`Unknown health information type: ${unknown.join(', ')}`);
         const range = this.dateRange(input?.dateFrom, input?.dateTo);
-        const requester = await this.unit(() => this.deps.requester?.(actingUserId));
+        const requester = await this.unit(() => this.deps.requester?.(input?.doctorId ?? actingUserId));
         // ABDM refuses a consent request whose requester has no identifier.
         const registration = requester?.hprId || requester?.licenseNumber;
         if (!requester || !registration) {
-            throw new Error('ABDM needs the requesting doctor\'s registry number. Add the Doctor Registry ID (HPR) under Settings, ABDM, then send again.');
+            throw new Error('ABDM needs the requesting doctor\'s registry number. Choose a doctor who has an HPR ID or licence number, or add it under Settings, Users.');
         }
         const requestId = this.newRequestId();
         const { created } = await this.unit(() => ({

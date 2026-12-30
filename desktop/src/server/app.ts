@@ -196,7 +196,8 @@ export class ApiServer {
                     abhaAddress: payload['abhaAddress'],
                     hiTypes: payload['hiTypes'],
                     dateFrom: payload['dateFrom'] ?? null,
-                    dateTo: payload['dateTo'] ?? null
+                    dateTo: payload['dateTo'] ?? null,
+                    doctorId: payload['doctorId'] ?? null
                 }, user?.id);
             case 'abdmHiuGetConsents':
                 return db.getConsents(payload['patientId'] ?? null);

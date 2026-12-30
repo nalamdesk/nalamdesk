@@ -57,6 +57,7 @@ function fill(db: BrowserDatabase, records: DatabaseService, patients: number, v
     const staff = Object.fromEntries([['doctor', 'Dr. Test Doctor'], ['nurse', 'Test Nurse'], ['receptionist', 'Test Reception']].map(([role, name]) => {
         const added = db.prepare(`INSERT INTO users (username, password, role, name, password_reset_required)
             VALUES (?, 'no sign-in', ?, ?, 0)`).run(`made-up-${role}`, role, name);
+        if (role === 'doctor') db.prepare("UPDATE users SET license_number = 'TEST-REG-1' WHERE id = ?").run(added.lastInsertRowid);
         db.prepare('INSERT OR REPLACE INTO user_facility_roles (user_id, facility_id, role) VALUES (?, 1, ?)').run(added.lastInsertRowid, role);
         return [role, added.lastInsertRowid];
     }));

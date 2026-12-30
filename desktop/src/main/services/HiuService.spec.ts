@@ -405,11 +405,18 @@ describeUnits('HiuService (live through the relay)', () => {
         expect(body.consent.permission.dateRange).toEqual({ from: '2021-10-21T10:00:00.000Z', to: '2026-10-20T10:00:00.000Z' });
     });
 
+    it('asks in the name of the chosen doctor, not the person signed in', async () => {
+        const requester = vi.fn((id?: number) => ({ name: `Doctor ${id}`, hprId: `HPR-${id}`, licenseNumber: null }));
+        const { svc, send } = live({ requester });
+        await svc.requestConsent({ abhaAddress: 'a@sbx', hiTypes: ['OPConsultation'], doctorId: 7 }, 1);
+        expect((send.mock.calls[0] as any[])[3].consent.requester).toMatchObject({ name: 'Doctor 7', identifier: { value: 'HPR-7' } });
+    });
+
     it('says what to add, and sends nothing, when the requester has no registry number', async () => {
         for (const requester of [undefined, () => ({ name: 'Root', hprId: null, licenseNumber: null })]) {
             const { svc, send, store } = live({ requester });
             await expect(svc.requestConsent({ abhaAddress: 'a@sbx', hiTypes: ['OPConsultation'] }))
-                .rejects.toThrow('Doctor Registry ID (HPR) under Settings');
+                .rejects.toThrow('under Settings, Users');
             expect(send).not.toHaveBeenCalled();
             expect(store.consents.size).toBe(0);
         }

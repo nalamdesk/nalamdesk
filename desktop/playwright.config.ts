@@ -13,7 +13,9 @@ export default defineConfig({
     reporter: 'html',
     globalSetup: './e2e/regression/global-setup.ts',
     webServer: {
-        command: 'npx ng serve --host 127.0.0.1 --port 4200 --open=false',
+        // src/styles.css is compiled from the screens' Tailwind classes, and the committed copy
+        // can be behind them: build it first, or the tests see a layout nobody ships.
+        command: 'npm run build:css && npx ng serve --host 127.0.0.1 --port 4200 --open=false',
         url: 'http://127.0.0.1:4200',
         reuseExistingServer: true,
         timeout: 240000,

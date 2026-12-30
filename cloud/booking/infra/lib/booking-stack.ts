@@ -99,7 +99,7 @@ const SPA_REWRITE = `function handler(event) {
  */
 export class BookingStack extends cdk.Stack {
     readonly distribution: cloudfront.Distribution;
-    readonly tables: { clinics: dynamodb.Table; slots: dynamodb.Table; bookings: dynamodb.Table; directory: dynamodb.Table };
+    readonly tables: { clinics: dynamodb.Table; slots: dynamodb.Table; bookings: dynamodb.Table; directory: dynamodb.Table; accounts: dynamodb.Table };
 
     constructor(scope: Construct, id: string, props: BookingStackProps) {
         super(scope, id, props);
@@ -161,7 +161,18 @@ export class BookingStack extends cdk.Stack {
             partitionKey: { name: 'live', type: dynamodb.AttributeType.STRING },
             sortKey: { name: 'areaKey', type: dynamodb.AttributeType.STRING }
         });
-        this.tables = { clinics, slots, bookings, directory };
+        // Optional patient login: codes, sessions and the visit history of
+        // numbers that logged in, all keyed by a hash of the number.
+        const accounts = new dynamodb.Table(this, 'Accounts', {
+            tableName: physicalName(stage, 'booking-accounts'),
+            partitionKey: { name: 'pk', type: dynamodb.AttributeType.STRING },
+            sortKey: { name: 'sk', type: dynamodb.AttributeType.STRING },
+            billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+            pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
+            timeToLiveAttribute: 'ttl',
+            removalPolicy: cdk.RemovalPolicy.RETAIN
+        });
+        this.tables = { clinics, slots, bookings, directory, accounts };
 
         // HMAC key that turns the browser's phone digest into a per-clinic key
         // the tables can hold. A SecureString parameter, like the relay's
@@ -219,6 +230,10 @@ export class BookingStack extends cdk.Stack {
         slots.grantReadWriteData(role);
         bookings.grantReadWriteData(role);
         directory.grantReadWriteData(role);
+        accounts.grantReadWriteData(role);
+        // Login codes by SMS. Publishing to a phone number has no ARN, so
+        // every topic is excluded instead.
+        role.addToPolicy(new iam.PolicyStatement({ actions: ['sns:Publish'], notResources: [this.formatArn({ service: 'sns', region: '*', account: '*', resource: '*' })] }));
         role.addToPolicy(new iam.PolicyStatement({ actions: ['ssm:GetParameter'], resources: [phonePepperArn] }));
         // SecureStrings use the account's aws/ssm key; decrypt only via SSM.
         role.addToPolicy(new iam.PolicyStatement({
@@ -296,6 +311,8 @@ export class BookingStack extends cdk.Stack {
                     BOOKING_SLOTS_TABLE: slots.tableName,
                     BOOKING_REQUESTS_TABLE: bookings.tableName,
                     BOOKING_DIRECTORY_TABLE: directory.tableName,
+                    BOOKING_ACCOUNTS_TABLE: accounts.tableName,
+                    LOGIN_SMS: 'sns',
                     // The review page signs staff in with the ops user pool.
                     OPS_USER_POOL_ID: core('ops-user-pool-id'),
                     OPS_AUTH_DOMAIN: core('ops-auth-domain'),

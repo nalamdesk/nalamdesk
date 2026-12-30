@@ -4,6 +4,7 @@ import { SiteFooter, SiteHeader } from './components/Chrome';
 import { ClinicPage } from './components/ClinicPage';
 import { FindPage } from './components/FindPage';
 import { ListedPage } from './components/ListedPage';
+import { LoginPage } from './components/LoginPage';
 import { PrivacyPage } from './components/PrivacyPage';
 import { VisitPage } from './components/VisitPage';
 import { VisitsPage } from './components/VisitsPage';
@@ -11,9 +12,9 @@ import { usePlace } from './navigation';
 
 // Staff only, so it is not part of what patients download.
 const ReviewPage = lazy(() => import('./components/ReviewPage').then((m) => ({ default: m.ReviewPage })));
-const PAGES = ['booking', 'visits', 'privacy', 'clinic', 'review'];
+const PAGES = ['booking', 'visits', 'privacy', 'clinic', 'review', 'login'];
 
-/** `/`, `/<clinic>`, `/booking/<ref>`, `/visits` (and `/booking`), `/privacy`, `/clinic/add`, `/clinic/<id>`, `/review`. */
+/** `/`, `/<clinic>`, `/booking/<ref>`, `/visits` (and `/booking`), `/privacy`, `/clinic/add`, `/clinic/<id>`, `/review`, `/login`. */
 export function App() {
     const place = usePlace();
     const [, first = '', second, third] = place.path.split('/');
@@ -38,7 +39,8 @@ export function App() {
                     <main id="main" className="flex-1">
                         {first === 'booking' && second ? <VisitPage key={second} reference={decodeURIComponent(second)} />
                             : first === 'booking' || first === 'visits' ? <VisitsPage />
-                                : first === 'privacy' ? <PrivacyPage />
+                                : first === 'login' ? <LoginPage />
+                                    : first === 'privacy' ? <PrivacyPage />
                                     : first === 'clinic' && second === 'add' ? <AddClinicPage />
                                         : first === 'clinic' && second ? <ListedPage key={`${second}/${third ?? ''}`} id={decodeURIComponent(second)} action={third} />
                                             : <FindPage />}

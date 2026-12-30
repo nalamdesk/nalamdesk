@@ -1,7 +1,7 @@
 import * as crypto from 'node:crypto';
 import { createBookingApp, type BookingDeps } from '../src/app.js';
 import type { BookingLogEntry } from '../src/log.js';
-import { MemoryBookingStore, MemoryClinicStore, MemoryDirectoryStore, MemorySlotStore } from '../src/memory.js';
+import { MemoryAccountStore, MemoryBookingStore, MemoryClinicStore, MemoryDirectoryStore, MemorySlotStore } from '../src/memory.js';
 import type { DeviceAuthResult, MailboxItem } from '../src/ports.js';
 import { seal } from './sealReference.js';
 
@@ -41,6 +41,9 @@ export async function harness(overrides: Partial<BookingDeps> = {}) {
     const slots = new MemorySlotStore();
     const bookings = new MemoryBookingStore();
     const directory = new MemoryDirectoryStore();
+    const accounts = new MemoryAccountStore();
+    const sent: { number: string; code: string }[] = [];
+    let smsFails = false;
     const mailbox: MailboxItem[] = [];
     const rings: string[] = [];
     const logs: BookingLogEntry[] = [];
@@ -65,6 +68,15 @@ export async function harness(overrides: Partial<BookingDeps> = {}) {
         slots,
         bookings,
         directory,
+        login: {
+            store: accounts,
+            sender: {
+                send: async (number, code) => {
+                    if (smsFails) throw new Error('down');
+                    sent.push({ number, code });
+                }
+            }
+        },
         devices: { authenticate: async () => auth },
         activeDevices: { isActive: async (deviceId, clinicId) => clinicId === CLINIC_ID && !revoked.has(deviceId) },
         mailbox: {
@@ -113,11 +125,12 @@ export async function harness(overrides: Partial<BookingDeps> = {}) {
     });
 
     return {
-        app, clinics, slots, bookings, directory, mailbox, removed, rings, logs, clinic, sealFor, book, post, clinicCall,
+        app, clinics, slots, bookings, directory, accounts, sent, mailbox, removed, rings, logs, clinic, sealFor, book, post, clinicCall,
         revoke: (deviceId: string) => { revoked.add(deviceId); },
         revokeAfterPut: (deviceId: string) => { afterPut = () => { revoked.add(deviceId); }; },
         setAuth: (value: DeviceAuthResult) => { auth = value; },
         failMailbox: () => { mailboxFails = true; },
+        failSms: () => { smsFails = true; },
         setNow: (value: number) => { now = value; }
     };
 }

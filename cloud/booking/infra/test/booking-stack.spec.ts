@@ -170,7 +170,7 @@ describe('BookingStack', () => {
     it('lets the API put and take back sealed requests in the mailbox and ring clinic doorbells, and nothing more', () => {
         const statements = Object.values(t.findResources('AWS::IAM::Policy'))
             .flatMap((policy: any) => policy.Properties.PolicyDocument.Statement);
-        const on = (fragment: string) => statements.filter((s: any) => JSON.stringify(s.Resource).includes(fragment)).flatMap((s: any) => [s.Action].flat());
+        const on = (fragment: string) => statements.filter((s: any) => JSON.stringify(s.Resource ?? '').includes(fragment)).flatMap((s: any) => [s.Action].flat());
         expect(on('mailboxtablename')).toEqual(['dynamodb:PutItem', 'dynamodb:DeleteItem']);
         expect(on('/mailbox/*')).toEqual(['s3:PutObject']);
         const publish = statements.find((s: any) => s.Action === 'iot:Publish');
@@ -181,6 +181,19 @@ describe('BookingStack', () => {
                     MAILBOX_TABLE: Match.anyValue(), MAILBOX_BUCKET: Match.anyValue(), IOT_DATA_ENDPOINT: Match.anyValue(), DOORBELL_TOPIC_PREFIX: Match.anyValue()
                 })
             })
+        });
+    });
+
+    it('lets the API text a phone for login, never publish to a topic', () => {
+        const statements = Object.values(t.findResources('AWS::IAM::Policy'))
+            .flatMap((policy: any) => policy.Properties.PolicyDocument.Statement);
+        const publish = statements.filter((s: any) => [s.Action].flat().includes('sns:Publish'));
+        expect(publish).toHaveLength(1);
+        expect(publish[0].Resource).toBeUndefined();
+        expect(JSON.stringify(publish[0].NotResource)).toContain(':sns:*:*:*');
+        t.hasResourceProperties('AWS::DynamoDB::Table', { KeySchema: [{ AttributeName: 'pk', KeyType: 'HASH' }, { AttributeName: 'sk', KeyType: 'RANGE' }], TimeToLiveSpecification: { AttributeName: 'ttl', Enabled: true } });
+        t.hasResourceProperties('AWS::Lambda::WebFunctionRevision', {
+            ServiceConfig: Match.objectLike({ EnvironmentVariables: Match.objectLike({ BOOKING_ACCOUNTS_TABLE: Match.anyValue(), LOGIN_SMS: 'sns' }) })
         });
     });
 

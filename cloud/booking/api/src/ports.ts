@@ -137,6 +137,8 @@ export interface Booking {
      * cancellation drops it.
      */
     phoneKey?: string;
+    /** Set only when the number has a login, so later changes reach its history. */
+    accountKey?: string;
     /** Attempts to cancel with a phone number, right or wrong. */
     cancelTries?: number;
     createdAt: number;
@@ -166,6 +168,58 @@ export interface BookingStore {
     cancel(ref: string, outcome: Pick<Decided, 'decidedAt' | 'expiresAt'>): Promise<boolean>;
     /** Counts one attempt to cancel; false once `max` have been made. */
     takeCancelTry(ref: string, max: number): Promise<boolean>;
+    /** Ties an existing booking to a login's history. */
+    link(ref: string, accountKey: string): Promise<void>;
+}
+
+// ---- Optional patient login ----
+
+/** One visit kept for a number that logged in. Never a name or reason. */
+export interface AccountVisit {
+    ref: string;
+    clinicId: string;
+    clinicName: string;
+    slug: string;
+    date?: string;
+    time?: string;
+    status: BookingStatus;
+    requestedAt: number;
+}
+
+export interface Session {
+    accountKey: string;
+    accountId: string;
+    expiresAt: number;
+}
+
+/** `accountKey` is an HMAC of the browser's phone digest; no number is ever stored. */
+export interface AccountStore {
+    /** False while a code sent after `notSince` is still waiting. */
+    putCode(accountKey: string, codeHash: string, nowMs: number, notSince: number, expiresAt: number): Promise<boolean>;
+    /** Counts one try at the waiting code and returns its hash; null when there is none or `max` tries are used. */
+    takeCodeTry(accountKey: string, max: number, nowMs: number): Promise<string | null>;
+    /** Uses up the code; false if it was already used. */
+    useCode(accountKey: string, codeHash: string): Promise<boolean>;
+    deleteCode(accountKey: string): Promise<void>;
+    accountId(accountKey: string): Promise<string | null>;
+    /** The existing account ID, else `accountId`, now stored. */
+    ensureAccount(accountKey: string, accountId: string, nowMs: number): Promise<string>;
+    /** Removes the account and every visit kept for it. */
+    deleteAccount(accountKey: string): Promise<void>;
+    putSession(tokenHash: string, session: Session): Promise<void>;
+    session(tokenHash: string): Promise<Session | null>;
+    deleteSession(tokenHash: string): Promise<void>;
+    putVisit(accountKey: string, visit: AccountVisit): Promise<void>;
+    /** Changes a kept visit; does nothing when it is not kept. */
+    updateVisit(accountKey: string, ref: string, change: Partial<Pick<AccountVisit, 'status' | 'date' | 'time'>>): Promise<void>;
+    visits(accountKey: string): Promise<AccountVisit[]>;
+    /** Counts one more against `key`; false once `max` have been made. */
+    count(key: string, max: number, expiresAt: number): Promise<boolean>;
+}
+
+/** Sends one SMS to an Indian mobile number (ten digits). */
+export interface CodeSender {
+    send(number: string, code: string): Promise<void>;
 }
 
 // ---- The clinic directory: listings people send in, checked before they show ----

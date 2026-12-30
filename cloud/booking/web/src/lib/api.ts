@@ -42,7 +42,8 @@ export class ApiError extends Error {
 export async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
     let response: Response;
     try {
-        response = await fetch(path, { ...init, credentials: 'omit' });
+        // Only the login routes carry the session cookie (lib/account.ts).
+        response = await fetch(path, { credentials: 'omit', ...init });
     } catch {
         throw new ApiError(0, 'offline');
     }

@@ -3,6 +3,8 @@
 //   clinics:  PK clinicId; `slug#<slug>` rows record which clinic owns a slug
 //   slots:    PK clinicId, SK slotId (`YYYY-MM-DDTHH:MM`)
 //   bookings: PK ref, GSI `byPhone` on phoneIndex (`clinicId#phoneKey`), TTL `ttl`
+//   accounts: PK pk, SK sk, TTL `ttl`: `code#<key>`, `session#<hash>`,
+//             `acct#<key>` with `account` and `visit#<ref>` rows, `limit#…`
 //   directory: PK id. GSI `byQueue` (queue, sentAt) holds what waits for review,
 //              GSI `byArea` (live, areaKey) the published listings, TTL `ttl`
 import { ConditionalCheckFailedException, DynamoDBClient } from '@aws-sdk/client-dynamodb';
@@ -17,7 +19,7 @@ import {
     UpdateCommand
 } from '@aws-sdk/lib-dynamodb';
 import { isQueued, listingKey } from './directoryKeys.js';
-import type { Booking, BookingStore, Clinic, ClinicListing, ClinicStore, Decided, Slot, SlotStore, SlugClaim, DirectoryItem, DirectoryStore, Listing } from './ports.js';
+import type { AccountStore, AccountVisit, Session, Booking, BookingStore, Clinic, ClinicListing, ClinicStore, Decided, Slot, SlotStore, SlugClaim, DirectoryItem, DirectoryStore, Listing } from './ports.js';
 import { slotIdOf } from './validate.js';
 
 export interface BookingTables {
@@ -300,6 +302,17 @@ export class DynamoBookingStore implements BookingStore {
         })));
     }
 
+    async link(ref: string, accountKey: string) {
+        await conditional(() => this.db.send(new UpdateCommand({
+            TableName: this.table,
+            Key: { ref },
+            UpdateExpression: 'SET accountKey = :a',
+            ConditionExpression: 'attribute_exists(#ref)',
+            ExpressionAttributeNames: { '#ref': 'ref' },
+            ExpressionAttributeValues: { ':a': accountKey }
+        })));
+    }
+
     decide(ref: string, status: 'accepted' | 'declined', outcome: Decided) {
         // A decided request no longer counts toward the phone limit, so it
         // leaves the phone index. A confirmed visit keeps the phone key, which
@@ -385,6 +398,146 @@ export class DynamoDirectoryStore implements DirectoryStore {
         return conditional(() => this.db.send(new UpdateCommand({
             TableName: this.table,
             Key: { id: key },
+            UpdateExpression: 'ADD used :one SET #ttl = :ttl',
+            ConditionExpression: 'attribute_not_exists(used) OR used < :max',
+            ExpressionAttributeNames: { '#ttl': 'ttl' },
+            ExpressionAttributeValues: { ':one': 1, ':max': max, ':ttl': epochSeconds(expiresAt) }
+        })));
+    }
+}
+
+export class DynamoAccountStore implements AccountStore {
+    constructor(private readonly db: DynamoDBDocumentClient, private readonly table: string) {}
+
+    private async item(pk: string, sk: string) {
+        // Consistent: a code or a session is read right after it is written.
+        const { Item } = await this.db.send(new GetCommand({ TableName: this.table, Key: { pk, sk }, ConsistentRead: true }));
+        return Item;
+    }
+
+    private async remove(pk: string, sk: string) {
+        await this.db.send(new DeleteCommand({ TableName: this.table, Key: { pk, sk } }));
+    }
+
+    putCode(accountKey: string, codeHash: string, nowMs: number, notSince: number, expiresAt: number) {
+        return conditional(() => this.db.send(new PutCommand({
+            TableName: this.table,
+            Item: { pk: `code#${accountKey}`, sk: 'code', codeHash, sentAt: nowMs, expiresAt, tries: 0, ttl: epochSeconds(expiresAt) },
+            ConditionExpression: 'attribute_not_exists(pk) OR sentAt <= :since',
+            ExpressionAttributeValues: { ':since': notSince }
+        })));
+    }
+
+    async takeCodeTry(accountKey: string, max: number, nowMs: number) {
+        try {
+            const { Attributes } = await this.db.send(new UpdateCommand({
+                TableName: this.table,
+                Key: { pk: `code#${accountKey}`, sk: 'code' },
+                UpdateExpression: 'ADD tries :one',
+                ConditionExpression: 'expiresAt > :now AND tries < :max',
+                ExpressionAttributeValues: { ':one': 1, ':now': nowMs, ':max': max },
+                ReturnValues: 'ALL_NEW'
+            }));
+            return (Attributes?.codeHash as string | undefined) ?? null;
+        } catch (error) {
+            if ((error as { name?: string })?.name === 'ConditionalCheckFailedException') return null;
+            throw error;
+        }
+    }
+
+    useCode(accountKey: string, codeHash: string) {
+        return conditional(() => this.db.send(new DeleteCommand({
+            TableName: this.table,
+            Key: { pk: `code#${accountKey}`, sk: 'code' },
+            ConditionExpression: 'codeHash = :h',
+            ExpressionAttributeValues: { ':h': codeHash }
+        })));
+    }
+
+    deleteCode(accountKey: string) {
+        return this.remove(`code#${accountKey}`, 'code');
+    }
+
+    async accountId(accountKey: string) {
+        return ((await this.item(`acct#${accountKey}`, 'account'))?.accountId as string | undefined) ?? null;
+    }
+
+    async ensureAccount(accountKey: string, accountId: string, nowMs: number) {
+        const created = await conditional(() => this.db.send(new PutCommand({
+            TableName: this.table,
+            Item: { pk: `acct#${accountKey}`, sk: 'account', accountId, createdAt: nowMs },
+            ConditionExpression: 'attribute_not_exists(pk)'
+        })));
+        return created ? accountId : (await this.accountId(accountKey)) ?? accountId;
+    }
+
+    private async rows(accountKey: string) {
+        const rows: Record<string, unknown>[] = [];
+        let start: Record<string, unknown> | undefined;
+        do {
+            const page = await this.db.send(new QueryCommand({
+                TableName: this.table,
+                KeyConditionExpression: 'pk = :p',
+                ExpressionAttributeValues: { ':p': `acct#${accountKey}` },
+                ConsistentRead: true,
+                ExclusiveStartKey: start
+            }));
+            rows.push(...(page.Items ?? []));
+            start = page.LastEvaluatedKey;
+        } while (start);
+        return rows;
+    }
+
+    async deleteAccount(accountKey: string) {
+        const pk = `acct#${accountKey}`;
+        // The account row first: from then on no session counts and nothing new is kept.
+        await this.remove(pk, 'account');
+        for (const row of await this.rows(accountKey)) await this.remove(pk, row.sk as string);
+    }
+
+    async putSession(tokenHash: string, session: Session) {
+        await this.db.send(new PutCommand({
+            TableName: this.table,
+            Item: { pk: `session#${tokenHash}`, sk: 'session', ...session, ttl: epochSeconds(session.expiresAt) }
+        }));
+    }
+
+    async session(tokenHash: string) {
+        const item = await this.item(`session#${tokenHash}`, 'session');
+        return item ? { accountKey: item.accountKey as string, accountId: item.accountId as string, expiresAt: item.expiresAt as number } : null;
+    }
+
+    deleteSession(tokenHash: string) {
+        return this.remove(`session#${tokenHash}`, 'session');
+    }
+
+    async putVisit(accountKey: string, visit: AccountVisit) {
+        await this.db.send(new PutCommand({ TableName: this.table, Item: { pk: `acct#${accountKey}`, sk: `visit#${visit.ref}`, ...visit } }));
+    }
+
+    async updateVisit(accountKey: string, ref: string, change: Partial<Pick<AccountVisit, 'status' | 'date' | 'time'>>) {
+        const entries = Object.entries(change).filter(([, value]) => value !== undefined);
+        if (!entries.length) return;
+        await conditional(() => this.db.send(new UpdateCommand({
+            TableName: this.table,
+            Key: { pk: `acct#${accountKey}`, sk: `visit#${ref}` },
+            UpdateExpression: `SET ${entries.map((_, i) => `#f${i} = :v${i}`).join(', ')}`,
+            ConditionExpression: 'attribute_exists(pk)',
+            ExpressionAttributeNames: Object.fromEntries(entries.map(([key], i) => [`#f${i}`, key])),
+            ExpressionAttributeValues: Object.fromEntries(entries.map(([, value], i) => [`:v${i}`, value]))
+        })));
+    }
+
+    async visits(accountKey: string) {
+        return (await this.rows(accountKey))
+            .filter((row) => (row.sk as string).startsWith('visit#'))
+            .map(({ pk: _pk, sk: _sk, ...visit }) => visit as unknown as AccountVisit);
+    }
+
+    count(key: string, max: number, expiresAt: number) {
+        return conditional(() => this.db.send(new UpdateCommand({
+            TableName: this.table,
+            Key: { pk: `limit#${key}`, sk: 'limit' },
             UpdateExpression: 'ADD used :one SET #ttl = :ttl',
             ConditionExpression: 'attribute_not_exists(used) OR used < :max',
             ExpressionAttributeNames: { '#ttl': 'ttl' },

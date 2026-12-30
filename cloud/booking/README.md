@@ -94,6 +94,23 @@ self-hosted fonts; CSP `default-src 'none'` with only `'self'` sources (`infra/l
 HSTS, `X-Frame-Options: DENY`, no referrer. The patient still trusts the JavaScript NalamDesk
 serves; these make silent tampering hard, not impossible.
 
+### Patient login
+
+Optional: booking works without it. A code by SMS opens a session, and visits are kept for
+numbers that log in until they delete them.
+
+| Route | Notes |
+| --- | --- |
+| `POST /api/login/code` | `{phone}`, an Indian mobile. 30 s between codes, 5 a day per number, 10 per address, 200 for the site. |
+| `POST /api/login` | `{phone, code, refs?}`. 5 tries per code, which lasts 10 minutes. `refs` brings this device's visits along if they were booked with the number. Sets a `__Host-` HttpOnly cookie for 90 days. |
+| `GET /api/me` | The kept visits, or `401 logged_out`. |
+| `POST /api/logout`, `POST /api/me/delete` | `delete` takes `{confirm: true}` and ends every session for the number. |
+
+The accounts table holds HMACs of the phone digest, never the number, name or reason. Codes go
+through Amazon SNS (`api/src/sms.ts`, behind the `CodeSender` port). While the account is in the
+SNS SMS sandbox only verified numbers receive them; before production, request SMS production
+access for the Region and raise the monthly SMS spend limit.
+
 ## Deploy notes
 
 CI deploys NalamBook with the rest of NalamDesk Cloud in the `Deploy Cloud` workflow, on the

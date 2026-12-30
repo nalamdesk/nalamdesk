@@ -4,8 +4,9 @@ const SECTIONS = [
     ['Your name, phone number and reason', 'They are locked on your device so that only the clinic you choose can read them. NalamBook passes on the locked copy and deletes it after 48 hours if the clinic has not collected it.'],
     ['Your visit', 'We keep the reference, the clinic, the time and whether it is confirmed, without your name. A request the clinic has not confirmed is removed after 48 hours, a confirmed one the day after the visit.'],
     ['Your phone number', 'To stop one number from filling a clinic’s day, we keep a scrambled code made from it until the clinic answers. For a confirmed visit we keep it until the visit record is removed, so that only someone who knows your number can cancel it.'],
+    ['If you log in', 'Logging in is optional. Your number is used to send the code by SMS, through Amazon Web Services, and we keep only a scrambled code made from it. For visits booked with that number we keep the clinic, date, time and status until you delete your history. Never the patient’s name or reason. A cookie keeps you logged in for 90 days.'],
     ['Adding or claiming a clinic', 'A clinic’s name, speciality, address and phone number are shown once we have checked them. Your own name and number are read only by the person checking, and are deleted when the clinic is published or your claim or report is closed.'],
-    ['This device', 'The clinic and time of your visits are saved in this browser so you can find them again. You can remove each one.']
+    ['This device', 'The clinic and time of your visits are saved in this browser so you can find them again. You can remove each one. While you are logged in, your number is also saved here.']
 ] as const;
 
 export function PrivacyPage() {

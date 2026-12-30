@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { formatReference, newReference, normalisePhone, parseReference, phoneDigest, REF_PATTERN } from '../src/lib/booking';
+import { formatReference, newReference, indianMobile, mobileDigits, parseReference, phoneDigest, REF_PATTERN } from '../src/lib/booking';
 
 describe('booking helpers', () => {
     it('makes 12-character Crockford references and reads them back however they are typed', () => {
@@ -14,17 +14,22 @@ describe('booking helpers', () => {
     });
 
     it('normalises Indian numbers and enforces 10 to 15 digits', () => {
-        expect(normalisePhone('98765 43210')).toBe('9876543210');
-        expect(normalisePhone('+91 98765-43210')).toBe('9876543210');
-        expect(normalisePhone('098765 43210')).toBe('9876543210');
-        expect(normalisePhone('+44 20 7946 0958')).toBe('442079460958');
-        expect(normalisePhone('12345')).toBeNull();
-        expect(normalisePhone('1234567890123456')).toBeNull();
+        expect(indianMobile('98765 43210')).toBe('9876543210');
+        expect(indianMobile('+91 98765-43210')).toBe('9876543210');
+        expect(indianMobile('098765 43210')).toBe('9876543210');
+        expect(indianMobile('+44 20 7946 0958')).toBeNull();
+        expect(mobileDigits('+91 98765 43210')).toBe('9876543210');
+        expect(mobileDigits('+919876543210')).toBe('9876543210');
+        expect(mobileDigits('09876543210')).toBe('9876543210');
+        expect(mobileDigits('98765432105')).toBe('9876543210');
+        expect(mobileDigits('9123456789')).toBe('9123456789');
+        expect(indianMobile('12345')).toBeNull();
+        expect(indianMobile('1234567890123456')).toBeNull();
     });
 
     it('digests the same number the same way, whatever the formatting', async () => {
-        const a = await phoneDigest(normalisePhone('+91 98765 43210')!);
-        const b = await phoneDigest(normalisePhone('9876543210')!);
+        const a = await phoneDigest(indianMobile('+91 98765 43210')!);
+        const b = await phoneDigest(indianMobile('9876543210')!);
         expect(a).toBe(b);
         expect(a).toMatch(/^[0-9a-f]{64}$/);
     });

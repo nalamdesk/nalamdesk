@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError, findClinic, listSlots, submitBooking, type ClinicSummary, type OpenSlot } from '../lib/api';
-import { NAME_MAX, newReference, normalisePhone, phoneDigest, REASON_MAX, type BookingPayload } from '../lib/booking';
+import { NAME_MAX, newReference, indianMobile, phoneDigest, REASON_MAX, type BookingPayload } from '../lib/booking';
 import { addDays, clockLabel, dayMonth, dayNumber, hoursLines, istToday, longDate, shortDate, timeLabel, weekday, weekdayIndex } from '../lib/dates';
 import { seal } from '../lib/seal';
 import { saveVisit } from '../lib/visits';
 import { navigate, onLinkClick, type Place } from '../navigation';
 import { SiteHeader } from './Chrome';
+import { MobileField } from './Form';
 import { Icon } from './Icon';
 
 type Load<T> = { state: 'loading' } | { state: 'ready'; value: T } | { state: 'failed'; missing?: boolean };
@@ -363,16 +364,16 @@ function DetailsForm(props: {
 }) {
     const { clinic, choice, form } = props;
     const id = useId();
-    const ids = { name: `${id}name`, phone: `${id}phone`, reason: `${id}reason`, consent: `${id}consent`, phoneHelp: `${id}help` };
+    const ids = { name: `${id}name`, reason: `${id}reason`, consent: `${id}consent` };
     const heading = useRef<HTMLHeadingElement>(null);
     const [touched, setTouched] = useState(false);
     const [sending, setSending] = useState(false);
     useEffect(() => heading.current?.focus(), []);
 
     const cleanName = form.name.replace(/\s+/g, ' ').trim();
-    const cleanPhone = normalisePhone(form.phone);
+    const cleanPhone = indianMobile(form.phone);
     const nameError = touched && !cleanName ? 'Enter the patient’s name.' : null;
-    const phoneError = touched && !cleanPhone ? 'Enter a phone number with 10 to 15 digits.' : null;
+    const phoneError = touched && !cleanPhone ? 'Enter a 10 digit mobile number.' : null;
     const consentError = touched && !form.consent ? 'Tick the box so we can send your details to the clinic.' : null;
 
     const submit = async (event: FormEvent) => {
@@ -443,12 +444,7 @@ function DetailsForm(props: {
                         aria-invalid={Boolean(nameError)} aria-describedby={nameError ? `${ids.name}-error` : undefined} />
                     {problem(nameError, ids.name)}
                 </div>
-                <div>
-                    <label htmlFor={ids.phone} className="label">Phone number</label>
-                    <input id={ids.phone} className="field tabular-nums" type="tel" inputMode="tel" autoComplete="tel" maxLength={20} value={form.phone} onChange={(e) => form.setPhone(e.target.value)}
-                        aria-invalid={Boolean(phoneError)} aria-describedby={phoneError ? `${ids.phone}-error` : undefined} />
-                    {problem(phoneError, ids.phone)}
-                </div>
+                <MobileField label="Mobile number" value={form.phone} onChange={form.setPhone} error={phoneError ?? undefined} />
             </div>
             <div>
                 <label htmlFor={ids.reason} className="label">Reason <span className="font-normal text-muted">(optional)</span></label>

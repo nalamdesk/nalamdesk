@@ -1,12 +1,13 @@
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { loginNumber } from '../lib/account';
 import { ApiError, bookingStatus, cancelBooking, type Visit } from '../lib/api';
 import { downloadCalendar, visitCalendar } from '../lib/calendar';
-import { formatReference, normalisePhone, parseReference, phoneDigest, type CancelNote } from '../lib/booking';
+import { formatReference, indianMobile, parseReference, phoneDigest, type CancelNote } from '../lib/booking';
 import { istToday, longDate, shortDate, timeLabel } from '../lib/dates';
 import { seal } from '../lib/seal';
 import { forgetVisit, saveVisit, savedVisits } from '../lib/visits';
 import { navigate, onLinkClick } from '../navigation';
+import { MobileField } from './Form';
 import { Icon } from './Icon';
 
 type Lookup = { state: 'loading' } | { state: 'found'; visit: Visit } | { state: 'missing' } | { state: 'failed' };
@@ -229,16 +230,15 @@ function Changes({ visit, onCancelled }: { visit: Visit; onCancelled: () => void
     const [failed, setFailed] = useState<string | null>(null);
     // Someone logged in need not type their number again.
     const [phone, setPhone] = useState(() => loginNumber() ?? '');
-    const phoneId = useId();
     const clinic = visit.clinic!;
     const carried = { replaces: visit.ref };
 
     const cancel = async (event: FormEvent) => {
         event.preventDefault();
         if (sending) return;
-        const number = normalisePhone(phone);
+        const number = indianMobile(phone);
         if (!number) {
-            setFailed('Enter the phone number you booked with.');
+            setFailed('Enter the mobile number you booked with.');
             return;
         }
         setSending(true);
@@ -272,12 +272,7 @@ function Changes({ visit, onCancelled }: { visit: Visit; onCancelled: () => void
         return (
             <form onSubmit={cancel} noValidate className="flex flex-col gap-2.5 rounded-[10px] border border-line p-4" aria-label="Cancel this visit">
                 <p className="font-semibold">Cancel this visit?</p>
-                <div>
-                    <label htmlFor={phoneId} className="label">Phone number you booked with</label>
-                    <input id={phoneId} className="field tabular-nums" type="tel" inputMode="tel" autoComplete="tel" maxLength={20} value={phone}
-                        onChange={(e) => setPhone(e.target.value)} aria-invalid={Boolean(failed)} aria-describedby={failed ? `${phoneId}-error` : undefined} />
-                </div>
-                {failed && <p id={`${phoneId}-error`} role="alert" className="text-danger">{failed}</p>}
+                <MobileField label="Mobile number you booked with" value={phone} onChange={setPhone} error={failed ?? undefined} />
                 <button type="submit" className="btn btn-primary" disabled={sending}>{sending ? 'Cancelling…' : 'Yes, cancel it'}</button>
                 <button type="button" className="btn btn-outline" onClick={() => { setAsking(false); setFailed(null); }} disabled={sending}>Keep it</button>
             </form>

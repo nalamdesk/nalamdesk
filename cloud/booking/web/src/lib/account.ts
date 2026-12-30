@@ -34,14 +34,6 @@ function remember(number: string | null): void {
     }
 }
 
-/** An Indian mobile number as typed, as its ten digits; null otherwise. */
-export function indianMobile(input: string): string | null {
-    let digits = input.replace(/\D/g, '');
-    if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2);
-    else if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
-    return /^[6-9]\d{9}$/.test(digits) ? digits : null;
-}
-
 /** `9876543210` -> `98765 43210`. */
 export const spacedNumber = (number: string) => `${number.slice(0, 5)} ${number.slice(5)}`;
 

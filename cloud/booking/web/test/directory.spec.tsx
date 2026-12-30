@@ -85,7 +85,7 @@ describe('a listed clinic', () => {
         await user.type(screen.getByLabelText('Your mobile number'), '98765 43210');
         await user.click(screen.getByRole('button', { name: 'Ask for the call' }));
         expect(await screen.findByRole('heading', { name: 'Thank you' })).toBeTruthy();
-        expect(sent('/api/listings/l1/claim')!.body).toEqual({ name: 'Dr. Meena', role: 'Doctor', phone: '98765 43210' });
+        expect(sent('/api/listings/l1/claim')!.body).toEqual({ name: 'Dr. Meena', role: 'Doctor', phone: '9876543210' });
         expect(sent('/api/listings/l1/claim')!.headers.get('x-amz-content-sha256')).toMatch(/^[0-9a-f]{64}$/);
     });
 

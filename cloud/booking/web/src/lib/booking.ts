@@ -27,12 +27,19 @@ export function parseReference(input: string): string | null {
     return REF_PATTERN.test(ref) ? ref : null;
 }
 
-/** Digits only, with an Indian +91 or trunk 0 dropped. Null unless 10 to 15 digits remain. */
-export function normalisePhone(input: string): string | null {
+/** An Indian mobile number as typed, as its ten digits; null otherwise. */
+export function indianMobile(input: string): string | null {
     let digits = input.replace(/\D/g, '');
     if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2);
     else if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
-    return digits.length >= 10 && digits.length <= 15 ? digits : null;
+    return /^[6-9]\d{9}$/.test(digits) ? digits : null;
+}
+
+/** What goes in a mobile box beside its fixed +91: up to ten digits. A pasted or autofilled +91 is dropped. */
+export function mobileDigits(input: string): string {
+    let digits = input.replace(/\D/g, '');
+    if (/^\s*\+\s*91/.test(input) || (digits.length === 12 && digits.startsWith('91'))) digits = digits.slice(2);
+    return digits.replace(/^0+/, '').slice(0, 10);
 }
 
 const toHex = (bytes: ArrayBuffer) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, '0')).join('');

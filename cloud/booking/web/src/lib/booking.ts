@@ -37,6 +37,8 @@ export function indianMobile(input: string): string | null {
 
 /** What goes in a mobile box beside its fixed +91: up to ten digits. A pasted or autofilled +91 is dropped. */
 export function mobileDigits(input: string): string {
+    // A +91 typed by hand: held until it is whole, then dropped like a pasted one.
+    if (/^\+9?$/.test(input)) return input;
     let digits = input.replace(/\D/g, '');
     if (/^\s*\+\s*91/.test(input) || (digits.length === 12 && digits.startsWith('91'))) digits = digits.slice(2);
     return digits.replace(/^0+/, '').slice(0, 10);

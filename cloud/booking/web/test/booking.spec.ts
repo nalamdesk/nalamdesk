@@ -23,6 +23,8 @@ describe('booking helpers', () => {
         expect(mobileDigits('09876543210')).toBe('9876543210');
         expect(mobileDigits('98765432105')).toBe('9876543210');
         expect(mobileDigits('9123456789')).toBe('9123456789');
+        // Typed one key at a time, as the box sees it.
+        expect([...'+91 98765 43210'].reduce((box, key) => mobileDigits(box + key), '')).toBe('9876543210');
         expect(indianMobile('12345')).toBeNull();
         expect(indianMobile('1234567890123456')).toBeNull();
     });

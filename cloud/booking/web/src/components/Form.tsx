@@ -1,13 +1,16 @@
 import { useId, type InputHTMLAttributes, type ReactNode } from 'react';
 import { districtIn, stateIn, type Area, type State } from '../lib/places';
 
-export function Field({ label, hint, error, ...input }: { label: string; hint?: string; error?: string } & InputHTMLAttributes<HTMLInputElement>) {
+export function Field({ label, hint, error, lead, ...input }: { label: string; hint?: string; error?: string; lead?: string } & Omit<InputHTMLAttributes<HTMLInputElement>, 'prefix'>) {
     const id = useId();
     return (
         <div className="min-w-0">
             <label htmlFor={id} className="label">{label}</label>
             {hint && <p id={`${id}-hint`} className="-mt-0.5 mb-1.5 text-[0.9375rem] text-muted">{hint}</p>}
-            <input id={id} className="field" aria-invalid={!!error} aria-describedby={[hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ') || undefined} {...input} />
+            <div className="flex items-stretch gap-2">
+                {lead && <span id={`${id}-lead`} className="flex shrink-0 items-center rounded-[10px] border border-edge px-3.5 font-medium tabular-nums text-muted">{lead}</span>}
+                <input id={id} className="field min-w-0 tabular-nums" aria-invalid={!!error} aria-describedby={[lead && `${id}-lead`, hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ') || undefined} {...input} />
+            </div>
             {error && <p id={`${id}-error`} className="mt-1 text-[0.9375rem] text-danger">{error}</p>}
         </div>
     );

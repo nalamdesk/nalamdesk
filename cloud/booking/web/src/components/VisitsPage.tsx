@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
-import { account, deleteHistory, loginNumber, logOut, spacedNumber, type Account, type KeptVisit } from '../lib/account';
+import { account, deleteHistory, googleProfile, loginNumber, logOut, spacedNumber, type Account, type KeptVisit } from '../lib/account';
 import { parseReference } from '../lib/booking';
 import { dayMonth, dayNumber, istToday, timeLabel, weekday } from '../lib/dates';
 import { savedVisits, type SavedVisit } from '../lib/visits';
@@ -81,6 +81,26 @@ function History({ visits, number }: { visits: KeptVisit[]; number: string | nul
     );
 }
 
+/** Who is logged in, as far as this browser knows. */
+function Profile({ number, busy, onLogOut }: { number: string | null; busy: boolean; onLogOut: () => void }) {
+    const google = number ? null : googleProfile();
+    const title = number ? `+91 ${spacedNumber(number)}` : google?.name ?? google?.email ?? 'Your account';
+    const how = number ? 'Logged in with your mobile number' : google ? 'Logged in with Google' : 'Logged in';
+    return (
+        <section aria-label="Your account" className="flex items-center gap-3.5 rounded-xl border border-line p-4">
+            <span aria-hidden="true" className="flex size-11 shrink-0 items-center justify-center rounded-full bg-brand-wash font-display text-lg font-extrabold">
+                {number ? <Icon name="phone" /> : [...title][0]!.toUpperCase()}
+            </span>
+            <span className="min-w-0 flex-1 leading-snug">
+                <strong className="block break-words font-semibold">{title}</strong>
+                {google?.name && google.email && <span className="block truncate text-[0.9375rem] text-body" title={google.email}>{google.email}</span>}
+                <span className="block text-[0.9375rem] text-muted">{how}</span>
+            </span>
+            <button type="button" className="link min-h-[44px] cursor-pointer" disabled={busy} onClick={onLogOut}>Log out</button>
+        </section>
+    );
+}
+
 export function VisitsPage() {
     const inputId = useId();
     const [visits] = useState(() => savedVisits());
@@ -145,13 +165,8 @@ export function VisitsPage() {
         const elsewhere = visits.filter((v) => !kept.has(v.ref));
         return (
             <div className={page}>
-                <div className="flex items-start justify-between gap-3">
-                    <div>
-                        <h1 className="text-[2rem] font-extrabold leading-tight">Your visits</h1>
-                        {number && <p className="text-muted">Booked with {spacedNumber(number)}</p>}
-                    </div>
-                    <button type="button" className="link min-h-[44px] cursor-pointer" disabled={busy} onClick={() => void leave(logOut)}>Log out</button>
-                </div>
+                <h1 className="text-[2rem] font-extrabold leading-tight">Your visits</h1>
+                <Profile number={number} busy={busy} onLogOut={() => void leave(logOut)} />
                 <History visits={who.visits} number={number} />
                 {elsewhere.length > 0 && (
                     <section>

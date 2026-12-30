@@ -68,7 +68,8 @@ describe('logging in', () => {
         await user.clear(screen.getByLabelText('6 digit code'));
         await user.type(screen.getByLabelText('6 digit code'), '482913');
         await user.click(screen.getByRole('button', { name: 'Log in' }));
-        expect(await screen.findByText('Booked with 98765 43210')).toBeTruthy();
+        expect(await screen.findByText('+91 98765 43210')).toBeTruthy();
+        expect(screen.getByText('Logged in with your mobile number')).toBeTruthy();
         expect(screen.getByRole('link', { name: /Kovai Child Care, confirmed/ })).toBeTruthy();
         expect(screen.getByText('14 Nov 2020, cancelled')).toBeTruthy();
         expect(screen.getByRole('link', { name: 'Book again' }).getAttribute('href')).toBe('/nila');
@@ -80,6 +81,8 @@ describe('logging in', () => {
     it('signs in with Google, from the button Google draws', async () => {
         const user = userEvent.setup();
         offers = { google: '1-a.apps.googleusercontent.com', nonce: 'n-1' };
+        const claims = new TextEncoder().encode(JSON.stringify({ name: 'Zoë Test', email: 'zoe@example.com' }));
+        const credential = `h.${btoa(String.fromCharCode(...claims)).replace(/=+$/, '')}.s`;
         let given = '';
         let signedIn: (response: { credential: string }) => void = () => undefined;
         vi.stubGlobal('google', { accounts: { id: {
@@ -87,7 +90,7 @@ describe('logging in', () => {
             renderButton: (parent: HTMLElement) => {
                 const button = document.createElement('button');
                 button.textContent = 'Continue with Google';
-                button.onclick = () => signedIn({ credential: 'id-token' });
+                button.onclick = () => signedIn({ credential });
                 parent.appendChild(button);
             }
         } } });
@@ -98,8 +101,15 @@ describe('logging in', () => {
         expect(given).toBe('n-1');
         expect(calls.find((c) => c.url === '/api/login/options')!.init.credentials).toBe('same-origin');
         const sent = calls.find((c) => c.url === '/api/login/google')!;
-        expect(sent.body).toEqual({ credential: 'id-token', refs: [] });
+        expect(sent.body).toEqual({ credential, refs: [] });
         expect(sent.init.credentials).toBe('same-origin');
+        // Who it is, from the token, kept on this device only.
+        expect(screen.getByText('Zoë Test')).toBeTruthy();
+        expect(screen.getByText('zoe@example.com')).toBeTruthy();
+        expect(screen.getByText('Logged in with Google')).toBeTruthy();
+        await user.click(screen.getByRole('button', { name: 'Log out' }));
+        await screen.findByRole('link', { name: 'Log in' });
+        expect(localStorage.getItem('nalambook-profile')).toBeNull();
     });
 
     it('does not speak of a number to someone who signed in with Google', async () => {

@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { BookingStack, SECURITY_HEADERS, SECURITY_HEADERS_FN, SITE_CSP } from '../lib/booking-stack.js';
+import { BookingStack, headersFor, headersFunction, SECURITY_HEADERS, SITE_CSP } from '../lib/booking-stack.js';
 
 function synth(stage: 'sandbox' | 'production' = 'sandbox', onFlatRatePlan?: boolean, webOrigins?: string) {
     const codeDir = mkdtempSync(join(tmpdir(), 'booking-code-'));
@@ -130,12 +130,19 @@ describe('BookingStack', () => {
     });
 
     it('header function overrides origin headers with the full set', () => {
-        const handler = new Function(`${SECURITY_HEADERS_FN}; return handler;`)();
+        const handler = new Function(`${headersFunction('production')}; return handler;`)();
         const out = handler({ response: { headers: { 'x-frame-options': { value: 'SAMEORIGIN' }, etag: { value: 'x' } } } });
         expect(out.headers['x-frame-options'].value).toBe('DENY');
         expect(out.headers.etag.value).toBe('x');
         for (const [name, value] of Object.entries(SECURITY_HEADERS)) expect(out.headers[name].value).toBe(value);
         expect(SECURITY_HEADERS['strict-transport-security']).toContain('max-age=31536000');
+    });
+
+    it('keeps every stage but production out of search engines', () => {
+        expect(headersFor('sandbox')['x-robots-tag']).toBe('noindex, nofollow');
+        expect(headersFor('production')).not.toHaveProperty('x-robots-tag');
+        const deployed = Object.values(t.findResources('AWS::CloudFront::Function')).map((r: any) => r.Properties.FunctionCode as string);
+        expect(deployed.join('')).toContain('noindex, nofollow');
     });
 
     it('expires booking status records with TTL and indexes the phone key', () => {

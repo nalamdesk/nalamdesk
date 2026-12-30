@@ -74,9 +74,16 @@ export const SECURITY_HEADERS: Record<string, string> = {
     'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=()'
 };
 
-// Viewer-response function that sets SECURITY_HEADERS, overriding any the
+/**
+ * Only production may be found by search engines. No robots.txt disallow: a
+ * crawler has to be able to fetch a page to see that it must not list it.
+ */
+export const headersFor = (stage: Stage): Record<string, string> =>
+    stage === 'production' ? SECURITY_HEADERS : { ...SECURITY_HEADERS, 'x-robots-tag': 'noindex, nofollow' };
+
+// Viewer-response function that sets those headers, overriding any the
 // origin sent (as the earlier response headers policy did with override).
-export const SECURITY_HEADERS_FN = `var HEADERS = ${JSON.stringify(SECURITY_HEADERS)};
+export const headersFunction = (stage: Stage) => `var HEADERS = ${JSON.stringify(headersFor(stage))};
 function handler(event) {
   var headers = event.response.headers;
   for (var name in HEADERS) headers[name] = { value: HEADERS[name] };
@@ -206,7 +213,7 @@ export class BookingStack extends cdk.Stack {
         // plans allow only managed header policies, while functions are included.
         const securityHeaders = new cloudfront.Function(this, 'SecurityHeaders', {
             functionName: physicalName(stage, 'booking-security-headers'),
-            code: cloudfront.FunctionCode.fromInline(SECURITY_HEADERS_FN),
+            code: cloudfront.FunctionCode.fromInline(headersFunction(stage)),
             runtime: cloudfront.FunctionRuntime.JS_2_0
         });
         const headerFns: cloudfront.FunctionAssociation[] = [

@@ -378,6 +378,9 @@ class DocumentBuilder {
         // recognized statuses through instead of collapsing them to `resolved`.
         const valid = ['active', 'recurrence', 'relapse', 'inactive', 'remission', 'resolved'];
         const status = valid.includes(options.status || '') ? options.status : undefined;
+        // What this visit recorded carries its date. The day a problem-list
+        // entry was first written down is not exported.
+        const visited = options.category === 'problem-list-item' ? undefined : this.input.encounter.date;
         const condition: Condition = {
             resourceType: 'Condition',
             clinicalStatus: status
@@ -393,7 +396,8 @@ class DocumentBuilder {
                 : { text },
             subject: this.patient,
             encounter: options.category === 'encounter-diagnosis' ? this.encounter : undefined,
-            onsetDateTime: options.onset || undefined
+            onsetDateTime: options.onset || undefined,
+            recordedDate: visited ? toFhirDateTime(visited) : undefined
         };
         return this.add(condition, key, NRCES_PROFILE.Condition);
     }

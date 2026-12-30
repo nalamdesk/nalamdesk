@@ -395,6 +395,16 @@ describe('NRCeS conformance (ndhm.in 6.5.0)', () => {
         expect(organization.identifier[0].type.coding[0].code).toBe('PRN');
     });
 
+    it('dates the complaint and diagnosis with the visit, and no problem-list entry', () => {
+        const conditions = byType(buildOpConsultRecord(FHIR_FIXTURES['full']!).bundle, 'Condition');
+        const visit = new Date(FHIR_FIXTURES['full']!.encounter.date!).toISOString();
+        const dated = conditions.filter((c: any) => c.recordedDate);
+        const listed = conditions.filter((c: any) => c.category?.[0]?.coding?.[0]?.code === 'problem-list-item');
+        expect(dated.length).toBeGreaterThanOrEqual(2);
+        expect(dated.every((c: any) => c.recordedDate === visit)).toBe(true);
+        expect(listed.every((c: any) => !c.recordedDate)).toBe(true);
+    });
+
     it('records the diagnosis on the encounter, provisional or final', () => {
         const full = buildOpConsultRecord(FHIR_FIXTURES['full']!).bundle;
         const [encounter] = byType(full, 'Encounter');

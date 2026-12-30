@@ -1,4 +1,5 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
+import { loginNumber } from '../lib/account';
 import { ApiError, bookingStatus, cancelBooking, type Visit } from '../lib/api';
 import { downloadCalendar, visitCalendar } from '../lib/calendar';
 import { formatReference, normalisePhone, parseReference, phoneDigest, type CancelNote } from '../lib/booking';
@@ -226,7 +227,8 @@ function Changes({ visit, onCancelled }: { visit: Visit; onCancelled: () => void
     const [asking, setAsking] = useState(false);
     const [sending, setSending] = useState(false);
     const [failed, setFailed] = useState<string | null>(null);
-    const [phone, setPhone] = useState('');
+    // Someone logged in need not type their number again.
+    const [phone, setPhone] = useState(() => loginNumber() ?? '');
     const phoneId = useId();
     const clinic = visit.clinic!;
     const carried = { replaces: visit.ref };

@@ -94,10 +94,10 @@ describe('patient login', () => {
         const ref = newRef();
         await h.book({ ref, phone: PHONE });
         expect((await visits(h, cookie)).visits).toEqual([expect.objectContaining({
-            ref, clinicId: CLINIC_ID, clinicName: 'Arogya Clinic', status: 'requested', date: TOMORROW, time: '10:00'
+            ref, clinicId: CLINIC_ID, clinicName: 'Arogya Clinic', status: 'Requested', date: TOMORROW, time: '10:00'
         })]);
         await h.clinicCall('POST', `/api/clinic/bookings/${ref}/decision`, { decision: 'accepted', visit: { date: TOMORROW, time: '10:30' } });
-        expect((await visits(h, cookie)).visits![0]).toMatchObject({ status: 'accepted', time: '10:30' });
+        expect((await visits(h, cookie)).visits![0]).toMatchObject({ status: 'Accepted', time: '10:30' });
     });
 
     it('keeps nothing for a number that never logged in', async () => {

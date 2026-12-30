@@ -162,7 +162,8 @@ export function loginRoutes(deps: LoginDeps & {
         const me = await signedIn(c);
         if (!me) return done(c, '/api/me', started, 401, { error: 'logged_out' });
         const visits = (await store.visits(me.accountKey)).sort((a, b) => b.requestedAt - a.requestedAt);
-        return done(c, '/api/me', started, 200, { visits });
+        // Statuses read as the status page gives them: `Accepted`, not `accepted`.
+        return done(c, '/api/me', started, 200, { visits: visits.map((v) => ({ ...v, status: v.status.charAt(0).toUpperCase() + v.status.slice(1) })) });
     });
 
     app.post('/api/logout', limit, async (c) => {

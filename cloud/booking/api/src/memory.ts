@@ -1,7 +1,7 @@
 // In-memory stores with the same conditional-write rules as src/dynamo.ts.
 // Used by the tests and the local dev server.
 import { isQueued, listingKey } from './directoryKeys.js';
-import type { Booking, BookingStore, Clinic, ClinicListing, ClinicStore, Decided, Slot, SlotStore, SlugClaim, DirectoryItem, DirectoryStore, Listing } from './ports.js';
+import type { AccountStore, AccountVisit, Session, Booking, BookingStore, Clinic, ClinicListing, ClinicStore, Decided, Slot, SlotStore, SlugClaim, DirectoryItem, DirectoryStore, Listing } from './ports.js';
 import { slotIdOf } from './validate.js';
 
 const withoutUndefined = <T extends object>(value: T) =>
@@ -175,6 +175,88 @@ export class MemoryBookingStore implements BookingStore {
         const row = this.rows.get(ref);
         if (!row || (row.cancelTries ?? 0) >= max) return false;
         row.cancelTries = (row.cancelTries ?? 0) + 1;
+        return true;
+    }
+
+    async link(ref: string, accountKey: string) {
+        const row = this.rows.get(ref);
+        if (row) row.accountKey = accountKey;
+    }
+}
+
+export class MemoryAccountStore implements AccountStore {
+    readonly codes = new Map<string, { hash: string; sentAt: number; expiresAt: number; tries: number }>();
+    readonly accounts = new Map<string, string>();
+    readonly sessions = new Map<string, Session>();
+    readonly kept = new Map<string, Map<string, AccountVisit>>();
+    readonly counts = new Map<string, number>();
+
+    async putCode(accountKey: string, hash: string, sentAt: number, notSince: number, expiresAt: number) {
+        const waiting = this.codes.get(accountKey);
+        if (waiting && waiting.sentAt > notSince) return false;
+        this.codes.set(accountKey, { hash, sentAt, expiresAt, tries: 0 });
+        return true;
+    }
+
+    async takeCodeTry(accountKey: string, max: number, nowMs: number) {
+        const code = this.codes.get(accountKey);
+        if (!code || code.expiresAt <= nowMs || code.tries >= max) return null;
+        code.tries++;
+        return code.hash;
+    }
+
+    async useCode(accountKey: string, hash: string) {
+        return this.codes.get(accountKey)?.hash === hash && this.codes.delete(accountKey);
+    }
+
+    async deleteCode(accountKey: string) {
+        this.codes.delete(accountKey);
+    }
+
+    async accountId(accountKey: string) {
+        return this.accounts.get(accountKey) ?? null;
+    }
+
+    async ensureAccount(accountKey: string, accountId: string) {
+        if (!this.accounts.has(accountKey)) this.accounts.set(accountKey, accountId);
+        return this.accounts.get(accountKey) as string;
+    }
+
+    async deleteAccount(accountKey: string) {
+        this.accounts.delete(accountKey);
+        this.kept.delete(accountKey);
+    }
+
+    async putSession(tokenHash: string, session: Session) {
+        this.sessions.set(tokenHash, { ...session });
+    }
+
+    async session(tokenHash: string) {
+        return this.sessions.get(tokenHash) ?? null;
+    }
+
+    async deleteSession(tokenHash: string) {
+        this.sessions.delete(tokenHash);
+    }
+
+    async putVisit(accountKey: string, visit: AccountVisit) {
+        const visits = this.kept.get(accountKey) ?? new Map<string, AccountVisit>();
+        this.kept.set(accountKey, visits.set(visit.ref, withoutUndefined(visit)));
+    }
+
+    async updateVisit(accountKey: string, ref: string, change: Partial<AccountVisit>) {
+        const visit = this.kept.get(accountKey)?.get(ref);
+        if (visit) Object.assign(visit, withoutUndefined(change));
+    }
+
+    async visits(accountKey: string) {
+        return [...(this.kept.get(accountKey)?.values() ?? [])].map((visit) => ({ ...visit }));
+    }
+
+    async count(key: string, max: number) {
+        const used = this.counts.get(key) ?? 0;
+        if (used >= max) return false;
+        this.counts.set(key, used + 1);
         return true;
     }
 }

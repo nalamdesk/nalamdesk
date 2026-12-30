@@ -3,6 +3,7 @@ import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
 import { directoryRoutes, type ReviewDeps } from './directory.js';
+import { accountKeyOf, accountVisit, loginRoutes, type LoginDeps } from './login.js';
 import { stdoutLogger, type BookingLogEntry, type BookingLogger } from './log.js';
 import type {
     ActiveDevices,
@@ -46,6 +47,8 @@ export interface BookingDeps {
     /** Who may publish listings. Without it there are no review routes. */
     review?: ReviewDeps;
     bookings: BookingStore;
+    /** Optional patient login. Without it there are no login routes and no history is kept. */
+    login?: LoginDeps;
     devices: DeviceAuthenticator;
     activeDevices: ActiveDevices;
     mailbox: Mailbox;
@@ -145,7 +148,7 @@ export function createBookingApp(deps: BookingDeps): Hono {
     });
 
     // The hosted app's browsers sign their calls like any paired computer; this
-    // only lets the page read the answers. No cookie is ever used.
+    // only lets the page read the answers. These routes use no cookie.
     if (deps.webOrigins?.length) {
         app.use('/api/clinic/*', cors({
             origin: deps.webOrigins,
@@ -304,7 +307,10 @@ export function createBookingApp(deps: BookingDeps): Hono {
             if (slotId !== null) await deps.slots.release(clinicId, slotId, ref).catch(() => false);
         };
 
-        const booking: Booking = { ref, clinicId, slotId, status: 'requested', phoneKey: key, createdAt: now, expiresAt };
+        // Kept in a history only for a number that has logged in.
+        const account = accountKeyOf(deps.phonePepper, digest);
+        const keeps = deps.login ? await deps.login.store.accountId(account).catch(() => null) : null;
+        const booking: Booking = { ref, clinicId, slotId, status: 'requested', phoneKey: key, ...(keeps ? { accountKey: account } : {}), createdAt: now, expiresAt };
         if (!(await deps.bookings.create(booking))) {
             await undoHold();
             timed({ route: 'book', path: '/api/book', clinicId, status: 409, code: 'ref_taken' }, started);
@@ -329,6 +335,8 @@ export function createBookingApp(deps: BookingDeps): Hono {
         }
         // Best effort: the desktop also fetches on connect and every 30 minutes.
         deps.doorbell.ring(clinicId).catch(() => undefined);
+        // The request is in; a history that cannot be written must not undo it.
+        if (keeps) await deps.login?.store.putVisit(account, accountVisit(booking, clinic)).catch(() => undefined);
 
         timed({ route: 'book', path: '/api/book', clinicId, status: 201 }, started);
         return c.json({ ref, status: STATUS_LABEL.requested }, 201);
@@ -357,6 +365,12 @@ export function createBookingApp(deps: BookingDeps): Hono {
         });
     });
 
+    /** Copies a booking's new status and time to its history, if it has one. */
+    const keep = async (booking: Pick<Booking, 'ref' | 'accountKey' | 'status' | 'visit'>) => {
+        if (!booking.accountKey) return;
+        await deps.login?.store.updateVisit(booking.accountKey, booking.ref, { status: booking.status, ...booking.visit }).catch(() => undefined);
+    };
+
     /**
      * Marks a visit off and frees its time. Safe to repeat: a repeat frees the
      * time again, in case an earlier attempt stopped half way. False when the
@@ -370,6 +384,7 @@ export function createBookingApp(deps: BookingDeps): Hono {
         // Read again: an acceptance may have given it a time just before.
         const booking = await deps.bookings.get(ref);
         if (booking?.status !== 'cancelled') return false;
+        await keep(booking);
         const held = new Set([booking.slotId, booking.visit ? slotIdOf(booking.visit.date, booking.visit.time) : null]);
         for (const slotId of held) {
             if (slotId) await deps.slots.release(booking.clinicId, slotId, ref);
@@ -435,6 +450,12 @@ export function createBookingApp(deps: BookingDeps): Hono {
         if (!off) return fail(409, 'already_decided', { status: STATUS_LABEL.declined }, clinicId);
         return done();
     });
+
+    if (deps.login) {
+        app.route('/', loginRoutes({
+            ...deps.login, pepper: deps.phonePepper, bookings: deps.bookings, clinics: deps.clinics, phoneKey, nowMs, log: timed
+        }));
+    }
 
     app.route('/', directoryRoutes({
         store: deps.directory,
@@ -662,6 +683,7 @@ export function createBookingApp(deps: BookingDeps): Hono {
             if (latest?.status === 'cancelled' && visit) await deps.slots.release(clinicId, slotIdOf(visit.date, visit.time), ref);
             return fail(409, 'already_decided', latest ? { status: STATUS_LABEL[latest.status] } : {});
         }
+        await keep({ ref, accountKey: booking.accountKey, status: decision, visit });
         await moved();
         timed({ route: 'clinic', path, clinicId, status: 200 }, started);
         return c.json({ ref, status: STATUS_LABEL[decision] });

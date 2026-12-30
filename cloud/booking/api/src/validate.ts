@@ -10,6 +10,15 @@ export const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 /** Lowercase hex SHA-256 of the normalised phone number, computed in the browser. */
 export const PHONE_DIGEST = /^[0-9a-f]{64}$/;
 
+/** An Indian mobile number as typed (`+91 98765 43210`, `098765…`) as its ten digits, else null. */
+export function indianMobile(value: unknown): string | null {
+    if (typeof value !== 'string' || value.length > 20 || !/^[+]?[0-9 ()-]+$/.test(value)) return null;
+    let digits = value.replace(/\D/g, '');
+    if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2);
+    else if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
+    return /^[6-9][0-9]{9}$/.test(digits) ? digits : null;
+}
+
 export const LIMITS = {
     sealedChars: 8 * 1024,
     ciphertextBytes: 4 * 1024,

@@ -2,7 +2,11 @@ import { DeleteItemCommand, DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { createDeviceAuthenticator, DynamoDeviceRegistry, DynamoMailbox, DynamoNonceStore, IotDoorbell } from '@nalamdesk/cloud-shared';
 import { Hono } from 'hono';
 import { createOpsTokenVerifier } from '@nalamdesk/cloud-shared/ops-auth';
+import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { createBookingApp, type BookingDeps } from './app.js';
+import { DynamoAccountStore } from './dynamo.js';
+import type { LoginDeps } from './login.js';
+import { SnsCodeSender } from './sms.js';
 import type { ReviewDeps } from './directory.js';
 import type { ActiveDevices, DeviceAuthenticator, Doorbell, Mailbox } from './ports.js';
 
@@ -66,6 +70,12 @@ export function reviewFromEnv(env: NodeJS.ProcessEnv, send: typeof fetch = fetch
             method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body
         })
     };
+}
+
+/** Patient login: on when the stack names both its table and a way to send codes. */
+export function loginFromEnv(env: NodeJS.ProcessEnv, db: DynamoDBDocumentClient): LoginDeps | undefined {
+    if (!env.BOOKING_ACCOUNTS_TABLE || env.LOGIN_SMS !== 'sns') return undefined;
+    return { store: new DynamoAccountStore(db, env.BOOKING_ACCOUNTS_TABLE), sender: new SnsCodeSender() };
 }
 
 /** Every adapter the environment names: the verifier, the mailbox and the doorbell (#155). */

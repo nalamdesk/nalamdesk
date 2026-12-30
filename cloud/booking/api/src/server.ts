@@ -1,6 +1,6 @@
 import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 import { serve } from '@hono/node-server';
-import { adaptersFromEnv, buildServerApp, listenAddress, reviewFromEnv } from './bootstrap.js';
+import { adaptersFromEnv, buildServerApp, listenAddress, loginFromEnv, reviewFromEnv } from './bootstrap.js';
 import { documentClient, DynamoBookingStore, DynamoClinicStore, DynamoDirectoryStore, DynamoSlotStore } from './dynamo.js';
 
 // Entry point for the Web Function, bundled to one CommonJS index.js by
@@ -29,6 +29,7 @@ async function main() {
         bookings: new DynamoBookingStore(db, required('BOOKING_REQUESTS_TABLE')),
         directory: new DynamoDirectoryStore(db, required('BOOKING_DIRECTORY_TABLE')),
         review: reviewFromEnv(process.env),
+        login: loginFromEnv(process.env, db),
         phonePepper: pepper,
         webOrigins: (process.env.WEB_ORIGINS ?? '').split(',').filter(Boolean)
     }, adapters);

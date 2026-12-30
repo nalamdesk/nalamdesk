@@ -2,6 +2,7 @@ import { exportJWK, generateKeyPair, createLocalJWKSet, SignJWT, type JWTPayload
 import { beforeAll, describe, expect, it } from 'vitest';
 import { loginFromEnv } from '../src/bootstrap.js';
 import { DEFAULT_LIMITS } from '../src/limits.js';
+import { LOGIN_POLICY } from '../src/login.js';
 import { googleClientId, googleSignIn, type GoogleSignIn } from '../src/google.js';
 import { MemoryAccountStore } from '../src/memory.js';
 import { harness, newRef, TOMORROW } from './helpers.js';
@@ -100,6 +101,12 @@ describe('signing in with Google', () => {
         for (let i = 0; i <= DEFAULT_LIMITS.signInsPerAddress; i++) statuses.push((await send('/api/login/google', { credential: await token({ jti: `n${i}` }) })).status);
         expect(statuses.filter((s) => s === 200)).toHaveLength(DEFAULT_LIMITS.signInsPerAddress);
         expect(statuses.at(-1)).toBe(429);
+    });
+
+    it('stops checking tokens from an address that keeps sending bad ones', async () => {
+        const { send } = await setup();
+        for (let i = 0; i < LOGIN_POLICY.refusalsPerAddress; i++) expect((await send('/api/login/google', { credential: 'junk' })).status).toBe(403);
+        expect((await send('/api/login/google', { credential: await token() })).status).toBe(429);
     });
 
     it('keeps visits booked while signed in, whatever number they use', async () => {

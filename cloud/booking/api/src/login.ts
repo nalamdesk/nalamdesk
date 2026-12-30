@@ -19,6 +19,8 @@ export const LOGIN_POLICY = {
     sessionMs: 90 * 24 * 60 * 60 * 1000,
     /** Longer than a Google token is accepted for, so a used one stays refused. */
     usedTokenMs: 15 * 60 * 1000,
+    /** Refused Google tokens from one address in an hour, after which none is checked. */
+    refusalsPerAddress: 20,
     /** Visits from this device a first login may bring along. */
     importRefs: 20
 };
@@ -163,6 +165,17 @@ export function loginRoutes(deps: LoginDeps & {
         }
     };
 
+    // Held in memory, so that junk costs neither a signature check nor a write.
+    const refusals = new Map<string, { count: number; until: number }>();
+    const refusalsFrom = (address: string, now: number) => {
+        const entry = refusals.get(address);
+        if (entry && entry.until > now) return entry;
+        if (refusals.size >= 1000) refusals.clear();
+        const fresh = { count: 0, until: now + 60 * 60 * 1000 };
+        refusals.set(address, fresh);
+        return fresh;
+    };
+
     const openSession = async (c: Context, accountId: string, started: number) => {
         const token = crypto.randomBytes(32).toString('base64url');
         await store.putSession(hmac(pepper, `session|${token}`), { accountId, expiresAt: started + LOGIN_POLICY.sessionMs });
@@ -194,10 +207,15 @@ export function loginRoutes(deps: LoginDeps & {
         const path = '/api/login/google';
         const body = await read(c);
         if (typeof body.credential !== 'string') return done(c, path, started, 400, { error: 'bad_request' });
+        const refused = refusalsFrom(addressOf(c), started);
+        if (refused.count >= LOGIN_POLICY.refusalsPerAddress) return done(c, path, started, 429, { error: 'too_many_signins' });
         // Only the browser that was given the nonce can use the token made with it.
         const secret = getCookie(c, NONCE_COOKIE);
         const subject = secret ? await google.subject(body.credential, nonceOf(secret)) : null;
-        if (!subject) return done(c, path, started, 403, { error: 'google_refused' });
+        if (!subject) {
+            refused.count++;
+            return done(c, path, started, 403, { error: 'google_refused' });
+        }
         // Each token signs in once, so a copied one is no use. Keyed by the signed
         // part: the signature's text can be respelled without breaking it.
         const signed = body.credential.slice(0, body.credential.lastIndexOf('.'));

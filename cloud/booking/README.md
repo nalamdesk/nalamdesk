@@ -101,8 +101,8 @@ session, and visits are kept for that account until it is deleted.
 
 | Route | Notes |
 | --- | --- |
-| `GET /api/login/options` | `{google?: clientId, phone?: channel}`: the ways to sign in that are set up. |
-| `POST /api/login/google` | `{credential, refs?}`. `credential` is Google's ID token, verified here against Google's keys, this site's client ID and an age of 10 minutes. `refs` brings this device's visits along unless another account holds them. |
+| `GET /api/login/options` | `{google?: clientId, nonce?, phone?: channel}`: the ways to sign in that are set up. With Google, sets the `__Host-nb_nonce` cookie, a secret whose SHA-256 is the nonce. |
+| `POST /api/login/google` | `{credential, refs?}`. `credential` is Google's ID token, verified here against Google's keys, this site's client ID, the nonce for this browser's cookie and an age of 10 minutes. A token signs in once, and sign-ins per address are capped daily. `refs` brings this device's visits along unless another account holds them. |
 | `POST /api/login/code` | `{phone}`, an Indian mobile. 30 s between codes, with daily limits (see Daily limits). |
 | `POST /api/login` | `{phone, code, refs?}`. 5 tries per code, which lasts 10 minutes. `refs` brings this device's visits along if they were booked with the number. |
 | `GET /api/me` | The kept visits, or `401 logged_out`. |

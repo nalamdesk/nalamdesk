@@ -3,7 +3,7 @@
 export const GOOGLE_SCRIPT = 'https://accounts.google.com/gsi/client';
 
 interface GoogleId {
-    initialize(config: { client_id: string; callback(response: { credential: string }): void }): void;
+    initialize(config: { client_id: string; nonce: string; callback(response: { credential: string }): void }): void;
     renderButton(parent: HTMLElement, options: Record<string, string | number>): void;
 }
 
@@ -34,9 +34,9 @@ function load(): Promise<GoogleId> {
     return loading;
 }
 
-export async function googleButton(parent: HTMLElement, clientId: string, onCredential: (credential: string) => void): Promise<void> {
+export async function googleButton(parent: HTMLElement, clientId: string, nonce: string, onCredential: (credential: string) => void): Promise<void> {
     const id = await load();
-    id.initialize({ client_id: clientId, callback: (response) => onCredential(response.credential) });
+    id.initialize({ client_id: clientId, nonce, callback: (response) => onCredential(response.credential) });
     parent.replaceChildren();
     id.renderButton(parent, { theme: 'outline', size: 'large', text: 'continue_with', width: Math.min(parent.clientWidth || 320, 400) });
 }

@@ -59,13 +59,15 @@ export type CodeChannel = 'sms' | 'whatsapp';
 
 /** The ways to sign in that this site offers. */
 export interface LoginOptions {
-    /** Google's client ID for this site. */
+    /** Google's client ID for this site, and the nonce to sign in with. */
     google?: string;
+    nonce?: string;
     /** How a code reaches a mobile number. */
     phone?: CodeChannel;
 }
 
-export const loginOptions = () => call<LoginOptions>('/api/login/options');
+// Sets the cookie that the nonce is checked against.
+export const loginOptions = () => call<LoginOptions>('/api/login/options', SAME_ORIGIN);
 
 /** `credential` is the ID token Google gave the page. */
 export async function logInWithGoogle(credential: string, refs: string[]): Promise<void> {

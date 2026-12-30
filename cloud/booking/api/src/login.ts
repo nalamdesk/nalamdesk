@@ -24,6 +24,9 @@ export const LOGIN_POLICY = {
 };
 
 export const SESSION_COOKIE = '__Host-nb_session';
+/** A secret only this browser holds; Google is given its hash as the nonce. */
+export const NONCE_COOKIE = '__Host-nb_nonce';
+const nonceOf = (secret: string) => crypto.createHash('sha256').update(secret).digest('base64url');
 const DAY = 24 * 60 * 60 * 1000;
 
 /** CloudFront appends the address it saw; anything before it is the caller's own claim. */
@@ -94,10 +97,18 @@ export function loginRoutes(deps: LoginDeps & {
         return c.json(body, status as 200);
     };
 
-    app.get('/api/login/options', (c) => done(c, '/api/login/options', nowMs(), 200, {
-        ...(sender ? { phone: sender.channel ?? 'sms' } : {}),
-        ...(google ? { google: google.clientId } : {})
-    }));
+    app.get('/api/login/options', (c) => {
+        let secret = google ? getCookie(c, NONCE_COOKIE) : undefined;
+        if (google) {
+            // Kept if already there, so two open tabs agree.
+            if (!secret || !/^[\w-]{43}$/.test(secret)) secret = crypto.randomBytes(32).toString('base64url');
+            setCookie(c, NONCE_COOKIE, secret, { path: '/', secure: true, httpOnly: true, sameSite: 'Strict', maxAge: 60 * 60 });
+        }
+        return done(c, '/api/login/options', nowMs(), 200, {
+            ...(sender ? { phone: sender.channel ?? 'sms' } : {}),
+            ...(google && secret ? { google: google.clientId, nonce: nonceOf(secret) } : {})
+        });
+    });
 
     if (sender) app.post('/api/login/code', limit, async (c) => {
         const started = nowMs();
@@ -183,7 +194,9 @@ export function loginRoutes(deps: LoginDeps & {
         const path = '/api/login/google';
         const body = await read(c);
         if (typeof body.credential !== 'string') return done(c, path, started, 400, { error: 'bad_request' });
-        const subject = await google.subject(body.credential);
+        // Only the browser that was given the nonce can use the token made with it.
+        const secret = getCookie(c, NONCE_COOKIE);
+        const subject = secret ? await google.subject(body.credential, nonceOf(secret)) : null;
         if (!subject) return done(c, path, started, 403, { error: 'google_refused' });
         // Each token signs in once, so a copied one is no use. Keyed by the signed
         // part: the signature's text can be respelled without breaking it.

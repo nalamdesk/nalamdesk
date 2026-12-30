@@ -8,8 +8,8 @@ const CLIENT_ID = /^[\w-]+\.apps\.googleusercontent\.com$/;
 export interface GoogleSignIn {
     /** The site's OAuth client ID, which is public. */
     readonly clientId: string;
-    /** Google's user ID from a valid ID token issued to this site, else null. */
-    subject(credential: string): Promise<string | null>;
+    /** Google's user ID from a valid ID token issued to this site with this nonce, else null. */
+    subject(credential: string, nonce: string): Promise<string | null>;
 }
 
 /** The client ID in the `{"clientId": "..."}` setting, or undefined. */
@@ -25,7 +25,7 @@ export function googleClientId(json: string | undefined): string | undefined {
 export function googleSignIn(clientId: string, keys: JWTVerifyGetKey = createRemoteJWKSet(new URL(GOOGLE_KEYS))): GoogleSignIn {
     return {
         clientId,
-        async subject(credential) {
+        async subject(credential, nonce) {
             try {
                 const { payload } = await jwtVerify(credential, keys, {
                     algorithms: ['RS256'],
@@ -36,7 +36,7 @@ export function googleSignIn(clientId: string, keys: JWTVerifyGetKey = createRem
                     maxTokenAge: '10 minutes',
                     clockTolerance: 60
                 });
-                return payload.sub || null;
+                return payload.nonce === nonce && payload.sub ? payload.sub : null;
             } catch (error) {
                 // The error's name only: a token holds the patient's email.
                 console.warn(JSON.stringify({ msg: 'google token refused', error: (error as Error).name }));

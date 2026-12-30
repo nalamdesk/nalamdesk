@@ -39,13 +39,14 @@ export function LoginPage() {
         loginOptions().then(setOptions, () => setOptions({}));
     }, []);
     const clientId = options?.google;
+    const nonce = options?.nonce ?? '';
     useEffect(() => {
         if (!clientId || number || !google.current) return;
-        googleButton(google.current, clientId, (credential) => {
+        googleButton(google.current, clientId, nonce, (credential) => {
             setError(null);
             logInWithGoogle(credential, savedVisits().map((visit) => visit.ref)).then(() => navigate('/visits'), (caught) => setError(failure(caught)));
         }).catch(() => setError('Google sign-in did not load. Check your connection and open this page again.'));
-    }, [clientId, number]);
+    }, [clientId, nonce, number]);
     useEffect(() => {
         if (wait <= 0) return;
         const timer = setTimeout(() => setWait(wait - 1), 1000);

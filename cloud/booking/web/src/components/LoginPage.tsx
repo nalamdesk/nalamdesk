@@ -16,7 +16,8 @@ const FAILED: Record<string, string> = {
     sms_unavailable: 'We could not send the code. Try again in a little while.',
     wrong_code: 'That code is not right. Check the message.',
     code_expired: 'That code no longer works. Ask for a new one.',
-    google_refused: 'Google sign-in did not work. Try again.'
+    google_refused: 'Google sign-in did not work. Try again.',
+    too_many_signins: 'Too many sign-ins from this network today. Try again tomorrow.'
 };
 const failure = (error: unknown) => (error instanceof ApiError && FAILED[error.code]) || 'It did not go through. Try again.';
 

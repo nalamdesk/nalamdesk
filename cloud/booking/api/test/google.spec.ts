@@ -1,6 +1,7 @@
 import { exportJWK, generateKeyPair, createLocalJWKSet, SignJWT, type JWTPayload } from 'jose';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { loginFromEnv } from '../src/bootstrap.js';
+import { DEFAULT_LIMITS } from '../src/limits.js';
 import { googleClientId, googleSignIn, type GoogleSignIn } from '../src/google.js';
 import { MemoryAccountStore } from '../src/memory.js';
 import { harness, newRef, TOMORROW } from './helpers.js';
@@ -26,8 +27,10 @@ const setup = async () => {
     const h = await harness({ login: { store: accounts, google } });
     const send = (path: string, body: unknown, cookie?: string) =>
         h.app.request(path, { method: 'POST', headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) }, body: JSON.stringify(body) });
+    let issued = 0;
     const signIn = async (refs: string[] = [], claims: JWTPayload = {}) => {
-        const response = await send('/api/login/google', { credential: await token(claims), refs });
+        // Every sign-in gets a token of its own, as Google gives one.
+        const response = await send('/api/login/google', { credential: await token({ jti: `t${issued++}`, ...claims }), refs });
         expect(response.status).toBe(200);
         return response.headers.get('set-cookie')!.split(';')[0]!;
     };
@@ -66,6 +69,24 @@ describe('signing in with Google', () => {
         ];
         for (const credential of refused) expect((await send('/api/login/google', { credential })).status).toBe(403);
         expect((await send('/api/login/google', {})).status).toBe(400);
+    });
+
+    it('lets a token sign in once, however its signature is spelled', async () => {
+        const { send } = await setup();
+        const credential = await token({ jti: 'once' });
+        expect((await send('/api/login/google', { credential })).status).toBe(200);
+        expect((await send('/api/login/google', { credential })).status).toBe(403);
+        const last = credential.at(-1)!;
+        const respelled = credential.slice(0, -1) + String.fromCharCode(last.charCodeAt(0) + 1);
+        expect((await send('/api/login/google', { credential: respelled })).status).toBe(403);
+    });
+
+    it('caps sign-ins from one address each day', async () => {
+        const { send } = await setup();
+        const statuses: number[] = [];
+        for (let i = 0; i <= DEFAULT_LIMITS.signInsPerAddress; i++) statuses.push((await send('/api/login/google', { credential: await token({ jti: `n${i}` }) })).status);
+        expect(statuses.filter((s) => s === 200)).toHaveLength(DEFAULT_LIMITS.signInsPerAddress);
+        expect(statuses.at(-1)).toBe(429);
     });
 
     it('keeps visits booked while signed in, whatever number they use', async () => {

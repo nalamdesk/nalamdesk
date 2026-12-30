@@ -42,7 +42,12 @@ export const BOOKING_LIMITS = {
     // The smallest non-zero throttle the service accepts (it takes 0, 100,
     // 200 ... 1000, 2000 ... 10000). The CloudFront rate rule on exactly /api/book
     // is what limits booking abuse.
-    rateLimitPerSecond: 100
+    rateLimitPerSecond: 100,
+    // A ceiling on what any table or index can be made to bill: past it
+    // DynamoDB refuses requests instead of charging for them. Kept tight; slots
+    // get more because a clinic publishes two weeks of times at once.
+    tableCeiling: { maxReadRequestUnits: 50, maxWriteRequestUnits: 10 },
+    slotCeiling: { maxReadRequestUnits: 100, maxWriteRequestUnits: 100 }
 };
 
 // Content-Security-Policy for the site. Everything is self-hosted (fonts
@@ -126,6 +131,7 @@ export class BookingStack extends cdk.Stack {
             tableName: physicalName(stage, 'booking-clinics'),
             partitionKey: { name: 'clinicId', type: dynamodb.AttributeType.STRING },
             billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+            ...BOOKING_LIMITS.tableCeiling,
             pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
             removalPolicy: cdk.RemovalPolicy.RETAIN
         });
@@ -134,6 +140,7 @@ export class BookingStack extends cdk.Stack {
             partitionKey: { name: 'clinicId', type: dynamodb.AttributeType.STRING },
             sortKey: { name: 'slotId', type: dynamodb.AttributeType.STRING },
             billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+            ...BOOKING_LIMITS.slotCeiling,
             removalPolicy: cdk.RemovalPolicy.RETAIN
         });
         // Status records only (reference, clinic, slot, status, a keyed phone
@@ -142,10 +149,12 @@ export class BookingStack extends cdk.Stack {
             tableName: physicalName(stage, 'booking-requests'),
             partitionKey: { name: 'ref', type: dynamodb.AttributeType.STRING },
             billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+            ...BOOKING_LIMITS.tableCeiling,
             timeToLiveAttribute: 'ttl',
             removalPolicy: cdk.RemovalPolicy.DESTROY
         });
         bookings.addGlobalSecondaryIndex({
+            ...BOOKING_LIMITS.tableCeiling,
             indexName: 'byPhone',
             partitionKey: { name: 'phoneIndex', type: dynamodb.AttributeType.STRING },
             projectionType: dynamodb.ProjectionType.INCLUDE,
@@ -157,16 +166,19 @@ export class BookingStack extends cdk.Stack {
             tableName: physicalName(stage, 'booking-directory'),
             partitionKey: { name: 'id', type: dynamodb.AttributeType.STRING },
             billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+            ...BOOKING_LIMITS.tableCeiling,
             pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
             timeToLiveAttribute: 'ttl',
             removalPolicy: cdk.RemovalPolicy.RETAIN
         });
         directory.addGlobalSecondaryIndex({
+            ...BOOKING_LIMITS.tableCeiling,
             indexName: 'byQueue',
             partitionKey: { name: 'queue', type: dynamodb.AttributeType.STRING },
             sortKey: { name: 'sentAt', type: dynamodb.AttributeType.NUMBER }
         });
         directory.addGlobalSecondaryIndex({
+            ...BOOKING_LIMITS.tableCeiling,
             indexName: 'byArea',
             partitionKey: { name: 'live', type: dynamodb.AttributeType.STRING },
             sortKey: { name: 'areaKey', type: dynamodb.AttributeType.STRING }
@@ -178,6 +190,7 @@ export class BookingStack extends cdk.Stack {
             partitionKey: { name: 'pk', type: dynamodb.AttributeType.STRING },
             sortKey: { name: 'sk', type: dynamodb.AttributeType.STRING },
             billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+            ...BOOKING_LIMITS.tableCeiling,
             pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
             timeToLiveAttribute: 'ttl',
             removalPolicy: cdk.RemovalPolicy.RETAIN

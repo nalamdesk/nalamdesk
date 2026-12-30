@@ -137,7 +137,7 @@ which the stack does now.
 The public actions that cost money or fill the review queue are capped per day. The code has
 fallback values only (`api/src/limits.ts`). A deployment sets its own in the optional Parameter
 Store parameter `/nalamdesk/<stage>/booking/limits`, a `String` holding JSON with any of
-`codesPerNumber`, `codesPerAddress`, `codes`, `listingsPerAddress` and `listings`. Do not commit
+`codesPerNumber`, `codesPerAddress`, `codes`, `signInsPerAddress`, `listingsPerAddress` and `listings`. Do not commit
 the values. The API reads the parameter when it starts, so a change takes effect on the next
 deploy or cold start.
 

@@ -17,12 +17,17 @@ export const LOGIN_POLICY = {
     resendMs: 30 * 1000,
     triesPerCode: 5,
     sessionMs: 90 * 24 * 60 * 60 * 1000,
+    /** Longer than a Google token is accepted for, so a used one stays refused. */
+    usedTokenMs: 15 * 60 * 1000,
     /** Visits from this device a first login may bring along. */
     importRefs: 20
 };
 
 export const SESSION_COOKIE = '__Host-nb_session';
 const DAY = 24 * 60 * 60 * 1000;
+
+/** CloudFront appends the address it saw; anything before it is the caller's own claim. */
+const addressOf = (c: Context) => c.req.header('x-forwarded-for')?.split(',').pop()?.trim() || 'unknown';
 
 export interface LoginDeps {
     store: AccountStore;
@@ -103,10 +108,8 @@ export function loginRoutes(deps: LoginDeps & {
         const day = Math.floor(started / DAY);
         const until = (day + 2) * DAY;
         const tooMany = () => done(c, path, started, 429, { error: 'too_many_codes' });
-        // CloudFront appends the address it saw; anything before it is the caller's own claim.
-        const address = c.req.header('x-forwarded-for')?.split(',').pop()?.trim() || 'unknown';
         // The address first, so one caller at its limit cannot disturb another number's waiting code.
-        if (!(await store.count(`address#${hmac(pepper, `${day}|${address}`)}`, limits.codesPerAddress, until))) return tooMany();
+        if (!(await store.count(`address#${hmac(pepper, `${day}|${addressOf(c)}`)}`, limits.codesPerAddress, until))) return tooMany();
         const code = crypto.randomInt(1_000_000).toString().padStart(6, '0');
         const hash = hmac(pepper, `code|${key}|${code}`);
         if (!(await store.putCode(key, hash, started, started - LOGIN_POLICY.resendMs, started + LOGIN_POLICY.codeTtlMs))) {
@@ -182,6 +185,16 @@ export function loginRoutes(deps: LoginDeps & {
         if (typeof body.credential !== 'string') return done(c, path, started, 400, { error: 'bad_request' });
         const subject = await google.subject(body.credential);
         if (!subject) return done(c, path, started, 403, { error: 'google_refused' });
+        // Each token signs in once, so a copied one is no use. Keyed by the signed
+        // part: the signature's text can be respelled without breaking it.
+        const signed = body.credential.slice(0, body.credential.lastIndexOf('.'));
+        if (!(await store.count(`token#${hmac(pepper, signed)}`, 1, started + LOGIN_POLICY.usedTokenMs))) {
+            return done(c, path, started, 403, { error: 'google_refused' });
+        }
+        const day = Math.floor(started / DAY);
+        if (!(await store.count(`google#${hmac(pepper, `${day}|${addressOf(c)}`)}`, limits.signInsPerAddress, (day + 2) * DAY))) {
+            return done(c, path, started, 429, { error: 'too_many_signins' });
+        }
         const accountId = await store.signIn(identityKeyOf(pepper, 'google', subject), crypto.randomUUID(), started);
         await bringAlong(accountId, body.refs);
         await openSession(c, accountId, started);

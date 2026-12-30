@@ -234,9 +234,6 @@ export class BookingStack extends cdk.Stack {
         bookings.grantReadWriteData(role);
         directory.grantReadWriteData(role);
         accounts.grantReadWriteData(role);
-        // Login codes by SMS. Publishing to a phone number has no ARN, so
-        // every topic is excluded instead.
-        role.addToPolicy(new iam.PolicyStatement({ actions: ['sns:Publish'], notResources: [this.formatArn({ service: 'sns', region: '*', account: '*', resource: '*' })] }));
         role.addToPolicy(new iam.PolicyStatement({ actions: ['ssm:GetParameter'], resources: [phonePepperArn, limitsArn, whatsAppArn] }));
         // Login codes on WhatsApp, from a number linked in this account and Region.
         role.addToPolicy(new iam.PolicyStatement({
@@ -320,7 +317,6 @@ export class BookingStack extends cdk.Stack {
                     BOOKING_REQUESTS_TABLE: bookings.tableName,
                     BOOKING_DIRECTORY_TABLE: directory.tableName,
                     BOOKING_ACCOUNTS_TABLE: accounts.tableName,
-                    LOGIN_SMS: 'sns',
                     // The review page signs staff in with the ops user pool.
                     OPS_USER_POOL_ID: core('ops-user-pool-id'),
                     OPS_AUTH_DOMAIN: core('ops-auth-domain'),

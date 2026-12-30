@@ -76,14 +76,16 @@ export function reviewFromEnv(env: NodeJS.ProcessEnv, send: typeof fetch = fetch
 }
 
 /**
- * Patient login: on when the stack names both its table and a way to send codes.
- * Codes go by SMS until the deployment has a complete WhatsApp setting.
+ * Patient login: on when the stack names its table and there is a way to send
+ * codes, which is a complete WhatsApp setting. SMS stays off unless `LOGIN_SMS`
+ * is `sns`; the stack does not set it until the SMS sender is registered (DLT).
  */
 export function loginFromEnv(env: NodeJS.ProcessEnv, db: DynamoDBDocumentClient, whatsApp?: string): LoginDeps | undefined {
-    if (!env.BOOKING_ACCOUNTS_TABLE || env.LOGIN_SMS !== 'sns') return undefined;
     const config = whatsAppConfig(whatsApp);
     if (whatsApp && !config) console.warn(JSON.stringify({ msg: 'booking whatsapp setting ignored' }));
-    return { store: new DynamoAccountStore(db, env.BOOKING_ACCOUNTS_TABLE), sender: config ? new WhatsAppCodeSender(config) : new SnsCodeSender() };
+    const sender = config ? new WhatsAppCodeSender(config) : env.LOGIN_SMS === 'sns' ? new SnsCodeSender() : undefined;
+    if (!env.BOOKING_ACCOUNTS_TABLE || !sender) return undefined;
+    return { store: new DynamoAccountStore(db, env.BOOKING_ACCOUNTS_TABLE), sender };
 }
 
 /**

@@ -18,14 +18,15 @@ describe('WhatsApp login codes', () => {
         expect(message.template.components.map((part: { parameters: { text: string }[] }) => part.parameters[0]!.text)).toEqual(['042137', '042137']);
     });
 
-    it('is used only with a complete setting', () => {
+    it('turns login on only with a complete setting, as SMS is off', () => {
         expect(whatsAppConfig(JSON.stringify({ phoneNumberId: config.phoneNumberId, template: 'login_code' }))).toEqual(config);
         for (const json of [undefined, '{', 'null', '{}', '{"template":"login_code"}', '{"phoneNumberId":"+919876543210","template":"login_code"}']) {
             expect(whatsAppConfig(json)).toBeUndefined();
         }
-        const env = { BOOKING_ACCOUNTS_TABLE: 't', LOGIN_SMS: 'sns' };
+        const env = { BOOKING_ACCOUNTS_TABLE: 't' };
         expect(loginFromEnv(env, {} as never, JSON.stringify(config))!.sender.channel).toBe('whatsapp');
-        expect(loginFromEnv(env, {} as never)!.sender.channel).toBeUndefined();
+        expect(loginFromEnv(env, {} as never)).toBeUndefined();
+        expect(loginFromEnv({ ...env, LOGIN_SMS: 'sns' }, {} as never)!.sender.channel).toBeUndefined();
     });
 
     it('tells the page which way the code went', async () => {

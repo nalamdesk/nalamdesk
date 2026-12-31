@@ -324,6 +324,7 @@ export class HiuService {
                 hiTypes: input?.hiTypes,
                 dateFrom: input?.dateFrom ?? null,
                 dateTo: input?.dateTo ?? null,
+                doctorId: input?.doctorId ?? null,
                 gatewayRequestId: `mock-consent-${this.nowMs()}-${crypto.randomBytes(4).toString('hex')}`
             }, actingUserId);
             // Out-of-order gateway notifications may already wait in the inbox;
@@ -434,6 +435,7 @@ export class HiuService {
         const requestId = this.newRequestId();
         const { created } = await this.unit(() => ({
             created: store.createConsentRequest({
+                doctorId: input?.doctorId ?? null,
                 patientId: input?.patientId ?? null,
                 abhaAddress: input?.abhaAddress,
                 hiTypes,

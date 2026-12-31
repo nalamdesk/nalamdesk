@@ -2321,6 +2321,30 @@ export const MIGRATIONS = [
                 WHERE status = 'accepted' AND appointment_id IS NULL
             `);
         }
+    },
+    {
+        version: 73,
+        up: (db: any) => {
+            // In-app notifications, one row per person, so each has their own
+            // unread mark. A consent remembers who asked and the named doctor.
+            if (tableExists(db, 'abdm_consents')) {
+                addColumn(db, 'abdm_consents', 'requested_by INTEGER');
+                addColumn(db, 'abdm_consents', 'doctor_id INTEGER');
+            }
+            db.exec(`
+                CREATE TABLE IF NOT EXISTS user_notifications (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    facility_id INTEGER NOT NULL,
+                    kind TEXT NOT NULL,
+                    consent_id INTEGER NOT NULL,
+                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    read_at DATETIME,
+                    UNIQUE (user_id, kind, consent_id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_user_notifications ON user_notifications(user_id, facility_id, created_at);
+            `);
+        }
     }
 ];
 

@@ -32,6 +32,12 @@ export const ORG_ADMIN_ONLY_METHODS: ReadonlySet<string> = new Set([
     'getAuditLogs'
 ]);
 
+/**
+ * Methods that only ever touch the caller's own rows. Anyone holding a known
+ * role may call them.
+ */
+export const OWN_METHODS = ['getMyNotifications', 'markNotificationsRead'];
+
 export const METHOD_CATALOG: CatalogGroup[] = [
     {
         label: 'Queue & triage',
@@ -103,7 +109,7 @@ export const METHOD_CATALOG: CatalogGroup[] = [
     },
     {
         label: 'System & session',
-        methods: ['getPublicSettings', 'getPermissions']
+        methods: ['getPublicSettings', 'getPermissions', ...OWN_METHODS]
     },
     {
         label: 'Administration (admin-only recommended)',
@@ -252,7 +258,7 @@ export const ALLOWED_IPC_METHODS = [
     'abdmHiuClearExternalRecords', 'abdmHiuImportMedication', 'abdmHipLinkVisit',
     'getUserOverrides', 'saveUserOverride', 'deleteUserOverride',
     'getSettings', 'getPublicSettings', 'saveSettings',
-    'getDoctors',
+    'getDoctors', ...OWN_METHODS,
     'getUsers', 'saveUser', 'deleteUser', 'updateUserPassword', 'getAllRoles',
     ...FACILITY_ADMIN_METHODS,
     'saveRole', 'deleteRole', 'getDemoSeedState', 'seedDemoData', 'clearDemoData',

@@ -17,13 +17,14 @@ import { currentFacilityId, runWithContext } from '../../shared/request-context'
 import type { EventTopic } from '../events';
 
 /** Events the services raise for clients (renderer push or the server's events stream). */
-export type ClinicServiceEvent = 'cloud:newRequests' | 'cloud:pairingChanged' | 'abdm:shareReceived';
+export type ClinicServiceEvent = 'cloud:newRequests' | 'cloud:pairingChanged' | 'abdm:shareReceived' | 'notifications:changed';
 
 /** The events-stream topic each service event maps to. */
 export const CLINIC_EVENT_TOPICS: Readonly<Record<ClinicServiceEvent, EventTopic>> = {
     'cloud:newRequests': 'bookings',
     'cloud:pairingChanged': 'cloud',
-    'abdm:shareReceived': 'abdm.inbox'
+    'abdm:shareReceived': 'abdm.inbox',
+    'notifications:changed': 'notifications'
 };
 
 export interface ClinicServicesDeps {
@@ -171,6 +172,7 @@ export function createClinicServices(deps: ClinicServicesDeps): ClinicServices {
     const warn = deps.warn ?? ((message: string) => console.warn(message));
     const notify = deps.notify ?? (() => undefined);
     const runWork = <T>(work: () => Promise<T>) => db.runWork(work);
+    db.onNotification = () => notify('notifications:changed', {});
 
     // One cloud link per facility (#215), made when a facility first needs
     // it. Its store runs as that facility, so its pairing row, booking

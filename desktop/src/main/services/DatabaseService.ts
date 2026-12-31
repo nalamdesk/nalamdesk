@@ -1840,6 +1840,7 @@ export class DatabaseService {
         dateFrom?: string | null;
         dateTo?: string | null;
         gatewayRequestId?: string | null;
+        doctorId?: number | null;
     }, actingUserId?: number) {
         const abhaAddress = String(input?.abhaAddress || '').trim();
         if (!abhaAddress) throw new Error('Health ID is required for a consent request.');
@@ -1863,11 +1864,12 @@ export class DatabaseService {
         const result = this.db.prepare(`
             INSERT INTO abdm_consents (
                 patient_id, abha_address, hi_types, date_from, date_to,
-                status, gateway_request_id, facility_id
-            ) VALUES (?, ?, ?, ?, ?, 'requested', ?, ?)
+                status, gateway_request_id, facility_id, requested_by, doctor_id
+            ) VALUES (?, ?, ?, ?, ?, 'requested', ?, ?, ?, ?)
         `).run(
             patientId, abhaAddress, JSON.stringify(hiTypes),
-            input?.dateFrom || null, input?.dateTo || null, gatewayRequestId, this.facilityId()
+            input?.dateFrom || null, input?.dateTo || null, gatewayRequestId, this.facilityId(),
+            actingUserId ?? null, this.clinicianId(input?.doctorId)
         );
         const row = this.db.prepare('SELECT * FROM abdm_consents WHERE id = ?')
             .get(Number(result.lastInsertRowid));
@@ -1923,9 +1925,60 @@ export class DatabaseService {
             WHERE id = ?`).run(next, consentHandle ?? null, Number(id));
         const row = this.db.prepare('SELECT * FROM abdm_consents WHERE id = ?').get(Number(id));
         this.logAudit('UPDATE', 'abdm_consents', Number(id), actingUserId, `HIU consent ${next}`);
+        if (next !== existing.status && next !== 'requested') this.notifyConsent(Number(id), `consent-${next}`);
         // Withdrawn or expired: the records go now, not at their retention date.
         if (next === 'expired') this.expireFetchedRecords();
         return row;
+    }
+
+    /** The id, if it is a doctor or administrator here; the page cannot name anyone else. */
+    private clinicianId(value: unknown): number | null {
+        const id = Number(value) || 0;
+        const role = id > 0 ? this.getFacilityRole(id, this.facilityId()) : null;
+        return role === 'doctor' || role === 'admin' ? id : null;
+    }
+
+    /** Told after a notification is saved, so open pages can refetch. */
+    onNotification: (() => void) | null = null;
+
+    /**
+     * Tells whoever sent a consent request, and the doctor it names. A repeat
+     * of the same news (more records for one consent) turns it unread again.
+     */
+    private notifyConsent(consentId: number, kind: string): void {
+        const consent = this.db.prepare(
+            'SELECT facility_id, requested_by, doctor_id FROM abdm_consents WHERE id = ?').get(consentId) as any;
+        const users = new Set<number>([consent?.requested_by, consent?.doctor_id].map(Number).filter((id) => id > 0));
+        if (users.size === 0) return;
+        const save = this.db.prepare(`INSERT INTO user_notifications (user_id, facility_id, kind, consent_id)
+            VALUES (?, ?, ?, ?) ON CONFLICT(user_id, kind, consent_id)
+            DO UPDATE SET read_at = NULL, created_at = CURRENT_TIMESTAMP`);
+        for (const userId of users) save.run(userId, Number(consent.facility_id), kind, consentId);
+        this.db.prepare(`DELETE FROM user_notifications WHERE created_at < datetime('now', '-90 days')`).run();
+        this.onNotification?.();
+    }
+
+    /** The signed-in person's own notifications at this facility, newest first. */
+    getMyNotifications(userId: number) {
+        const scope = [Number(userId), this.facilityId()];
+        const items = this.db.prepare(`SELECT n.id, n.kind, n.created_at, n.read_at,
+                c.patient_id, c.abha_address, p.name AS patient_name
+            FROM user_notifications n
+            JOIN abdm_consents c ON c.id = n.consent_id
+            LEFT JOIN patients p ON p.id = c.patient_id
+            WHERE n.user_id = ? AND n.facility_id = ?
+            ORDER BY n.created_at DESC, n.id DESC LIMIT 30`).all(...scope) as any[];
+        const { unread } = this.db.prepare(`SELECT COUNT(*) AS unread FROM user_notifications
+            WHERE user_id = ? AND facility_id = ? AND read_at IS NULL`).get(...scope) as any;
+        return { items, unread: Number(unread) };
+    }
+
+    /** Marks one of the person's own notifications read, or all of them. */
+    markNotificationsRead(id: number | null, userId: number) {
+        this.db.prepare(`UPDATE user_notifications SET read_at = CURRENT_TIMESTAMP
+            WHERE user_id = ? AND facility_id = ? AND read_at IS NULL AND (? IS NULL OR id = ?)`)
+            .run(Number(userId), this.facilityId(), id ?? null, id ?? null);
+        return this.getMyNotifications(userId);
     }
 
     /** Records the consent manager's ID for a request it accepted (on-init). */
@@ -1943,6 +1996,7 @@ export class DatabaseService {
         this.db.prepare(`UPDATE abdm_consents SET status = 'failed', error = ?, updated_at = CURRENT_TIMESTAMP
             WHERE id = ?`).run(String(error || 'Refused by the consent manager.').slice(0, 500), Number(id));
         this.logAudit('UPDATE', 'abdm_consents', Number(id), actingUserId, 'HIU consent request failed');
+        this.notifyConsent(Number(id), 'consent-failed');
         return this.getConsentById(id);
     }
 
@@ -2266,10 +2320,11 @@ export class DatabaseService {
                 expiresAt: input?.expiresAt || null
             };
         });
+        const arrived = new Set<number>();
         const storeAll = this.db.transaction(() => {
             const rows: any[] = [];
             for (const record of prepared) {
-                this.db.prepare(`
+                const { changes } = this.db.prepare(`
                     INSERT INTO abdm_fetched_records (
                         consent_id, patient_id, care_context_ref, bundle_json,
                         bundle_sha256, status, expires_at, facility_id
@@ -2279,6 +2334,7 @@ export class DatabaseService {
                     record.consentId, record.patientId, record.careContextRef,
                     record.bundleJson, record.sha, record.expiresAt, this.facilityId()
                 );
+                if (changes > 0 && record.consentId != null) arrived.add(Number(record.consentId));
                 rows.push(this.db.prepare(`SELECT * FROM abdm_fetched_records
                     WHERE consent_id IS ? AND bundle_sha256 = ? AND facility_id = ?`)
                     .get(record.consentId, record.sha, this.facilityId()));
@@ -2288,6 +2344,7 @@ export class DatabaseService {
         const rows = (storeAll as any).immediate ? (storeAll as any).immediate() : (storeAll as any)();
         this.logAudit('INSERT', 'abdm_fetched_records', rows.length > 0 ? Number(rows[0].id) : 0,
             actingUserId, `HIU push cached (${rows.length} record(s))`);
+        for (const consentId of arrived) this.notifyConsent(consentId, 'records-arrived');
         return rows;
     }
 

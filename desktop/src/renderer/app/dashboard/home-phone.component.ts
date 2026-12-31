@@ -16,6 +16,7 @@ import { NextPatientCardComponent } from '../queue/next-patient-card.component';
 import { queuePrimaryAction, startConsultation } from '../queue/start-consult';
 import { localDateISO } from '../../../shared/local-date';
 import type { QueueBoard } from './queue-board.component';
+import { NotificationBellComponent } from '../shared/components/notification-bell/notification-bell.component';
 import { LoadingRowsComponent } from '../shared/components/loading/loading.component';
 
 /**
@@ -26,7 +27,7 @@ import { LoadingRowsComponent } from '../shared/components/loading/loading.compo
 @Component({
   selector: 'app-home-phone',
   standalone: true,
-  imports: [CommonModule, DatePipe, RouterLink, TranslatePipe, FacilitySwitcherComponent, VitalsFormComponent, NextPatientCardComponent, LoadingRowsComponent],
+  imports: [CommonModule, DatePipe, RouterLink, TranslatePipe, FacilitySwitcherComponent, NotificationBellComponent, VitalsFormComponent, NextPatientCardComponent, LoadingRowsComponent],
   host: { class: 'block min-h-full bg-gray-100 pb-6' },
   template: `
     <header class="flex items-start justify-between gap-2 bg-white py-3 pl-4 pr-2">
@@ -35,6 +36,7 @@ import { LoadingRowsComponent } from '../shared/components/loading/loading.compo
         <p class="text-[15px] leading-5 text-gray-600">{{ today | date:'EEEE, d MMMM' }}</p>
         <app-facility-switcher></app-facility-switcher>
       </div>
+      <app-notification-bell class="ml-auto flex-none"></app-notification-bell>
       <button type="button" (click)="searchPatients()" [attr.aria-label]="'Search patients' | t" class="btn btn-ghost btn-square h-11 min-h-11 w-11 flex-none">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
       </button>

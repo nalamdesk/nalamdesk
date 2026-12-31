@@ -59,6 +59,8 @@ contextBridge.exposeInMainWorld('electron', {
         voidInvoice: (input: any) => ipcRenderer.invoke('db:voidInvoice', input),
         getDailyClose: (date: string) => ipcRenderer.invoke('db:getDailyClose', date),
         getPracticeReport: (input: { from: string; to: string }) => ipcRenderer.invoke('db:getPracticeReport', input),
+        getMyNotifications: () => ipcRenderer.invoke('db:getMyNotifications'),
+        markNotificationsRead: (input?: { id?: number }) => ipcRenderer.invoke('db:markNotificationsRead', input),
         getFollowUps: (input?: { through?: string }) => ipcRenderer.invoke('db:getFollowUps', input),
         getLabOrders: (patientId: number) => ipcRenderer.invoke('db:getLabOrders', patientId),
         saveLabResults: (input: any) => ipcRenderer.invoke('db:saveLabResults', input),

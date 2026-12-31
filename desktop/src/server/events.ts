@@ -6,7 +6,7 @@
 
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
-export type EventTopic = 'queue' | 'appointments' | 'bookings' | 'abdm.inbox' | 'cloud' | 'patients' | 'billing' | 'clinical' | 'settings' | 'users' | 'data';
+export type EventTopic = 'queue' | 'appointments' | 'bookings' | 'abdm.inbox' | 'cloud' | 'patients' | 'billing' | 'clinical' | 'settings' | 'users' | 'notifications' | 'data';
 
 export interface ServerEvent {
     id: number;
@@ -39,6 +39,7 @@ export function topicsForMethod(method: string): EventTopic[] {
     // Cloud pairing and listing; a booking decision changes the requests list.
     if (method === 'cloudDecide') return ['bookings', 'appointments'];
     if (method.startsWith('cloud')) return ['cloud'];
+    if (method === 'markNotificationsRead') return ['notifications'];
     if (/Queue|Consultation|checkIn/i.test(method)) topics.add('queue');
     if (/AppointmentRequest/.test(method)) topics.add('bookings');
     else if (/Appointment|checkIn|fulfill/i.test(method)) topics.add('appointments');

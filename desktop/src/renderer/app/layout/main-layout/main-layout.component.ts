@@ -20,6 +20,7 @@ import { LanguagePickerComponent } from '../../i18n/language-picker.component';
 import { InstallService } from '../../shared/services/install.service';
 import { InstallHelpComponent } from '../../shared/components/install-help/install-help.component';
 import { DialogDirective } from '../../shared/directives/dialog.directive';
+import { NotificationBellComponent } from '../../shared/components/notification-bell/notification-bell.component';
 import { BottomNavComponent } from '../bottom-nav/bottom-nav.component';
 import { isPhone } from '../../shared/phone';
 import { SealedIdentityComponent } from '../../shared/components/sealed-identity.component';
@@ -37,7 +38,7 @@ function isTextEntry(target: EventTarget | null): boolean {
 @Component({
   selector: 'app-main-layout',
   standalone: true,
-  imports: [CommonModule, RouterOutlet, RouterModule, TourOverlayComponent, FacilitySwitcherComponent, TranslatePipe, LanguagePickerComponent, InstallHelpComponent, DialogDirective, BottomNavComponent, SealedIdentityComponent],
+  imports: [CommonModule, RouterOutlet, RouterModule, TourOverlayComponent, FacilitySwitcherComponent, NotificationBellComponent, TranslatePipe, LanguagePickerComponent, InstallHelpComponent, DialogDirective, BottomNavComponent, SealedIdentityComponent],
   template: `
     <div class="drawer lg:drawer-open font-sans">
       <input #drawerCheckbox id="main-drawer" type="checkbox" class="drawer-toggle" (change)="onDrawerToggle(drawerCheckbox.checked)" />
@@ -67,6 +68,7 @@ function isTextEntry(target: EventTarget | null): boolean {
           </div>
           <div class="flex-none gap-4 px-4">
              <app-facility-switcher></app-facility-switcher>
+             <app-notification-bell></app-notification-bell>
              @if (sealed) {
                <div class="hidden md:flex items-center gap-3">
                  @defer { <app-sealed-identity></app-sealed-identity> }

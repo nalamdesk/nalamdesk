@@ -201,6 +201,11 @@ export function resolveDbMethodArgs(method: string, args: unknown[], actingUserI
         case 'markLabResultsEnteredInError': {
             return [payloadObject(args[0]), actingUserId];
         }
+        // Whose notifications comes from the session, never from the page.
+        case 'getMyNotifications':
+            return [actingUserId];
+        case 'markNotificationsRead':
+            return [Number(payloadObject(args[0])['id']) || null, actingUserId];
         case 'getFollowUps': {
             const payload = payloadObject(args[0]);
             const through = payload['through'] ?? args[0];

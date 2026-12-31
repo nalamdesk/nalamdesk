@@ -1694,6 +1694,8 @@ export class PatientDetailsComponent implements OnInit, OnDestroy {
     ngOnInit() {
         void abdmAvailable(this.dataService).then((found) => this.ngZone.run(() => { this.hasAbdm = found; }));
         this.currentUser = this.authService.getUser();
+        // A records notification opens the chart on its External tab.
+        this.route.queryParamMap?.subscribe(query => { if (query.get('tab') === 'external') this.activeTab = 'external'; });
         this.route.params.subscribe(params => {
             this.stopWatching();
             const id = +params['id'];

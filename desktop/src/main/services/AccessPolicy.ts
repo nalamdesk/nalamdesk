@@ -1,5 +1,5 @@
 import { statefulIsAuthorized, preparsePolicySet } from '@cedar-policy/cedar-wasm/nodejs';
-import { ORG_ADMIN_ONLY_METHODS } from '../../shared/access';
+import { ORG_ADMIN_ONLY_METHODS, OWN_METHODS } from '../../shared/access';
 
 export interface AccessPrincipal {
     id: number;
@@ -72,6 +72,9 @@ export class AccessPolicy {
 
     isAuthorized(request: AccessRequest): AccessDecision {
         if (!this.ready) return { allow: false, reasons: ['policy-unavailable'] };
+        if (OWN_METHODS.includes(request.action) && this.source.getRoles().some((r) => r.name === request.user.role)) {
+            return { allow: true, reasons: ['own-records'] };
+        }
         const resource = request.resource || DEFAULT_RESOURCE;
         try {
             const answer: any = statefulIsAuthorized({

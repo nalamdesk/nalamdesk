@@ -887,6 +887,18 @@ handleGuardedDb('db:getDashboardStats', () => {
     return databaseService.getDashboardStats();
 });
 
+// The signed-in person's notifications
+handleGuardedDb('db:getMyNotifications', () => {
+    const user = sessionService.getUser();
+    if (!user) throw new Error('Unauthorized');
+    return databaseService.getMyNotifications(user.id);
+});
+handleGuardedDb('db:markNotificationsRead', (_, input) => {
+    const user = sessionService.getUser();
+    if (!user) throw new Error('Unauthorized');
+    return databaseService.markNotificationsRead(Number(input?.id) || null, user.id);
+});
+
 // Patients
 handleGuardedDb('db:getPatients', (_, query, includeArchived, limit) => {
     const user = sessionService.getUser();

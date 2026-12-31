@@ -1869,7 +1869,7 @@ export class DatabaseService {
         `).run(
             patientId, abhaAddress, JSON.stringify(hiTypes),
             input?.dateFrom || null, input?.dateTo || null, gatewayRequestId, this.facilityId(),
-            actingUserId ?? null, Number(input?.doctorId) || null
+            actingUserId ?? null, this.clinicianId(input?.doctorId)
         );
         const row = this.db.prepare('SELECT * FROM abdm_consents WHERE id = ?')
             .get(Number(result.lastInsertRowid));
@@ -1929,6 +1929,13 @@ export class DatabaseService {
         // Withdrawn or expired: the records go now, not at their retention date.
         if (next === 'expired') this.expireFetchedRecords();
         return row;
+    }
+
+    /** The id, if it is a doctor or administrator here; the page cannot name anyone else. */
+    private clinicianId(value: unknown): number | null {
+        const id = Number(value) || 0;
+        const role = id > 0 ? this.getFacilityRole(id, this.facilityId()) : null;
+        return role === 'doctor' || role === 'admin' ? id : null;
     }
 
     /** Told after a notification is saved, so open pages can refetch. */

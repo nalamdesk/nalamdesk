@@ -14,6 +14,8 @@ describe('in-app notifications', () => {
         service = new DatabaseService();
         service.setDb(db);
         await service.migrate({ skipBackup: true });
+        const roles: Record<number, string> = { 2: 'doctor', 3: 'nurse' };
+        vi.spyOn(service, 'getFacilityRole').mockImplementation((id: number) => roles[id] ?? null);
     });
 
     afterEach(() => db.close());
@@ -36,6 +38,13 @@ describe('in-app notifications', () => {
         expect(service.markNotificationsRead(mine.id, 1).unread).toBe(0);
         expect(service.getMyNotifications(2).unread).toBe(1);
         expect(service.markNotificationsRead(null, 2).unread).toBe(0);
+    });
+
+    it('does not take a named doctor who is not a clinician here', () => {
+        for (const id of [3, 99]) service.updateConsentStatus(request(1, id).id, 'granted');
+        expect(service.getMyNotifications(3).items).toEqual([]);
+        expect(service.getMyNotifications(99).items).toEqual([]);
+        expect(service.getMyNotifications(1).unread).toBe(2);
     });
 
     it('announces arrived records once, and again only when new ones arrive', () => {

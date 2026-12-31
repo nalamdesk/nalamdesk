@@ -63,6 +63,7 @@ const TITLES: Record<string, string> = {
 export class NotificationBellComponent implements OnInit, OnDestroy {
     items: AppNotification[] = [];
     unread = 0;
+    private latest = 0;
     private stop: () => void = () => undefined;
 
     constructor(
@@ -106,8 +107,11 @@ export class NotificationBellComponent implements OnInit, OnDestroy {
 
     /** A bell that cannot load stays quiet: it never gets in the way of the page. */
     private async show(request: Promise<unknown>): Promise<void> {
+        // An older answer arriving late must not replace a newer one.
+        const asked = ++this.latest;
         try {
             const result = await request as { items?: AppNotification[]; unread?: number } | null;
+            if (asked !== this.latest) return;
             this.items = result?.items ?? [];
             this.unread = Number(result?.unread) || 0;
         } catch {

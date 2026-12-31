@@ -31,6 +31,19 @@ describe('NotificationBellComponent', () => {
         expect(router.navigate).toHaveBeenCalledWith(['/patients', 3], { queryParams: { tab: 'external' } });
     });
 
+    it('ignores an older answer that arrives after a newer one', async () => {
+        let finishOld: (value: unknown) => void = () => undefined;
+        const invoke = vi.fn()
+            .mockImplementationOnce(() => new Promise((resolve) => { finishOld = resolve; }))
+            .mockResolvedValue({ items: [], unread: 0 });
+        const { bell } = make(invoke as any);
+        const old = bell.load();
+        await bell.markRead();
+        finishOld({ items: [note], unread: 1 });
+        await old;
+        expect(bell.unread).toBe(0);
+    });
+
     it('stays quiet when it cannot load', async () => {
         const { bell } = make(vi.fn(async () => { throw new Error('offline'); }) as any);
         await bell.load();

@@ -326,7 +326,7 @@ const ARRIVALS_EVERY_MS = 10_000;
 
                     <!-- Right Actions depending on tab -->
                     <div class="flex items-center gap-2">
-                        <button (click)="loadData()" class="text-xs text-blue-600 hover:underline">Refresh</button>
+                        <button (click)="refreshTab()" class="text-xs text-blue-600 hover:underline">Refresh</button>
                     </div>
                 </div>
 
@@ -463,6 +463,7 @@ const ARRIVALS_EVERY_MS = 10_000;
                             </div>
                             <div class="flex items-center gap-2 shrink-0">
                                 <span class="px-2 py-0.5 rounded uppercase text-[10px] max-md:text-xs font-bold" [ngClass]="consentChipClass(c.status)">{{ c.status }}</span>
+                                <button *ngIf="c.status === 'requested'" (click)="loadExternal(true)" class="text-blue-600 border border-blue-200 hover:border-blue-400 bg-blue-50 px-2.5 py-1 rounded font-semibold">Check</button>
                                 <button *ngIf="c.status === 'granted' && canMutateSafety" (click)="fetchExternal(c.id)" class="text-blue-600 border border-blue-200 hover:border-blue-400 bg-blue-50 px-2.5 py-1 rounded font-semibold">Fetch</button>
                             </div>
                         </div>
@@ -1135,6 +1136,17 @@ export class PatientDetailsComponent implements OnInit, OnDestroy {
     async openExternalTab(): Promise<void> {
         this.activeTab = 'external';
         await this.loadExternal();
+        this.watchIfWaiting();
+    }
+
+    async refreshTab(): Promise<void> {
+        await this.loadData();
+        if (this.activeTab === 'external') await this.openExternalTab();
+    }
+
+    /** An answer to a waiting request can come at any time, so the tab keeps looking. */
+    private watchIfWaiting(): void {
+        if (this.externalConsents.some((c) => c.status === 'requested')) this.watchArrivals();
     }
 
     private arrivals: ReturnType<typeof setInterval> | null = null;
@@ -1237,6 +1249,7 @@ export class PatientDetailsComponent implements OnInit, OnDestroy {
                 this.consentBusy = false;
             });
             await this.loadExternal();
+            this.watchIfWaiting();
         } catch (e) {
             this.ngZone.run(() => {
                 this.consentBusy = false;

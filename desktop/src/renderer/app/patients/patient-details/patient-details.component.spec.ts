@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, xdescribe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, xdescribe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { PatientDetailsComponent } from './patient-details.component';
 import { FormBuilder } from '@angular/forms';
 import { of, Subject } from 'rxjs';
@@ -1485,6 +1485,22 @@ describe('PatientDetailsComponent', () => {
             expect(card).toContain("{{ safetyContext ? '0 Active' : 'Unavailable' }}");
             expect(card).toContain('active_conditions?.length || 0');
             expect(card).toContain('active_medications?.length || 0');
+        });
+    });
+
+    describe('waiting for an answer to a records request', () => {
+        afterEach(() => vi.useRealTimers());
+
+        it('keeps looking while a request is waiting, and shows the grant without a reload', async () => {
+            vi.useFakeTimers();
+            let status = 'requested';
+            (component as any).dataService.invoke = vi.fn(async (method: string) =>
+                method === 'abdmHiuGetConsents' ? [{ id: 1, status }] : []);
+            component.patientId = 1;
+            await component.openExternalTab();
+            status = 'granted';
+            await vi.advanceTimersByTimeAsync(10_000);
+            expect(component.externalConsents[0].status).toBe('granted');
         });
     });
 

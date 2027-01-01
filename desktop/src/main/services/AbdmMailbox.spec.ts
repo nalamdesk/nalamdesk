@@ -190,6 +190,11 @@ describeUnits('live HIU consent through the relay on a real database (#164)', ()
         });
         expect(service.findHiuArtefact('id', 'art-1')).toMatchObject({ hip_id: 'HIP-A', date_from: '2024-01-01T00:00:00Z' });
         expect(service.getConsents().find((c: any) => c.id === consent.id).granted_hi_types).toEqual(['Prescription']);
+        for (const bad of ['[broken', 'null', '123']) {
+            service.updateHiuArtefact('art-1', { hi_types: bad });
+            expect(service.getConsents().find((c: any) => c.id === consent.id).granted_hi_types).toEqual([]);
+        }
+        service.updateHiuArtefact('art-1', { hi_types: '["Prescription"]' });
 
         expect(await hiu.fetchForConsent(consent.id)).toEqual({ requested: 1 });
         const request = calls.at(-1)!;

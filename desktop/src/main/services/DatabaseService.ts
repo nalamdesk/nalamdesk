@@ -1896,7 +1896,14 @@ export class DatabaseService {
     private grantedHiTypes(consentId: number): string[] {
         const types = new Set<string>();
         for (const artefact of this.getHiuArtefacts(consentId)) {
-            for (const type of artefact.hi_types ? JSON.parse(artefact.hi_types) : []) types.add(String(type));
+            // Text from the gateway, cut to the column limit: a bad value
+            // must not take the whole consent list down with it.
+            try {
+                const granted = JSON.parse(artefact.hi_types || '[]');
+                if (Array.isArray(granted)) for (const type of granted) types.add(String(type));
+            } catch {
+                continue;
+            }
         }
         return [...types];
     }

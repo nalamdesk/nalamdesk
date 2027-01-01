@@ -1884,12 +1884,21 @@ export class DatabaseService {
      * callbacks arrive in that facility's mailbox, so every read is scoped.
      */
     getConsents(patientId?: number | null) {
-        if (patientId != null) {
-            return this.db.prepare(`SELECT * FROM abdm_consents
-                WHERE patient_id = ? AND facility_id = ? ORDER BY id DESC`).all(Number(patientId), this.facilityId());
+        const rows = (patientId != null
+            ? this.db.prepare(`SELECT * FROM abdm_consents
+                WHERE patient_id = ? AND facility_id = ? ORDER BY id DESC`).all(Number(patientId), this.facilityId())
+            : this.db.prepare(`SELECT * FROM abdm_consents WHERE facility_id = ? ORDER BY id DESC`)
+                .all(this.facilityId())) as any[];
+        return rows.map((row) => ({ ...row, granted_hi_types: this.grantedHiTypes(Number(row.id)) }));
+    }
+
+    /** What the patient's grant covers, across its artefacts; empty until their details arrive. */
+    private grantedHiTypes(consentId: number): string[] {
+        const types = new Set<string>();
+        for (const artefact of this.getHiuArtefacts(consentId)) {
+            for (const type of artefact.hi_types ? JSON.parse(artefact.hi_types) : []) types.add(String(type));
         }
-        return this.db.prepare(`SELECT * FROM abdm_consents WHERE facility_id = ? ORDER BY id DESC`)
-            .all(this.facilityId());
+        return [...types];
     }
 
     getConsentByRequestId(gatewayRequestId: string) {
@@ -2050,7 +2059,7 @@ export class DatabaseService {
         const current = this.findHiuArtefact('id', id);
         if (!current) return null;
         const columns = ['status', 'hip_id', 'date_from', 'date_to', 'data_erase_at', 'fetch_request_id',
-            'hi_request_id', 'transaction_id', 'transfer_status', 'error'];
+            'hi_request_id', 'transaction_id', 'transfer_status', 'error', 'hi_types'];
         const changes = Object.keys(patch || {}).filter((key) => columns.includes(key));
         if (changes.length === 0) return current;
         const next = (key: string) => {
@@ -2060,7 +2069,7 @@ export class DatabaseService {
         };
         this.db.prepare(`UPDATE abdm_hiu_artefacts SET status = ?, hip_id = ?, date_from = ?, date_to = ?,
             data_erase_at = ?, fetch_request_id = ?, hi_request_id = ?, transaction_id = ?, transfer_status = ?,
-            error = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND facility_id = ?`)
+            error = ?, hi_types = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND facility_id = ?`)
             .run(...columns.map(next), String(id), this.facilityId());
         // A withdrawal that names only the artefact still ends its consent.
         if (changes.includes('status') && (patch['status'] === 'revoked' || patch['status'] === 'expired')) {

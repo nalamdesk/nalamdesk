@@ -185,10 +185,11 @@ describeUnits('live HIU consent through the relay on a real database (#164)', ()
         expect(calls.map((c) => c.path)).toEqual(['/consent/v3/request/init', '/consent/v3/request/hiu/on-notify', '/consent/v3/fetch']);
 
         await deliver('/api/v3/hiu/consent/on-fetch', {
-            consent: { status: 'GRANTED', consentDetail: { consentId: 'art-1', hip: { id: 'HIP-A' }, permission: { dateRange: { from: '2024-01-01T00:00:00Z', to: '2026-01-01T00:00:00Z' }, dataEraseAt: '2099-01-01T00:00:00Z' } } },
+            consent: { status: 'GRANTED', consentDetail: { consentId: 'art-1', hip: { id: 'HIP-A' }, hiTypes: ['Prescription'], permission: { dateRange: { from: '2024-01-01T00:00:00Z', to: '2026-01-01T00:00:00Z' }, dataEraseAt: '2099-01-01T00:00:00Z' } } },
             response: { requestId: calls[2].requestId }
         });
         expect(service.findHiuArtefact('id', 'art-1')).toMatchObject({ hip_id: 'HIP-A', date_from: '2024-01-01T00:00:00Z' });
+        expect(service.getConsents().find((c: any) => c.id === consent.id).granted_hi_types).toEqual(['Prescription']);
 
         expect(await hiu.fetchForConsent(consent.id)).toEqual({ requested: 1 });
         const request = calls.at(-1)!;

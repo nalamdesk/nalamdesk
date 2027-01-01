@@ -1128,7 +1128,12 @@ export class PatientDetailsComponent implements OnInit, OnDestroy {
     consentTypesText(consent: any): string {
         try {
             const types = typeof consent?.hi_types === 'string' ? JSON.parse(consent.hi_types) : consent?.hi_types;
-            return Array.isArray(types) ? types.join(', ') : '';
+            if (!Array.isArray(types)) return '';
+            // The patient can grant fewer types than were asked for.
+            const granted: string[] = consent?.granted_hi_types ?? [];
+            return granted.length > 0 && granted.length < types.length
+                ? `Granted ${granted.length} of ${types.length}: ${granted.join(', ')}`
+                : types.join(', ');
         } catch {
             return '';
         }

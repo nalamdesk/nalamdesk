@@ -19,6 +19,7 @@ const TITLES: Record<string, string> = {
     'consent-granted': 'Patient approved your records request',
     'consent-denied': 'Patient refused your records request',
     'consent-expired': 'Consent to share records has ended',
+    'consent-revoked': 'Patient withdrew consent to share records',
     'consent-failed': 'Records request could not be sent',
     'records-arrived': 'Outside records have arrived'
 };

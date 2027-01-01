@@ -328,7 +328,7 @@ const CONSENT_KINDS: Record<string, string> = {
     GRANTED: 'consent-granted',
     DENIED: 'consent-denied',
     EXPIRED: 'consent-expired',
-    REVOKED: 'consent-expired'
+    REVOKED: 'consent-revoked'
 };
 
 /** The callback inbox kind for a callback path, such as `hip-consent-request-notify`. */

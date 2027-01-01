@@ -85,7 +85,7 @@ describe('update feed resolver', () => {
         expect(toElectronUpdaterOptions(config!)).toEqual({
             provider: 'github',
             owner: 'nalamdesk',
-            repo: 'releases'
+            repo: 'nalamdesk'
         });
         expect(signatureClaim(config!.signatureMode).verifiedSignature).toBe(false);
     });

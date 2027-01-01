@@ -1,6 +1,6 @@
 import { parseChannel } from './releases';
 
-export const latestRelease = 'https://github.com/nalamdesk/releases/releases/latest';
+export const latestRelease = 'https://github.com/nalamdesk/nalamdesk/releases/latest';
 
 /** "v0.0.19", from the feed the desktop app updates from, or undefined when it cannot be read. */
 export async function latestVersion(origin = ''): Promise<string | undefined> {

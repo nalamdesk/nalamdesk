@@ -21,7 +21,7 @@ export const CHECK_OFF_FILE = 'update-check.off';
 
 const LATEST_URL = 'https://nalamdesk.com/updates/desktop/latest-linux.yml';
 const SECURITY_URL = 'https://nalamdesk.com/updates/security-releases.json';
-const NOTES_URL = 'https://github.com/nalamdesk/releases/releases/tag/v';
+const NOTES_URL = 'https://github.com/nalamdesk/nalamdesk/releases/tag/v';
 const CHECK_EVERY_MS = 24 * 60 * 60_000;
 const CHECK_TIMEOUT_MS = 10_000;
 /** How far ahead an upgrade may be scheduled when there is no deadline. */

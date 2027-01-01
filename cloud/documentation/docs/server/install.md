@@ -11,9 +11,9 @@ version as the app:
 | Form | Runs on | Where to get it |
 | :--- | :--- | :--- |
 | Docker image | Any machine with Docker, `amd64` or `arm64` | `ghcr.io/nalamdesk/nalamdesk-server` |
-| `.deb` package | Debian and Ubuntu, `amd64` or `arm64` | [Releases page](https://github.com/nalamdesk/releases/releases) |
-| Tarball | Other Linux (glibc 2.28 or later), `amd64` or `arm64` | [Releases page](https://github.com/nalamdesk/releases/releases) |
-| Windows zip | Windows, x64, installs as a Windows service | [Releases page](https://github.com/nalamdesk/releases/releases) |
+| `.deb` package | Debian and Ubuntu, `amd64` or `arm64` | [Releases page](https://github.com/nalamdesk/nalamdesk/releases) |
+| Tarball | Other Linux (glibc 2.28 or later), `amd64` or `arm64` | [Releases page](https://github.com/nalamdesk/nalamdesk/releases) |
+| Windows zip | Windows, x64, installs as a Windows service | [Releases page](https://github.com/nalamdesk/nalamdesk/releases) |
 
 Every form bundles its own runtime, so there is nothing else to install.
 `arm64` covers machines such as a Raspberry Pi 4 or 5 with a 64-bit OS. For

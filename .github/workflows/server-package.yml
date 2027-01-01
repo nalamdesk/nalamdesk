@@ -9,8 +9,8 @@ name: Server Packages
 #   dependencies change; Feature Branch CI calls it for a pull request into master
 #   and a run started by hand (which adds the Windows zip).
 # - master pushes: also the Windows zip, with a real service install.
-# - Releases: build.yml calls this with a tag; packages are uploaded to the
-#   nalamdesk/releases draft and the image is pushed to GHCR as one
+# - Releases: build.yml calls this with a tag; packages are handed to it
+#   for the draft release and the image is pushed to GHCR as one
 #   multi-arch tag.
 #
 # Third-party actions are pinned to a commit; the comment names its tag.
@@ -42,9 +42,6 @@ on:
         description: A test build. It reads the test addresses and its image is not pushed.
         type: boolean
         default: false
-    secrets:
-      RELEASE_APP_PRIVATE_KEY:
-        required: false
 
 concurrency:
   group: server-package-${{ inputs.tag || github.event.pull_request.number || github.ref }}
@@ -125,24 +122,16 @@ jobs:
             -v "$PWD/packaging/server/smoke:/smoke:ro" \
             debian:bookworm-slim sh /smoke/deb-smoke.sh
 
-      - name: Release bot token
+      - name: Hand the packages to the release
         if: inputs.tag != ''
-        id: bot
-        uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
+        uses: actions/upload-artifact@v4
         with:
-          app-id: ${{ vars.RELEASE_APP_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          owner: nalamdesk
-          repositories: releases
-
-      - name: Upload to the release
-        if: inputs.tag != ''
-        env:
-          GH_TOKEN: ${{ steps.bot.outputs.token }}
-          RELEASE_TAG: ${{ inputs.tag }}
-        run: |
-          gh release upload "$RELEASE_TAG" --repo nalamdesk/releases --clobber \
-            release/server/nalamdesk-server_*.deb release/server/nalamdesk-server-*-linux-*.tar.gz
+          name: server-release-linux-${{ matrix.arch }}
+          path: |
+            desktop/release/server/nalamdesk-server_*.deb
+            desktop/release/server/nalamdesk-server-*-linux-*.tar.gz
+          if-no-files-found: error
+          retention-days: 1
 
   docker:
     name: ${{ matrix.arch == 'amd64' && 'docker' || format('docker-{0}', matrix.arch) }}
@@ -393,22 +382,12 @@ jobs:
           & powershell -NoProfile -ExecutionPolicy Bypass -File "$env:ProgramFiles\NalamDesk Server\service\uninstall-service.ps1"
           if (-not $ok) { throw 'The service did not serve the imported clinic.' }
 
-      - name: Release bot token
+      - name: Hand the packages to the release
         if: inputs.tag != ''
-        id: bot
-        uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
+        uses: actions/upload-artifact@v4
         with:
-          app-id: ${{ vars.RELEASE_APP_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          owner: nalamdesk
-          repositories: releases
-
-      - name: Upload to the release
-        if: inputs.tag != ''
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ steps.bot.outputs.token }}
-          RELEASE_TAG: ${{ inputs.tag }}
-        run: |
-          $zip = Get-ChildItem release/server/nalamdesk-server-*-windows-*.zip | Select-Object -First 1
-          gh release upload $env:RELEASE_TAG --repo nalamdesk/releases --clobber $zip.FullName
+          name: server-release-windows
+          path: |
+            desktop/release/server/nalamdesk-server-*-windows-*.zip
+          if-no-files-found: error
+          retention-days: 1

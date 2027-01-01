@@ -73,42 +73,27 @@ jobs:
           
           echo "new_tag=$NEW_TAG" >> $GITHUB_OUTPUT
 
-      # Releases are written by the nalamdesk-release-bot GitHub App, so the
-      # public repo names no person. The token is scoped to nalamdesk/releases.
-      - name: Release bot token
-        id: bot
-        uses: actions/create-github-app-token@v1
-        with:
-          app-id: ${{ vars.RELEASE_APP_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          owner: nalamdesk
-          repositories: releases
-
       # One draft release up front, so the per-OS legs below upload into it
       # instead of racing to create it. publish-release makes it live once
       # every leg has uploaded, so clinics never see a half-filled release.
       # A release needs a commit to tag, so the bot seeds an empty repo
       # with a README first.
-      - name: Create draft release in nalamdesk/releases
+      # Written with the workflow's own token, so the release is authored by
+      # github-actions[bot] and names no person. One draft release up front, so
+      # the per-OS legs below upload into it instead of racing to create it.
+      # publish-release makes it live once every leg has uploaded, so clinics
+      # never see a half-filled release.
+      - name: Create draft release
         env:
-          GH_TOKEN: ${{ steps.bot.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
           NEW_TAG: ${{ steps.bump.outputs.new_tag }}
         run: |
           node -e '
-            const api = "https://api.github.com/repos/nalamdesk/releases";
+            const api = `https://api.github.com/repos/${process.env.GITHUB_REPOSITORY}`;
             const headers = { Authorization: `Bearer ${process.env.GH_TOKEN}`, Accept: "application/vnd.github+json" };
             const tag = process.env.NEW_TAG;
             const ok = async (res) => { if (!res.ok) { console.error(res.status, await res.text()); process.exit(1); } return res; };
             (async () => {
-              const commits = await fetch(`${api}/commits?per_page=1`, { headers });
-              if (commits.status === 409) {
-                const readme = "# NalamDesk releases\n\nDesktop installers and the in-app update feed. Download from https://nalamdesk.com.\n";
-                await ok(await fetch(`${api}/contents/README.md`, {
-                  method: "PUT", headers,
-                  body: JSON.stringify({ message: "Add README", content: Buffer.from(readme).toString("base64") })
-                }));
-                console.log("Seeded the releases repo");
-              }
               await ok(await fetch(`${api}/releases`, {
                 method: "POST", headers,
                 body: JSON.stringify({ tag_name: tag, name: tag, draft: true })
@@ -173,36 +158,26 @@ jobs:
           NALAMDESK_BUILD_COMMIT: ${{ github.sha }}
         run: npm run build:sealed
 
-      - name: Release bot token
-        id: bot
-        uses: actions/create-github-app-token@v1
-        with:
-          app-id: ${{ vars.RELEASE_APP_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          owner: nalamdesk
-          repositories: releases
-
-      # Build & Publish based on OS. Installers and
-      # latest*.yml go to the public nalamdesk/releases repo (desktop/package.json
-      # "publish"), uploaded by the release bot; GITHUB_TOKEN cannot write there.
+      # Build & Publish based on OS. Installers and latest*.yml go into this
+      # repository's draft release (desktop/package.json "publish").
       - name: Build & Publish Electron (Windows)
         if: matrix.os == 'windows-latest'
         env:
-          GH_TOKEN: ${{ steps.bot.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
           NALAMDESK_BUILD_COMMIT: ${{ github.sha }}
         run: npm run dist:win -- --publish always
 
       - name: Build & Publish Electron (Linux)
         if: matrix.os == 'ubuntu-latest'
         env:
-          GH_TOKEN: ${{ steps.bot.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
           NALAMDESK_BUILD_COMMIT: ${{ github.sha }}
         run: npm run dist:linux -- --publish always
 
       - name: Build & Publish Electron (Mac)
         if: matrix.os == 'macos-latest'
         env:
-          GH_TOKEN: ${{ steps.bot.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
           NALAMDESK_BUILD_COMMIT: ${{ github.sha }}
         run: npm run dist:mac -- --publish always
 
@@ -218,13 +193,31 @@ jobs:
     with:
       tag: ${{ needs.bump-version.outputs.new_tag }}
       test_build: ${{ inputs.test_build }}
-    secrets:
-      RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+  # The server packages reach the draft release from here, so the packaging
+  # workflow, which pull requests also run, never holds a token that can write.
+  # Whatever was built is attached, even when another package failed.
+  attach-server-packages:
+    needs: [bump-version, server-packages]
+    if: ${{ !cancelled() && needs.bump-version.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: server-release-*
+          path: server-release
+          merge-multiple: true
+
+      - name: Upload to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.bump-version.outputs.new_tag }}
+        run: gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber server-release/*
 
   publish-release:
-    needs: [bump-version, build-and-release, server-packages]
+    needs: [bump-version, build-and-release, server-packages, attach-server-packages]
     # A test build stays a draft, so that no installed copy updates to it.
-    if: ${{ !inputs.test_build && needs.build-and-release.result == 'success' && needs.server-packages.result == 'success' }}
+    if: ${{ !inputs.test_build && needs.build-and-release.result == 'success' && needs.server-packages.result == 'success' && needs.attach-server-packages.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -237,24 +230,15 @@ jobs:
         with:
           node-version: 22
 
-      - name: Release bot token
-        id: bot
-        uses: actions/create-github-app-token@v1
-        with:
-          app-id: ${{ vars.RELEASE_APP_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          owner: nalamdesk
-          repositories: releases
-
       # The notes name the one download per computer (#49); everything else
       # on the release is for the in-app updater.
       - name: Publish the draft release
         env:
-          GH_TOKEN: ${{ steps.bot.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
           NEW_TAG: ${{ needs.bump-version.outputs.new_tag }}
         run: |
           node -e '
-            const api = "https://api.github.com/repos/nalamdesk/releases/releases";
+            const api = `https://api.github.com/repos/${process.env.GITHUB_REPOSITORY}/releases`;
             const headers = { Authorization: `Bearer ${process.env.GH_TOKEN}`, Accept: "application/vnd.github+json" };
             (async () => {
               const releases = await (await fetch(`${api}?per_page=20`, { headers })).json();

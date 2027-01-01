@@ -2345,6 +2345,14 @@ export const MIGRATIONS = [
                 CREATE INDEX IF NOT EXISTS idx_user_notifications ON user_notifications(user_id, facility_id, created_at);
             `);
         }
+    },
+    {
+        version: 74,
+        up: (db: any) => {
+            // The record types the patient granted, which can be fewer than
+            // the ones asked for.
+            if (tableExists(db, 'abdm_hiu_artefacts')) addColumn(db, 'abdm_hiu_artefacts', 'hi_types TEXT');
+        }
     }
 ];
 

@@ -1159,6 +1159,10 @@ describe('PatientDetailsComponent', () => {
             expect(component.consentTypesText({ hi_types: ['A'] })).toBe('A');
             expect(component.consentTypesText({ hi_types: '[broken' })).toBe('');
             expect(component.consentTypesText(null)).toBe('');
+            expect(component.consentTypesText({ hi_types: '["A","B","C"]', granted_hi_types: ['A', 'C'] }))
+                .toBe('Granted 2 of 3: A, C');
+            expect(component.consentTypesText({ hi_types: '["A","B"]', granted_hi_types: ['A', 'B'] })).toBe('A, B');
+            expect(component.consentTypesText({ hi_types: '["A","B"]', granted_hi_types: [] })).toBe('A, B');
         });
 
         it('imports outside meds with override confirm and cancel', async () => {

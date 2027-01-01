@@ -556,6 +556,7 @@ export class HiuService {
             date_from: stringOrNull(detail.permission?.dateRange?.from),
             date_to: stringOrNull(detail.permission?.dateRange?.to),
             data_erase_at: stringOrNull(detail.permission?.dataEraseAt),
+            hi_types: Array.isArray(detail.hiTypes) ? JSON.stringify(detail.hiTypes.map(String)) : null,
             error: null
         });
         return {};

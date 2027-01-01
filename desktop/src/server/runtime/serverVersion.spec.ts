@@ -157,7 +157,7 @@ describe('a self-hosted server', () => {
             checkedAt: new Date(NOW).toISOString(),
             available: {
                 version: '0.0.18', security: true, deadline: null,
-                notesUrl: 'https://github.com/nalamdesk/releases/releases/tag/v0.0.18'
+                notesUrl: 'https://github.com/nalamdesk/nalamdesk/releases/tag/v0.0.18'
             }
         });
     });

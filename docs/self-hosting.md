@@ -29,7 +29,7 @@ Use an SSD, a UPS, and full-disk encryption (LUKS or BitLocker).
 
 Each release publishes the same version of the server in four forms. The
 `.deb`, tarball and Windows zip are on the
-[releases page](https://github.com/nalamdesk/releases/releases). The Docker
+[releases page](https://github.com/nalamdesk/nalamdesk/releases). The Docker
 image is `ghcr.io/nalamdesk/nalamdesk-server`. Each form bundles its own Node
 runtime, so you do not install Node.
 

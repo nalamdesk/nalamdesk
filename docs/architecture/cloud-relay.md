@@ -266,7 +266,7 @@ or anything under the test account's `cloud.nalamdesk.com`
 without that service.
 
 For a release that is meant to reach the sandbox, tick **Test build** when
-running the Automated Release. It stays a draft in `nalamdesk/releases`, so
+running the Automated Release. It stays a draft in `nalamdesk/nalamdesk`, so
 that no installed copy updates to it, and its server image is not pushed.
 
 ## One-time setup

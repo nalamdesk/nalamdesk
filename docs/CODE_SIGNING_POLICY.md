@@ -7,7 +7,7 @@
 
 NalamDesk desktop installers and update artifacts are currently
 **unsigned**. Builds are produced by GitHub Actions on GitHub-hosted
-runners and published to the public `nalamdesk/releases` repository
+runners and published to the public `nalamdesk/nalamdesk` repository
 without a code-signing step. Windows users may see SmartScreen /
 Windows Defender warnings ("unknown publisher", "potentially unwanted
 software") when installing or updating; this is expected for the beta

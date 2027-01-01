@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Release notes for the GitHub Release in nalamdesk/releases (#49): one
+ * Release notes for the GitHub Release in nalamdesk/nalamdesk (#49): one
  * clear download per computer, with the updater's files called out so
  * nobody installs them by mistake.
  *

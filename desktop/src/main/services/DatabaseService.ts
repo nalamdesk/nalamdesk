@@ -1827,10 +1827,11 @@ export class DatabaseService {
         'consent-granted',
         'consent-denied',
         'consent-expired',
+        'consent-revoked',
         'data-ready'
     ] as const;
 
-    static readonly consentStatuses = ['requested', 'granted', 'denied', 'expired', 'failed'] as const;
+    static readonly consentStatuses = ['requested', 'granted', 'denied', 'expired', 'revoked', 'failed'] as const;
 
     /** Records an HIU consent request; returns the stored row. */
     createConsentRequest(input: {
@@ -1917,7 +1918,7 @@ export class DatabaseService {
         if (!existing) throw new Error('Consent request not found.');
         // Terminal states never reopen: a replayed grant after deny/expire
         // must not restore fetching. A fresh grant needs a fresh request.
-        if (['denied', 'expired', 'failed'].includes(existing.status) && next !== existing.status) {
+        if (['denied', 'expired', 'revoked', 'failed'].includes(existing.status) && next !== existing.status) {
             throw new Error(`Consent is ${existing.status}; a new request is required.`);
         }
         this.db.prepare(`UPDATE abdm_consents
@@ -1927,7 +1928,7 @@ export class DatabaseService {
         this.logAudit('UPDATE', 'abdm_consents', Number(id), actingUserId, `HIU consent ${next}`);
         if (next !== existing.status && next !== 'requested') this.notifyConsent(Number(id), `consent-${next}`);
         // Withdrawn or expired: the records go now, not at their retention date.
-        if (next === 'expired') this.expireFetchedRecords();
+        if (next === 'expired' || next === 'revoked') this.expireFetchedRecords();
         return row;
     }
 
@@ -2065,7 +2066,7 @@ export class DatabaseService {
         if (changes.includes('status') && (patch['status'] === 'revoked' || patch['status'] === 'expired')) {
             const consent = this.getConsentById(Number(current.consent_id));
             if (consent && ['requested', 'granted'].includes(consent.status)) {
-                this.updateConsentStatus(Number(consent.id), 'expired');
+                this.updateConsentStatus(Number(consent.id), patch['status'] as string);
             } else {
                 this.expireFetchedRecords();
             }
@@ -2365,7 +2366,7 @@ export class DatabaseService {
             SET status = 'expired', bundle_json = '{"expired":true}',
                 expires_at = MIN(COALESCE(expires_at, CURRENT_TIMESTAMP), CURRENT_TIMESTAMP)
             WHERE status = 'cached' AND (expires_at <= CURRENT_TIMESTAMP
-                OR consent_id IN (SELECT id FROM abdm_consents WHERE status = 'expired'))`).run();
+                OR consent_id IN (SELECT id FROM abdm_consents WHERE status IN ('expired', 'revoked')))`).run();
     }
 
     /** Explicit patient-initiated wipe of the external-records cache. */

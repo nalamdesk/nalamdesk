@@ -218,7 +218,7 @@ describeUnits('live HIU consent through the relay on a real database (#164)', ()
 
         await deliver('/api/v3/hiu/consent/request/notify', { notification: { consentRequestId, status, consentArtefacts: [{ id: 'art-1' }] } }, 'cb-2');
 
-        expect(service.getConsentById(consent.id).status).toBe('expired');
+        expect(service.getConsentById(consent.id).status).toBe(status.toLowerCase());
         expect(service.getFetchedRecords(1).map((r: any) => r.id)).toEqual([kept.id]);
         expect(db.prepare('SELECT status, bundle_json FROM abdm_fetched_records WHERE consent_id = ?').get(consent.id))
             .toEqual({ status: 'expired', bundle_json: '{"expired":true}' });

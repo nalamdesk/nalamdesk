@@ -176,7 +176,7 @@ describe('AbdmMailboxProcessor', () => {
 
             await processor.drain();
 
-            expect(hiu.handleNotify.mock.calls.map((call: any[]) => call[0])).toEqual(['consent-denied', 'consent-expired', 'consent-expired']);
+            expect(hiu.handleNotify.mock.calls.map((call: any[]) => call[0])).toEqual(['consent-denied', 'consent-expired', 'consent-revoked']);
             expect(store.receiveInboxCallback).toHaveBeenLastCalledWith('consent-notify', { requestId: 'consent-1', status: 'PAUSED', consentHandle: null, artefactIds: [] }, undefined, 'consent-1');
         });
 

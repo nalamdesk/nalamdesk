@@ -109,9 +109,8 @@ export const HI_TYPES = [
 // With no dates given, a request covers the last five years.
 const DEFAULT_RANGE_YEARS = 5;
 
-// Consent-level status for an on-status callback; a revocation ends the
-// consent, as the consent rows have no separate revoked state.
-const CONSENT_ON_STATUS: Record<string, string> = { GRANTED: 'granted', DENIED: 'denied', EXPIRED: 'expired', REVOKED: 'expired' };
+// Consent-level status for an on-status callback.
+const CONSENT_ON_STATUS: Record<string, string> = { GRANTED: 'granted', DENIED: 'denied', EXPIRED: 'expired', REVOKED: 'revoked' };
 
 const ARTEFACT_STATUS: Record<string, string> = {
     GRANTED: 'granted',
@@ -127,6 +126,7 @@ const HIU_NOTIFY_KINDS = [
     'consent-granted',
     'consent-denied',
     'consent-expired',
+    'consent-revoked',
     'data-ready'
 ] as const;
 
@@ -369,7 +369,8 @@ export class HiuService {
         const statusByKind: Record<string, string> = {
             'consent-granted': 'granted',
             'consent-denied': 'denied',
-            'consent-expired': 'expired'
+            'consent-expired': 'expired',
+            'consent-revoked': 'revoked'
         };
         const next = statusByKind[cleanKind];
         if (!next) throw new Error(`Unsupported consent notification: ${cleanKind || '(empty)'}`);

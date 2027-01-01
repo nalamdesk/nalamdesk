@@ -1119,6 +1119,7 @@ export class PatientDetailsComponent implements OnInit, OnDestroy {
             case 'granted': return 'bg-green-100 text-green-700';
             case 'denied':
             case 'failed': return 'bg-red-100 text-red-700';
+            case 'revoked':
             case 'expired': return 'bg-gray-100 text-gray-600';
             default: return 'bg-amber-100 text-amber-800';
         }
